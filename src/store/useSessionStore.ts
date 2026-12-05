@@ -1,9 +1,19 @@
 import { create } from 'zustand';
+import {
+  isLiveChromeExtensionRuntime,
+  liveSessionService,
+} from '../services/liveSessionService';
 import { mockSessionService } from '../services/mockSessionService';
 import type { SessionService } from '../services/sessionService';
 import {
+  loadCurrentPage,
+  loadCustomEnvironments,
   loadLastTargetId,
+  loadSavedPages,
+  saveCurrentPage,
+  saveCustomEnvironments,
   saveLastTargetId,
+  saveSavedPages,
 } from '../services/storageService';
 import type {
   ActionItem,
@@ -16,7 +26,9 @@ import type {
 } from '../types/session';
 import { computeActiveDurationMs } from './timer';
 
-let activeService: SessionService = mockSessionService;
+let activeService: SessionService = isLiveChromeExtensionRuntime()
+  ? liveSessionService
+  : mockSessionService;
 let unsubscribeStream: (() => void) | null = null;
 
 export function setSessionService(service: SessionService): void {
@@ -26,6 +38,8 @@ export function setSessionService(service: SessionService): void {
 interface SessionStoreState {
   targets: TargetApp[];
   selectedTargetId: string | null;
+  pages: string[];
+  currentPageName: string | null;
   session: RecordingSession | null;
   actions: ActionItem[];
   checkpoints: CheckpointItem[];
@@ -38,6 +52,9 @@ interface SessionStoreState {
   setActiveTab: (tab: TabId) => void;
   hydrate: () => Promise<void>;
   selectTarget: (targetId: string) => Promise<void>;
+  addCustomEnvironment: (name: string) => Promise<TargetApp | null>;
+  selectPage: (pageName: string | null) => Promise<void>;
+  addPage: (name: string) => Promise<string | null>;
   startRecording: () => Promise<void>;
   pauseRecording: () => Promise<void>;
   resumeRecording: () => Promise<void>;
@@ -77,9 +94,28 @@ function attachStreamIfRecording(
   });
 }
 
+function mergeUniquePages(...lists: Array<readonly string[] | undefined>): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const list of lists) {
+    if (!list) continue;
+    for (const raw of list) {
+      const trimmed = raw.trim();
+      if (!trimmed) continue;
+      const key = trimmed.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      result.push(trimmed);
+    }
+  }
+  return result;
+}
+
 export const useSessionStore = create<SessionStoreState>((set, get) => ({
   targets: [],
   selectedTargetId: null,
+  pages: [],
+  currentPageName: null,
   session: null,
   actions: [],
   checkpoints: [],
@@ -93,11 +129,31 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
 
   hydrate: async () => {
     try {
-      const [targets, lastTargetId, snapshot] = await Promise.all([
+      const [
+        baseTargets,
+        customEnvironments,
+        lastTargetId,
+        savedPages,
+        savedCurrentPage,
+        snapshot,
+      ] = await Promise.all([
         activeService.getTargets(),
+        loadCustomEnvironments(),
         loadLastTargetId(),
+        loadSavedPages(),
+        loadCurrentPage(),
         activeService.getCurrentSession(),
       ]);
+
+      const seenIds = new Set(baseTargets.map((t) => t.id));
+      const targets = [
+        ...baseTargets,
+        ...customEnvironments.filter((env) => {
+          if (seenIds.has(env.id)) return false;
+          seenIds.add(env.id);
+          return true;
+        }),
+      ];
 
       const resolvedTargetId =
         snapshot.session?.targetId ??
@@ -105,9 +161,21 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
           ? lastTargetId
           : null);
 
+      const sessionPages = snapshot.session?.pages;
+      const resolvedCurrentPage = snapshot.session
+        ? (snapshot.session.currentPageName ?? null)
+        : savedCurrentPage;
+      const pages = mergeUniquePages(
+        savedPages,
+        sessionPages,
+        resolvedCurrentPage ? [resolvedCurrentPage] : undefined
+      );
+
       set({
         targets,
         selectedTargetId: resolvedTargetId,
+        pages,
+        currentPageName: resolvedCurrentPage,
         session: snapshot.session,
         actions: snapshot.actions,
         checkpoints: snapshot.checkpoints,
@@ -130,17 +198,110 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
     await saveLastTargetId(targetId);
   },
 
+  addCustomEnvironment: async (name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return null;
+
+    const { targets } = get();
+    const existing = targets.find(
+      (t) => t.label.toLowerCase() === trimmed.toLowerCase()
+    );
+    if (existing) {
+      await get().selectTarget(existing.id);
+      return existing;
+    }
+
+    const baseSlug =
+      trimmed
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'custom';
+    let candidateId = baseSlug;
+    let suffix = 2;
+    while (targets.some((t) => t.id === candidateId)) {
+      candidateId = `${baseSlug}-${suffix}`;
+      suffix += 1;
+    }
+
+    const newEnv: TargetApp = {
+      id: candidateId,
+      label: trimmed,
+      origin: `${baseSlug}.example.com`,
+      entryRoute: '/orders',
+    };
+
+    const nextTargets = [...targets, newEnv];
+    set({
+      targets: nextTargets,
+      selectedTargetId: newEnv.id,
+      error: null,
+    });
+
+    const existingCustom = await loadCustomEnvironments();
+    await Promise.all([
+      saveCustomEnvironments([
+        ...existingCustom.filter((env) => env.id !== newEnv.id),
+        newEnv,
+      ]),
+      saveLastTargetId(newEnv.id),
+    ]);
+
+    return newEnv;
+  },
+
+  selectPage: async (pageName: string | null) => {
+    const normalized = pageName?.trim() || null;
+    const { session, pages } = get();
+    const nextPages = normalized ? mergeUniquePages(pages, [normalized]) : pages;
+    set({
+      currentPageName: normalized,
+      pages: nextPages,
+      error: null,
+    });
+    await saveCurrentPage(normalized);
+    if (
+      session &&
+      (session.status === 'recording' || session.status === 'paused')
+    ) {
+      const snapshot = await activeService.setSessionPage(session.id, normalized);
+      set({ session: snapshot.session, actions: snapshot.actions });
+    }
+  },
+
+  addPage: async (name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return null;
+
+    const { pages } = get();
+    const existing = pages.find(
+      (p) => p.toLowerCase() === trimmed.toLowerCase()
+    );
+    if (existing) {
+      await get().selectPage(existing);
+      return existing;
+    }
+
+    const nextPages = [...pages, trimmed];
+    set({ pages: nextPages });
+    await saveSavedPages(nextPages);
+    await get().selectPage(trimmed);
+    return trimmed;
+  },
+
   startRecording: async () => {
-    const { targets, selectedTargetId } = get();
+    const { targets, selectedTargetId, currentPageName } = get();
     const target = targets.find((t) => t.id === selectedTargetId);
     if (!target) {
-      set({ error: 'Select a target before starting.' });
+      set({ error: 'Select an environment before starting.' });
       return;
     }
 
     set({ isBusy: true, error: null });
     try {
-      const snapshot = await activeService.startSession(target);
+      const snapshot = await activeService.startSession(
+        target,
+        currentPageName ?? undefined
+      );
       set({
         session: snapshot.session,
         actions: snapshot.actions,
@@ -220,7 +381,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
   },
 
   loadDemoSession: async () => {
-    const { targets, selectedTargetId } = get();
+    const { targets, selectedTargetId, pages } = get();
     const target =
       targets.find((t) => t.id === selectedTargetId) ?? targets[0];
     const snapshot = await activeService.loadDemoSession(target);
@@ -230,6 +391,8 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
     }
     set({
       selectedTargetId: snapshot.session?.targetId ?? selectedTargetId,
+      pages: mergeUniquePages(pages, snapshot.session?.pages),
+      currentPageName: snapshot.session?.currentPageName ?? null,
       session: snapshot.session,
       actions: snapshot.actions,
       checkpoints: snapshot.checkpoints,
@@ -245,10 +408,11 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
   },
 
   addCheckpoint: async (input) => {
-    const { session } = get();
+    const { session, currentPageName } = get();
     if (!session) return;
     await activeService.addCheckpoint({
       ...input,
+      pageName: input.pageName ?? currentPageName ?? undefined,
       sessionId: session.id,
     });
     const snapshot = await activeService.getCurrentSession();

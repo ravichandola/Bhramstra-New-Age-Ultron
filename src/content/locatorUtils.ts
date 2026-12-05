@@ -19,8 +19,10 @@ export function sanitizeDiagnosticText(text: string): string {
 }
 
 export function getAccessibleName(el: Element): string {
+  const clean = (s: string) => sanitizeDiagnosticText(s.replace(/\s+/g, ' ').trim());
+
   const ariaLabel = el.getAttribute('aria-label');
-  if (ariaLabel) return sanitizeDiagnosticText(ariaLabel.trim());
+  if (ariaLabel) return clean(ariaLabel);
 
   if (
     el instanceof HTMLInputElement ||
@@ -29,19 +31,26 @@ export function getAccessibleName(el: Element): string {
   ) {
     if (el.id) {
       const label = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
-      if (label?.textContent) return sanitizeDiagnosticText(label.textContent.trim());
+      if (label?.textContent) return clean(label.textContent);
     }
     const parentLabel = el.closest('label');
     if (parentLabel?.textContent) {
-      return sanitizeDiagnosticText(parentLabel.textContent.trim());
+      return clean(parentLabel.textContent);
     }
     if (el instanceof HTMLInputElement && el.placeholder) {
-      return sanitizeDiagnosticText(el.placeholder.trim());
+      return clean(el.placeholder);
+    }
+    if (
+      el instanceof HTMLInputElement &&
+      (el.type === 'submit' || el.type === 'button') &&
+      el.value
+    ) {
+      return clean(el.value);
     }
   }
 
-  const text = el.textContent?.trim() ?? '';
-  return sanitizeDiagnosticText(text.slice(0, 80));
+  const text = el.textContent ?? '';
+  return clean(text).slice(0, 80);
 }
 
 export function getImplicitRole(el: Element): string | null {

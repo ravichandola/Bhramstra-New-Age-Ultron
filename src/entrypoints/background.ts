@@ -1,11 +1,399 @@
 import { defineBackground } from 'wxt/utils/define-background';
+import {
+  formatNavigationRoute,
+  getOrigin,
+  isSupportedPageUrl,
+} from '../shared/sanitize';
+import type { ActionKind } from '../types/session';
+
+const LIVE_CAPTURE_KEY = 'bhramastra:liveCapture';
+const PENDING_EVENTS_KEY = 'bhramastra:pendingLiveEvents';
+
+export interface LiveCaptureBinding {
+  recordingId: string;
+  tabId: number;
+  sessionTabIds: number[];
+  allowedOrigin: string;
+  lastRoute?: string;
+  startedAt?: number;
+  status: 'recording' | 'paused' | 'stopped';
+}
+
+export interface LiveCapturedActionPayload {
+  id: string;
+  recordingId: string;
+  kind: ActionKind;
+  elementType?: string;
+  label: string;
+  selector: string;
+  inputValue?: string;
+  durationMs: number;
+  result: string;
+  timestamp: number;
+}
+
+export type PendingLiveEvent =
+  | { kind: 'action'; payload: LiveCapturedActionPayload }
+  | { kind: 'gap'; recordingId: string; reason: string; route: string; timestamp: number };
+
+let eventQueueLock: Promise<void> = Promise.resolve();
+let lastNavRecord: { tabId: number; route: string; at: number } | null = null;
+
+function enqueuePendingEvent(event: PendingLiveEvent): Promise<void> {
+  eventQueueLock = eventQueueLock
+    .then(async () => {
+      const result = await chrome.storage.local.get(PENDING_EVENTS_KEY);
+      const existing = Array.isArray(result[PENDING_EVENTS_KEY])
+        ? (result[PENDING_EVENTS_KEY] as PendingLiveEvent[])
+        : [];
+      await chrome.storage.local.set({
+        [PENDING_EVENTS_KEY]: [...existing, event],
+      });
+    })
+    .catch(() => {});
+  return eventQueueLock;
+}
+
+async function getBinding(): Promise<LiveCaptureBinding | null> {
+  try {
+    const result = await chrome.storage.local.get(LIVE_CAPTURE_KEY);
+    const val = result[LIVE_CAPTURE_KEY] as LiveCaptureBinding | undefined;
+    if (val && typeof val.recordingId === 'string' && typeof val.tabId === 'number') {
+      const sessionTabIds = Array.isArray(val.sessionTabIds)
+        ? val.sessionTabIds
+        : [val.tabId];
+      return { ...val, sessionTabIds };
+    }
+  } catch {
+    // Ignore storage read failure
+  }
+  return null;
+}
+
+function isSessionTab(binding: LiveCaptureBinding, tabId: number | undefined): boolean {
+  if (typeof tabId !== 'number') return false;
+  return binding.tabId === tabId || binding.sessionTabIds.includes(tabId);
+}
+
+async function ensureContentScriptAndState(
+  tabId: number,
+  recordingId: string | null
+): Promise<void> {
+  try {
+    await chrome.tabs.sendMessage(tabId, {
+      type: 'BHRAMASTRA_SET_RECORDING',
+      recordingId,
+    });
+    return;
+  } catch {
+    // Content script not yet injected on an already-open tab; inject now if recording
+  }
+
+  if (!recordingId || !chrome.scripting?.executeScript) return;
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: ['content-scripts/content.js'],
+    });
+    await chrome.tabs.sendMessage(tabId, {
+      type: 'BHRAMASTRA_SET_RECORDING',
+      recordingId,
+    });
+  } catch {
+    // Tab may not allow scripting (e.g. restricted page)
+  }
+}
 
 export default defineBackground(() => {
   if (typeof chrome !== 'undefined' && chrome.sidePanel?.setPanelBehavior) {
     chrome.sidePanel
       .setPanelBehavior({ openPanelOnActionClick: true })
-      .catch(() => {
-        // Ignore if unsupported in test environment
+      .catch(() => {});
+  }
+
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    void (async () => {
+      if (!message || typeof message.type !== 'string') {
+        sendResponse({ ok: false });
+        return;
+      }
+
+      switch (message.type) {
+        case 'BHRAMASTRA_START_CAPTURE': {
+          const tabId = message.tabId as number;
+          const binding: LiveCaptureBinding = {
+            recordingId: message.recordingId as string,
+            tabId,
+            sessionTabIds: [tabId],
+            allowedOrigin: message.allowedOrigin as string,
+            lastRoute:
+              typeof message.entryRoute === 'string'
+                ? message.entryRoute
+                : undefined,
+            startedAt: Date.now(),
+            status: 'recording',
+          };
+          await chrome.storage.local.set({
+            [LIVE_CAPTURE_KEY]: binding,
+            [PENDING_EVENTS_KEY]: [],
+          });
+          await ensureContentScriptAndState(binding.tabId, binding.recordingId);
+          sendResponse({ ok: true });
+          return;
+        }
+
+        case 'BHRAMASTRA_SET_CAPTURE_STATUS': {
+          const current = await getBinding();
+          if (current && current.recordingId === message.recordingId) {
+            const status = message.status as LiveCaptureBinding['status'];
+            const updated: LiveCaptureBinding = { ...current, status };
+            await chrome.storage.local.set({ [LIVE_CAPTURE_KEY]: updated });
+            const targetRecordingId =
+              status === 'recording' ? updated.recordingId : null;
+            await Promise.all(
+              updated.sessionTabIds.map((id) =>
+                ensureContentScriptAndState(id, targetRecordingId)
+              )
+            );
+          }
+          sendResponse({ ok: true });
+          return;
+        }
+
+        case 'BHRAMASTRA_CLEAR_CAPTURE': {
+          const current = await getBinding();
+          if (current) {
+            await Promise.all(
+              current.sessionTabIds.map((id) =>
+                ensureContentScriptAndState(id, null)
+              )
+            );
+          }
+          await chrome.storage.local.remove([LIVE_CAPTURE_KEY, PENDING_EVENTS_KEY]);
+          sendResponse({ ok: true });
+          return;
+        }
+
+        case 'BHRAMASTRA_GET_CAPTURE_STATE': {
+          const binding = await getBinding();
+          const senderOrigin = sender.tab?.url ? getOrigin(sender.tab.url) : null;
+          if (
+            binding &&
+            binding.status === 'recording' &&
+            isSessionTab(binding, sender.tab?.id) &&
+            senderOrigin === binding.allowedOrigin
+          ) {
+            sendResponse({ recordingId: binding.recordingId });
+          } else {
+            sendResponse({ recordingId: null });
+          }
+          return;
+        }
+
+        case 'BHRAMASTRA_CONTENT_ACTION': {
+          const binding = await getBinding();
+          const payload = message.payload as LiveCapturedActionPayload | undefined;
+          const senderOrigin = sender.tab?.url ? getOrigin(sender.tab.url) : null;
+          if (
+            binding &&
+            binding.status === 'recording' &&
+            payload &&
+            payload.recordingId === binding.recordingId &&
+            isSessionTab(binding, sender.tab?.id) &&
+            (!senderOrigin || senderOrigin === binding.allowedOrigin)
+          ) {
+            if (typeof sender.tab?.id === 'number' && sender.tab.id !== binding.tabId) {
+              await chrome.storage.local.set({
+                [LIVE_CAPTURE_KEY]: { ...binding, tabId: sender.tab.id },
+              });
+            }
+            await enqueuePendingEvent({ kind: 'action', payload });
+          }
+          sendResponse({ ok: true });
+          return;
+        }
+
+        case 'BHRAMASTRA_CONTENT_GAP': {
+          const binding = await getBinding();
+          if (
+            binding &&
+            binding.status === 'recording' &&
+            message.recordingId === binding.recordingId &&
+            isSessionTab(binding, sender.tab?.id)
+          ) {
+            await enqueuePendingEvent({
+              kind: 'gap',
+              recordingId: binding.recordingId,
+              reason: String(message.reason ?? 'Unsupported interaction'),
+              route: String(message.route ?? '/'),
+              timestamp: Date.now(),
+            });
+          }
+          sendResponse({ ok: true });
+          return;
+        }
+
+        default:
+          sendResponse({ ok: false });
+      }
+    })();
+    return true;
+  });
+
+  const registerChildTab = async (parentTabId: number | undefined, childTabId: number | undefined) => {
+    if (typeof parentTabId !== 'number' || typeof childTabId !== 'number') return;
+    const binding = await getBinding();
+    if (!binding || binding.status !== 'recording') return;
+    if (!isSessionTab(binding, parentTabId)) return;
+
+    const nextIds = binding.sessionTabIds.includes(childTabId)
+      ? binding.sessionTabIds
+      : [...binding.sessionTabIds, childTabId];
+    await chrome.storage.local.set({
+      [LIVE_CAPTURE_KEY]: {
+        ...binding,
+        tabId: childTabId,
+        sessionTabIds: nextIds,
+      },
+    });
+    await ensureContentScriptAndState(childTabId, binding.recordingId);
+  };
+
+  if (chrome.tabs?.onCreated) {
+    chrome.tabs.onCreated.addListener((tab) => {
+      void registerChildTab(tab.openerTabId, tab.id);
+    });
+  }
+
+  if (chrome.webNavigation?.onCreatedNavigationTarget) {
+    chrome.webNavigation.onCreatedNavigationTarget.addListener((details) => {
+      void registerChildTab(details.sourceTabId, details.tabId);
+    });
+  }
+
+  if (chrome.tabs?.onActivated) {
+    chrome.tabs.onActivated.addListener((activeInfo) => {
+      void (async () => {
+        const binding = await getBinding();
+        if (!binding || binding.status !== 'recording') return;
+        if (!isSessionTab(binding, activeInfo.tabId)) return;
+        const tab = await chrome.tabs.get(activeInfo.tabId).catch(() => null);
+        if (tab?.url && getOrigin(tab.url) === binding.allowedOrigin) {
+          await chrome.storage.local.set({
+            [LIVE_CAPTURE_KEY]: {
+              ...binding,
+              tabId: activeInfo.tabId,
+              lastRoute: formatNavigationRoute(tab.url),
+            },
+          });
+          await ensureContentScriptAndState(activeInfo.tabId, binding.recordingId);
+        }
+      })();
+    });
+  }
+
+  if (chrome.tabs?.onRemoved) {
+    chrome.tabs.onRemoved.addListener((closedTabId) => {
+      void (async () => {
+        const binding = await getBinding();
+        if (!binding || !isSessionTab(binding, closedTabId)) return;
+        const remaining = binding.sessionTabIds.filter((id) => id !== closedTabId);
+        if (remaining.length > 0) {
+          const nextTabId =
+            binding.tabId === closedTabId ? remaining[remaining.length - 1]! : binding.tabId;
+          await chrome.storage.local.set({
+            [LIVE_CAPTURE_KEY]: {
+              ...binding,
+              tabId: nextTabId,
+              sessionTabIds: remaining,
+            },
+          });
+        }
+      })();
+    });
+  }
+
+  const handleNav = async (
+    tabId: number,
+    frameId: number,
+    url: string,
+    source: 'committed' | 'history'
+  ) => {
+    if (frameId !== 0 || !isSupportedPageUrl(url)) return;
+    const binding = await getBinding();
+    if (!binding || binding.status !== 'recording' || !isSessionTab(binding, tabId)) return;
+
+    const origin = getOrigin(url);
+    const route = formatNavigationRoute(url);
+
+    if (origin === binding.allowedOrigin) {
+      await ensureContentScriptAndState(tabId, binding.recordingId);
+      const now = Date.now();
+      if (binding.lastRoute === route) {
+        return;
+      }
+      // Ignore initial client-side URL normalization right after pressing Start (e.g. /ref=nav_logo -> /)
+      if (
+        source === 'history' &&
+        binding.startedAt &&
+        now - binding.startedAt < 2500 &&
+        route === '/'
+      ) {
+        await chrome.storage.local.set({
+          [LIVE_CAPTURE_KEY]: { ...binding, tabId, lastRoute: route },
+        });
+        return;
+      }
+      if (
+        lastNavRecord &&
+        lastNavRecord.tabId === tabId &&
+        (lastNavRecord.route === route ||
+          (source === 'history' &&
+            lastNavRecord.route.split('?')[0] === route.split('?')[0] &&
+            now - lastNavRecord.at < 1500))
+      ) {
+        await chrome.storage.local.set({
+          [LIVE_CAPTURE_KEY]: { ...binding, tabId, lastRoute: route },
+        });
+        return;
+      }
+      lastNavRecord = { tabId, route, at: now };
+      await chrome.storage.local.set({
+        [LIVE_CAPTURE_KEY]: { ...binding, tabId, lastRoute: route },
       });
+      await enqueuePendingEvent({
+        kind: 'action',
+        payload: {
+          id: crypto.randomUUID(),
+          recordingId: binding.recordingId,
+          kind: 'navigation',
+          elementType: 'navigation',
+          label: `Navigate to ${route}`,
+          selector: 'window.location.pathname',
+          durationMs: 0,
+          result: `Route changed → ${route}`,
+          timestamp: now,
+        },
+      });
+    } else {
+      await enqueuePendingEvent({
+        kind: 'gap',
+        recordingId: binding.recordingId,
+        reason: `Navigated away from ${binding.allowedOrigin}`,
+        route,
+        timestamp: Date.now(),
+      });
+    }
+  };
+
+  if (chrome.webNavigation?.onCommitted) {
+    chrome.webNavigation.onCommitted.addListener((details) => {
+      void handleNav(details.tabId, details.frameId, details.url, 'committed');
+    });
+  }
+  if (chrome.webNavigation?.onHistoryStateUpdated) {
+    chrome.webNavigation.onHistoryStateUpdated.addListener((details) => {
+      void handleNav(details.tabId, details.frameId, details.url, 'history');
+    });
   }
 });

@@ -1,0 +1,392 @@
+import { formatNavigationRoute, getOrigin, isSupportedPageUrl } from '../shared/sanitize';
+import { clearSessionDatabase, db } from '../storage/db';
+import type {
+  ActionItem,
+  CaptureGap,
+  CheckpointItem,
+  MockStreamUpdate,
+  NewCheckpointInput,
+  PickedElement,
+  RecordingSession,
+  SessionSnapshot,
+  TargetApp,
+} from '../types/session';
+import { MockSessionService } from './mockSessionService';
+
+const LIVE_CAPTURE_KEY = 'bhramastra:liveCapture';
+const PENDING_EVENTS_KEY = 'bhramastra:pendingLiveEvents';
+
+interface PendingLiveAction {
+  kind: 'action';
+  payload: {
+    id: string;
+    recordingId: string;
+    kind: ActionItem['kind'];
+    elementType?: string;
+    label: string;
+    selector: string;
+    inputValue?: string;
+    durationMs: number;
+    result: string;
+    timestamp: number;
+  };
+}
+
+interface PendingLiveGap {
+  kind: 'gap';
+  recordingId: string;
+  reason: string;
+  route: string;
+  timestamp: number;
+}
+
+type PendingLiveEvent = PendingLiveAction | PendingLiveGap;
+
+function createId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `id-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+export function isLiveChromeExtensionRuntime(): boolean {
+  return (
+    typeof chrome !== 'undefined' &&
+    Boolean(chrome.tabs?.query) &&
+    Boolean(chrome.scripting?.executeScript) &&
+    Boolean(chrome.runtime?.sendMessage)
+  );
+}
+
+async function resolveTargetTab(): Promise<chrome.tabs.Tab> {
+  const activeInCurrent = await chrome.tabs.query({
+    active: true,
+    currentWindow: true,
+  });
+  const candidate = activeInCurrent[0];
+  if (candidate?.id && isSupportedPageUrl(candidate.url)) {
+    return candidate;
+  }
+
+  const allInCurrent = await chrome.tabs.query({ currentWindow: true });
+  const supported = allInCurrent.find((t) => t.id && isSupportedPageUrl(t.url));
+  if (supported?.id) {
+    return supported;
+  }
+
+  throw new Error(
+    'Open an http or https webpage tab before starting recording.'
+  );
+}
+
+async function getBoundTabId(): Promise<number | null> {
+  try {
+    const res = await chrome.storage.local.get(LIVE_CAPTURE_KEY);
+    const binding = res[LIVE_CAPTURE_KEY] as { tabId?: number } | undefined;
+    if (typeof binding?.tabId === 'number') {
+      return binding.tabId;
+    }
+  } catch {
+    // Ignore storage read failure
+  }
+  return null;
+}
+
+export class LiveSessionService extends MockSessionService {
+  private drainLock: Promise<void> = Promise.resolve();
+
+  private async drainPendingEvents(
+    expectedSessionId?: string,
+    onUpdate?: (update: MockStreamUpdate) => void
+  ): Promise<void> {
+    this.drainLock = this.drainLock
+      .then(async () => {
+        const result = await chrome.storage.local.get(PENDING_EVENTS_KEY);
+        const queue = Array.isArray(result[PENDING_EVENTS_KEY])
+          ? (result[PENDING_EVENTS_KEY] as PendingLiveEvent[])
+          : [];
+        if (queue.length === 0) return;
+
+        await chrome.storage.local.set({ [PENDING_EVENTS_KEY]: [] });
+
+        const sessions = await db.sessions.orderBy('startedAt').reverse().toArray();
+        const session = expectedSessionId
+          ? await db.sessions.get(expectedSessionId)
+          : sessions[0];
+        if (!session) return;
+
+        let currentCount = await db.actions
+          .where('sessionId')
+          .equals(session.id)
+          .count();
+        let nextGaps = [...session.gaps];
+        let gapsChanged = false;
+
+        for (const item of queue) {
+          if (item.kind === 'action') {
+            if (item.payload.recordingId !== session.id) continue;
+            const exists = await db.actions.get(item.payload.id);
+            if (exists) continue;
+
+            currentCount += 1;
+            const action: ActionItem = {
+              id: item.payload.id,
+              sessionId: session.id,
+              step: currentCount,
+              kind: item.payload.kind,
+              elementType: item.payload.elementType,
+              label: item.payload.label,
+              pageName: session.currentPageName,
+              timestamp: item.payload.timestamp,
+              selector: item.payload.selector,
+              inputValue: item.payload.inputValue,
+              durationMs: item.payload.durationMs,
+              result: item.payload.result,
+            };
+            await db.actions.put(action);
+            onUpdate?.({ action });
+          } else if (item.kind === 'gap') {
+            if (item.recordingId !== session.id) continue;
+            const gap: CaptureGap = {
+              id: createId(),
+              reason: item.reason,
+              route: item.route,
+              timestamp: item.timestamp,
+            };
+            nextGaps = [...nextGaps, gap];
+            gapsChanged = true;
+            onUpdate?.({ gap });
+          }
+        }
+
+        if (gapsChanged) {
+          await db.sessions.put({ ...session, gaps: nextGaps });
+        }
+      })
+      .catch(() => {});
+    return this.drainLock;
+  }
+
+  override async getCurrentSession(): Promise<SessionSnapshot> {
+    await this.drainPendingEvents();
+    return super.getCurrentSession();
+  }
+
+  override async setSessionPage(
+    sessionId: string,
+    pageName: string | null
+  ): Promise<SessionSnapshot> {
+    await this.drainPendingEvents(sessionId);
+    return super.setSessionPage(sessionId, pageName);
+  }
+
+  override async startSession(
+    target: TargetApp,
+    pageName?: string
+  ): Promise<SessionSnapshot> {
+    const tab = await resolveTargetTab();
+    const tabId = tab.id!;
+    const tabUrl = tab.url!;
+    const allowedOrigin = getOrigin(tabUrl);
+    if (!allowedOrigin) {
+      throw new Error('Could not determine origin for active tab.');
+    }
+
+    await clearSessionDatabase();
+    const now = Date.now();
+    const normalizedPage = pageName?.trim() || undefined;
+    const session: RecordingSession = {
+      id: createId(),
+      targetId: target.id,
+      targetLabel: target.label,
+      origin: new URL(tabUrl).host,
+      entryRoute: formatNavigationRoute(tabUrl),
+      currentPageName: normalizedPage,
+      pages: normalizedPage ? [normalizedPage] : [],
+      status: 'recording',
+      collector: 'Capturing',
+      startedAt: now,
+      stoppedAt: null,
+      segments: [{ id: createId(), startedAt: now, endedAt: null }],
+      gaps: [],
+    };
+    await db.sessions.put(session);
+
+    await chrome.runtime.sendMessage({
+      type: 'BHRAMASTRA_START_CAPTURE',
+      recordingId: session.id,
+      tabId,
+      allowedOrigin,
+      entryRoute: session.entryRoute,
+    });
+
+    return { session, actions: [], checkpoints: [] };
+  }
+
+  override async pauseSession(sessionId: string): Promise<SessionSnapshot> {
+    await this.drainPendingEvents(sessionId);
+    await chrome.runtime
+      .sendMessage({
+        type: 'BHRAMASTRA_SET_CAPTURE_STATUS',
+        recordingId: sessionId,
+        status: 'paused',
+      })
+      .catch(() => {});
+    return super.pauseSession(sessionId);
+  }
+
+  override async resumeSession(sessionId: string): Promise<SessionSnapshot> {
+    await chrome.runtime
+      .sendMessage({
+        type: 'BHRAMASTRA_SET_CAPTURE_STATUS',
+        recordingId: sessionId,
+        status: 'recording',
+      })
+      .catch(() => {});
+    return super.resumeSession(sessionId);
+  }
+
+  override async stopSession(sessionId: string): Promise<SessionSnapshot> {
+    await this.drainPendingEvents(sessionId);
+    await chrome.runtime
+      .sendMessage({
+        type: 'BHRAMASTRA_SET_CAPTURE_STATUS',
+        recordingId: sessionId,
+        status: 'stopped',
+      })
+      .catch(() => {});
+    return super.stopSession(sessionId);
+  }
+
+  override async resetSession(): Promise<void> {
+    await chrome.runtime
+      .sendMessage({ type: 'BHRAMASTRA_CLEAR_CAPTURE' })
+      .catch(() => {});
+    return super.resetSession();
+  }
+
+  override async pickElement(target?: TargetApp): Promise<PickedElement> {
+    const tabId = (await getBoundTabId()) ?? (await resolveTargetTab()).id!;
+    return new Promise<PickedElement>((resolve) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        chrome.runtime.onMessage.removeListener(listener);
+        void super.pickElement(target).then(resolve);
+      }, 15_000);
+
+      const listener = (msg: { type?: string; picked?: PickedElement }) => {
+        if (msg?.type === 'BHRAMASTRA_ELEMENT_PICKED' && msg.picked && !settled) {
+          settled = true;
+          clearTimeout(timer);
+          chrome.runtime.onMessage.removeListener(listener);
+          resolve(msg.picked);
+        }
+      };
+
+      chrome.runtime.onMessage.addListener(listener);
+      chrome.tabs
+        .sendMessage(tabId, { type: 'BHRAMASTRA_ENTER_PICKER' })
+        .catch(() => {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            chrome.runtime.onMessage.removeListener(listener);
+            void super.pickElement(target).then(resolve);
+          }
+        });
+    });
+  }
+
+  override async addCheckpoint(
+    input: NewCheckpointInput
+  ): Promise<CheckpointItem> {
+    const session = await db.sessions.get(input.sessionId);
+    const resolvedPage = input.pageName?.trim() || session?.currentPageName;
+    const expected = input.expectedValue.trim();
+
+    let status: CheckpointItem['status'] = 'pass';
+    let actualValue = expected || 'Matched';
+
+    const tabId = await getBoundTabId();
+    if (tabId !== null) {
+      try {
+        const evalResult = (await chrome.tabs.sendMessage(tabId, {
+          type: 'BHRAMASTRA_EVALUATE_CHECKPOINT',
+          kind: input.kind,
+          selector: input.selector,
+          expectedValue: expected,
+        })) as { status?: CheckpointItem['status']; actualValue?: string } | undefined;
+        if (evalResult?.status && evalResult.actualValue !== undefined) {
+          status = evalResult.status;
+          actualValue = evalResult.actualValue;
+        }
+      } catch {
+        return super.addCheckpoint(input);
+      }
+    } else {
+      return super.addCheckpoint(input);
+    }
+
+    const checkpoint: CheckpointItem = {
+      id: createId(),
+      sessionId: input.sessionId,
+      kind: input.kind,
+      pageName: resolvedPage,
+      selector: input.selector || '[data-testid="target-element"]',
+      expectedValue: expected || 'Visible',
+      actualValue,
+      status,
+      createdAt: Date.now(),
+    };
+
+    const actionCount = await db.actions
+      .where('sessionId')
+      .equals(input.sessionId)
+      .count();
+
+    const checkpointAction: ActionItem = {
+      id: createId(),
+      sessionId: input.sessionId,
+      step: actionCount + 1,
+      kind: 'checkpoint',
+      label: `${input.kind === 'url_matches' ? 'URL matches' : input.kind === 'text_equals' ? 'Text equals' : 'Visible'}: ${checkpoint.expectedValue}`,
+      pageName: resolvedPage,
+      timestamp: checkpoint.createdAt,
+      selector: checkpoint.selector,
+      durationMs: 0,
+      result: checkpoint.status === 'pass' ? 'Passed' : 'Failed',
+      verified: checkpoint.status === 'pass',
+    };
+
+    await db.transaction('rw', db.checkpoints, db.actions, async () => {
+      await db.checkpoints.put(checkpoint);
+      await db.actions.put(checkpointAction);
+    });
+
+    return checkpoint;
+  }
+
+  override subscribeActions(
+    sessionId: string,
+    onUpdate: (update: MockStreamUpdate) => void
+  ): () => void {
+    void this.drainPendingEvents(sessionId, onUpdate);
+
+    const onStorageChange = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      areaName: string
+    ) => {
+      if (areaName !== 'local' || !changes[PENDING_EVENTS_KEY]) return;
+      void this.drainPendingEvents(sessionId, onUpdate);
+    };
+
+    chrome.storage.onChanged.addListener(onStorageChange);
+    return () => {
+      chrome.storage.onChanged.removeListener(onStorageChange);
+    };
+  }
+}
+
+export const liveSessionService = new LiveSessionService();

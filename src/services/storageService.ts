@@ -1,7 +1,10 @@
-import type { ThemeMode } from '../types/session';
+import type { TargetApp, ThemeMode } from '../types/session';
 
 const THEME_KEY = 'bhramastra:theme';
 const LAST_TARGET_KEY = 'bhramastra:lastTargetId';
+const CUSTOM_ENVIRONMENTS_KEY = 'bhramastra:customEnvironments';
+const SAVED_PAGES_KEY = 'bhramastra:savedPages';
+const CURRENT_PAGE_KEY = 'bhramastra:currentPage';
 
 function hasChromeStorage(): boolean {
   return (
@@ -101,6 +104,174 @@ export async function saveLastTargetId(targetId: string | null): Promise<void> {
         await chrome.storage.local.set({ [LAST_TARGET_KEY]: targetId });
       } else {
         await chrome.storage.local.remove(LAST_TARGET_KEY);
+      }
+    } catch {
+      // Ignore storage error
+    }
+  }
+}
+
+function isValidTargetApp(value: unknown): value is TargetApp {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.id === 'string' &&
+    candidate.id.length > 0 &&
+    typeof candidate.label === 'string' &&
+    candidate.label.length > 0 &&
+    typeof candidate.origin === 'string' &&
+    typeof candidate.entryRoute === 'string'
+  );
+}
+
+function parseCustomEnvironments(raw: unknown): TargetApp[] {
+  if (typeof raw === 'string') {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter(isValidTargetApp) : [];
+    } catch {
+      return [];
+    }
+  }
+  return Array.isArray(raw) ? raw.filter(isValidTargetApp) : [];
+}
+
+export async function loadCustomEnvironments(): Promise<TargetApp[]> {
+  if (hasChromeStorage()) {
+    try {
+      const result = await chrome.storage.local.get(CUSTOM_ENVIRONMENTS_KEY);
+      const parsed = parseCustomEnvironments(result[CUSTOM_ENVIRONMENTS_KEY]);
+      if (parsed.length > 0) {
+        try {
+          window.localStorage.setItem(
+            CUSTOM_ENVIRONMENTS_KEY,
+            JSON.stringify(parsed)
+          );
+        } catch {
+          // Ignore mirror failure
+        }
+        return parsed;
+      }
+    } catch {
+      // Fallback to localStorage
+    }
+  }
+  try {
+    return parseCustomEnvironments(
+      window.localStorage.getItem(CUSTOM_ENVIRONMENTS_KEY)
+    );
+  } catch {
+    return [];
+  }
+}
+
+export async function saveCustomEnvironments(
+  environments: TargetApp[]
+): Promise<void> {
+  const serialized = JSON.stringify(environments);
+  try {
+    window.localStorage.setItem(CUSTOM_ENVIRONMENTS_KEY, serialized);
+  } catch {
+    // Ignore storage error
+  }
+  if (hasChromeStorage()) {
+    try {
+      await chrome.storage.local.set({ [CUSTOM_ENVIRONMENTS_KEY]: environments });
+    } catch {
+      // Ignore storage error
+    }
+  }
+}
+
+function parseStringList(raw: unknown): string[] {
+  let list: unknown = raw;
+  if (typeof raw === 'string') {
+    try {
+      list = JSON.parse(raw);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(list)) return [];
+  return list.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+}
+
+export async function loadSavedPages(): Promise<string[]> {
+  if (hasChromeStorage()) {
+    try {
+      const result = await chrome.storage.local.get(SAVED_PAGES_KEY);
+      const parsed = parseStringList(result[SAVED_PAGES_KEY]);
+      if (parsed.length > 0) {
+        try {
+          window.localStorage.setItem(SAVED_PAGES_KEY, JSON.stringify(parsed));
+        } catch {
+          // Ignore mirror failure
+        }
+        return parsed;
+      }
+    } catch {
+      // Fallback to localStorage
+    }
+  }
+  try {
+    return parseStringList(window.localStorage.getItem(SAVED_PAGES_KEY));
+  } catch {
+    return [];
+  }
+}
+
+export async function saveSavedPages(pages: string[]): Promise<void> {
+  const serialized = JSON.stringify(pages);
+  try {
+    window.localStorage.setItem(SAVED_PAGES_KEY, serialized);
+  } catch {
+    // Ignore storage error
+  }
+  if (hasChromeStorage()) {
+    try {
+      await chrome.storage.local.set({ [SAVED_PAGES_KEY]: pages });
+    } catch {
+      // Ignore storage error
+    }
+  }
+}
+
+export async function loadCurrentPage(): Promise<string | null> {
+  if (hasChromeStorage()) {
+    try {
+      const result = await chrome.storage.local.get(CURRENT_PAGE_KEY);
+      const value = result[CURRENT_PAGE_KEY];
+      if (typeof value === 'string' && value.trim().length > 0) {
+        return value;
+      }
+    } catch {
+      // Fallback to localStorage
+    }
+  }
+  try {
+    const raw = window.localStorage.getItem(CURRENT_PAGE_KEY);
+    return raw && raw.trim().length > 0 ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveCurrentPage(pageName: string | null): Promise<void> {
+  try {
+    if (pageName) {
+      window.localStorage.setItem(CURRENT_PAGE_KEY, pageName);
+    } else {
+      window.localStorage.removeItem(CURRENT_PAGE_KEY);
+    }
+  } catch {
+    // Ignore storage error
+  }
+  if (hasChromeStorage()) {
+    try {
+      if (pageName) {
+        await chrome.storage.local.set({ [CURRENT_PAGE_KEY]: pageName });
+      } else {
+        await chrome.storage.local.remove(CURRENT_PAGE_KEY);
       }
     } catch {
       // Ignore storage error

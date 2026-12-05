@@ -4,12 +4,15 @@ import { useSessionStore } from '../../store/useSessionStore';
 import { ActionTimeline } from './ActionTimeline';
 import { CaptureGapsSection } from './CaptureGapsSection';
 import { CheckpointSection } from './CheckpointSection';
+import { EnvironmentSelector } from './EnvironmentSelector';
+import { PageSelector } from './PageSelector';
 import { SessionDetailsCard } from './SessionDetailsCard';
-import { TargetSelector } from './TargetSelector';
 
 export function OverviewTab() {
   const targets = useSessionStore((state) => state.targets);
   const selectedTargetId = useSessionStore((state) => state.selectedTargetId);
+  const pages = useSessionStore((state) => state.pages);
+  const currentPageName = useSessionStore((state) => state.currentPageName);
   const session = useSessionStore((state) => state.session);
   const actions = useSessionStore((state) => state.actions);
   const checkpoints = useSessionStore((state) => state.checkpoints);
@@ -17,6 +20,11 @@ export function OverviewTab() {
   const isBusy = useSessionStore((state) => state.isBusy);
 
   const selectTarget = useSessionStore((state) => state.selectTarget);
+  const addCustomEnvironment = useSessionStore(
+    (state) => state.addCustomEnvironment
+  );
+  const selectPage = useSessionStore((state) => state.selectPage);
+  const addPage = useSessionStore((state) => state.addPage);
   const startRecording = useSessionStore((state) => state.startRecording);
   const pauseRecording = useSessionStore((state) => state.pauseRecording);
   const resumeRecording = useSessionStore((state) => state.resumeRecording);
@@ -86,6 +94,14 @@ export function OverviewTab() {
           </button>
         </div>
 
+        <PageSelector
+          pages={pages}
+          selectedPageName={currentPageName}
+          disabled={isBusy}
+          onSelect={(name) => void selectPage(name)}
+          onAddPage={addPage}
+        />
+
         <ActionTimeline actions={actions} />
         <CheckpointSection checkpoints={checkpoints} isRecordingMode />
         <CaptureGapsSection gaps={session.gaps} />
@@ -100,14 +116,22 @@ export function OverviewTab() {
           Session overview
         </h1>
         <p className="mt-1 text-[13px] text-muted">
-          Target, recording controls, and session details.
+          Environment, recording controls, and session details.
         </p>
       </div>
 
-      <TargetSelector
-        targets={targets}
-        selectedTargetId={selectedTargetId}
+      <EnvironmentSelector
+        environments={targets}
+        selectedEnvironmentId={selectedTargetId}
         onSelect={(id) => void selectTarget(id)}
+        onAddEnvironment={addCustomEnvironment}
+      />
+
+      <PageSelector
+        pages={pages}
+        selectedPageName={currentPageName}
+        onSelect={(name) => void selectPage(name)}
+        onAddPage={addPage}
       />
 
       <button

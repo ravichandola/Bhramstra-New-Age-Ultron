@@ -33,7 +33,7 @@ export function CheckpointList({ checkpoints }: CheckpointListProps) {
               {KIND_LABELS[cp.kind]}: {cp.expectedValue}
             </div>
             <div className="truncate font-mono text-[11px] text-muted">
-              {cp.selector}
+              {cp.pageName ? `${cp.pageName} · ${cp.selector}` : cp.selector}
             </div>
           </div>
           <span

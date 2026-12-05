@@ -77,6 +77,14 @@ export function ActionTimeline({ actions }: ActionTimelineProps) {
                     <span className="truncate text-[13px] font-medium text-text">
                       {action.label}
                     </span>
+                    {action.pageName && (
+                      <span
+                        data-testid={`timeline-page-${action.step}`}
+                        className="hidden shrink-0 rounded-full border border-line bg-card px-2 py-0.5 text-[10.5px] font-medium text-muted sm:inline-block"
+                      >
+                        {action.pageName}
+                      </span>
+                    )}
                     {action.verified && (
                       <CheckCircle2
                         size={14}
@@ -100,6 +108,16 @@ export function ActionTimeline({ actions }: ActionTimelineProps) {
 
                 {isExpanded && (
                   <div className="mt-1.5 rounded-[var(--radius-btn)] border border-line bg-bg px-3 py-2 text-[12px]">
+                    {(action.pageName || action.elementType) && (
+                      <div className="mb-0.5 text-[11.5px] font-medium text-accent-text">
+                        {[
+                          action.pageName ? `Page: ${action.pageName}` : null,
+                          action.elementType ? `Element: ${action.elementType}` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </div>
+                    )}
                     <div className="font-medium text-text">{action.result}</div>
                     <div className="mt-0.5 truncate font-mono text-[11px] text-muted">
                       {action.selector}

@@ -12,7 +12,8 @@ export default defineConfig({
     description:
       'Record user sessions, timings, checkpoints, and coverage gaps in a Chrome Side Panel.',
     version: '0.1.0',
-    permissions: ['sidePanel', 'storage', 'downloads'],
+    permissions: ['sidePanel', 'storage', 'downloads', 'tabs', 'scripting', 'webNavigation'],
+    host_permissions: ['http://*/*', 'https://*/*'],
     icons: {
       16: 'icons/icon-16.png',
       32: 'icons/icon-32.png',

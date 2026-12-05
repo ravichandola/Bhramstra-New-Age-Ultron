@@ -32,6 +32,8 @@ export interface RecordingSession {
   targetLabel: string;
   origin: string;
   entryRoute: string;
+  currentPageName?: string;
+  pages?: string[];
   status: SessionStatus;
   collector: CollectorState;
   startedAt: number;
@@ -40,16 +42,19 @@ export interface RecordingSession {
   gaps: CaptureGap[];
 }
 
-export type ActionKind = 'click' | 'input' | 'navigation' | 'checkpoint';
+export type ActionKind = 'click' | 'input' | 'hover' | 'navigation' | 'checkpoint';
 
 export interface ActionItem {
   id: string;
   sessionId: string;
   step: number;
   kind: ActionKind;
+  elementType?: string;
   label: string;
+  pageName?: string;
   timestamp: number;
   selector: string;
+  inputValue?: string;
   durationMs: number;
   result: string;
   verified?: boolean;
@@ -63,6 +68,7 @@ export interface CheckpointItem {
   id: string;
   sessionId: string;
   kind: CheckpointKind;
+  pageName?: string;
   selector: string;
   expectedValue: string;
   actualValue: string;
@@ -86,6 +92,7 @@ export interface PickedElement {
 export interface NewCheckpointInput {
   sessionId: string;
   kind: CheckpointKind;
+  pageName?: string;
   selector: string;
   expectedValue: string;
 }

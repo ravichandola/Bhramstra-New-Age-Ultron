@@ -1,0 +1,549 @@
+import { defineContentScript } from 'wxt/utils/define-content-script';
+import { resolveTarget } from '../content/locators';
+import { buildUniqueCssPath, sanitizeDiagnosticText } from '../content/locatorUtils';
+import {
+  formatClickStep,
+  formatHoverStep,
+  formatInputStep,
+  formatKeyStep,
+  formatSelectStep,
+  getCleanElementLabel,
+} from '../content/stepFormatter';
+import type { ActionKind, CheckpointKind } from '../types/session';
+
+declare global {
+  interface Window {
+    __bhramastraContentInitialized?: boolean;
+  }
+}
+
+export interface LiveCapturedPayload {
+  id: string;
+  recordingId: string;
+  kind: ActionKind;
+  elementType: string;
+  label: string;
+  selector: string;
+  inputValue?: string;
+  durationMs: number;
+  result: string;
+  timestamp: number;
+}
+
+export default defineContentScript({
+  matches: ['http://*/*', 'https://*/*'],
+  runAt: 'document_idle',
+  main() {
+    if (window.__bhramastraContentInitialized) return;
+    window.__bhramastraContentInitialized = true;
+
+    let activeRecordingId: string | null = null;
+    let pickerMode = false;
+    let paramCounter = 0;
+    let pendingInput: {
+      element: HTMLInputElement | HTMLTextAreaElement;
+      value: string;
+      startedAt: number;
+    } | null = null;
+    let hoverTimer: number | null = null;
+    let pendingHoverEl: Element | null = null;
+    let lastHoveredEl: Element | null = null;
+
+    function createActionId(): string {
+      if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        return crypto.randomUUID();
+      }
+      return `act-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+    }
+
+    function isSensitiveInput(el: Element): boolean {
+      if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
+        return false;
+      }
+      if (el instanceof HTMLInputElement) {
+        if (el.type === 'password') return true;
+        const ac = (el.autocomplete || '').toLowerCase();
+        if (ac === 'one-time-code' || ac.startsWith('cc-')) return true;
+      }
+      const hint = `${el.name || ''} ${el.id || ''}`.toLowerCase();
+      return /(otp|pin|cvv|cvc|card|credit|ssn|secret|token)/.test(hint);
+    }
+
+    function pickSelector(el: Element): string {
+      const target = resolveTarget(el);
+      const testId = target.candidates.find((c) => c.strategy === 'testId');
+      if (testId?.unique) {
+        return `[data-testid="${testId.value}"]`;
+      }
+
+      const cssId = target.candidates.find(
+        (c) => c.strategy === 'css' && c.unique && c.value.startsWith('#')
+      );
+      if (cssId) {
+        return cssId.value;
+      }
+
+      const roleCand = target.candidates.find(
+        (c) => c.strategy === 'role' && c.unique
+      );
+      if (roleCand) {
+        return `role=${roleCand.value}`;
+      }
+
+      const placeholderCand = target.candidates.find(
+        (c) => c.strategy === 'placeholder' && c.unique
+      );
+      if (placeholderCand) {
+        return `[placeholder="${CSS.escape(placeholderCand.value)}"]`;
+      }
+
+      if (testId) {
+        return `[data-testid="${testId.value}"]`;
+      }
+
+      const css = target.candidates.find((c) => c.strategy === 'css');
+      if (css) {
+        return css.value;
+      }
+      return buildUniqueCssPath(el) ?? el.tagName.toLowerCase();
+    }
+
+    function emitAction(
+      kind: ActionKind,
+      elementType: string,
+      label: string,
+      selector: string,
+      result: string,
+      durationMs = 0,
+      inputValue?: string
+    ): void {
+      if (!activeRecordingId) return;
+      const payload: LiveCapturedPayload = {
+        id: createActionId(),
+        recordingId: activeRecordingId,
+        kind,
+        elementType,
+        label: sanitizeDiagnosticText(label),
+        selector: sanitizeDiagnosticText(selector),
+        inputValue: inputValue ? sanitizeDiagnosticText(inputValue) : undefined,
+        durationMs: Math.max(0, Math.round(durationMs)),
+        result: sanitizeDiagnosticText(result),
+        timestamp: Date.now(),
+      };
+      chrome.runtime
+        .sendMessage({ type: 'BHRAMASTRA_CONTENT_ACTION', payload })
+        .catch(() => {});
+    }
+
+    function flushPendingInput(): void {
+      if (!pendingInput) return;
+      const { element, value, startedAt } = pendingInput;
+      pendingInput = null;
+      if (!value || !activeRecordingId) return;
+
+      paramCounter += 1;
+      const paramRef = `PARAM_${paramCounter}`;
+      const sensitive = isSensitiveInput(element);
+      const step = formatInputStep(element, value, sensitive, paramRef);
+      emitAction(
+        'input',
+        step.elementType,
+        step.label,
+        pickSelector(element),
+        step.result,
+        Date.now() - startedAt,
+        step.inputValue
+      );
+    }
+
+    function findClickableElement(rawTarget: Element): Element | null {
+      const suggestion = rawTarget.closest(
+        '[role="option"], .s-suggestion, [data-component-type="s-suggestion"], .autocomplete-suggestion, [data-testid*="suggestion"]'
+      );
+      if (
+        suggestion &&
+        !(suggestion instanceof HTMLInputElement || suggestion instanceof HTMLTextAreaElement)
+      ) {
+        return suggestion;
+      }
+
+      if (
+        rawTarget instanceof HTMLInputElement &&
+        rawTarget.type !== 'submit' &&
+        rawTarget.type !== 'button'
+      ) {
+        return null;
+      }
+      if (rawTarget instanceof HTMLTextAreaElement || rawTarget instanceof HTMLSelectElement) {
+        return null;
+      }
+
+      const semantic = rawTarget.closest(
+        'button, a, [role="button"], [role="link"], [role="menuitem"], [role="tab"], [role="checkbox"], [role="radio"], [role="switch"], summary, input[type="submit"], input[type="button"]'
+      );
+      if (semantic) return semantic;
+
+      // Ignore clicks on <label> tied to a form control so checkbox/radio/input aren't double-recorded
+      const labelEl = rawTarget.closest('label');
+      if (labelEl && (labelEl.control || labelEl.querySelector('input, select, textarea'))) {
+        return null;
+      }
+
+      const buttonWrapper = rawTarget.closest('.a-button');
+      if (buttonWrapper) {
+        const innerControl = buttonWrapper.querySelector(
+          'input[type="submit"], input[type="button"], button, a'
+        );
+        return innerControl ?? buttonWrapper;
+      }
+
+      const actionAttrTarget = rawTarget.closest(
+        '[data-action], [onclick], [tabindex]:not([tabindex="-1"])'
+      );
+      if (
+        actionAttrTarget &&
+        actionAttrTarget !== document.body &&
+        actionAttrTarget !== document.documentElement
+      ) {
+        return actionAttrTarget;
+      }
+
+      const maxArea = window.innerWidth * window.innerHeight * 0.6;
+      let cursorEl: Element | null = rawTarget;
+      for (let depth = 0; depth < 4 && cursorEl; depth += 1) {
+        if (cursorEl === document.body || cursorEl === document.documentElement) {
+          break;
+        }
+        if (window.getComputedStyle(cursorEl).cursor === 'pointer') {
+          const rect = cursorEl.getBoundingClientRect();
+          if (rect.width * rect.height <= maxArea) {
+            return cursorEl;
+          }
+        }
+        cursorEl = cursorEl.parentElement;
+      }
+      return null;
+    }
+
+    function findHoverTrigger(rawTarget: Element): Element | null {
+      const direct = rawTarget.closest(
+        '[aria-haspopup="menu"], [aria-haspopup="true"], [aria-expanded], [role="menuitem"], [data-nav-role="signin"], [data-hover-menu]'
+      );
+      if (
+        direct &&
+        !(direct instanceof HTMLInputElement || direct instanceof HTMLTextAreaElement)
+      ) {
+        return direct;
+      }
+
+      const menuContainer = rawTarget.closest('li, [class*="nav-item"], [class*="menu-item"]');
+      if (
+        menuContainer &&
+        menuContainer.querySelector('ul, [role="menu"], .nav-flyout, [class*="submenu"], [class*="dropdown-menu"]')
+      ) {
+        const trigger = menuContainer.querySelector(':scope > a, :scope > button, :scope > [role="button"]');
+        if (trigger && trigger.contains(rawTarget)) {
+          return trigger;
+        }
+      }
+      return null;
+    }
+
+    document.addEventListener(
+      'input',
+      (e) => {
+        if (!activeRecordingId) return;
+        const target = e.target;
+        if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) {
+          return;
+        }
+        if (
+          target instanceof HTMLInputElement &&
+          (target.type === 'checkbox' || target.type === 'radio' || target.type === 'file')
+        ) {
+          return;
+        }
+        if (pendingInput && pendingInput.element !== target) {
+          flushPendingInput();
+        }
+        pendingInput = {
+          element: target,
+          value: target.value,
+          startedAt: pendingInput?.element === target ? pendingInput.startedAt : Date.now(),
+        };
+      },
+      true
+    );
+
+    document.addEventListener(
+      'change',
+      (e) => {
+        if (!activeRecordingId) return;
+        const target = e.target;
+        if (target instanceof HTMLInputElement) {
+          if (target.type === 'checkbox' || target.type === 'radio') {
+            flushPendingInput();
+            const step = formatClickStep(target, target.checked);
+            emitAction('click', step.elementType, step.label, pickSelector(target), step.result);
+            return;
+          }
+          if (target.type === 'file') {
+            chrome.runtime
+              .sendMessage({
+                type: 'BHRAMASTRA_CONTENT_GAP',
+                recordingId: activeRecordingId,
+                reason: 'File input selection is not supported yet',
+                route: location.pathname || '/',
+              })
+              .catch(() => {});
+            return;
+          }
+        }
+        if (target instanceof HTMLSelectElement) {
+          flushPendingInput();
+          const selectedText = target.selectedOptions[0]?.textContent?.trim() ?? target.value;
+          const step = formatSelectStep(target, selectedText);
+          emitAction(
+            'input',
+            step.elementType,
+            step.label,
+            pickSelector(target),
+            step.result,
+            0,
+            step.inputValue
+          );
+          return;
+        }
+        flushPendingInput();
+      },
+      true
+    );
+
+    document.addEventListener(
+      'blur',
+      (e) => {
+        if (pendingInput && e.target === pendingInput.element) {
+          flushPendingInput();
+        }
+      },
+      true
+    );
+
+    document.addEventListener(
+      'keydown',
+      (e) => {
+        if (!activeRecordingId) return;
+        if (e.key !== 'Enter' && e.key !== 'Escape') return;
+        flushPendingInput();
+        const target = e.target instanceof Element ? e.target : document.body;
+        const step = formatKeyStep(target, e.key);
+        emitAction('click', step.elementType, step.label, pickSelector(target), step.result);
+      },
+      true
+    );
+
+    document.addEventListener(
+      'mouseover',
+      (e) => {
+        if (!activeRecordingId || pickerMode) return;
+        const rawTarget = e.target;
+        if (!(rawTarget instanceof Element)) return;
+
+        const trigger = findHoverTrigger(rawTarget);
+        if (!trigger || trigger === pendingHoverEl || trigger === lastHoveredEl) return;
+
+        if (hoverTimer !== null) {
+          window.clearTimeout(hoverTimer);
+        }
+        pendingHoverEl = trigger;
+        hoverTimer = window.setTimeout(() => {
+          hoverTimer = null;
+          pendingHoverEl = null;
+          if (!activeRecordingId || pickerMode) return;
+          lastHoveredEl = trigger;
+          const step = formatHoverStep(trigger);
+          emitAction(
+            'hover',
+            step.elementType,
+            step.label,
+            pickSelector(trigger),
+            step.result
+          );
+        }, 450);
+      },
+      true
+    );
+
+    document.addEventListener(
+      'mouseout',
+      (e) => {
+        const related = e.relatedTarget instanceof Element ? e.relatedTarget : null;
+        if (pendingHoverEl && (!related || !pendingHoverEl.contains(related))) {
+          if (hoverTimer !== null) {
+            window.clearTimeout(hoverTimer);
+            hoverTimer = null;
+          }
+          pendingHoverEl = null;
+        }
+        if (lastHoveredEl && (!related || !lastHoveredEl.contains(related))) {
+          lastHoveredEl = null;
+        }
+      },
+      true
+    );
+
+    document.addEventListener(
+      'click',
+      (e) => {
+        const rawTarget = e.target;
+        if (!(rawTarget instanceof Element)) return;
+
+        if (pickerMode) {
+          e.preventDefault();
+          e.stopPropagation();
+          pickerMode = false;
+          const picked = {
+            selector: pickSelector(rawTarget),
+            label: getCleanElementLabel(rawTarget, rawTarget.tagName.toLowerCase()),
+            sampleText: sanitizeDiagnosticText((rawTarget.textContent ?? '').trim().slice(0, 80)),
+            currentUrl: location.pathname || '/',
+          };
+          chrome.runtime
+            .sendMessage({ type: 'BHRAMASTRA_ELEMENT_PICKED', picked })
+            .catch(() => {});
+          return;
+        }
+
+        if (!activeRecordingId) return;
+        const actionable = findClickableElement(rawTarget);
+        if (!actionable) return;
+
+        flushPendingInput();
+        const step = formatClickStep(actionable);
+        emitAction(
+          'click',
+          step.elementType,
+          step.label,
+          pickSelector(actionable),
+          step.result
+        );
+      },
+      true
+    );
+
+    window.addEventListener('pagehide', () => {
+      flushPendingInput();
+    });
+
+    chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+      if (msg?.type === 'BHRAMASTRA_SET_RECORDING') {
+        activeRecordingId = typeof msg.recordingId === 'string' ? msg.recordingId : null;
+        if (!activeRecordingId) {
+          pendingInput = null;
+          pickerMode = false;
+          if (hoverTimer !== null) {
+            window.clearTimeout(hoverTimer);
+            hoverTimer = null;
+          }
+          pendingHoverEl = null;
+          lastHoveredEl = null;
+        }
+        sendResponse({ ok: true });
+        return true;
+      }
+
+      if (msg?.type === 'BHRAMASTRA_ENTER_PICKER') {
+        pickerMode = true;
+        sendResponse({ ok: true });
+        return true;
+      }
+
+      if (msg?.type === 'BHRAMASTRA_EVALUATE_CHECKPOINT') {
+        const { kind, selector, expectedValue } = msg as {
+          kind: CheckpointKind;
+          selector: string;
+          expectedValue: string;
+        };
+
+        if (kind === 'url_matches') {
+          const actual = `${location.pathname || '/'}${location.search || ''}`;
+          const passed =
+            expectedValue.length > 0 &&
+            (actual === expectedValue || actual.includes(expectedValue));
+          sendResponse({
+            status: passed ? 'pass' : 'fail',
+            actualValue: actual,
+          });
+          return true;
+        }
+
+        let el: Element | null = null;
+        if (selector) {
+          const roleMatch = selector.match(/^role=([a-z]+)\[name="(.+)"\]$/i);
+          if (roleMatch?.[2]) {
+            const name = roleMatch[2];
+            el =
+              Array.from(
+                document.querySelectorAll(
+                  'button, a, input, select, [role], h1, h2, h3'
+                )
+              ).find(
+                (node) =>
+                  (node.getAttribute('aria-label')?.trim() ||
+                    node.textContent?.trim() ||
+                    (node as HTMLInputElement).value?.trim() ||
+                    '') === name
+              ) ?? null;
+          } else {
+            try {
+              el = document.querySelector(selector);
+            } catch {
+              el = null;
+            }
+          }
+        }
+        if (!el) {
+          sendResponse({
+            status: 'fail',
+            actualValue: 'Element not found',
+          });
+          return true;
+        }
+
+        if (kind === 'text_equals') {
+          const actualText = (el.textContent ?? '').trim().slice(0, 120);
+          const passed = actualText === expectedValue || actualText.includes(expectedValue);
+          sendResponse({
+            status: passed ? 'pass' : 'fail',
+            actualValue: actualText || '(empty)',
+          });
+          return true;
+        }
+
+        const rect = el.getBoundingClientRect();
+        const visible = rect.width > 0 && rect.height > 0;
+        sendResponse({
+          status: visible ? 'pass' : 'fail',
+          actualValue: visible ? 'Visible in viewport' : 'Element hidden',
+        });
+        return true;
+      }
+
+      return false;
+    });
+
+    chrome.runtime
+      .sendMessage({ type: 'BHRAMASTRA_GET_CAPTURE_STATE' })
+      .then((res: unknown) => {
+        if (
+          res &&
+          typeof res === 'object' &&
+          'recordingId' in res &&
+          typeof (res as { recordingId?: unknown }).recordingId === 'string'
+        ) {
+          activeRecordingId = (res as { recordingId: string }).recordingId;
+        }
+      })
+      .catch(() => {});
+  },
+});

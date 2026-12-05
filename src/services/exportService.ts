@@ -43,8 +43,11 @@ export function buildSessionCsv(
   const header = [
     'recordType',
     'stepOrIndex',
+    'pageName',
+    'testStep',
     'kind',
-    'labelOrExpected',
+    'elementType',
+    'inputValue',
     'selector',
     'timestampIso',
     'durationMs',
@@ -57,8 +60,11 @@ export function buildSessionCsv(
     [
       'action',
       action.step,
-      action.kind,
+      action.pageName ?? '',
       action.label,
+      action.kind,
+      action.elementType ?? '',
+      action.inputValue ?? '',
       action.selector,
       new Date(action.timestamp).toISOString(),
       action.durationMs,
@@ -74,7 +80,10 @@ export function buildSessionCsv(
     [
       'checkpoint',
       index + 1,
+      cp.pageName ?? '',
+      `Verify ${cp.kind}: ${cp.expectedValue}`,
       cp.kind,
+      'checkpoint',
       cp.expectedValue,
       cp.selector,
       new Date(cp.createdAt).toISOString(),
@@ -90,10 +99,56 @@ export function buildSessionCsv(
   return [header, ...actionRows, ...checkpointRows].join('\n');
 }
 
+function escapeMarkdownCell(value: string): string {
+  return value.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ').trim();
+}
+
+export function buildTestStepsMarkdown(
+  session: RecordingSession,
+  actions: ActionItem[],
+  checkpoints: CheckpointItem[]
+): string {
+  const lines: string[] = [
+    `# Test Case: ${session.targetLabel} (${session.origin})`,
+    '',
+    `- **Environment:** ${session.targetLabel}`,
+    `- **Origin:** \`${session.origin}\``,
+    `- **Entry Route:** \`${session.entryRoute}\``,
+    '',
+    '## Test Steps',
+    '| Step | Page | Test Step | Element Type | Selector | Expected Result |',
+    '| --- | --- | --- | --- | --- | --- |',
+  ];
+
+  for (const action of actions) {
+    lines.push(
+      `| ${action.step} | ${escapeMarkdownCell(action.pageName || '—')} | ${escapeMarkdownCell(action.label)} | ${escapeMarkdownCell(action.elementType || action.kind)} | \`${escapeMarkdownCell(action.selector)}\` | ${escapeMarkdownCell(action.result)} |`
+    );
+  }
+
+  if (checkpoints.length > 0) {
+    lines.push('');
+    lines.push('## Verification Checkpoints');
+    lines.push('| # | Page | Check | Target | Expected | Result |');
+    lines.push('| --- | --- | --- | --- | --- | --- |');
+    checkpoints.forEach((cp, index) => {
+      lines.push(
+        `| ${index + 1} | ${escapeMarkdownCell(cp.pageName || '—')} | ${cp.kind} | \`${escapeMarkdownCell(cp.selector)}\` | ${escapeMarkdownCell(cp.expectedValue)} | ${cp.status.toUpperCase()} (${escapeMarkdownCell(cp.actualValue)}) |`
+      );
+    });
+  }
+
+  return lines.join('\n');
+}
+
 function toPlaywrightLocator(selector: string): string {
   const testIdMatch = selector.match(/^\[data-testid="([^"]+)"\]$/);
   if (testIdMatch?.[1]) {
     return `page.getByTestId(${JSON.stringify(testIdMatch[1])})`;
+  }
+  const roleMatch = selector.match(/^role=([a-z]+)\[name="([\s\S]+)"\]$/i);
+  if (roleMatch?.[1] && roleMatch[2]) {
+    return `page.getByRole(${JSON.stringify(roleMatch[1])}, { name: ${JSON.stringify(roleMatch[2])} })`;
   }
   return `page.locator(${JSON.stringify(selector)})`;
 }
@@ -121,15 +176,34 @@ export function buildPlaywrightSpec(
 
   let inputCounter = 0;
   for (const action of actions) {
-    lines.push(`  await test.step(${JSON.stringify(`#${action.step} ${action.label}`)}, async () => {`);
+    const stepLabel = action.pageName
+      ? `[${action.pageName}] Step ${action.step}: ${action.label}`
+      : `Step ${action.step}: ${action.label}`;
+    lines.push(`  await test.step(${JSON.stringify(stepLabel)}, async () => {`);
     const loc = toPlaywrightLocator(action.selector);
-    if (action.kind === 'click') {
-      lines.push(`    await ${loc}.click();`);
+    if (action.kind === 'hover') {
+      lines.push(`    await ${loc}.hover();`);
+    } else if (action.kind === 'click') {
+      const pressMatch = action.label.match(/^Press (Enter|Escape)\b/);
+      if (pressMatch?.[1]) {
+        lines.push(`    await ${loc}.press(${JSON.stringify(pressMatch[1])});`);
+      } else if (action.elementType === 'checkbox') {
+        const method = action.result === 'Unchecked' ? 'uncheck' : 'check';
+        lines.push(`    await ${loc}.${method}();`);
+      } else {
+        lines.push(`    await ${loc}.click();`);
+      }
     } else if (action.kind === 'input') {
-      inputCounter += 1;
-      lines.push(`    await ${loc}.fill(process.env.PARAM_${inputCounter} ?? '');`);
+      if (action.elementType === 'dropdown' && action.inputValue) {
+        lines.push(`    await ${loc}.selectOption({ label: ${JSON.stringify(action.inputValue)} });`);
+      } else if (action.inputValue) {
+        lines.push(`    await ${loc}.fill(${JSON.stringify(action.inputValue)});`);
+      } else {
+        inputCounter += 1;
+        lines.push(`    await ${loc}.fill(process.env.PARAM_${inputCounter} ?? '');`);
+      }
     } else if (action.kind === 'navigation') {
-      const routeMatch = action.result.match(/→\s*(\/\S+)/);
+      const routeMatch = action.result.match(/→\s*(\S+)/);
       if (routeMatch?.[1]) {
         lines.push(`    await page.goto(\`\${BASE_URL}${routeMatch[1]}\`);`);
       } else {
@@ -142,6 +216,9 @@ export function buildPlaywrightSpec(
   }
 
   for (const cp of checkpoints) {
+    if (cp.pageName) {
+      lines.push(`  // Page: ${cp.pageName}`);
+    }
     const loc = toPlaywrightLocator(cp.selector);
     if (cp.kind === 'url_matches') {
       lines.push(`  await expect(page).toHaveURL(new RegExp(${JSON.stringify(cp.expectedValue)}));`);
