@@ -44,6 +44,7 @@ export function buildSessionCsv(
     'recordType',
     'stepOrIndex',
     'pageName',
+    'frameLabel',
     'testStep',
     'kind',
     'elementType',
@@ -61,11 +62,14 @@ export function buildSessionCsv(
       'action',
       action.step,
       action.pageName ?? '',
+      action.frameLabel ?? '',
       action.label,
       action.kind,
       action.elementType ?? '',
       action.inputValue ?? '',
-      action.selector,
+      action.frameSelector
+        ? `${action.frameSelector} >> ${action.selector}`
+        : action.selector,
       new Date(action.timestamp).toISOString(),
       action.durationMs,
       action.result,
@@ -81,6 +85,7 @@ export function buildSessionCsv(
       'checkpoint',
       index + 1,
       cp.pageName ?? '',
+      '',
       `Verify ${cp.kind}: ${cp.expectedValue}`,
       cp.kind,
       'checkpoint',
@@ -121,8 +126,11 @@ export function buildTestStepsMarkdown(
   ];
 
   for (const action of actions) {
+    const fullSelector = action.frameSelector
+      ? `${action.frameSelector} >> ${action.selector}`
+      : action.selector;
     lines.push(
-      `| ${action.step} | ${escapeMarkdownCell(action.pageName || '—')} | ${escapeMarkdownCell(action.label)} | ${escapeMarkdownCell(action.elementType || action.kind)} | \`${escapeMarkdownCell(action.selector)}\` | ${escapeMarkdownCell(action.result)} |`
+      `| ${action.step} | ${escapeMarkdownCell(action.pageName || '—')} | ${escapeMarkdownCell(action.label)} | ${escapeMarkdownCell(action.elementType || action.kind)} | \`${escapeMarkdownCell(fullSelector)}\` | ${escapeMarkdownCell(action.result)} |`
     );
   }
 
@@ -141,16 +149,19 @@ export function buildTestStepsMarkdown(
   return lines.join('\n');
 }
 
-function toPlaywrightLocator(selector: string): string {
+function toPlaywrightLocator(selector: string, frameSelector?: string): string {
+  const root = frameSelector
+    ? `page.frameLocator(${JSON.stringify(frameSelector)})`
+    : 'page';
   const testIdMatch = selector.match(/^\[data-testid="([^"]+)"\]$/);
   if (testIdMatch?.[1]) {
-    return `page.getByTestId(${JSON.stringify(testIdMatch[1])})`;
+    return `${root}.getByTestId(${JSON.stringify(testIdMatch[1])})`;
   }
   const roleMatch = selector.match(/^role=([a-z]+)\[name="([\s\S]+)"\]$/i);
   if (roleMatch?.[1] && roleMatch[2]) {
-    return `page.getByRole(${JSON.stringify(roleMatch[1])}, { name: ${JSON.stringify(roleMatch[2])} })`;
+    return `${root}.getByRole(${JSON.stringify(roleMatch[1])}, { name: ${JSON.stringify(roleMatch[2])} })`;
   }
-  return `page.locator(${JSON.stringify(selector)})`;
+  return `${root}.locator(${JSON.stringify(selector)})`;
 }
 
 export function buildPlaywrightSpec(
@@ -180,7 +191,7 @@ export function buildPlaywrightSpec(
       ? `[${action.pageName}] Step ${action.step}: ${action.label}`
       : `Step ${action.step}: ${action.label}`;
     lines.push(`  await test.step(${JSON.stringify(stepLabel)}, async () => {`);
-    const loc = toPlaywrightLocator(action.selector);
+    const loc = toPlaywrightLocator(action.selector, action.frameSelector);
     if (action.kind === 'hover') {
       lines.push(`    await ${loc}.hover();`);
     } else if (action.kind === 'click') {

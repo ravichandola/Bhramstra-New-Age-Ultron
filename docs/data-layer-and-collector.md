@@ -1,48 +1,39 @@
-# Data Layer, `SessionService` & Collector Engine
+# Data and recording collector
 
-## Side Panel Data Model (Dexie / IndexedDB)
+A recording has a session record, a list of captured actions, and a list of checkpoints. The worker temporarily holds capture events in Chrome local storage. The live session service processes that queue and writes the session data to IndexedDB.
 
-`BhramastraDatabase` ([db.ts](../src/storage/db.ts)) manages three IndexedDB object stores in `bhramastra_panel_db`:
+## Stored data
+
+The active Dexie database is `bhramastra_panel_db`, schema version 1. It has three tables. Time segments and capture gaps are arrays inside the session record.
 
 ```mermaid
 erDiagram
-  RECORDING_SESSION ||--o{ SESSION_SEGMENT : contains
-  RECORDING_SESSION ||--o{ CAPTURE_GAP : records
-  RECORDING_SESSION ||--o{ ACTION_ITEM : captures
-  RECORDING_SESSION ||--o{ CHECKPOINT_ITEM : evaluates
-
-  RECORDING_SESSION {
+  SESSION ||--o{ ACTION : contains
+  SESSION ||--o{ CHECKPOINT : contains
+  SESSION {
     string id PK
     string targetId
-    string targetLabel
     string origin
     string entryRoute
     string status
-    string collector
     number startedAt
     number stoppedAt
+    array segments
+    array gaps
+    array pages
   }
-
-  SESSION_SEGMENT {
-    string id
-    number startedAt
-    number endedAt
-  }
-
-  ACTION_ITEM {
+  ACTION {
     string id PK
     string sessionId FK
     number step
     string kind
-    string label
-    number timestamp
     string selector
-    number durationMs
-    string result
-    boolean verified
+    string pageName
+    string frameLabel
+    string frameSelector
+    number timestamp
   }
-
-  CHECKPOINT_ITEM {
+  CHECKPOINT {
     string id PK
     string sessionId FK
     string kind
@@ -50,57 +41,52 @@ erDiagram
     string expectedValue
     string actualValue
     string status
-    number createdAt
-  }
-
-  CAPTURE_GAP {
-    string id
-    string reason
-    string route
-    number timestamp
   }
 ```
 
-## `SessionService` Contract
+| Table | Purpose |
+| --- | --- |
+| `sessions` | Environment label, origin, entry route, lifecycle status, page labels, capture gaps, and active time segments. |
+| `actions` | Ordered click, input, hover, navigation, and checkpoint steps. Each action can include a selector, page label, frame context, timestamp, duration, and result. |
+| `checkpoints` | Expected and observed values, pass or fail status, selector, and the time of the check. |
 
-Defined in [sessionService.ts](../src/services/sessionService.ts) and implemented by `MockSessionService` ([mockSessionService.ts](../src/services/mockSessionService.ts)):
+A start, demo load, or clear operation can replace or clear the current session data. The stopped session remains available to review and export until it is replaced or cleared. The older `qa_journey_recorder` IndexedDB database belongs to the earlier collector. [Active schema](../src/storage/db.ts) · [Session types](../src/types/session.ts) · [Older schema](../src/storage/journeyStore.ts)
 
-| Method | Responsibility |
-|---|---|
-| `getTargets()` | Returns available target environments (`Orders · Staging`, `Checkout · Acme App`, `Portal · Localhost`) |
-| `getCurrentSession()` | Hydrates latest `RecordingSession`, sorted `ActionItem[]`, and `CheckpointItem[]` from Dexie |
-| `startSession(target)` | Clears prior session store, starts a new `recording` session with an open `SessionSegment` |
-| `pauseSession(sessionId)` | Closes the active segment (`endedAt = Date.now()`) and sets status to `paused` |
-| `resumeSession(sessionId)` | Appends a new open `SessionSegment` and sets status back to `recording` |
-| `stopSession(sessionId)` | Closes open segments, sets `stoppedAt`, and updates status to `stopped` |
-| `resetSession()` | Clears sessions, actions, and checkpoints in Dexie |
-| `loadDemoSession(target?)` | Populates a complete 14-action, 2-checkpoint, 1-gap sample session for demos |
-| `pickElement(target?)` | Simulates picking a target DOM element for checkpoint authoring |
-| `addCheckpoint(input)` | Evaluates and persists a `CheckpointItem` plus a corresponding `checkpoint` action |
-| `subscribeActions(sessionId, cb)` | Streams mock actions and a sample capture gap (`iframe on /checkout not covered`) while recording |
+## Preferences and capture state
 
-## `chrome.storage.local` Persistence
+| Chrome local storage key | Contents |
+| --- | --- |
+| `bhramastra:theme` | Selected theme. |
+| `bhramastra:lastTargetId` | Last selected environment. |
+| `bhramastra:customEnvironments` | User-defined environment labels and metadata. |
+| `bhramastra:savedPages`, `bhramastra:currentPage` | Page labels and the active page selection. |
+| `bhramastra:liveCapture` | Recording ID, bound tab, related tab IDs, origin, capture status, and latest route. |
+| `bhramastra:pendingLiveEvents` | Action and gap events waiting for the live session service. |
 
-[storageService.ts](../src/services/storageService.ts) wraps `chrome.storage.local` with a safe `localStorage` fallback (for Vitest/jsdom and standalone browser contexts):
-- `bhramastra:theme`: `'dark' | 'light' | 'reading' | 'matrix'`
-- `bhramastra:lastTargetId`: Last selected `TargetApp.id`
+The preference service mirrors settings into `localStorage` and uses that copy when Chrome storage is unavailable. Capture binding and events use Chrome local storage directly. [Storage service](../src/services/storageService.ts) · [Worker](../src/entrypoints/background.ts)
 
-## Collector & Exporter Engine Modules (Backend Spike)
+## Session service and messages
 
-The repository also includes the live Chrome tab/DOM collector modules designed to plug into `SessionService`:
+`SessionService` defines operations for starting and changing sessions, reading a snapshot, loading demo data, picking elements, adding checkpoints, and subscribing to actions. `LiveSessionService` adds browser capture and checkpoint evaluation. It inherits common session and demo operations from `MockSessionService`. The mock service can load a built-in sample session. Its regular recording subscription produces no sample actions. [Service contract](../src/services/sessionService.ts) · [Live implementation](../src/services/liveSessionService.ts) · [Mock implementation](../src/services/mockSessionService.ts)
 
-```mermaid
-flowchart TD
-  Page["Target Web App DOM"] --> Recorder["src/content/recorder.ts"]
-  Recorder --> Locators["src/content/locators.ts (7-tier priority)"]
-  Recorder --> Perf["PerformanceObserver (TTFB, FCP, LCP)"]
-  Recorder -->|chrome.runtime.sendMessage| Worker["src/background/worker.ts"]
-  Worker --> Debugger["chrome.debugger (Network Timing)"]
-  Worker --> Sanitize["src/shared/sanitize.ts (URL & Secret Redaction)"]
-  Worker --> JourneyDB["src/storage/journeyStore.ts (IDB)"]
-  JourneyDB --> Exporters["src/exporters/ (json, markdown, playwright)"]
-```
+| Direction | Messages | Purpose |
+| --- | --- | --- |
+| Side panel to worker | `BHRAMASTRA_START_CAPTURE`, `BHRAMASTRA_SET_CAPTURE_STATUS`, `BHRAMASTRA_CLEAR_CAPTURE` | Start, pause, resume, stop, or clear the capture binding. |
+| Worker to content script | `BHRAMASTRA_SET_RECORDING` | Apply or clear the recording ID in the target tab. |
+| Content script to worker | `BHRAMASTRA_GET_CAPTURE_STATE` | Restore capture state after a page or frame loads. |
+| Content script to worker | `BHRAMASTRA_CONTENT_ACTION`, `BHRAMASTRA_CONTENT_GAP` | Queue accepted actions and gaps for the panel. |
+| Side panel to content script | `BHRAMASTRA_ENTER_PICKER`, `BHRAMASTRA_EVALUATE_CHECKPOINT` | Select an element or evaluate a checkpoint. Live checkpoint evaluation targets frame 0. |
+| Content script to side panel | `BHRAMASTRA_ELEMENT_PICKED` | Return the element selector, name, and a short text sample. |
 
-- **Locator Priority** (`src/content/locators.ts`): Resolves `testId` → `role` → `label` → `placeholder` → `text` → `scoped` (row context `[data-row-id]`) → `css` fallback (`locatorUtils.ts` filters unstable framework IDs like `:r`, `mui-`, `radix-`).
-- **Privacy & Redaction** (`src/content/recorder.ts`, `src/shared/sanitize.ts`): Excludes `password`, `one-time-code`, `cc-*`, and OTP/token/card fields; masks non-sensitive inputs with `***` + `PARAM_N`; strips query strings and fragments from routes and diagnostic text.
-- **Session Isolation** (`src/background/worker.ts`): Binds recording to a single `tabId` and `allowedOrigin`, auto-pauses with a `left_allowed_origin` gap on cross-origin navigation, requires explicit resume, and marks `interrupted` if the bound tab closes.
+The worker checks the recording binding before accepting actions and uses the tab URL for its origin check when available. A storage change wakes the panel’s action subscription. The live service drains the queue, matches events to a session, skips action IDs already present, assigns step numbers, and updates the panel. It also drains pending events when loading the current session. Queue reads, clears, and Dexie writes are separate operations, so capture is best effort. [Worker](../src/entrypoints/background.ts) · [Live session service](../src/services/liveSessionService.ts)
+
+## Capture scope and evidence
+
+- **Tab and route tracking.** The worker tracks the initial tab and can enroll related tabs opened during recording. It watches main-frame navigations and SPA history updates, records same-origin route changes, and queues a gap when a tracked tab leaves the allowed origin. Closing a tracked tab can move capture to another tab that belongs to the session. The active session model has recording, paused, and stopped states. [Worker](../src/entrypoints/background.ts) · [Session types](../src/types/session.ts)
+- **Inputs and clicks.** The content script captures supported clicks, hover triggers, keyboard actions, field changes, and select changes. It groups normal text input until a flush event such as blur or the next interaction. File selection is recorded as a capture gap. [Content entrypoint](../src/entrypoints/content.ts)
+- **Selectors and frames.** The recorder prefers useful locators such as test IDs and role/name pairs, with CSS fallbacks. It can add an iframe label and selector when the action comes from a subframe. The generated Playwright steps use the recorded frame selector when present. Frame identification can use a fallback selector and may need review, especially with repeated or nested frames. [Locators](../src/content/locators.ts) · [Content entrypoint](../src/entrypoints/content.ts) · [Export service](../src/services/exportService.ts)
+- **Checkpoint evaluation.** Visibility uses the element’s bounding box. Text and URL checks can pass on a substring match. A live checkpoint produces a checkpoint record and a corresponding action. The picker or evaluation can fall back to the mock service when a live request is unavailable, so confirm the target tab when a result is unexpected. [Content entrypoint](../src/entrypoints/content.ts) · [Live session service](../src/services/liveSessionService.ts)
+
+## Privacy and exports
+
+The live formatter substitutes a parameter reference for inputs it classifies as sensitive, including password, OTP, and card-related fields. Other inputs may include a shortened typed value. The route formatter removes fragments and tracking parameters, masks known sensitive query keys, and keeps other query values. Diagnostic sanitization strips queries and fragments from embedded URLs. Checkpoint values and observed text can also appear in exports, so review generated files before sharing them. [Step formatter](../src/content/stepFormatter.ts) · [URL helpers](../src/shared/sanitize.ts) · [Export service](../src/services/exportService.ts)

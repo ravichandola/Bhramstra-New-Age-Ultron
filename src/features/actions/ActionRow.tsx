@@ -89,6 +89,16 @@ export function ActionRow({ action, expanded, onToggle }: ActionRowProps) {
               <dd className="m-0 capitalize text-text">{action.elementType}</dd>
             </>
           )}
+          {action.frameLabel && (
+            <>
+              <dt className="text-muted">Frame</dt>
+              <dd className="m-0 font-mono text-[11.5px] text-text">
+                {action.frameSelector && action.frameSelector !== action.frameLabel
+                  ? `${action.frameLabel} (${action.frameSelector})`
+                  : action.frameLabel}
+              </dd>
+            </>
+          )}
           <dt className="text-muted">Selector</dt>
           <dd className="m-0 break-all font-mono text-[11.5px] text-text">
             {action.selector}

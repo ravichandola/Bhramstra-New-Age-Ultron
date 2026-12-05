@@ -24,6 +24,8 @@ interface PendingLiveAction {
     kind: ActionItem['kind'];
     elementType?: string;
     label: string;
+    frameLabel?: string;
+    frameSelector?: string;
     selector: string;
     inputValue?: string;
     durationMs: number;
@@ -137,6 +139,8 @@ export class LiveSessionService extends MockSessionService {
               elementType: item.payload.elementType,
               label: item.payload.label,
               pageName: session.currentPageName,
+              frameLabel: item.payload.frameLabel,
+              frameSelector: item.payload.frameSelector,
               timestamp: item.payload.timestamp,
               selector: item.payload.selector,
               inputValue: item.payload.inputValue,
@@ -312,12 +316,16 @@ export class LiveSessionService extends MockSessionService {
     const tabId = await getBoundTabId();
     if (tabId !== null) {
       try {
-        const evalResult = (await chrome.tabs.sendMessage(tabId, {
-          type: 'BHRAMASTRA_EVALUATE_CHECKPOINT',
-          kind: input.kind,
-          selector: input.selector,
-          expectedValue: expected,
-        })) as { status?: CheckpointItem['status']; actualValue?: string } | undefined;
+        const evalResult = (await chrome.tabs.sendMessage(
+          tabId,
+          {
+            type: 'BHRAMASTRA_EVALUATE_CHECKPOINT',
+            kind: input.kind,
+            selector: input.selector,
+            expectedValue: expected,
+          },
+          { frameId: 0 }
+        )) as { status?: CheckpointItem['status']; actualValue?: string } | undefined;
         if (evalResult?.status && evalResult.actualValue !== undefined) {
           status = evalResult.status;
           actualValue = evalResult.actualValue;

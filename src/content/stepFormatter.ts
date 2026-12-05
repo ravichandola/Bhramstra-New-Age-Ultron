@@ -314,3 +314,19 @@ export function formatKeyStep(el: Element, key: string): FormattedStep {
     result: `Pressed ${key}`,
   };
 }
+
+export function applyFrameContext(
+  step: FormattedStep,
+  frameLabel?: string
+): FormattedStep {
+  const trimmed = frameLabel?.trim();
+  if (!trimmed) return step;
+  const suffix =
+    trimmed.toLowerCase() === 'iframe'
+      ? ' (in iframe)'
+      : ` (in iframe: ${trimmed})`;
+  return {
+    ...step,
+    label: `${step.label}${suffix}`,
+  };
+}

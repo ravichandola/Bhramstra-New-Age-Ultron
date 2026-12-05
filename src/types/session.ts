@@ -52,6 +52,8 @@ export interface ActionItem {
   elementType?: string;
   label: string;
   pageName?: string;
+  frameLabel?: string;
+  frameSelector?: string;
   timestamp: number;
   selector: string;
   inputValue?: string;

@@ -1,101 +1,85 @@
-# System Architecture & Data Flow
+# System architecture
 
-Bhramastra separates the **Side Panel Frontend** from the **Session Data Provider** using the `SessionService` TypeScript interface ([sessionService.ts](../src/services/sessionService.ts)). This lets the investor-demo frontend run standalone with `MockSessionService` while preserving a clean integration seam for the live MV3 background worker and DOM collector.
+Bhramastra has three Chrome extension entrypoints. The React side panel manages sessions and displays results. The background worker tracks recording tabs and queues events. The content script observes supported pages and sends captured actions to the worker.
 
-## High-Level Component Architecture
+## Runtime components
 
 ```mermaid
-flowchart TD
-  subgraph Extension["Chrome Extension (MV3)"]
-    BG["background.ts (Side Panel Trigger)"]
-    subgraph Panel["Side Panel (sidepanel.html)"]
-      Main["main.tsx (Fonts + Theme Init)"]
-      App["App.tsx (Shell + 500ms Timer)"]
-      Header["PanelHeader + Theme + Menu"]
-      Tabs["TabBar (4 Views)"]
-      Views["Feature Tabs"]
-    end
-  end
-
-  subgraph State["State & Services"]
-    ThemeStore["useThemeStore"]
-    SessionStore["useSessionStore"]
-    Svc["SessionService"]
-    Mock["MockSessionService"]
-    ExportSvc["exportService.ts"]
-  end
-
-  subgraph Storage["Browser APIs & Storage"]
-    ChromeLocal["chrome.storage.local"]
-    IDB["Dexie IndexedDB"]
-    Downloads["chrome.downloads / Blob"]
-  end
-
-  BG -->|opens| Main
-  Main --> App
-  App --> Header
-  App --> Tabs
-  App --> Views
-  Header --> ThemeStore
-  Views --> SessionStore
-  ThemeStore --> ChromeLocal
-  SessionStore --> Svc
-  SessionStore --> ChromeLocal
-  Svc --> Mock
-  Mock --> IDB
-  Views --> ExportSvc
-  ExportSvc --> Downloads
+flowchart TB
+  User["Tester"] --> Panel["React side panel"]
+  User --> App["Web application"]
+  Panel --> Store["Zustand session store"]
+  Store --> Service["LiveSessionService"]
+  Store -.-> Demo["MockSessionService in tests and outside Chrome"]
+  Service <-->|"Capture commands"| Worker["MV3 background worker"]
+  Worker <-->|"Recording state and page events"| Content["Content script"]
+  Content --- App
+  Worker <-->|"Binding and event queue"| Local["Chrome local storage"]
+  Service <-->|"Drain event queue"| Local
+  Service <-->|"Sessions, actions, checkpoints"| Dexie["Dexie and IndexedDB"]
+  Demo <--> Dexie
+  Panel --> Exports["Export service"]
+  Exports --> Files["Downloads and preview"]
 ```
 
-## Session Lifecycle & Panel Reopen Sequence
+| Component | Responsibilities |
+| --- | --- |
+| [Panel entrypoint](../src/entrypoints/sidepanel/main.tsx) | Loads styles and bundled fonts, applies the cached theme, and mounts React. |
+| [Panel app](../src/entrypoints/sidepanel/App.tsx) | Renders the header and four views. Hydrates theme and session state and updates the active timer while recording. |
+| [Session store](../src/store/useSessionStore.ts) | Owns the UI snapshot, recording commands, selected environment and page, and the action subscription. Selects the live service when Chrome APIs are available. |
+| [Live session service](../src/services/liveSessionService.ts) | Resolves the target tab, coordinates the worker, persists session events, and runs live checkpoints. |
+| [Background worker](../src/entrypoints/background.ts) | Opens the side panel from the toolbar, tracks capture state and related tabs, handles route changes, and queues events for the panel. |
+| [Content entrypoint](../src/entrypoints/content.ts) | Listens for supported interactions and evaluates checkpoint requests. Registers for matching HTTP(S) frames. |
+| [Export service](../src/services/exportService.ts) | Converts the current session snapshot to Playwright, Markdown, JSON, or CSV. |
 
-Active duration is never kept as an incrementing counter in memory; instead, it is derived from stored `segments` (`{ startedAt, endedAt }`) via `computeActiveDurationMs` ([timer.ts](../src/store/timer.ts)). Closing and reopening the side panel immediately recovers both the exact session state and elapsed time.
+## Recording lifecycle
+
+```mermaid
+stateDiagram-v2
+  [*] --> Idle
+  Idle --> Recording: Start recording
+  Recording --> Paused: Pause
+  Paused --> Recording: Resume
+  Recording --> Stopped: Stop
+  Paused --> Stopped: Stop
+  Stopped --> Recording: Start a new recording
+  Stopped --> Idle: Clear session
+  Idle --> Stopped: Load demo session
+```
+
+A new recording replaces the previous session data. The live service resolves the active HTTP(S) tab in the current window first and can fall back to another supported tab in that window. The worker records the tab ID, related tabs, and allowed origin as the capture binding. The environment chosen in the panel remains a session label. [Live session service](../src/services/liveSessionService.ts) · [Worker](../src/entrypoints/background.ts)
+
+Recordings store time segments. A start or resume opens a segment. Pause or stop closes it. The displayed timer sums the elapsed time for each segment and refreshes every 500 ms while recording. When the panel reopens, it loads the stored session and recomputes the timer from those timestamps. [Timer](../src/store/timer.ts) · [Panel app](../src/entrypoints/sidepanel/App.tsx)
+
+## From browser action to timeline
 
 ```mermaid
 sequenceDiagram
-  autonumber
-  actor User
-  participant UI as OverviewTab
-  participant Store as useSessionStore
-  participant Local as chrome.storage.local
-  participant Svc as MockSessionService
-  participant DB as Dexie IndexedDB
+  actor Tester
+  participant Panel as Side panel and live service
+  participant Worker as Background worker
+  participant Page as Content script
+  participant Queue as Chrome local storage
+  participant DB as Dexie
 
-  User->>UI: Select target (Orders Staging)
-  UI->>Store: selectTarget(id)
-  Store->>Local: Save lastTargetId
-
-  User->>UI: Click Start recording
-  UI->>Store: startRecording()
-  Store->>Svc: startSession(target)
-  Svc->>DB: Save session (endedAt = null)
-  Svc-->>Store: Return SessionSnapshot (recording)
-  Store->>Svc: subscribeActions(sessionId)
-
-  loop Every 2.6s while recording
-    Svc->>DB: Persist ActionItem / CaptureGap
-    Svc-->>Store: Emit MockStreamUpdate
-  end
-
-  User->>UI: Click Pause
-  Store->>Svc: pauseSession(sessionId)
-  Svc->>DB: Close segment (endedAt = now)
-
-  Note over UI,DB: Side panel closed and reopened
-  UI->>Store: hydrate()
-  Store->>Local: Load lastTargetId
-  Store->>Svc: getCurrentSession()
-  Svc->>DB: Read latest session, actions, checkpoints
-  Store->>Store: computeActiveDurationMs(session, now)
+  Tester->>Panel: Start recording
+  Panel->>DB: Save session with open segment
+  Panel->>Worker: Start capture for tab and origin
+  Worker->>Queue: Save capture binding
+  Worker->>Page: Set recording ID
+  Tester->>Page: Interact with the page
+  Page->>Worker: Send formatted action
+  Worker->>Queue: Append accepted event
+  Queue-->>Panel: Notify storage change
+  Panel->>DB: Drain and store action
+  Panel-->>Tester: Show action in timeline
+  Note over Panel,DB: Reopening the panel drains pending events and reloads the session.
 ```
 
-## Active vs. Collector Modules in This Repo
+## Runtime boundaries
 
-The workspace contains two complementary parts:
+The packaged extension starts at `src/entrypoints/background.ts`, `src/entrypoints/content.ts`, and `src/entrypoints/sidepanel/`. The main runtime uses the `BHRAMASTRA_*` message family and the `bhramastra_panel_db` database. It records actions and route changes with best-effort collection. Review [data and recording collector](./data-layer-and-collector.md) for coverage limits. [WXT configuration](../wxt.config.ts)
 
-1. **Active Side Panel Frontend (`src/entrypoints/`, `src/features/`, `src/services/`, `src/store/`, `src/styles/`, `src/types/`)**:
-   - Built by WXT (`wxt.config.ts`) into `.output/chrome-mv3/` and mirrored to `dist/`.
-   - Strict TypeScript checked against `.wxt/tsconfig.json` (`verbatimModuleSyntax: true`, `strict: true`, `noUncheckedIndexedAccess: true`).
-2. **Collector & Automation Modules (`src/background/worker.ts`, `src/content/`, `src/exporters/`, `src/shared/`, `src/storage/journeyStore.ts`, `tests/`)**:
-   - Earlier MV3 backend spike implementing `chrome.scripting` injection, `chrome.debugger` network timing, DOM locator resolution, sensitive field exclusion, and `QA-101`–`QA-108` Playwright tests.
-   - Excluded from the side panel frontend `tsconfig.json` build while kept intact in the repository as the reference collector backend.
+The earlier collector has its own message types, database, and debugger-related code. The older tests use this design as a reference. The current content entrypoint imports some shared locator, formatting, and URL helpers from those directories. TypeScript follows those imports even when the directories are outside the project’s root-file selection. [Earlier worker](../src/background/worker.ts) · [Earlier recorder](../src/content/recorder.ts) · [TypeScript config](../tsconfig.json)
+
+The proposed exploratory scan introduces an on-demand audit and a separate Playwright runner. Its architecture and implementation order are in the [scan plan](./exploratory-scan-implementation.md).

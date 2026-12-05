@@ -1,48 +1,48 @@
-# Bhramastra — Chrome Side Panel UI
+# Bhramastra
 
-Bhramastra is a Manifest V3 Chrome Side Panel extension for recording web user sessions (actions, timings, checkpoints, and capture gaps), inspecting live metrics, and exporting session data as JSON or CSV.
+Bhramastra is a Chrome extension for recording and reviewing manual web testing sessions. It runs in the Chrome side panel and captures actions, route changes, checkpoints, and coverage gaps as you test. You can review the session and export test steps or a Playwright script.
 
-## Tech Stack
+```mermaid
+flowchart LR
+  Record["Record a browser session"] --> Review["Review actions and checkpoints"]
+  Review --> Export["Export test steps and session data"]
+```
 
-- **Framework**: React 18 + TypeScript (`strict`), built with Vite via [WXT](https://wxt.dev/)
-- **Styling**: Tailwind CSS v4 with CSS-variable design tokens (`dark`, `light`, `reading`, `matrix`)
-- **UI & Icons**: Radix UI (`Select`, `Collapsible`, `DropdownMenu`), `lucide-react`
-- **State & Storage**: Zustand, `chrome.storage.local` (theme & last target), Dexie / IndexedDB (sessions, actions, checkpoints)
-- **Bundled Fonts**: Inter, Source Serif 4, JetBrains Mono (`@fontsource/*`, local MV3-safe assets)
-- **Testing**: Vitest + React Testing Library, Playwright (Chromium extension E2E)
+## Get started
 
-## Setup & Build
+You need Node.js, pnpm, and Google Chrome. Use a Node version that meets the build tool requirements in the [testing guide](./docs/testing-and-deployment.md).
 
 ```bash
-pnpm install
+pnpm install --frozen-lockfile
 pnpm build
 ```
 
-`pnpm build` runs `wxt prepare`, strict TypeScript typechecking (`tsc --noEmit`), and outputs the unpacked MV3 Chrome extension to `.output/chrome-mv3` (and mirrors it to `dist/`).
+1. In Chrome, open `chrome://extensions` and turn on **Developer mode**.
+2. Select **Load unpacked**, then choose `.output/chrome-mv3`. The build also copies the package to `dist`.
+3. Open the web app you want to test. Click the **Bhramastra** toolbar icon to open the side panel.
+4. Choose an environment label and click **Start recording**. Add a page label if you want the steps grouped by page.
+5. Test the application, optionally add checkpoints, and click **Stop**. Use **Actions** to review captured steps or **Export** to download them.
 
-## Load Unpacked Extension in Chrome
+The environment label describes the session. The recorder uses the browser tab to determine which application to capture. Export supports Playwright (`.spec.ts`), Markdown (`.md`), JSON, and CSV.
 
-1. Run `pnpm build`.
-2. Open `chrome://extensions` in Google Chrome.
-3. Enable **Developer mode** (top-right toggle).
-4. Click **Load unpacked** and select `.output/chrome-mv3` (or `dist/`).
-5. Click the **Bhramastra** extension icon in the Chrome toolbar to open the side panel.
-
-## Tests & Verification
-
-Run unit and React Testing Library tests:
+## Develop and verify
 
 ```bash
+pnpm dev
+pnpm typecheck
 pnpm test
 ```
 
-Run the Playwright happy-path E2E test against the built extension (at `360px` and `420px` widths across all 4 themes):
-
-```bash
-pnpm build && pnpm test:e2e
-```
+The [testing and deployment guide](./docs/testing-and-deployment.md) covers the browser test, build outputs, and loading changes into Chrome.
 
 ## Documentation
 
-Full architecture, UI specifications, theming tokens, data layer, and testing guides live in [`docs/`](./docs/README.md).
-
+| Document | What it covers |
+| --- | --- |
+| [Documentation index](./docs/README.md) | Reading paths and repository map |
+| [System architecture](./docs/architecture.md) | Extension runtime, recording lifecycle, and module boundaries |
+| [Side panel guide](./docs/sidepanel-ui.md) | Recording, reviewing, metrics, and export |
+| [Data and recording collector](./docs/data-layer-and-collector.md) | Storage, Chrome messages, capture scope, and privacy |
+| [Theme and design tokens](./docs/theming-and-design-tokens.md) | Theme state, styling, typography, and accessibility |
+| [Testing and deployment](./docs/testing-and-deployment.md) | Local setup, build commands, test suites, and troubleshooting |
+| [Exploratory scan implementation plan](./docs/exploratory-scan-implementation.md) | Proposed Quick audit, Deep crawler, domain rules, and reporting |

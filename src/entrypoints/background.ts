@@ -25,6 +25,8 @@ export interface LiveCapturedActionPayload {
   kind: ActionKind;
   elementType?: string;
   label: string;
+  frameLabel?: string;
+  frameSelector?: string;
   selector: string;
   inputValue?: string;
   durationMs: number;
@@ -92,7 +94,7 @@ async function ensureContentScriptAndState(
   if (!recordingId || !chrome.scripting?.executeScript) return;
   try {
     await chrome.scripting.executeScript({
-      target: { tabId },
+      target: { tabId, allFrames: true },
       files: ['content-scripts/content.js'],
     });
     await chrome.tabs.sendMessage(tabId, {
@@ -207,7 +209,20 @@ export default defineBackground(() => {
                 [LIVE_CAPTURE_KEY]: { ...binding, tabId: sender.tab.id },
               });
             }
-            await enqueuePendingEvent({ kind: 'action', payload });
+            const enrichedPayload: LiveCapturedActionPayload =
+              typeof sender.frameId === 'number' &&
+              sender.frameId > 0 &&
+              !payload.frameLabel
+                ? {
+                    ...payload,
+                    frameLabel: 'iframe',
+                    frameSelector: payload.frameSelector ?? 'iframe',
+                    label: payload.label.includes('(in iframe')
+                      ? payload.label
+                      : `${payload.label} (in iframe)`,
+                  }
+                : payload;
+            await enqueuePendingEvent({ kind: 'action', payload: enrichedPayload });
           }
           sendResponse({ ok: true });
           return;

@@ -108,11 +108,12 @@ export function ActionTimeline({ actions }: ActionTimelineProps) {
 
                 {isExpanded && (
                   <div className="mt-1.5 rounded-[var(--radius-btn)] border border-line bg-bg px-3 py-2 text-[12px]">
-                    {(action.pageName || action.elementType) && (
+                    {(action.pageName || action.elementType || action.frameLabel) && (
                       <div className="mb-0.5 text-[11.5px] font-medium text-accent-text">
                         {[
                           action.pageName ? `Page: ${action.pageName}` : null,
                           action.elementType ? `Element: ${action.elementType}` : null,
+                          action.frameLabel ? `Frame: ${action.frameLabel}` : null,
                         ]
                           .filter(Boolean)
                           .join(' · ')}

@@ -2,6 +2,7 @@ import { defineContentScript } from 'wxt/utils/define-content-script';
 import { resolveTarget } from '../content/locators';
 import { buildUniqueCssPath, sanitizeDiagnosticText } from '../content/locatorUtils';
 import {
+  applyFrameContext,
   formatClickStep,
   formatHoverStep,
   formatInputStep,
@@ -23,6 +24,8 @@ export interface LiveCapturedPayload {
   kind: ActionKind;
   elementType: string;
   label: string;
+  frameLabel?: string;
+  frameSelector?: string;
   selector: string;
   inputValue?: string;
   durationMs: number;
@@ -32,6 +35,7 @@ export interface LiveCapturedPayload {
 
 export default defineContentScript({
   matches: ['http://*/*', 'https://*/*'],
+  allFrames: true,
   runAt: 'document_idle',
   main() {
     if (window.__bhramastraContentInitialized) return;
@@ -108,6 +112,52 @@ export default defineContentScript({
       return buildUniqueCssPath(el) ?? el.tagName.toLowerCase();
     }
 
+    function resolveFrameContext(): { frameLabel?: string; frameSelector?: string } {
+      let isSubframe = false;
+      try {
+        isSubframe = window.self !== window.top;
+      } catch {
+        isSubframe = true;
+      }
+      if (!isSubframe) return {};
+
+      try {
+        const frameEl = window.frameElement;
+        if (frameEl && typeof frameEl.getAttribute === 'function') {
+          const testId = frameEl.getAttribute('data-testid')?.trim();
+          const id = frameEl.getAttribute('id')?.trim();
+          const name = frameEl.getAttribute('name')?.trim();
+          const title = frameEl.getAttribute('title')?.trim();
+          const aria = frameEl.getAttribute('aria-label')?.trim();
+
+          const frameLabel =
+            title || aria || name || (id ? `#${id}` : '') || 'iframe';
+          const frameSelector = testId
+            ? `iframe[data-testid="${CSS.escape(testId)}"]`
+            : id
+              ? `iframe#${CSS.escape(id)}`
+              : name
+                ? `iframe[name="${CSS.escape(name)}"]`
+                : title
+                  ? `iframe[title="${CSS.escape(title)}"]`
+                  : 'iframe';
+          return { frameLabel, frameSelector };
+        }
+      } catch {
+        // Cross-origin frameElement access throws SecurityError
+      }
+
+      const winName = window.name?.trim();
+      const host = window.location.hostname?.trim();
+      const frameLabel = winName || host || 'iframe';
+      const frameSelector = winName
+        ? `iframe[name="${CSS.escape(winName)}"]`
+        : host
+          ? `iframe[src*="${host}"]`
+          : 'iframe';
+      return { frameLabel, frameSelector };
+    }
+
     function emitAction(
       kind: ActionKind,
       elementType: string,
@@ -118,16 +168,25 @@ export default defineContentScript({
       inputValue?: string
     ): void {
       if (!activeRecordingId) return;
+      const frameCtx = resolveFrameContext();
+      const formatted = applyFrameContext(
+        { elementType, label, result, inputValue },
+        frameCtx.frameLabel
+      );
       const payload: LiveCapturedPayload = {
         id: createActionId(),
         recordingId: activeRecordingId,
         kind,
-        elementType,
-        label: sanitizeDiagnosticText(label),
+        elementType: formatted.elementType,
+        label: sanitizeDiagnosticText(formatted.label),
+        frameLabel: frameCtx.frameLabel
+          ? sanitizeDiagnosticText(frameCtx.frameLabel)
+          : undefined,
+        frameSelector: frameCtx.frameSelector,
         selector: sanitizeDiagnosticText(selector),
         inputValue: inputValue ? sanitizeDiagnosticText(inputValue) : undefined,
         durationMs: Math.max(0, Math.round(durationMs)),
-        result: sanitizeDiagnosticText(result),
+        result: sanitizeDiagnosticText(formatted.result),
         timestamp: Date.now(),
       };
       chrome.runtime

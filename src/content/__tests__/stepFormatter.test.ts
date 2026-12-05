@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyFrameContext,
   classifyElement,
   formatClickStep,
   formatHoverStep,
@@ -183,5 +184,40 @@ describe('stepFormatter element rules and test-step exports', () => {
     expect(rolePw).toContain(
       'await page.getByRole("button", { name: "Add to Cart" }).click();'
     );
+
+    const iframeStep = applyFrameContext(
+      {
+        elementType: 'button',
+        label: 'Click on "Pay Now" button',
+        result: 'Clicked button "Pay Now"',
+      },
+      'Payment'
+    );
+    expect(iframeStep.label).toBe('Click on "Pay Now" button (in iframe: Payment)');
+
+    const iframeActions: ActionItem[] = [
+      {
+        id: 'a4',
+        sessionId: session.id,
+        step: 1,
+        kind: 'click',
+        elementType: 'button',
+        label: iframeStep.label,
+        pageName: 'Checkout page',
+        frameLabel: 'Payment',
+        frameSelector: 'iframe#payment-frame',
+        timestamp: 1_700_000_005_000,
+        selector: 'role=button[name="Pay Now"]',
+        durationMs: 0,
+        result: 'Clicked button "Pay Now"',
+      },
+    ];
+    const iframePw = buildPlaywrightSpec(session, iframeActions, []);
+    expect(iframePw).toContain(
+      'await page.frameLocator("iframe#payment-frame").getByRole("button", { name: "Pay Now" }).click();'
+    );
+    const iframeMd = buildTestStepsMarkdown(session, iframeActions, []);
+    expect(iframeMd).toContain('(in iframe: Payment)');
+    expect(iframeMd).toContain('`iframe#payment-frame >> role=button[name="Pay Now"]`');
   });
 });
