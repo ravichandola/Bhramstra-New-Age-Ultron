@@ -1,0 +1,29 @@
+import type {
+  CheckpointItem,
+  MockStreamUpdate,
+  NewCheckpointInput,
+  PickedElement,
+  SessionSnapshot,
+  TargetApp,
+} from '../types/session';
+
+/**
+ * Abstraction over the session recorder backend so the mock implementation
+ * can be swapped for the live MV3 background collector without UI changes.
+ */
+export interface SessionService {
+  getTargets(): Promise<TargetApp[]>;
+  getCurrentSession(): Promise<SessionSnapshot>;
+  startSession(target: TargetApp): Promise<SessionSnapshot>;
+  pauseSession(sessionId: string): Promise<SessionSnapshot>;
+  resumeSession(sessionId: string): Promise<SessionSnapshot>;
+  stopSession(sessionId: string): Promise<SessionSnapshot>;
+  resetSession(): Promise<void>;
+  loadDemoSession(target?: TargetApp): Promise<SessionSnapshot>;
+  pickElement(target?: TargetApp): Promise<PickedElement>;
+  addCheckpoint(input: NewCheckpointInput): Promise<CheckpointItem>;
+  subscribeActions(
+    sessionId: string,
+    onUpdate: (update: MockStreamUpdate) => void
+  ): () => void;
+}

@@ -1,0 +1,176 @@
+import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const EXTENSION_PATH = path.resolve(__dirname, '../.output/chrome-mv3');
+
+async function launchExtensionContext(): Promise<{
+  context: BrowserContext;
+  extensionId: string;
+}> {
+  const context = await chromium.launchPersistentContext('', {
+    headless: false,
+    args: [
+      `--disable-extensions-except=${EXTENSION_PATH}`,
+      `--load-extension=${EXTENSION_PATH}`,
+    ],
+  });
+
+  let [serviceWorker] = context.serviceWorkers();
+  if (!serviceWorker) {
+    serviceWorker = await context.waitForEvent('serviceworker');
+  }
+  const extensionId = serviceWorker.url().split('/')[2] ?? '';
+  return { context, extensionId };
+}
+
+async function openSidePanel(
+  context: BrowserContext,
+  extensionId: string,
+  width: number
+): Promise<Page> {
+  const page = await context.newPage();
+  await page.setViewportSize({ width, height: 780 });
+  await page.goto(`chrome-extension://${extensionId}/sidepanel.html`);
+  await expect(page.getByTestId('bhramastra-panel')).toBeVisible();
+  return page;
+}
+
+async function assertNoHorizontalOverflow(page: Page): Promise<void> {
+  const overflow = await page.evaluate(() => {
+    return document.documentElement.scrollWidth > window.innerWidth;
+  });
+  expect(overflow).toBe(false);
+}
+
+test.describe('Bhramastra Chrome Side Panel Happy Path', () => {
+  test('Idle -> Recording -> Pause/Resume -> Reopen -> Actions/Metrics/Export -> Stop and 4 themes at 360px & 420px', async () => {
+    const { context, extensionId } = await launchExtensionContext();
+    try {
+      const panel = await openSidePanel(context, extensionId, 360);
+
+      // 1. Verify all 4 themes at 360px width (no horizontal overflow + correct tokens + logo variants)
+      const themeBtn = panel.getByTestId('theme-toggle');
+      const brandLogo = panel.getByTestId('brand-logo');
+      await expect(themeBtn).toHaveText('Dark');
+      await expect(panel.locator('html')).toHaveAttribute('data-theme', 'dark');
+      await expect(brandLogo).toHaveAttribute('data-logo-variant', 'amber');
+      await assertNoHorizontalOverflow(panel);
+
+      await themeBtn.click();
+      await expect(themeBtn).toHaveText('Light');
+      await expect(panel.locator('html')).toHaveAttribute('data-theme', 'light');
+      await expect(brandLogo).toHaveAttribute('data-logo-variant', 'cobalt');
+      await assertNoHorizontalOverflow(panel);
+
+      await themeBtn.click();
+      await expect(themeBtn).toHaveText('Reading');
+      await expect(panel.locator('html')).toHaveAttribute('data-theme', 'reading');
+      await expect(brandLogo).toHaveAttribute('data-logo-variant', 'cobalt');
+      const readingStyles = await panel.evaluate(() => {
+        const cs = getComputedStyle(document.body);
+        return { fontSize: cs.fontSize, fontFamily: cs.fontFamily };
+      });
+      expect(readingStyles.fontSize).toBe('16px');
+      expect(readingStyles.fontFamily.toLowerCase()).toContain('source serif 4');
+      await assertNoHorizontalOverflow(panel);
+
+      await themeBtn.click();
+      await expect(themeBtn).toHaveText('Matrix mode');
+      await expect(panel.locator('html')).toHaveAttribute('data-theme', 'matrix');
+      await expect(brandLogo).toHaveAttribute('data-logo-variant', 'amber');
+      const matrixStyles = await panel.evaluate(() => {
+        const cs = getComputedStyle(document.body);
+        return { fontSize: cs.fontSize, fontFamily: cs.fontFamily };
+      });
+      expect(matrixStyles.fontSize).toBe('13px');
+      expect(matrixStyles.fontFamily.toLowerCase()).toContain('jetbrains mono');
+      await assertNoHorizontalOverflow(panel);
+
+      await themeBtn.click();
+      await expect(themeBtn).toHaveText('Dark');
+      await expect(panel.locator('html')).toHaveAttribute('data-theme', 'dark');
+
+      // 2. Idle state: Start disabled until target selected
+      await expect(panel.getByTestId('status-pill')).toHaveText('Idle');
+      await expect(panel.getByTestId('start-recording-btn')).toBeDisabled();
+      await expect(panel.getByTestId('detail-duration')).toHaveText('00:00');
+
+      // Select target "Orders · Staging"
+      await panel.getByTestId('target-select').click();
+      await panel.getByTestId('target-option-orders-staging').click();
+      await expect(panel.getByTestId('detail-origin')).toHaveText('staging.example.com');
+      await expect(panel.getByTestId('detail-entry-route')).toHaveText('/orders');
+      await expect(panel.getByTestId('start-recording-btn')).toBeEnabled();
+
+      // 3. Start recording -> live timer & timeline actions
+      await panel.getByTestId('start-recording-btn').click();
+      await expect(panel.getByTestId('status-pill')).toHaveText('Recording');
+      await expect(panel.getByTestId('live-timer')).toBeVisible();
+
+      // Wait for at least one mock action and 1+ second on timer
+      await expect(panel.getByText('Sign in button')).toBeVisible({ timeout: 5000 });
+      await panel.waitForTimeout(1200);
+      const timerBeforePause = await panel.getByTestId('live-timer').textContent();
+      expect(timerBeforePause).not.toBe('00:00');
+
+      // Add a checkpoint
+      await panel.getByTestId('toggle-add-checkpoint').click();
+      await panel.getByTestId('pick-element-btn').click();
+      await panel.getByTestId('submit-checkpoint-btn').click();
+      await expect(panel.getByTestId('checkpoints-list')).toContainText('Pass');
+
+      // 4. Pause & Resume
+      await panel.getByTestId('pause-btn').click();
+      await expect(panel.getByTestId('status-pill')).toHaveText('Paused');
+      const frozenTime = await panel.getByTestId('live-timer').textContent();
+      await panel.waitForTimeout(1200);
+      await expect(panel.getByTestId('live-timer')).toHaveText(frozenTime ?? '');
+
+      await panel.getByTestId('resume-btn').click();
+      await expect(panel.getByTestId('status-pill')).toHaveText('Recording');
+
+      // 5. Simulate side panel close/reopen -> timer & session survive
+      await panel.reload();
+      await expect(panel.getByTestId('status-pill')).toHaveText('Recording');
+      await expect(panel.getByTestId('live-timer')).toBeVisible();
+
+      // 6. Actions tab + 420px width verification
+      await panel.setViewportSize({ width: 420, height: 780 });
+      await assertNoHorizontalOverflow(panel);
+      await panel.getByTestId('tab-actions').click();
+      await expect(panel.getByTestId('actions-list')).toBeVisible();
+      await panel.getByTestId('action-row-1').click();
+      await expect(panel.getByTestId('action-details-1')).toBeVisible();
+
+      // 7. Metrics tab
+      await panel.getByTestId('tab-metrics').click();
+      await expect(panel.getByTestId('metric-coverage')).toBeVisible();
+      await expect(panel.getByTestId('metric-pass-rate')).toHaveText(/100%/);
+      await expect(panel.getByText('Activity over time')).toBeVisible();
+      await expect(panel.getByText('Breakdown')).toBeVisible();
+      await assertNoHorizontalOverflow(panel);
+
+      // 8. Export tab (Playwright + JSON + CSV)
+      await panel.getByTestId('tab-export').click();
+      await expect(panel.getByTestId('export-summary')).toBeVisible();
+      await panel.getByTestId('export-playwright-btn').click();
+      await expect(panel.getByTestId('export-status')).toContainText('.spec.ts');
+      await expect(panel.getByTestId('export-preview')).toContainText("import { test, expect } from '@playwright/test';");
+      await panel.getByTestId('export-json-btn').click();
+      await expect(panel.getByTestId('export-status')).toContainText('.json');
+      await panel.getByTestId('export-csv-btn').click();
+      await expect(panel.getByTestId('export-status')).toContainText('.csv');
+
+      // 9. Stop recording back to idle/stopped controls
+      await panel.getByTestId('tab-overview').click();
+      await panel.getByTestId('stop-btn').click();
+      await expect(panel.getByTestId('status-pill')).toHaveText('Idle');
+      await expect(panel.getByTestId('start-recording-btn')).toBeVisible();
+      await expect(panel.getByTestId('detail-collector')).toHaveText('Stopped');
+    } finally {
+      await context.close();
+    }
+  });
+});

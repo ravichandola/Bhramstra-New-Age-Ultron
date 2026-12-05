@@ -1,0 +1,43 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# WXT & Build Outputs
+.output/
+.wxt/
+dist/
+*.zip
+*.crx
+
+# Test & Coverage Artifacts
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+coverage/
+
+# TypeScript & Tooling Caches
+*.tsbuildinfo
+.eslintcache
+.vite/
+
+# Environment & Local Secrets
+.env
+.env.*
+!.env.example
+
+# Logs & OS Metadata
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.DS_Store
+Thumbs.db
+
+# IDE / Editor
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo

@@ -1,0 +1,102 @@
+import { Crosshair } from 'lucide-react';
+import { type FormEvent, useState } from 'react';
+import { useSessionStore } from '../../store/useSessionStore';
+import type { CheckpointKind } from '../../types/session';
+
+interface CheckpointComposerProps {
+  onSubmitted: () => void;
+}
+
+export function CheckpointComposer({ onSubmitted }: CheckpointComposerProps) {
+  const [kind, setKind] = useState<CheckpointKind>('visible');
+  const [selector, setSelector] = useState('');
+  const [expectedValue, setExpectedValue] = useState('');
+
+  const pickElement = useSessionStore((state) => state.pickElement);
+  const addCheckpoint = useSessionStore((state) => state.addCheckpoint);
+
+  const handlePickElement = async () => {
+    const picked = await pickElement();
+    setSelector(picked.selector);
+    if (!expectedValue) {
+      setExpectedValue(
+        kind === 'url_matches' ? picked.currentUrl : picked.sampleText
+      );
+    }
+  };
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    await addCheckpoint({
+      kind,
+      selector,
+      expectedValue,
+    });
+    setExpectedValue('');
+    setSelector('');
+    onSubmitted();
+  };
+
+  return (
+    <form
+      onSubmit={(e) => void handleSubmit(e)}
+      className="theme-surface flex flex-col gap-3 rounded-[var(--radius-card)] border border-line bg-card p-4"
+      data-testid="checkpoint-form"
+    >
+      <div className="flex flex-col gap-1">
+        <label htmlFor="cp-kind-select" className="text-[12px] font-medium text-muted">
+          Checkpoint type
+        </label>
+        <select
+          id="cp-kind-select"
+          data-testid="cp-kind-select"
+          value={kind}
+          onChange={(e) => setKind(e.target.value as CheckpointKind)}
+          className="min-h-[44px] rounded-[var(--radius-btn)] border border-line bg-bg px-3 text-[13px] text-text"
+        >
+          <option value="visible">Visible</option>
+          <option value="text_equals">Text equals</option>
+          <option value="url_matches">URL matches</option>
+        </select>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          data-testid="pick-element-btn"
+          onClick={() => void handlePickElement()}
+          className="theme-surface inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[var(--radius-btn)] border border-line bg-bg px-3 text-[12.5px] font-medium text-text hover:border-accent"
+        >
+          <Crosshair size={14} aria-hidden="true" />
+          <span>Pick element</span>
+        </button>
+        <span className="truncate font-mono text-[11.5px] text-muted">
+          {selector || 'No element picked'}
+        </span>
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <label htmlFor="cp-expected-input" className="text-[12px] font-medium text-muted">
+          Expected value
+        </label>
+        <input
+          id="cp-expected-input"
+          data-testid="cp-expected-input"
+          type="text"
+          value={expectedValue}
+          onChange={(e) => setExpectedValue(e.target.value)}
+          placeholder="e.g. Monthly Orders Summary or /orders"
+          className="min-h-[44px] rounded-[var(--radius-btn)] border border-line bg-bg px-3 text-[13px] text-text placeholder:text-muted"
+        />
+      </div>
+
+      <button
+        type="submit"
+        data-testid="submit-checkpoint-btn"
+        className="theme-surface min-h-[44px] w-full rounded-[var(--radius-btn)] bg-accent px-4 text-[13px] font-semibold text-accent-ink hover:opacity-95"
+      >
+        Add checkpoint
+      </button>
+    </form>
+  );
+}

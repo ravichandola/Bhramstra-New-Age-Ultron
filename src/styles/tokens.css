@@ -1,0 +1,90 @@
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0e1016;
+  --card: #151821;
+  --line: #262b38;
+  --text: #eef0f6;
+  --muted: #9aa1b4;
+  --accent: #6f5cf0;
+  --accent-ink: #ffffff;
+  --accent-text: #a599ff;
+  --danger: #f27b73;
+  --success: #34d399;
+  --warning: #fbbf24;
+  --font-ui: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  --font-size-base: 14px;
+  --line-height-base: 1.5;
+  --radius-btn: 12px;
+  --radius-card: 14px;
+  --logo-bg: #f5a524;
+  --logo-b: #14205c;
+  --logo-bolt: #ffffff;
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f6f7fb;
+  --card: #ffffff;
+  --line: #dde1ec;
+  --text: #151823;
+  --muted: #5b6479;
+  --accent: #5b48e0;
+  --accent-ink: #ffffff;
+  --accent-text: #5b48e0;
+  --danger: #b42318;
+  --success: #047857;
+  --warning: #b45309;
+  --font-ui: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  --font-size-base: 14px;
+  --line-height-base: 1.5;
+  --logo-bg: #3552c2;
+  --logo-b: #ffffff;
+  --logo-bolt: #ffc83d;
+}
+
+[data-theme='reading'] {
+  color-scheme: light;
+  --bg: #f3ead7;
+  --card: #fbf5e6;
+  --line: #dccfb2;
+  --text: #33291c;
+  --muted: #6e5f48;
+  --accent: #7a4e2d;
+  --accent-ink: #fff8ea;
+  --accent-text: #7a4e2d;
+  --danger: #9b2c1f;
+  --success: #276749;
+  --warning: #92400e;
+  --font-ui: 'Source Serif 4', Georgia, Cambria, serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  --font-size-base: 16px;
+  --line-height-base: 1.6;
+  --logo-bg: #3552c2;
+  --logo-b: #ffffff;
+  --logo-bolt: #ffc83d;
+}
+
+[data-theme='matrix'] {
+  color-scheme: dark;
+  --bg: #020b05;
+  --card: #06150b;
+  --line: #0f3a1e;
+  --text: #b8f5cc;
+  --muted: #6fb488;
+  --accent: #19e27a;
+  --accent-ink: #00170a;
+  --accent-text: #19e27a;
+  --danger: #ff7a7a;
+  --success: #19e27a;
+  --warning: #facc15;
+  --font-ui: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  --font-size-base: 13px;
+  --line-height-base: 1.5;
+  --logo-bg: #f5a524;
+  --logo-b: #14205c;
+  --logo-bolt: #ffffff;
+}

@@ -1,0 +1,119 @@
+import { ArrowUpDown, MousePointerClick } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { useSessionStore } from '../../store/useSessionStore';
+import type { ActionKind } from '../../types/session';
+import { ActionRow } from './ActionRow';
+import { VirtualizedActionList } from './VirtualizedActionList';
+
+type FilterKind = 'all' | ActionKind;
+type SortOrder = 'oldest' | 'newest';
+
+const VIRTUALIZE_THRESHOLD = 200;
+
+export function ActionsTab() {
+  const actions = useSessionStore((state) => state.actions);
+  const [filterKind, setFilterKind] = useState<FilterKind>('all');
+  const [sortOrder, setSortOrder] = useState<SortOrder>('oldest');
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+
+  const visibleActions = useMemo(() => {
+    const filtered =
+      filterKind === 'all'
+        ? actions
+        : actions.filter((action) => action.kind === filterKind);
+    return sortOrder === 'oldest' ? filtered : [...filtered].reverse();
+  }, [actions, filterKind, sortOrder]);
+
+  const toggleExpand = (id: string) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <h1 className="m-0 text-[18px] font-bold tracking-tight text-text">
+            Actions
+          </h1>
+          <p className="mt-0.5 text-[12.5px] text-muted">
+            {visibleActions.length} of {actions.length} captured steps
+          </p>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <label htmlFor="action-filter-select" className="sr-only">
+          Filter actions by type
+        </label>
+        <select
+          id="action-filter-select"
+          data-testid="actions-filter"
+          value={filterKind}
+          onChange={(e) => setFilterKind(e.target.value as FilterKind)}
+          className="min-h-[44px] flex-1 rounded-[var(--radius-btn)] border border-line bg-card px-3 text-[13px] text-text"
+        >
+          <option value="all">All types</option>
+          <option value="click">Clicks</option>
+          <option value="input">Inputs</option>
+          <option value="navigation">Navigations</option>
+          <option value="checkpoint">Checkpoints</option>
+        </select>
+
+        <button
+          type="button"
+          data-testid="actions-sort"
+          onClick={() =>
+            setSortOrder((prev) => (prev === 'oldest' ? 'newest' : 'oldest'))
+          }
+          className="theme-surface inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[var(--radius-btn)] border border-line bg-card px-3 text-[12.5px] font-medium text-text hover:border-accent"
+        >
+          <ArrowUpDown size={14} aria-hidden="true" />
+          <span>{sortOrder === 'oldest' ? 'Oldest first' : 'Newest first'}</span>
+        </button>
+      </div>
+
+      {visibleActions.length === 0 ? (
+        <div
+          data-testid="actions-empty"
+          className="theme-surface flex flex-col items-center gap-2 rounded-[var(--radius-card)] border border-line bg-card px-4 py-8 text-center"
+        >
+          <MousePointerClick size={22} className="text-muted" aria-hidden="true" />
+          <p className="m-0 text-[14px] font-semibold text-text">
+            No actions captured yet
+          </p>
+          <p className="m-0 text-[12.5px] text-muted">
+            {actions.length === 0
+              ? 'Start recording a session to capture clicks, inputs, and navigations.'
+              : 'No actions match the selected filter.'}
+          </p>
+        </div>
+      ) : visibleActions.length > VIRTUALIZE_THRESHOLD ? (
+        <VirtualizedActionList
+          actions={visibleActions}
+          expandedIds={expandedIds}
+          onToggle={toggleExpand}
+        />
+      ) : (
+        <ul className="m-0 flex list-none flex-col gap-2 p-0" data-testid="actions-list">
+          {visibleActions.map((action) => (
+            <li key={action.id}>
+              <ActionRow
+                action={action}
+                expanded={expandedIds.has(action.id)}
+                onToggle={toggleExpand}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

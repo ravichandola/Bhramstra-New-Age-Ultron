@@ -1,0 +1,81 @@
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Compass,
+  Keyboard,
+  MousePointerClick,
+} from 'lucide-react';
+import { formatClockTime } from '../../store/timer';
+import type { ActionItem, ActionKind } from '../../types/session';
+
+interface ActionRowProps {
+  action: ActionItem;
+  expanded: boolean;
+  onToggle: (id: string) => void;
+}
+
+function ActionTypeIcon({ kind }: { kind: ActionKind }) {
+  const props = { size: 15, className: 'shrink-0 text-accent-text', 'aria-hidden': true as const };
+  switch (kind) {
+    case 'click':
+      return <MousePointerClick {...props} />;
+    case 'input':
+      return <Keyboard {...props} />;
+    case 'navigation':
+      return <Compass {...props} />;
+    case 'checkpoint':
+      return <CheckCircle2 {...props} />;
+  }
+}
+
+export function ActionRow({ action, expanded, onToggle }: ActionRowProps) {
+  return (
+    <div className="theme-surface rounded-[var(--radius-card)] border border-line bg-card">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        data-testid={`action-row-${action.step}`}
+        onClick={() => onToggle(action.id)}
+        className="flex min-h-[44px] w-full items-center justify-between gap-2 px-3 py-2.5 text-left"
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="font-mono text-[11.5px] text-muted">
+            #{action.step}
+          </span>
+          <ActionTypeIcon kind={action.kind} />
+          <span className="truncate text-[13px] font-medium text-text">
+            {action.label}
+          </span>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span className="font-mono text-[11.5px] tabular-nums text-muted">
+            {formatClockTime(action.timestamp)}
+          </span>
+          {expanded ? (
+            <ChevronDown size={14} className="text-muted" aria-hidden="true" />
+          ) : (
+            <ChevronRight size={14} className="text-muted" aria-hidden="true" />
+          )}
+        </div>
+      </button>
+
+      {expanded && (
+        <dl
+          data-testid={`action-details-${action.step}`}
+          className="m-0 grid grid-cols-[76px_1fr] gap-x-2 gap-y-1.5 border-t border-line bg-bg/60 px-3 py-2.5 text-[12px]"
+        >
+          <dt className="text-muted">Selector</dt>
+          <dd className="m-0 break-all font-mono text-[11.5px] text-text">
+            {action.selector}
+          </dd>
+          <dt className="text-muted">Duration</dt>
+          <dd className="m-0 font-mono text-text">{action.durationMs} ms</dd>
+          <dt className="text-muted">Result</dt>
+          <dd className="m-0 text-text">{action.result}</dd>
+        </dl>
+      )}
+    </div>
+  );
+}
