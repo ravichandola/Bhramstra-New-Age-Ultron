@@ -1,4 +1,4 @@
-import { ActionTarget, LocatorCandidate } from '../shared/types';
+import type { ActionTarget, LocatorCandidate } from '../shared/types';
 import {
   buildUniqueCssPath,
   getAccessibleName,

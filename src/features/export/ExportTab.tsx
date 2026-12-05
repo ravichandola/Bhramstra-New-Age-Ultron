@@ -1,9 +1,10 @@
-import { Download, FileCode2, FileJson, FileSpreadsheet, Info } from 'lucide-react';
+import { Download, FileCode2, FileJson, FileSpreadsheet, FileText, Info } from 'lucide-react';
 import { useState } from 'react';
 import {
   buildPlaywrightSpec,
   buildSessionCsv,
   buildSessionJson,
+  buildTestStepsMarkdown,
   downloadFile,
 } from '../../services/exportService';
 import { useSessionStore } from '../../store/useSessionStore';
@@ -22,7 +23,7 @@ export function ExportTab() {
     Boolean(session) && (actions.length > 0 || checkpoints.length > 0);
 
   const runExport = async (
-    ext: 'spec.ts' | 'json' | 'csv',
+    ext: 'spec.ts' | 'json' | 'csv' | 'md',
     content: string,
     mimeType: string
   ) => {
@@ -85,6 +86,24 @@ export function ExportTab() {
         >
           <FileCode2 size={16} aria-hidden="true" />
           <span>Export Playwright (.spec.ts)</span>
+        </button>
+
+        <button
+          type="button"
+          disabled={!hasData || !session}
+          data-testid="export-steps-btn"
+          onClick={() =>
+            session &&
+            void runExport(
+              'md',
+              buildTestStepsMarkdown(session, actions, checkpoints),
+              'text/markdown;charset=utf-8'
+            )
+          }
+          className="theme-surface inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[var(--radius-btn)] border border-line bg-card px-4 text-[13.5px] font-semibold text-text hover:border-accent disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          <FileText size={16} aria-hidden="true" />
+          <span>Export Test Steps (.md)</span>
         </button>
 
         <div className="grid grid-cols-2 gap-2.5">

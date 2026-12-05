@@ -63,6 +63,7 @@ export function ActionsTab() {
           <option value="all">All types</option>
           <option value="click">Clicks</option>
           <option value="input">Inputs</option>
+          <option value="hover">Hovers</option>
           <option value="navigation">Navigations</option>
           <option value="checkpoint">Checkpoints</option>
         </select>

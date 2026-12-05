@@ -15,29 +15,31 @@ import type { SessionService } from './sessionService';
 
 export const MOCK_TARGETS: TargetApp[] = [
   {
-    id: 'orders-staging',
-    label: 'Orders · Staging',
+    id: 'qa',
+    label: 'QA',
+    origin: 'qa.example.com',
+    entryRoute: '/orders',
+  },
+  {
+    id: 'staging',
+    label: 'Staging',
     origin: 'staging.example.com',
     entryRoute: '/orders',
   },
   {
-    id: 'checkout-acme',
-    label: 'Checkout · Acme App',
-    origin: 'app.acme.io',
-    entryRoute: '/login',
-  },
-  {
-    id: 'portal-local',
-    label: 'Portal · Localhost',
-    origin: 'localhost:4173',
-    entryRoute: '/dashboard',
+    id: 'uat',
+    label: 'UAT',
+    origin: 'uat.example.com',
+    entryRoute: '/orders',
   },
 ];
 
 interface SeedTemplate {
   kind: ActionKind;
+  elementType: string;
   label: string;
   selector: string;
+  inputValue?: string;
   durationMs: number;
   result: string;
   verified?: boolean;
@@ -46,21 +48,24 @@ interface SeedTemplate {
 const STREAM_TEMPLATES: SeedTemplate[] = [
   {
     kind: 'click',
-    label: 'Sign in button',
+    elementType: 'button',
+    label: 'Click on "Sign in" button',
     selector: '[data-testid="sign-in-btn"]',
     durationMs: 120,
-    result: 'Click → dialog 120 ms',
+    result: 'Clicked button "Sign in"',
     verified: true,
   },
   {
     kind: 'input',
-    label: 'Email field',
+    elementType: 'text box',
+    label: 'Enter PARAM_1 in "Email" text box',
     selector: 'input[name="email"]',
     durationMs: 84,
     result: 'Masked value → PARAM_1',
   },
   {
     kind: 'navigation',
+    elementType: 'navigation',
     label: 'Navigate to /dashboard',
     selector: 'a[href="/dashboard"]',
     durationMs: 210,
@@ -69,28 +74,33 @@ const STREAM_TEMPLATES: SeedTemplate[] = [
   },
   {
     kind: 'click',
-    label: 'Filter pending orders',
+    elementType: 'button',
+    label: 'Click on "Filter pending orders" button',
     selector: '[data-testid="filter-pending"]',
     durationMs: 95,
-    result: 'Updated 12 table rows',
+    result: 'Clicked button "Filter pending orders"',
   },
   {
     kind: 'click',
-    label: 'Create report',
+    elementType: 'button',
+    label: 'Click on "Create report" button',
     selector: 'button.create-report-cta',
     durationMs: 148,
-    result: 'Click → modal opened 148 ms',
+    result: 'Clicked button "Create report"',
     verified: true,
   },
   {
     kind: 'input',
-    label: 'Order reference',
+    elementType: 'search box',
+    label: 'Enter "ORD-100" in "Order reference" search box',
     selector: '#order-filter',
+    inputValue: 'ORD-100',
     durationMs: 62,
-    result: 'Masked value → PARAM_2',
+    result: 'Entered "ORD-100"',
   },
   {
     kind: 'navigation',
+    elementType: 'navigation',
     label: 'Navigate to /checkout',
     selector: '[data-testid="proceed-checkout"]',
     durationMs: 185,
@@ -146,15 +156,18 @@ export class MockSessionService implements SessionService {
     return { session, actions, checkpoints };
   }
 
-  async startSession(target: TargetApp): Promise<SessionSnapshot> {
+  async startSession(target: TargetApp, pageName?: string): Promise<SessionSnapshot> {
     await clearSessionDatabase();
     const now = Date.now();
+    const normalizedPage = pageName?.trim() || undefined;
     const session: RecordingSession = {
       id: createId(),
       targetId: target.id,
       targetLabel: target.label,
       origin: target.origin,
       entryRoute: target.entryRoute,
+      currentPageName: normalizedPage,
+      pages: normalizedPage ? [normalizedPage] : [],
       status: 'recording',
       collector: 'Capturing',
       startedAt: now,
@@ -164,6 +177,30 @@ export class MockSessionService implements SessionService {
     };
     await db.sessions.put(session);
     return { session, actions: [], checkpoints: [] };
+  }
+
+  async setSessionPage(
+    sessionId: string,
+    pageName: string | null
+  ): Promise<SessionSnapshot> {
+    const session = await db.sessions.get(sessionId);
+    if (!session) {
+      return this.getCurrentSession();
+    }
+    const normalized = pageName?.trim() || undefined;
+    const existingPages = session.pages ?? [];
+    const nextPages =
+      normalized &&
+      !existingPages.some((p) => p.toLowerCase() === normalized.toLowerCase())
+        ? [...existingPages, normalized]
+        : existingPages;
+    const updated: RecordingSession = {
+      ...session,
+      currentPageName: normalized,
+      pages: nextPages,
+    };
+    await db.sessions.put(updated);
+    return this.getCurrentSession();
   }
 
   async pauseSession(sessionId: string): Promise<SessionSnapshot> {
@@ -242,12 +279,16 @@ export class MockSessionService implements SessionService {
       },
     ];
 
+    const demoPages = ['Login page', 'Order page', 'Checkout page'];
+
     const session: RecordingSession = {
       id: sessionId,
       targetId: target.id,
       targetLabel: target.label,
       origin: target.origin,
       entryRoute: target.entryRoute,
+      currentPageName: 'Checkout page',
+      pages: demoPages,
       status: 'stopped',
       collector: 'Stopped',
       startedAt,
@@ -258,14 +299,24 @@ export class MockSessionService implements SessionService {
 
     const actions: ActionItem[] = Array.from({ length: 14 }, (_, idx) => {
       const tpl = STREAM_TEMPLATES[idx % STREAM_TEMPLATES.length]!;
+      const stepInCycle = idx % STREAM_TEMPLATES.length;
+      const pageName =
+        stepInCycle <= 2
+          ? 'Login page'
+          : stepInCycle <= 5
+            ? 'Order page'
+            : 'Checkout page';
       return {
         id: createId(),
         sessionId,
         step: idx + 1,
         kind: tpl.kind,
+        elementType: tpl.elementType,
         label: tpl.label,
+        pageName,
         timestamp: startedAt + Math.round(((idx + 1) / 15) * durationMs),
         selector: tpl.selector,
+        inputValue: tpl.inputValue,
         durationMs: tpl.durationMs + idx * 4,
         result: tpl.result,
         verified: idx === 13 || Boolean(tpl.verified),
@@ -277,6 +328,7 @@ export class MockSessionService implements SessionService {
         id: createId(),
         sessionId,
         kind: 'visible',
+        pageName: 'Order page',
         selector: '[data-testid="report-title"]',
         expectedValue: 'Monthly Orders Summary',
         actualValue: 'Visible in viewport',
@@ -287,6 +339,7 @@ export class MockSessionService implements SessionService {
         id: createId(),
         sessionId,
         kind: 'url_matches',
+        pageName: 'Order page',
         selector: 'window.location.pathname',
         expectedValue: '/orders/pending',
         actualValue: '/orders/pending',
@@ -314,6 +367,8 @@ export class MockSessionService implements SessionService {
   }
 
   async addCheckpoint(input: NewCheckpointInput): Promise<CheckpointItem> {
+    const session = await db.sessions.get(input.sessionId);
+    const resolvedPage = input.pageName?.trim() || session?.currentPageName;
     const expected = input.expectedValue.trim();
     const shouldFail =
       expected.toLowerCase().includes('fail') ||
@@ -337,6 +392,7 @@ export class MockSessionService implements SessionService {
       id: createId(),
       sessionId: input.sessionId,
       kind: input.kind,
+      pageName: resolvedPage,
       selector: input.selector || '[data-testid="target-element"]',
       expectedValue: expected || 'Visible',
       actualValue,
@@ -355,6 +411,7 @@ export class MockSessionService implements SessionService {
       step: actionCount + 1,
       kind: 'checkpoint',
       label: `${input.kind === 'url_matches' ? 'URL matches' : input.kind === 'text_equals' ? 'Text equals' : 'Visible'}: ${checkpoint.expectedValue}`,
+      pageName: resolvedPage,
       timestamp: checkpoint.createdAt,
       selector: checkpoint.selector,
       durationMs: 38,
@@ -371,71 +428,11 @@ export class MockSessionService implements SessionService {
   }
 
   subscribeActions(
-    sessionId: string,
-    onUpdate: (update: MockStreamUpdate) => void
+    _sessionId: string,
+    _onUpdate: (update: MockStreamUpdate) => void
   ): () => void {
-    let cancelled = false;
-    let tick = 0;
-
-    const emitNext = async () => {
-      if (cancelled) return;
-      const session = await db.sessions.get(sessionId);
-      if (!session || session.status !== 'recording') return;
-
-      const existingCount = await db.actions
-        .where('sessionId')
-        .equals(sessionId)
-        .count();
-
-      const tpl = STREAM_TEMPLATES[(existingCount + tick) % STREAM_TEMPLATES.length]!;
-      tick += 1;
-
-      const action: ActionItem = {
-        id: createId(),
-        sessionId,
-        step: existingCount + 1,
-        kind: tpl.kind,
-        label: tpl.label,
-        timestamp: Date.now(),
-        selector: tpl.selector,
-        durationMs: tpl.durationMs,
-        result: tpl.result,
-        verified: tpl.verified,
-      };
-      await db.actions.put(action);
-
-      let gap: CaptureGap | undefined;
-      if (existingCount === 3 && session.gaps.length === 0) {
-        gap = {
-          id: createId(),
-          reason: 'iframe on /checkout not covered',
-          route: '/checkout',
-          timestamp: Date.now(),
-        };
-        await db.sessions.put({
-          ...session,
-          gaps: [...session.gaps, gap],
-        });
-      }
-
-      if (!cancelled) {
-        onUpdate({ action, gap });
-      }
-    };
-
-    const initialTimer = setTimeout(() => {
-      void emitNext();
-    }, 900);
-
-    const interval = setInterval(() => {
-      void emitNext();
-    }, 2600);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(initialTimer);
-      clearInterval(interval);
-    };
+    // Only real captured interactions (or explicit "Load demo session") populate actions.
+    return () => {};
   }
 }
 

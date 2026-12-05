@@ -4,6 +4,7 @@ import {
   ChevronRight,
   Compass,
   Keyboard,
+  MousePointer,
   MousePointerClick,
 } from 'lucide-react';
 import { formatClockTime } from '../../store/timer';
@@ -22,6 +23,8 @@ function ActionTypeIcon({ kind }: { kind: ActionKind }) {
       return <MousePointerClick {...props} />;
     case 'input':
       return <Keyboard {...props} />;
+    case 'hover':
+      return <MousePointer {...props} />;
     case 'navigation':
       return <Compass {...props} />;
     case 'checkpoint':
@@ -50,6 +53,14 @@ export function ActionRow({ action, expanded, onToggle }: ActionRowProps) {
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
+          {action.pageName && (
+            <span
+              data-testid={`action-page-${action.step}`}
+              className="max-w-[96px] truncate rounded-full border border-line bg-bg px-2 py-0.5 text-[10.5px] font-medium text-muted"
+            >
+              {action.pageName}
+            </span>
+          )}
           <span className="font-mono text-[11.5px] tabular-nums text-muted">
             {formatClockTime(action.timestamp)}
           </span>
@@ -66,6 +77,28 @@ export function ActionRow({ action, expanded, onToggle }: ActionRowProps) {
           data-testid={`action-details-${action.step}`}
           className="m-0 grid grid-cols-[76px_1fr] gap-x-2 gap-y-1.5 border-t border-line bg-bg/60 px-3 py-2.5 text-[12px]"
         >
+          {action.pageName && (
+            <>
+              <dt className="text-muted">Page</dt>
+              <dd className="m-0 font-medium text-text">{action.pageName}</dd>
+            </>
+          )}
+          {action.elementType && (
+            <>
+              <dt className="text-muted">Element</dt>
+              <dd className="m-0 capitalize text-text">{action.elementType}</dd>
+            </>
+          )}
+          {action.frameLabel && (
+            <>
+              <dt className="text-muted">Frame</dt>
+              <dd className="m-0 font-mono text-[11.5px] text-text">
+                {action.frameSelector && action.frameSelector !== action.frameLabel
+                  ? `${action.frameLabel} (${action.frameSelector})`
+                  : action.frameLabel}
+              </dd>
+            </>
+          )}
           <dt className="text-muted">Selector</dt>
           <dd className="m-0 break-all font-mono text-[11.5px] text-text">
             {action.selector}

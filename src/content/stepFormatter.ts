@@ -1,0 +1,332 @@
+import { sanitizeDiagnosticText } from '../shared/sanitize';
+
+export type ElementCategory =
+  | 'suggestion'
+  | 'searchbox'
+  | 'checkbox'
+  | 'radio'
+  | 'dropdown'
+  | 'textbox'
+  | 'menuitem'
+  | 'menu'
+  | 'tab'
+  | 'button'
+  | 'link'
+  | 'element';
+
+export interface FormattedStep {
+  elementType: string;
+  label: string;
+  result: string;
+  inputValue?: string;
+}
+
+const CATEGORY_DISPLAY_NAME: Record<ElementCategory, string> = {
+  suggestion: 'suggestion',
+  searchbox: 'search box',
+  checkbox: 'checkbox',
+  radio: 'radio',
+  dropdown: 'dropdown',
+  textbox: 'text box',
+  menuitem: 'menu item',
+  menu: 'menu',
+  tab: 'tab',
+  button: 'button',
+  link: 'link',
+  element: 'element',
+};
+
+function truncateLabel(text: string, maxLen = 56): string {
+  const clean = sanitizeDiagnosticText(text.replace(/\s+/g, ' ').trim());
+  if (clean.length <= maxLen) return clean;
+  return `${clean.slice(0, maxLen - 1).trimEnd()}…`;
+}
+
+function isSuggestionElement(el: Element): boolean {
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+    return false;
+  }
+  return Boolean(
+    el.closest(
+      '[role="option"], [role="listbox"], .s-suggestion, [data-component-type="s-suggestion"], .autocomplete-suggestion, [data-testid*="suggestion"]'
+    )
+  );
+}
+
+function isSearchBoxElement(el: Element): boolean {
+  if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
+    return el.getAttribute('role') === 'searchbox';
+  }
+  if (el instanceof HTMLInputElement && el.type === 'search') return true;
+  const role = el.getAttribute('role');
+  if (role === 'searchbox' || role === 'combobox') return true;
+  if (el.hasAttribute('aria-autocomplete')) return true;
+  if (el.closest('[role="search"], form[action*="/s"], form[action*="search"]')) {
+    return true;
+  }
+  const hints = `${el.getAttribute('aria-label') ?? ''} ${el.getAttribute('placeholder') ?? ''} ${el.name ?? ''} ${el.id ?? ''}`;
+  return /\bsearch\b/i.test(hints);
+}
+
+export function classifyElement(el: Element): ElementCategory {
+  if (isSuggestionElement(el)) return 'suggestion';
+  if (isSearchBoxElement(el)) return 'searchbox';
+
+  const role = el.getAttribute('role');
+  if (
+    (el instanceof HTMLInputElement && el.type === 'checkbox') ||
+    role === 'checkbox' ||
+    role === 'switch'
+  ) {
+    return 'checkbox';
+  }
+  if ((el instanceof HTMLInputElement && el.type === 'radio') || role === 'radio') {
+    return 'radio';
+  }
+  if (
+    el instanceof HTMLButtonElement ||
+    (el instanceof HTMLInputElement &&
+      (el.type === 'submit' || el.type === 'button' || el.type === 'reset')) ||
+    role === 'button' ||
+    el.classList.contains('a-button') ||
+    el.classList.contains('a-button-input') ||
+    Boolean(el.closest('.a-button'))
+  ) {
+    return 'button';
+  }
+  if (el instanceof HTMLSelectElement || el.getAttribute('aria-haspopup') === 'listbox') {
+    return 'dropdown';
+  }
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+    return 'textbox';
+  }
+  if (
+    role === 'menuitem' ||
+    role === 'menuitemcheckbox' ||
+    role === 'menuitemradio' ||
+    Boolean(el.closest('[role="menu"], .nav-flyout, .dropdown-menu'))
+  ) {
+    return 'menuitem';
+  }
+  if (
+    el.getAttribute('aria-haspopup') === 'menu' ||
+    el.getAttribute('aria-haspopup') === 'true' ||
+    el.hasAttribute('data-nav-role') ||
+    el.hasAttribute('data-hover-menu')
+  ) {
+    return 'menu';
+  }
+  if (role === 'tab') return 'tab';
+  if (el instanceof HTMLAnchorElement || role === 'link') {
+    return 'link';
+  }
+  return 'element';
+}
+
+function getLabelTextFromAssociatedLabel(el: Element): string {
+  const id = el.getAttribute('id');
+  if (id) {
+    const label = document.querySelector(`label[for="${CSS.escape(id)}"]`);
+    if (label?.textContent?.trim()) {
+      return label.textContent.trim();
+    }
+  }
+  const wrappingLabel = el.closest('label');
+  if (wrappingLabel) {
+    const clone = wrappingLabel.cloneNode(true) as Element;
+    clone.querySelectorAll('input, select, textarea').forEach((n) => n.remove());
+    const text = clone.textContent?.trim();
+    if (text) return text;
+  }
+  return '';
+}
+
+function getVisibleText(el: Element): string {
+  const buttonText = el.querySelector('.a-button-text');
+  if (buttonText?.textContent?.trim()) {
+    return buttonText.textContent.trim();
+  }
+  const heading = el.querySelector(
+    'h1, h2, h3, h4, [data-cy="title-recipe"], .a-text-normal'
+  );
+  if (heading?.textContent?.trim()) {
+    return heading.textContent.trim();
+  }
+  const clone = el.cloneNode(true) as Element;
+  clone.querySelectorAll('script, style, noscript, .sr-only, .visually-hidden').forEach((n) => n.remove());
+  return clone.textContent?.trim() ?? '';
+}
+
+export function getCleanElementLabel(el: Element, fallback = 'item'): string {
+  const aria = el.getAttribute('aria-label')?.trim();
+  if (aria) return truncateLabel(aria);
+
+  const parentButton = el.closest('.a-button');
+  if (parentButton) {
+    const innerInput = parentButton.querySelector('input[type="submit"], input[type="button"]');
+    const inputAria = innerInput?.getAttribute('aria-label')?.trim();
+    if (inputAria) return truncateLabel(inputAria);
+    const btnText = parentButton.querySelector('.a-button-text')?.textContent?.trim();
+    if (btnText) return truncateLabel(btnText);
+    const inputVal = (innerInput as HTMLInputElement | null)?.value?.trim();
+    if (inputVal) return truncateLabel(inputVal);
+  }
+
+  if (
+    el instanceof HTMLInputElement ||
+    el instanceof HTMLTextAreaElement ||
+    el instanceof HTMLSelectElement
+  ) {
+    const labelText = getLabelTextFromAssociatedLabel(el);
+    if (labelText) return truncateLabel(labelText);
+
+    const placeholder = el.getAttribute('placeholder')?.trim();
+    if (placeholder) return truncateLabel(placeholder);
+
+    if (
+      el instanceof HTMLInputElement &&
+      (el.type === 'submit' || el.type === 'button') &&
+      el.value.trim()
+    ) {
+      return truncateLabel(el.value.trim());
+    }
+  }
+
+  const title = el.getAttribute('title')?.trim();
+  if (title) return truncateLabel(title);
+
+  if (
+    !(
+      el instanceof HTMLInputElement ||
+      el instanceof HTMLTextAreaElement ||
+      el instanceof HTMLSelectElement
+    )
+  ) {
+    const text = getVisibleText(el);
+    if (text) return truncateLabel(text);
+  }
+
+  const imgAlt = el.querySelector('img[alt]')?.getAttribute('alt')?.trim();
+  if (imgAlt) return truncateLabel(imgAlt);
+
+  const nameAttr = el.getAttribute('name')?.trim();
+  if (nameAttr) return truncateLabel(nameAttr);
+
+  const idAttr = el.getAttribute('id')?.trim();
+  if (idAttr) return truncateLabel(`#${idAttr}`);
+
+  return fallback;
+}
+
+export function formatClickStep(el: Element, checkedState?: boolean): FormattedStep {
+  const category = classifyElement(el);
+  const elementType = CATEGORY_DISPLAY_NAME[category];
+  const name = getCleanElementLabel(el, elementType);
+
+  if (category === 'suggestion') {
+    return {
+      elementType,
+      label: `Select "${name}" from search suggestions`,
+      result: `Suggestion "${name}" selected`,
+    };
+  }
+  if (category === 'checkbox') {
+    const verb = checkedState === false ? 'Uncheck' : 'Check';
+    return {
+      elementType,
+      label: `${verb} "${name}" checkbox`,
+      result: checkedState === false ? 'Unchecked' : 'Checked',
+    };
+  }
+  if (category === 'radio') {
+    return {
+      elementType,
+      label: `Select "${name}" radio option`,
+      result: `Selected "${name}"`,
+    };
+  }
+  return {
+    elementType,
+    label: `Click on "${name}" ${elementType}`,
+    result: `Clicked ${elementType} "${name}"`,
+  };
+}
+
+export function formatInputStep(
+  el: Element,
+  rawValue: string,
+  sensitive: boolean,
+  paramRef: string
+): FormattedStep {
+  const category = classifyElement(el);
+  const elementType = CATEGORY_DISPLAY_NAME[category];
+  const name = getCleanElementLabel(el, elementType);
+
+  if (sensitive) {
+    return {
+      elementType,
+      label: `Enter ${paramRef} in "${name}" ${elementType}`,
+      result: `Masked value → ${paramRef}`,
+    };
+  }
+
+  const preview = truncateLabel(rawValue, 40);
+  return {
+    elementType,
+    label: `Enter "${preview}" in "${name}" ${elementType}`,
+    result: `Entered "${preview}"`,
+    inputValue: preview,
+  };
+}
+
+export function formatSelectStep(
+  el: HTMLSelectElement,
+  selectedText: string
+): FormattedStep {
+  const name = getCleanElementLabel(el, 'dropdown');
+  const optionLabel = truncateLabel(selectedText || 'option', 40);
+  return {
+    elementType: 'dropdown',
+    label: `Select "${optionLabel}" in "${name}" dropdown`,
+    result: `Selected "${optionLabel}"`,
+    inputValue: optionLabel,
+  };
+}
+
+export function formatHoverStep(el: Element): FormattedStep {
+  const category = classifyElement(el);
+  const elementType = category === 'element' || category === 'link' ? 'menu' : CATEGORY_DISPLAY_NAME[category];
+  const name = getCleanElementLabel(el, elementType);
+  return {
+    elementType,
+    label: `Hover on "${name}" ${elementType}`,
+    result: `Hovered ${elementType} "${name}"`,
+  };
+}
+
+export function formatKeyStep(el: Element, key: string): FormattedStep {
+  const category = classifyElement(el);
+  const elementType = CATEGORY_DISPLAY_NAME[category];
+  const name = getCleanElementLabel(el, elementType);
+  return {
+    elementType,
+    label: `Press ${key} in "${name}" ${elementType}`,
+    result: `Pressed ${key}`,
+  };
+}
+
+export function applyFrameContext(
+  step: FormattedStep,
+  frameLabel?: string
+): FormattedStep {
+  const trimmed = frameLabel?.trim();
+  if (!trimmed) return step;
+  const suffix =
+    trimmed.toLowerCase() === 'iframe'
+      ? ' (in iframe)'
+      : ` (in iframe: ${trimmed})`;
+  return {
+    ...step,
+    label: `${step.label}${suffix}`,
+  };
+}

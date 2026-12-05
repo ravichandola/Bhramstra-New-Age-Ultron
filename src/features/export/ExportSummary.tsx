@@ -31,7 +31,7 @@ export function ExportSummary({
 
       <dl className="m-0 divide-y divide-line text-[13px]">
         <div className="flex items-center justify-between px-4 py-2.5">
-          <dt className="text-muted">Target</dt>
+          <dt className="text-muted">Environment</dt>
           <dd className="m-0 font-medium text-text">{session.targetLabel}</dd>
         </div>
         <div className="flex items-center justify-between px-4 py-2.5">

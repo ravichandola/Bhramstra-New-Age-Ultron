@@ -14,7 +14,8 @@ import type {
 export interface SessionService {
   getTargets(): Promise<TargetApp[]>;
   getCurrentSession(): Promise<SessionSnapshot>;
-  startSession(target: TargetApp): Promise<SessionSnapshot>;
+  startSession(target: TargetApp, pageName?: string): Promise<SessionSnapshot>;
+  setSessionPage(sessionId: string, pageName: string | null): Promise<SessionSnapshot>;
   pauseSession(sessionId: string): Promise<SessionSnapshot>;
   resumeSession(sessionId: string): Promise<SessionSnapshot>;
   stopSession(sessionId: string): Promise<SessionSnapshot>;

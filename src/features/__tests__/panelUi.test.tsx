@@ -14,6 +14,8 @@ describe('Bhramastra Side Panel UI', () => {
     useSessionStore.setState({
       targets: [],
       selectedTargetId: null,
+      pages: [],
+      currentPageName: null,
       session: null,
       actions: [],
       checkpoints: [],
@@ -25,7 +27,7 @@ describe('Bhramastra Side Panel UI', () => {
     });
   });
 
-  it('requires target selection before starting and shows empty states across tabs', async () => {
+  it('requires environment selection before starting and shows empty states across tabs', async () => {
     const user = userEvent.setup();
     render(<App />);
 
@@ -49,6 +51,7 @@ describe('Bhramastra Side Panel UI', () => {
     await user.click(screen.getByTestId('tab-export'));
     expect(screen.getByTestId('export-empty-notice')).toBeInTheDocument();
     expect(screen.getByTestId('export-playwright-btn')).toBeDisabled();
+    expect(screen.getByTestId('export-steps-btn')).toBeDisabled();
     expect(screen.getByTestId('export-json-btn')).toBeDisabled();
     expect(screen.getByTestId('export-csv-btn')).toBeDisabled();
   });
@@ -123,5 +126,98 @@ describe('Bhramastra Side Panel UI', () => {
     expect(screen.getByTestId('export-preview')).toHaveTextContent(
       "import { test, expect } from '@playwright/test';"
     );
+
+    await user.click(screen.getByTestId('export-steps-btn'));
+    expect(screen.getByTestId('export-preview')).toHaveTextContent('## Test Steps');
+    expect(screen.getByTestId('export-preview')).toHaveTextContent(
+      'Click on "Sign in" button'
+    );
+  });
+
+  it('shows QA, Staging, UAT environment options and supports adding a custom environment via +', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await waitFor(() => {
+      expect(useSessionStore.getState().hydrated).toBe(true);
+    });
+
+    expect(screen.getByText('Environment')).toBeInTheDocument();
+
+    // Open Environment dropdown and verify QA, Staging, UAT options
+    await user.click(screen.getByTestId('environment-select'));
+    expect(screen.getByTestId('environment-option-qa')).toHaveTextContent('QA');
+    expect(screen.getByTestId('environment-option-staging')).toHaveTextContent('Staging');
+    expect(screen.getByTestId('environment-option-uat')).toHaveTextContent('UAT');
+
+    // Select QA
+    await user.click(screen.getByTestId('environment-option-qa'));
+    expect(screen.getByTestId('detail-origin')).toHaveTextContent('qa.example.com');
+    expect(screen.getByTestId('start-recording-btn')).toBeEnabled();
+
+    // Click + button to add a custom environment
+    await user.click(screen.getByTestId('add-environment-btn'));
+    expect(screen.getByTestId('custom-environment-form')).toBeInTheDocument();
+
+    // Empty submit shows inline validation error
+    await user.click(screen.getByTestId('save-environment-btn'));
+    expect(screen.getByText('Enter an environment name.')).toBeInTheDocument();
+
+    // Enter custom environment name and submit
+    await user.type(screen.getByTestId('custom-environment-input'), 'Pre-Prod');
+    await user.click(screen.getByTestId('save-environment-btn'));
+
+    expect(screen.queryByTestId('custom-environment-form')).not.toBeInTheDocument();
+    expect(screen.getByTestId('environment-select')).toHaveTextContent('Pre-Prod');
+    expect(screen.getByTestId('detail-origin')).toHaveTextContent('pre-prod.example.com');
+    expect(screen.getByTestId('start-recording-btn')).toBeEnabled();
+  });
+
+  it('allows adding and switching pages during recording and displays page tags in Actions and Export', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await waitFor(() => {
+      expect(useSessionStore.getState().hydrated).toBe(true);
+    });
+
+    // Select QA environment
+    await user.click(screen.getByTestId('environment-select'));
+    await user.click(screen.getByTestId('environment-option-qa'));
+
+    // Add "Order page" before starting
+    await user.click(screen.getByTestId('add-page-btn'));
+    await user.type(screen.getByTestId('custom-page-input'), 'Order page');
+    await user.click(screen.getByTestId('save-page-btn'));
+    expect(screen.getByTestId('page-select')).toHaveTextContent('Order page');
+
+    // Start recording and add a checkpoint on Order page
+    await user.click(screen.getByTestId('start-recording-btn'));
+    await user.click(screen.getByTestId('toggle-add-checkpoint'));
+    await user.click(screen.getByTestId('pick-element-btn'));
+    await user.click(screen.getByTestId('submit-checkpoint-btn'));
+
+    // Add & switch to "Checkout page" mid-recording
+    await user.click(screen.getByTestId('add-page-btn'));
+    await user.type(screen.getByTestId('custom-page-input'), 'Checkout page');
+    await user.click(screen.getByTestId('save-page-btn'));
+    expect(screen.getByTestId('page-select')).toHaveTextContent('Checkout page');
+
+    await user.click(screen.getByTestId('toggle-add-checkpoint'));
+    await user.click(screen.getByTestId('pick-element-btn'));
+    await user.click(screen.getByTestId('submit-checkpoint-btn'));
+
+    // Verify Actions tab displays each step's page tag
+    await user.click(screen.getByTestId('tab-actions'));
+    expect(screen.getByTestId('action-page-1')).toHaveTextContent('Order page');
+    expect(screen.getByTestId('action-page-2')).toHaveTextContent('Checkout page');
+    await user.click(screen.getByTestId('action-row-1'));
+    expect(screen.getByTestId('action-details-1')).toHaveTextContent('Order page');
+
+    // Verify Playwright export includes page tags
+    await user.click(screen.getByTestId('tab-export'));
+    await user.click(screen.getByTestId('export-playwright-btn'));
+    expect(screen.getByTestId('export-preview')).toHaveTextContent('[Order page]');
+    expect(screen.getByTestId('export-preview')).toHaveTextContent('[Checkout page]');
   });
 });

@@ -13,6 +13,31 @@ export function sanitizeRoute(rawUrl: string): string {
   }
 }
 
+const SENSITIVE_QUERY_KEY_PATTERN =
+  /^(token|auth|secret|password|passwd|pwd|code|otp|pin|session|sid|key|api_key|apikey|signature|sig|jwt|bearer)$/i;
+
+const TRACKING_QUERY_KEY_PATTERN =
+  /^(dib|dib_tag|crid|sprefix|aref|sp_csd|ref|ref_|qid|sr|pf_rd_.*|pd_rd_.*|utm_.*|fbclid|gclid)$/i;
+
+export function formatNavigationRoute(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    const pathname = parsed.pathname || '/';
+    const safeParams = new URLSearchParams();
+    parsed.searchParams.forEach((val, key) => {
+      if (TRACKING_QUERY_KEY_PATTERN.test(key)) return;
+      safeParams.set(
+        key,
+        SENSITIVE_QUERY_KEY_PATTERN.test(key) ? 'REDACTED' : val
+      );
+    });
+    const query = safeParams.toString();
+    return query ? `${pathname}?${query}` : pathname;
+  } catch {
+    return '/';
+  }
+}
+
 export function isSupportedPageUrl(rawUrl: string | undefined): boolean {
   if (!rawUrl) return false;
   try {

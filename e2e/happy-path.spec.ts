@@ -1,4 +1,5 @@
 import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -25,6 +26,27 @@ async function launchExtensionContext(): Promise<{
   return { context, extensionId };
 }
 
+async function startTestAppServer(): Promise<{ url: string; close: () => Promise<void> }> {
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(`<!doctype html>
+      <html>
+        <body>
+          <h1 data-testid="report-title">Monthly Orders Summary</h1>
+          <button type="button" data-testid="sign-in-btn">Sign in button</button>
+          <a href="/checkout" data-testid="proceed-checkout">Go to checkout</a>
+        </body>
+      </html>`);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const addr = server.address();
+  const port = typeof addr === 'object' && addr ? addr.port : 0;
+  return {
+    url: `http://127.0.0.1:${port}/orders`,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+}
+
 async function openSidePanel(
   context: BrowserContext,
   extensionId: string,
@@ -46,8 +68,11 @@ async function assertNoHorizontalOverflow(page: Page): Promise<void> {
 
 test.describe('Bhramastra Chrome Side Panel Happy Path', () => {
   test('Idle -> Recording -> Pause/Resume -> Reopen -> Actions/Metrics/Export -> Stop and 4 themes at 360px & 420px', async () => {
+    const testApp = await startTestAppServer();
     const { context, extensionId } = await launchExtensionContext();
     try {
+      const appPage = await context.newPage();
+      await appPage.goto(testApp.url);
       const panel = await openSidePanel(context, extensionId, 360);
 
       // 1. Verify all 4 themes at 360px width (no horizontal overflow + correct tokens + logo variants)
@@ -92,32 +117,43 @@ test.describe('Bhramastra Chrome Side Panel Happy Path', () => {
       await expect(themeBtn).toHaveText('Dark');
       await expect(panel.locator('html')).toHaveAttribute('data-theme', 'dark');
 
-      // 2. Idle state: Start disabled until target selected
+      // 2. Idle state: Start disabled until environment selected
       await expect(panel.getByTestId('status-pill')).toHaveText('Idle');
       await expect(panel.getByTestId('start-recording-btn')).toBeDisabled();
       await expect(panel.getByTestId('detail-duration')).toHaveText('00:00');
 
-      // Select target "Orders · Staging"
-      await panel.getByTestId('target-select').click();
-      await panel.getByTestId('target-option-orders-staging').click();
+      // Select environment "Staging"
+      await panel.getByTestId('environment-select').click();
+      await panel.getByTestId('environment-option-staging').click();
       await expect(panel.getByTestId('detail-origin')).toHaveText('staging.example.com');
       await expect(panel.getByTestId('detail-entry-route')).toHaveText('/orders');
       await expect(panel.getByTestId('start-recording-btn')).toBeEnabled();
 
-      // 3. Start recording -> live timer & timeline actions
+      // 3. Start recording -> live timer & real user interactions only (no fake auto-actions)
       await panel.getByTestId('start-recording-btn').click();
       await expect(panel.getByTestId('status-pill')).toHaveText('Recording');
       await expect(panel.getByTestId('live-timer')).toBeVisible();
+      await expect(panel.getByTestId('timeline-empty')).toBeVisible();
 
-      // Wait for at least one mock action and 1+ second on timer
-      await expect(panel.getByText('Sign in button')).toBeVisible({ timeout: 5000 });
+      // Perform a real click on the bound webpage tab
+      await appPage.bringToFront();
+      await appPage.getByTestId('sign-in-btn').click();
+      await panel.bringToFront();
+
+      await expect(panel.getByText('Click on "Sign in button" button')).toBeVisible({ timeout: 5000 });
       await panel.waitForTimeout(1200);
       const timerBeforePause = await panel.getByTestId('live-timer').textContent();
       expect(timerBeforePause).not.toBe('00:00');
 
-      // Add a checkpoint
+      // Add a checkpoint (pick element from live page and evaluate)
       await panel.getByTestId('toggle-add-checkpoint').click();
       await panel.getByTestId('pick-element-btn').click();
+      await appPage.bringToFront();
+      await appPage.getByTestId('report-title').click();
+      await panel.bringToFront();
+      await expect(panel.getByTestId('cp-expected-input')).toHaveValue(
+        'Monthly Orders Summary'
+      );
       await panel.getByTestId('submit-checkpoint-btn').click();
       await expect(panel.getByTestId('checkpoints-list')).toContainText('Pass');
 
@@ -171,6 +207,7 @@ test.describe('Bhramastra Chrome Side Panel Happy Path', () => {
       await expect(panel.getByTestId('detail-collector')).toHaveText('Stopped');
     } finally {
       await context.close();
+      await testApp.close();
     }
   });
 });
