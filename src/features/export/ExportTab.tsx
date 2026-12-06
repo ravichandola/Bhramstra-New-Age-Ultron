@@ -1,5 +1,8 @@
-import { Download, FileCode2, FileJson, FileSpreadsheet, FileText, Info } from 'lucide-react';
-import { useState } from 'react';
+import * as Collapsible from '@radix-ui/react-collapsible';
+import { ChevronDown, Download } from 'lucide-react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
+import type { ScanReport } from '../../scan/contracts';
+import { buildScanReportHtml, buildScanReportJson, buildScanReportMarkdown } from '../../scan/report';
 import {
   buildPlaywrightSpec,
   buildSessionCsv,
@@ -7,159 +10,216 @@ import {
   buildTestStepsMarkdown,
   downloadFile,
 } from '../../services/exportService';
+import { loadLatestScanReport } from '../../store/useScanStore';
 import { useSessionStore } from '../../store/useSessionStore';
 import { ExportPreview } from './ExportPreview';
 import { ExportSummary } from './ExportSummary';
 
-export function ExportTab() {
+type ReportKind = 'scan' | 'functional';
+
+interface ExportFormat {
+  extension: string;
+  label: string;
+  mimeType: string;
+  serialize: () => string;
+}
+
+function ReportDownload({ filenameBase, formats }: {
+  filenameBase: string;
+  formats: [ExportFormat, ...ExportFormat[]];
+}) {
+  const formatId = useId();
+  const [extension, setExtension] = useState(formats[0].extension);
+  const [downloaded, setDownloaded] = useState('');
+  const format = formats.find((option) => option.extension === extension) ?? formats[0];
+  const title = `${filenameBase}.${format.extension}`;
+  const content = format.serialize();
+  const [exporting, setExporting] = useState(false);
+  const [error, setError] = useState('');
+
+  const exportReport = async () => {
+    if (exporting) return;
+    setExporting(true);
+    setError('');
+    try {
+      await downloadFile(title, content, format.mimeType);
+      setDownloaded(title);
+    } catch {
+      setError('The report could not be downloaded. Try again.');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  return (
+    <div className="flex min-w-0 flex-col gap-2.5">
+      <fieldset disabled={exporting} data-testid="export-format" className="m-0 grid min-w-0 grid-cols-2 gap-2 border-0 p-0">
+        <legend className="mb-1.5 text-[12px] font-semibold text-muted">File format</legend>
+        {formats.map((format) => (
+          <label key={format.extension} className="relative min-w-0">
+            <input
+              type="radio"
+              name={formatId}
+              value={format.extension}
+              checked={extension === format.extension}
+              onChange={() => {
+                setExtension(format.extension);
+                setDownloaded('');
+                setError('');
+              }}
+              className="peer sr-only"
+            />
+            <span className="theme-surface flex min-h-[40px] cursor-pointer items-center gap-2 rounded-[var(--radius-btn)] border border-line bg-bg px-2.5 py-2 text-[12px] text-muted peer-checked:border-accent peer-checked:bg-accent/10 peer-checked:text-text peer-focus-visible:outline peer-focus-visible:outline-accent peer-disabled:cursor-not-allowed peer-disabled:opacity-50">
+              <span aria-hidden="true" className="size-3 shrink-0 rounded-full border border-current">
+                {extension === format.extension && <span className="m-0.5 block size-1.5 rounded-full bg-accent-text" />}
+              </span>
+              {format.label}
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      <button
+        type="button"
+        data-testid="export-download-btn"
+        disabled={exporting}
+        onClick={() => void exportReport()}
+        className="theme-surface inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-btn)] bg-accent px-3 text-[13px] font-semibold text-accent-ink hover:opacity-95 disabled:opacity-45"
+      >
+        <Download size={15} aria-hidden="true" />
+        {exporting ? 'Exporting…' : 'Export'}
+      </button>
+      {error && <p role="alert" className="m-0 text-[12px] text-danger">{error}</p>}
+      {downloaded && (
+        <p role="status" data-testid="export-status" className="m-0 text-[12px] text-success [overflow-wrap:anywhere]">
+          Exported {downloaded}
+        </p>
+      )}
+      <ExportPreview key={title} title={title} content={content} />
+    </div>
+  );
+}
+
+function ScanReportExport() {
+  const [report, setReport] = useState<ScanReport | null>(null);
+  const [state, setState] = useState<'loading' | 'loaded' | 'failed'>('loading');
+
+  useEffect(() => {
+    let active = true;
+    loadLatestScanReport().then((latestReport) => {
+      if (!active) return;
+      setReport(latestReport);
+      setState('loaded');
+    }, () => {
+      if (active) setState('failed');
+    });
+    return () => { active = false; };
+  }, []);
+
+  if (state === 'loading') {
+    return <p role="status" className="m-0 text-[12px] text-muted">Loading the latest scan report…</p>;
+  }
+  if (state === 'failed') {
+    return <p role="alert" className="m-0 text-[12px] text-danger">The scan report could not be loaded.</p>;
+  }
+  if (!report) {
+    return <p data-testid="scan-export-empty" className="m-0 text-[12px] text-muted">Run a scan to generate a Scan Report.</p>;
+  }
+
+  return (
+    <>
+      <div className="min-w-0 text-[12px] text-muted [overflow-wrap:anywhere]">
+        <p className="m-0 font-medium text-text">{report.run.sanitizedTarget}</p>
+        <p className="m-0">
+          {report.run.mode === 'quick' ? 'Quick audit' : 'Deep scan'} · {report.run.status} · {report.summary.inspectedPages} pages inspected
+        </p>
+      </div>
+      <ReportDownload
+        filenameBase={`bhramastra-scan-${report.run.runId.slice(0, 8)}`}
+        formats={[
+          { extension: 'md', label: 'Markdown (.md)', mimeType: 'text/markdown;charset=utf-8', serialize: () => buildScanReportMarkdown(report) },
+          { extension: 'json', label: 'JSON (.json)', mimeType: 'application/json', serialize: () => buildScanReportJson(report) },
+          { extension: 'html', label: 'HTML (.html)', mimeType: 'text/html;charset=utf-8', serialize: () => buildScanReportHtml(report) },
+        ]}
+      />
+    </>
+  );
+}
+
+function FunctionalReportExport() {
   const session = useSessionStore((state) => state.session);
   const actions = useSessionStore((state) => state.actions);
   const checkpoints = useSessionStore((state) => state.checkpoints);
   const activeDurationMs = useSessionStore((state) => state.activeDurationMs);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [preview, setPreview] = useState<{ title: string; content: string } | null>(null);
 
-  const hasData =
-    Boolean(session) && (actions.length > 0 || checkpoints.length > 0);
-
-  const runExport = async (
-    ext: 'spec.ts' | 'json' | 'csv' | 'md',
-    content: string,
-    mimeType: string
-  ) => {
-    if (!session || !hasData) return;
-    const filename = `bhramastra-session-${session.id.slice(0, 8)}.${ext}`;
-    await downloadFile(filename, content, mimeType);
-    setPreview({ title: filename, content });
-    setStatusMessage(`Exported ${filename}`);
-  };
+  if (!session || (actions.length === 0 && checkpoints.length === 0)) {
+    return (
+      <p data-testid="export-empty-notice" className="m-0 text-[12px] text-muted">
+        Record at least one action or checkpoint to generate a Functional Report.
+      </p>
+    );
+  }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="m-0 text-[18px] font-bold tracking-tight text-text">
-          Export
-        </h1>
-        <p className="mt-0.5 text-[12.5px] text-muted">
-          Download Playwright script, JSON, or CSV for this session.
-        </p>
-      </div>
+    <>
+      <ExportSummary
+        session={session}
+        actionsCount={actions.length}
+        checkpointsCount={checkpoints.length}
+        activeDurationMs={activeDurationMs}
+      />
+      <ReportDownload
+        filenameBase={`bhramastra-session-${session.id.slice(0, 8)}`}
+        formats={[
+          { extension: 'spec.ts', label: 'Playwright (.spec.ts)', mimeType: 'text/typescript;charset=utf-8', serialize: () => buildPlaywrightSpec(session, actions, checkpoints) },
+          { extension: 'md', label: 'Test Steps (.md)', mimeType: 'text/markdown;charset=utf-8', serialize: () => buildTestStepsMarkdown(session, actions, checkpoints) },
+          { extension: 'json', label: 'JSON (.json)', mimeType: 'application/json', serialize: () => buildSessionJson(session, actions, checkpoints) },
+          { extension: 'csv', label: 'CSV (.csv)', mimeType: 'text/csv;charset=utf-8', serialize: () => buildSessionCsv(session, actions, checkpoints) },
+        ]}
+      />
+    </>
+  );
+}
 
-      {!hasData ? (
-        <div
-          data-testid="export-empty-notice"
-          className="theme-surface flex items-start gap-2.5 rounded-[var(--radius-card)] border border-line bg-card p-4 text-[13px] text-muted"
+function ReportSection({ kind, title, open, onOpen, children }: {
+  kind: ReportKind;
+  title: string;
+  open: boolean;
+  onOpen: (open: boolean) => void;
+  children: ReactNode;
+}) {
+  return (
+    <Collapsible.Root
+      open={open}
+      onOpenChange={onOpen}
+      className="theme-surface min-w-0 rounded-[var(--radius-card)] border border-line bg-card"
+    >
+      <h2 className="m-0">
+        <Collapsible.Trigger
+          data-testid={`export-${kind}-toggle`}
+          className="group flex min-h-[48px] w-full items-center justify-between gap-2 rounded-[var(--radius-card)] px-3.5 py-2.5 text-left text-[14px] font-semibold text-text hover:text-accent-text focus-visible:outline focus-visible:outline-accent"
         >
-          <Info size={18} className="mt-0.5 shrink-0 text-accent-text" aria-hidden="true" />
-          <div>
-            <p className="m-0 font-semibold text-text">No exportable data yet</p>
-            <p className="mt-1 mb-0 text-[12.5px]">
-              Record a session with at least one action or checkpoint before exporting Playwright, JSON, or CSV.
-            </p>
-          </div>
-        </div>
-      ) : (
-        session && (
-          <ExportSummary
-            session={session}
-            actionsCount={actions.length}
-            checkpointsCount={checkpoints.length}
-            activeDurationMs={activeDurationMs}
-          />
-        )
-      )}
+          {title}
+          <ChevronDown size={16} className="shrink-0 -rotate-90 text-muted transition-transform group-data-[state=open]:rotate-0" aria-hidden="true" />
+        </Collapsible.Trigger>
+      </h2>
+      <Collapsible.Content data-testid={`export-${kind}-report`} className="flex min-w-0 flex-col gap-3 border-t border-line p-3.5">
+        {open && children}
+      </Collapsible.Content>
+    </Collapsible.Root>
+  );
+}
 
-      <div className="flex flex-col gap-2.5">
-        <button
-          type="button"
-          disabled={!hasData || !session}
-          data-testid="export-playwright-btn"
-          onClick={() =>
-            session &&
-            void runExport(
-              'spec.ts',
-              buildPlaywrightSpec(session, actions, checkpoints),
-              'text/typescript;charset=utf-8'
-            )
-          }
-          className="theme-surface inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[var(--radius-btn)] bg-accent px-4 text-[13.5px] font-semibold text-accent-ink hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-45"
-        >
-          <FileCode2 size={16} aria-hidden="true" />
-          <span>Export Playwright (.spec.ts)</span>
-        </button>
-
-        <button
-          type="button"
-          disabled={!hasData || !session}
-          data-testid="export-steps-btn"
-          onClick={() =>
-            session &&
-            void runExport(
-              'md',
-              buildTestStepsMarkdown(session, actions, checkpoints),
-              'text/markdown;charset=utf-8'
-            )
-          }
-          className="theme-surface inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[var(--radius-btn)] border border-line bg-card px-4 text-[13.5px] font-semibold text-text hover:border-accent disabled:cursor-not-allowed disabled:opacity-45"
-        >
-          <FileText size={16} aria-hidden="true" />
-          <span>Export Test Steps (.md)</span>
-        </button>
-
-        <div className="grid grid-cols-2 gap-2.5">
-          <button
-            type="button"
-            disabled={!hasData || !session}
-            data-testid="export-json-btn"
-            onClick={() =>
-              session &&
-              void runExport(
-                'json',
-                buildSessionJson(session, actions, checkpoints),
-                'application/json'
-              )
-            }
-            className="theme-surface inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-btn)] border border-line bg-card px-3 text-[13px] font-semibold text-text hover:border-accent disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            <FileJson size={15} aria-hidden="true" />
-            <span>Export JSON</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={!hasData || !session}
-            data-testid="export-csv-btn"
-            onClick={() =>
-              session &&
-              void runExport(
-                'csv',
-                buildSessionCsv(session, actions, checkpoints),
-                'text/csv;charset=utf-8'
-              )
-            }
-            className="theme-surface inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-btn)] border border-line bg-card px-3 text-[13px] font-semibold text-text hover:border-accent disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            <FileSpreadsheet size={15} aria-hidden="true" />
-            <span>Export CSV</span>
-          </button>
-        </div>
-      </div>
-
-      {statusMessage && (
-        <div
-          role="status"
-          aria-live="polite"
-          data-testid="export-status"
-          className="flex items-center gap-2 rounded-[var(--radius-btn)] border border-success/30 bg-success/10 px-3 py-2 text-[12.5px] text-success"
-        >
-          <Download size={14} aria-hidden="true" />
-          <span>{statusMessage}</span>
-        </div>
-      )}
-
-      {preview && hasData && (
-        <ExportPreview title={preview.title} content={preview.content} />
-      )}
+export function ExportTab() {
+  const [openReport, setOpenReport] = useState<ReportKind | null>(null);
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      <h1 className="m-0 text-[18px] font-bold tracking-tight text-text">Export</h1>
+      <ReportSection kind="scan" title="Scan Report" open={openReport === 'scan'} onOpen={(open) => setOpenReport(open ? 'scan' : null)}>
+        <ScanReportExport />
+      </ReportSection>
+      <ReportSection kind="functional" title="Functional Report" open={openReport === 'functional'} onOpen={(open) => setOpenReport(open ? 'functional' : null)}>
+        <FunctionalReportExport />
+      </ReportSection>
     </div>
   );
 }

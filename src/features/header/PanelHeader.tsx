@@ -3,7 +3,7 @@ import { ThemeToggleButton } from '../theme/ThemeToggleButton';
 import { BrandLogo } from './BrandLogo';
 import { HeaderMenu } from './HeaderMenu';
 
-export function PanelHeader() {
+export function PanelHeader({ inRecord }: { inRecord: boolean }) {
   const status = useSessionStore((state) => state.session?.status ?? 'idle');
 
   const isRecording = status === 'recording';
@@ -24,7 +24,7 @@ export function PanelHeader() {
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
-        <span
+        {(inRecord || isRecording || isPaused) && <span
           data-testid="status-pill"
           role="status"
           aria-live="polite"
@@ -43,10 +43,10 @@ export function PanelHeader() {
             />
           )}
           <span>{statusLabel}</span>
-        </span>
+        </span>}
 
         <ThemeToggleButton />
-        <HeaderMenu />
+        {inRecord && <HeaderMenu />}
       </div>
     </header>
   );

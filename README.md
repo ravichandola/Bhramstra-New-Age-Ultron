@@ -25,6 +25,8 @@ pnpm build
 
 The environment label describes the session. The recorder uses the browser tab to determine which application to capture. Export supports Playwright (`.spec.ts`), Markdown (`.md`), JSON, and CSV.
 
+For an on-demand QA audit, open **Scan**. **Quick audit** checks the active page. **Deep scan** uses a local Playwright companion to inspect approved routes and collect runtime findings. [Exploratory Scan guide](./docs/exploratory-scan-implementation.md)
+
 ## Develop and verify
 
 ```bash
@@ -45,4 +47,4 @@ The [testing and deployment guide](./docs/testing-and-deployment.md) covers the 
 | [Data and recording collector](./docs/data-layer-and-collector.md) | Storage, Chrome messages, capture scope, and privacy |
 | [Theme and design tokens](./docs/theming-and-design-tokens.md) | Theme state, styling, typography, and accessibility |
 | [Testing and deployment](./docs/testing-and-deployment.md) | Local setup, build commands, test suites, and troubleshooting |
-| [Exploratory scan implementation plan](./docs/exploratory-scan-implementation.md) | Proposed Quick audit, Deep crawler, domain rules, and reporting |
+| [Exploratory Scan guide](./docs/exploratory-scan-implementation.md) | Quick and Deep workflows, setup, architecture, domain rules, and report interpretation |

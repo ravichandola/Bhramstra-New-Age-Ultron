@@ -20,6 +20,7 @@ pnpm build
 | `pnpm test` | Run the active unit and React component tests once. |
 | `pnpm test:watch` | Run Vitest in watch mode. |
 | `pnpm build` | Build the Chrome extension and refresh the `dist` copy. |
+| `pnpm build:server` | Build the Deep scan CLI, companion, and reference fixture. |
 | `pnpm test:e2e` | Run the current Playwright browser suite against the unpacked build. |
 | `pnpm zip` | Create a WXT distribution archive for packaging. |
 
@@ -62,12 +63,13 @@ Vitest runs `src/**/*.test.{ts,tsx}` using jsdom, with fake IndexedDB provided b
 ```bash
 pnpm exec playwright install chromium
 pnpm build
+pnpm build:server
 pnpm test:e2e
 ```
 
 The current suite is configured for `e2e/`. It launches a headed persistent Chromium context with the unpacked extension and starts a loopback web fixture. Run it where Chromium can open a window and bind a local port. Use `pnpm test:e2e --list` to confirm which tests Playwright discovers. [Playwright config](../playwright.config.ts) · [Browser spec](../e2e/happy-path.spec.ts)
 
-The active browser spec verifies the four themes, 360px and 420px layout checks, live action capture, checkpoint picking, pause and resume, persistence after panel reload, metric views, exports, and stopping a session. The separate `tests/qa-*.spec.ts` suite was written for the earlier collector and its panel contract. The root Playwright command discovers the current `e2e/` suite. [Current spec](../e2e/happy-path.spec.ts) · [Earlier specs](../tests) · [Earlier fixture](../tests/fixture/server.mjs)
+The recording spec verifies the four themes, 360px and 420px layout checks, live action capture, checkpoint picking, pause and resume, persistence after panel reload, metric views, exports, and stopping a session. The Scan spec verifies Quick and Deep behavior against controlled fixtures. The separate `tests/qa-*.spec.ts` suite was written for the earlier collector and its panel contract. The root Playwright command discovers the current `e2e/` suite. [Recording spec](../e2e/happy-path.spec.ts) · [Scan spec](../e2e/scan.spec.ts) · [Exploratory Scan guide](./exploratory-scan-implementation.md) · [Earlier specs](../tests)
 
 ## Troubleshooting
 

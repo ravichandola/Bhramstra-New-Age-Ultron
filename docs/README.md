@@ -11,7 +11,7 @@ Bhramastra records manual web testing sessions in a Chrome side panel. The exten
 | Understand how the extension runs | [System architecture](./architecture.md) |
 | Trace a captured action or change the data model | [Data and recording collector](./data-layer-and-collector.md) |
 | Change the side panel’s theme or styling | [Theme and design tokens](./theming-and-design-tokens.md) |
-| Build the proposed automated scan | [Exploratory scan implementation plan](./exploratory-scan-implementation.md) |
+| Run a Quick or Deep audit and interpret its results | [Exploratory Scan guide](./exploratory-scan-implementation.md) |
 
 ## Repository map
 
@@ -31,7 +31,8 @@ flowchart LR
 | Path | Responsibility |
 | --- | --- |
 | [src/entrypoints](../src/entrypoints) | WXT entrypoints for the side panel, background worker, and page content script |
-| [src/features](../src/features) | Overview, Actions, Metrics, Export, header, and theme features |
+| [src/features](../src/features) | Overview, Actions, Metrics, Export, Scan, header, and theme features |
+| [src/scan](../src/scan) and [server/scan](../server/scan) | Shared audit rules, Chrome Quick runner, Playwright Deep runner, and local companion |
 | [src/store](../src/store) and [src/services](../src/services) | Zustand session state, live and demo services, timer, preferences, and export generation |
 | [src/types/session.ts](../src/types/session.ts) and [src/storage/db.ts](../src/storage/db.ts) | Session types and the active Dexie schema |
 | [src/content](../src/content) and [src/shared](../src/shared) | Locator, action formatting, and URL helpers. These folders also contain code from the earlier collector. |

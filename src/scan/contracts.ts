@@ -1,0 +1,463 @@
+export const SCAN_SCHEMA_VERSION = 1;
+
+export type ScanMode = 'quick' | 'deep';
+
+export type QuickPreset = 'current_page' | 'page_plus_links';
+
+export type DomainProfileId = 'generic' | 'ecommerce' | 'banking';
+
+export type DeepPageBudget = 5 | 15;
+
+export type ScanRunStatus =
+  | 'queued'
+  | 'running'
+  | 'completed'
+  | 'partial'
+  | 'cancelled'
+  | 'failed'
+  | 'interrupted';
+
+export type CheckStatus = 'PASS' | 'FAIL' | 'SKIPPED' | 'RESTRICTED';
+
+export type CheckType =
+  | 'RouteHealth'
+  | 'ImageLoaded'
+  | 'ElementLabelled'
+  | 'TextMatches'
+  | 'ExpectedUiState'
+  | 'RuntimeTelemetry'
+  | 'LinkProbe';
+
+export type IssueSeverity = 'high' | 'medium' | 'low';
+
+export type IssueCategory =
+  | 'HTTP_ERROR'
+  | 'CONSOLE_ERROR'
+  | 'BROKEN_IMAGE'
+  | 'DEAD_BUTTON'
+  | 'DOMAIN_RULE_VIOLATION';
+
+export type CoverageReasonCode =
+  | 'unsupported_tab'
+  | 'missing_host_permission'
+  | 'tab_navigated'
+  | 'tab_closed'
+  | 'frame_mismatch'
+  | 'deadline_exceeded'
+  | 'inspection_incomplete'
+  | 'dom_checks_skipped'
+  | 'readiness_not_observed'
+  | 'collection_limit'
+  | 'page_limit_reached'
+  | 'user_cancelled'
+  | 'runner_unavailable'
+  | 'runner_restarted'
+  | 'recording_active_conflict'
+  | 'iframe_not_covered'
+  | 'shadow_dom_not_covered'
+  | 'lazy_image_pending'
+  | 'image_load_pending'
+  | 'placeholder_image'
+  | 'external_origin'
+  | 'auth_redirect'
+  | 'restricted_operation'
+  | 'unconfigured_control'
+  | 'ambiguous_selector'
+  | 'detached_element'
+  | 'blocked_request'
+  | 'probe_head_fallback_disabled'
+  | 'probe_restricted'
+  | 'missing_target_rule';
+
+export interface ScanRequest {
+  requestId: string;
+  mode: ScanMode;
+  targetUrl: string;
+  domainProfileId: DomainProfileId;
+  targetProfileId?: string;
+  quickPreset?: QuickPreset;
+  maxLinkProbes?: number;
+  checkFixtureControl?: boolean;
+  maxPages?: number;
+  maxDepth?: number;
+  checkInteractions?: boolean;
+  windowId?: number;
+}
+
+export interface NormalizedScanBudgets {
+  maxPages: number;
+  maxDepth: number;
+  maxLinkProbes: number;
+  deadlineMs: number;
+}
+
+export interface CheckEvidence {
+  expected?: string;
+  observed?: string;
+  statusCode?: number;
+  errorClass?: string;
+  detail?: string;
+  method?: string;
+}
+
+export interface CheckOutcome {
+  id: string;
+  ruleId: string;
+  checkType: CheckType;
+  status: CheckStatus;
+  category?: IssueCategory;
+  severity?: IssueSeverity;
+  pageId: string;
+  pageUrl: string;
+  target: string;
+  evidence: CheckEvidence;
+  occurrenceCount: number;
+}
+
+export interface CoverageEvent {
+  code: CoverageReasonCode;
+  message: string;
+  pageId?: string;
+  target?: string;
+  count: number;
+}
+
+export type PageInspectionScope =
+  | 'pending'
+  | 'dom_snapshot'
+  | 'rendered_page'
+  | 'head_probe'
+  | 'get_probe'
+  | 'skipped'
+  | 'restricted';
+
+export type ScanPageKind = 'page' | 'link_probe';
+
+export interface PageResult {
+  pageId: string;
+  displayUrl: string;
+  requestedUrl?: string;
+  kind?: ScanPageKind;
+  depth: number;
+  sourcePageId?: string;
+  responseStatus?: number | null;
+  inspectionScope: PageInspectionScope;
+  durationMs: number;
+  startedAt: number;
+  outcomes: CheckOutcome[];
+  coverageEvents: CoverageEvent[];
+}
+
+export interface ScanProgress {
+  attemptedPages: number;
+  maxPages: number;
+  probedLinks: number;
+  maxLinkProbes: number;
+  currentCheck: string;
+}
+
+export interface ScanRun {
+  schemaVersion: number;
+  runId: string;
+  requestId: string;
+  windowId?: number;
+  tabId?: number;
+  mode: ScanMode;
+  quickPreset?: QuickPreset;
+  sanitizedTarget: string;
+  origin: string;
+  domainProfileId: DomainProfileId;
+  domainProfileVersion: string;
+  targetProfileId?: string;
+  targetProfileVersion?: string;
+  status: ScanRunStatus;
+  sequence: number;
+  startedAt: number;
+  updatedAt: number;
+  deadlineAt: number;
+  finishedAt: number | null;
+  progress: ScanProgress;
+  terminalReason?: string;
+  errorMessage?: string;
+  pages: PageResult[];
+  coverageEvents: CoverageEvent[];
+}
+
+export type ScanCompleteness = 'complete' | 'partial' | 'failed';
+
+export interface ScanSummary {
+  attemptedPages: number;
+  maxPages: number;
+  inspectedPages: number;
+  restrictedPages: number;
+  incompletePages: number;
+  pendingPages: number;
+  unrecordedPages: number;
+  probedLinks: number;
+  reachableLinks: number;
+  passedChecks: number;
+  failedChecks: number;
+  skippedChecks: number;
+  restrictedChecks: number;
+  passRatePct: number | null;
+  completeness: ScanCompleteness;
+}
+
+export interface ScanReportPage extends PageResult {
+  kind: ScanPageKind;
+  sourcePageUrl?: string;
+  checkCounts: Record<CheckStatus, number>;
+}
+
+export interface ScanCoverageDetail {
+  pageId?: string;
+  pageUrl?: string;
+  target?: string;
+  reasonCode?: CoverageReasonCode;
+  checkRuleId?: string;
+  status: 'SKIPPED' | 'RESTRICTED' | 'LIMIT';
+  expected?: string;
+  observed: string;
+  count: number;
+}
+
+export interface ScanReport {
+  schemaVersion: number;
+  generatedAt: number;
+  run: {
+    runId: string;
+    mode: ScanMode;
+    quickPreset?: QuickPreset;
+    sanitizedTarget: string;
+    origin: string;
+    domainProfileId: DomainProfileId;
+    domainProfileVersion: string;
+    targetProfileId?: string;
+    targetProfileVersion?: string;
+    status: ScanRunStatus;
+    completeness: ScanCompleteness;
+    terminalReason?: string;
+    startedAt: number;
+    finishedAt: number | null;
+    durationMs: number;
+  };
+  summary: ScanSummary;
+  pages: ScanReportPage[];
+  issues: CheckOutcome[];
+  coverageReasons: CoverageEvent[];
+  coverageDetails: ScanCoverageDetail[];
+}
+
+// DOM Snapshot observations shared between extension content script and Playwright page.evaluate
+
+export interface SnapshotLink {
+  displayUrl: string;
+  pathname: string;
+  origin: string;
+  sameOrigin: boolean;
+  text: string;
+  selector: string;
+  isDownloadOrAction: boolean;
+  hasCredentials: boolean;
+  unsupportedScheme: boolean;
+}
+
+export interface SnapshotImage {
+  selector: string;
+  alt: string;
+  hasSrc: boolean;
+  srcSanitized: string;
+  visible: boolean;
+  complete: boolean;
+  naturalWidth: number;
+  loadingAttr: string;
+  isLazyPending: boolean;
+  loadFailed: boolean;
+  role: string | null;
+}
+
+export interface SnapshotFormControl {
+  selector: string;
+  tagName: string;
+  inputType: string;
+  role: string | null;
+  visible: boolean;
+  disabled: boolean;
+  required: boolean;
+  ariaRequired: boolean;
+  hasAssociatedLabel: boolean;
+  hasAriaLabel: boolean;
+  hasAriaLabelledByResolved: boolean;
+  hasPlaceholderOnly: boolean;
+  accessibleName: string;
+  validationMessageVisible: string | null;
+  autocomplete: string | null;
+}
+
+export interface SnapshotInteractiveControl {
+  selector: string;
+  tagName: string;
+  role: string | null;
+  effectiveType: string;
+  accessibleName: string;
+  ariaLabel: string | null;
+  dataAction: string | null;
+  formId: string | null;
+  formAction: string | null;
+  hrefPathname: string | null;
+  hasHref: boolean;
+  visible: boolean;
+  enabled: boolean;
+  uniqueSelector: boolean;
+  matchCount: number;
+  isFormSubmitCandidate: boolean;
+}
+
+export interface SnapshotTextMarker {
+  selector: string;
+  text: string;
+  visible: boolean;
+}
+
+export interface DomSnapshot {
+  schemaVersion: number;
+  capturedAt: number;
+  isTopFrame: boolean;
+  documentUrl: string;
+  origin: string;
+  pathname: string;
+  title: string;
+  iframeCount: number;
+  shadowRootCount: number;
+  links: SnapshotLink[];
+  images: SnapshotImage[];
+  formControls: SnapshotFormControl[];
+  interactiveControls: SnapshotInteractiveControl[];
+  markers: SnapshotTextMarker[];
+  truncated: {
+    links: boolean;
+    images: boolean;
+    formControls: boolean;
+    interactiveControls: boolean;
+  };
+  timedOutInCollector: boolean;
+  linkProbeCandidates?: string[];
+}
+
+export interface SnapshotCollectorOptions {
+  budgetMs?: number;
+  maxLinks?: number;
+  maxImages?: number;
+  maxFormControls?: number;
+  maxInteractiveControls?: number;
+  maxMarkers?: number;
+  markerSelectors?: string[];
+  allowedQueryKeys?: string[];
+  allowHashRoutes?: boolean;
+}
+
+export type ExpectedUiEffect =
+  | { type: 'visible'; selector: string }
+  | { type: 'attribute'; selector: string; attr: string; value: string }
+  | { type: 'text_contains'; selector: string; text: string }
+  | { type: 'route'; pathname: string };
+
+export interface FixtureActionRule {
+  id: string;
+  routePattern: string;
+  controlSelector: string;
+  label: string;
+  kind:
+    | 'dialog'
+    | 'tab'
+    | 'accordion'
+    | 'filter'
+    | 'cart_drawer'
+    | 'add_to_cart_simulated'
+    | 'navigation'
+    | 'dead_button_probe';
+  quickEligible: boolean;
+  expectedEffect: ExpectedUiEffect;
+  resetSelector?: string;
+  fillInputSelector?: string;
+  fillInputValue?: string;
+}
+
+export interface FixtureActionExecutionResult {
+  executed: boolean;
+  passed: boolean;
+  status: CheckStatus;
+  reasonCode?: CoverageReasonCode;
+  method: 'DOM activation' | 'Browser interaction';
+  observed: string;
+  expected: string;
+  sanitizedTarget: string;
+}
+
+export interface ActiveTabInfo {
+  supported: boolean;
+  tabId?: number;
+  windowId?: number;
+  documentId?: string;
+  url?: string;
+  sanitizedUrl?: string;
+  origin?: string;
+  pathname?: string;
+  reason?: string;
+}
+
+export interface CompanionHealth {
+  ok: boolean;
+  protocolVersion: number;
+  status: 'ready' | 'unavailable';
+  allowedOrigins?: string[];
+  allowPublicReadonly?: boolean;
+  error?: string;
+}
+
+export interface CompanionSettings {
+  baseUrl: string;
+  pairingToken: string;
+}
+
+export const TERMINAL_SCAN_STATUSES: ReadonlySet<ScanRunStatus> = new Set([
+  'completed',
+  'partial',
+  'cancelled',
+  'failed',
+  'interrupted',
+]);
+
+export function isTerminalScanStatus(status: ScanRunStatus): boolean {
+  return TERMINAL_SCAN_STATUSES.has(status);
+}
+
+export const QUICK_DEFAULT_DEADLINE_MS = 5_000;
+export const DEEP_DEFAULT_DEADLINE_MS = 55_000;
+export const DEFAULT_COMPANION_URL = 'http://127.0.0.1:4179';
+
+export function clampScanBudgets(request: ScanRequest): NormalizedScanBudgets {
+  if (request.mode === 'quick') {
+    const requestedProbes =
+      request.quickPreset === 'page_plus_links'
+        ? (request.maxLinkProbes ?? 4)
+        : 0;
+    return {
+      maxPages: 1,
+      maxDepth: 0,
+      maxLinkProbes: Math.max(0, Math.min(4, Math.floor(requestedProbes))),
+      deadlineMs: QUICK_DEFAULT_DEADLINE_MS,
+    };
+  }
+
+  const rawMaxPages = request.maxPages ?? 5;
+  const maxPages = Math.max(1, Math.min(15, Math.floor(rawMaxPages)));
+  const rawMaxDepth = request.maxDepth ?? 3;
+  const maxDepth = Math.max(0, Math.min(4, Math.floor(rawMaxDepth)));
+  return {
+    maxPages,
+    maxDepth,
+    maxLinkProbes: 0,
+    deadlineMs: DEEP_DEFAULT_DEADLINE_MS,
+  };
+}

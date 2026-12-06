@@ -1,18 +1,21 @@
 # Side panel guide
 
-Open Bhramastra from the Chrome toolbar while the web app you want to test is open. The side panel organizes a session into four views.
+Open Bhramastra from the Chrome toolbar while the web app you want to test is open. Choose **Record** for a manual test session, **Scan** for an on-demand audit, or **Export** to preview, copy, or download either report.
 
 ```mermaid
 flowchart TB
   Panel["Bhramastra side panel"] --> Header["Session status, theme, and menu"]
-  Panel --> Overview["Overview"]
-  Panel --> Actions["Actions"]
-  Panel --> Metrics["Metrics"]
+  Panel --> Record["Record"]
   Panel --> Export["Export"]
-  Overview --> Record["Record and add checkpoints"]
+  Panel --> Scan["Scan"]
+  Record --> Overview["Overview"]
+  Record --> Actions["Actions"]
+  Record --> Metrics["Metrics"]
+  Overview --> Capture["Record and add checkpoints"]
   Actions --> Inspect["Filter and inspect steps"]
   Metrics --> Measure["Review activity and checkpoint pass rate"]
   Export --> Download["Preview, copy, or download"]
+  Scan --> Audit["Run a Quick audit or Deep scan"]
 ```
 
 ## Record in Overview
@@ -59,9 +62,11 @@ Filter by clicks, inputs, hovers, navigations, or checkpoints. Toggle between ol
 
 The activity chart groups actions into eight intervals. The breakdown table shows counts for clicks, inputs, navigations, and checkpoints. Interpret the Coverage tile as a gap-based estimate. The collector has no application-wide route or component inventory. [Metric calculation](../src/features/metrics/metricsUtils.ts) · [Metrics view](../src/features/metrics/MetricsTab.tsx)
 
-## Export a session
+## Export reports
 
-The Export view becomes available once the session has an action or checkpoint. Choosing a format downloads the file and displays a copyable preview.
+Open **Export** and expand **Functional Report** for a recording or **Scan Report** for the latest scan. One section opens at a time. Select a file format and click **Export** to download the selected report and display its copyable preview.
+
+**Functional Report** is available once the session has an action or checkpoint.
 
 | Format | Use |
 | --- | --- |
@@ -72,6 +77,10 @@ The Export view becomes available once the session has an action or checkpoint. 
 
 The generated Playwright test supports a `BASE_URL` environment variable. Parameterized inputs may require `PARAM_1` and similar variables. The exporter converts recorded action types and checkpoints into test code. Review the generated assertions against the intended behavior, especially where the live evaluator and Playwright matcher use different rules. [Export view](../src/features/export/ExportTab.tsx) · [Export service](../src/services/exportService.ts)
 
+## Run an audit in Scan
+
+Use **Quick audit** for the active page or **Deep scan** for approved routes in a separate browser. Each issue and coverage item has a **Copy** button. Open **Export → Scan Report** to download the full report in Markdown, JSON, or HTML. [Exploratory Scan guide](./exploratory-scan-implementation.md)
+
 ## Header controls and keyboard navigation
 
-The header shows the recording status, a theme button, and a menu with **Load demo session**, **Copy session ID**, and **Clear session**. A stopped session uses the idle header state. Use Left and Right Arrow to move through the tabs and Home or End to jump to the first or last tab. The panel supports the four themes described in the [theme guide](./theming-and-design-tokens.md). [Header](../src/features/header/PanelHeader.tsx) · [Menu](../src/features/header/HeaderMenu.tsx) · [Tab bar](../src/features/header/TabBar.tsx)
+The Record header shows recording status and a menu with **Load demo session**, **Copy session ID**, and **Clear session**. An active or paused recording remains visible when you switch tools. Record reopens the last recording view you used in the current panel. Use Left and Right Arrow to move within the focused tab row and Home or End to jump to its first or last tab. The theme button is available in each tool. [Theme guide](./theming-and-design-tokens.md) · [Header](../src/features/header/PanelHeader.tsx) · [Tab bar](../src/features/header/TabBar.tsx)

@@ -1,0 +1,118 @@
+import { useEffect } from 'react';
+import { isTerminalScanStatus } from '../../scan/contracts';
+import { useScanStore } from '../../store/useScanStore';
+import { ScanConfigForm } from './ScanConfigForm';
+import { ScanProgressCard } from './ScanProgressCard';
+import { ScanReportView } from './ScanReportView';
+
+export function ScanTab() {
+  const mode = useScanStore((s) => s.mode);
+  const domainProfileId = useScanStore((s) => s.domainProfileId);
+  const targetProfileId = useScanStore((s) => s.targetProfileId);
+  const quickPreset = useScanStore((s) => s.quickPreset);
+  const checkFixtureControl = useScanStore((s) => s.checkFixtureControl);
+  const deepTargetUrl = useScanStore((s) => s.deepTargetUrl);
+  const deepMaxPages = useScanStore((s) => s.deepMaxPages);
+  const activeTabInfo = useScanStore((s) => s.activeTabInfo);
+  const companionHealth = useScanStore((s) => s.companionHealth);
+  const companionSettings = useScanStore((s) => s.companionSettings);
+  const activeRun = useScanStore((s) => s.activeRun);
+  const report = useScanStore((s) => s.report);
+  const isStarting = useScanStore((s) => s.isStarting);
+  const isCancelling = useScanStore((s) => s.isCancelling);
+  const error = useScanStore((s) => s.error);
+  const liveAnnouncement = useScanStore((s) => s.liveAnnouncement);
+
+  const hydrate = useScanStore((s) => s.hydrate);
+  const refreshActiveTab = useScanStore((s) => s.refreshActiveTab);
+  const syncDeepUrlToActiveTab = useScanStore((s) => s.syncDeepUrlToActiveTab);
+  const saveCompanionSettings = useScanStore((s) => s.saveCompanionSettings);
+  const setMode = useScanStore((s) => s.setMode);
+  const setDomainProfileId = useScanStore((s) => s.setDomainProfileId);
+  const setTargetProfileId = useScanStore((s) => s.setTargetProfileId);
+  const setQuickPreset = useScanStore((s) => s.setQuickPreset);
+  const setCheckFixtureControl = useScanStore((s) => s.setCheckFixtureControl);
+  const setDeepTargetUrl = useScanStore((s) => s.setDeepTargetUrl);
+  const setDeepMaxPages = useScanStore((s) => s.setDeepMaxPages);
+  const startScan = useScanStore((s) => s.startScan);
+  const cancelScan = useScanStore((s) => s.cancelScan);
+  const cleanupPolling = useScanStore((s) => s.cleanupPolling);
+
+  useEffect(() => {
+    void hydrate();
+    return () => cleanupPolling();
+  }, [hydrate, cleanupPolling]);
+
+  const isRunning = Boolean(
+    activeRun && !isTerminalScanStatus(activeRun.status)
+  );
+
+  return (
+    <div className="flex flex-col gap-4" data-testid="scan-tab-view">
+      <div>
+        <h1 className="m-0 text-[18px] font-bold tracking-tight text-text">
+          Exploratory Scan
+        </h1>
+        <p className="mt-0.5 text-[12.5px] text-muted">
+          Domain-aware Quick active-tab audit and Deep Playwright crawl.
+        </p>
+      </div>
+
+      {/* Centralized polite live region for meaningful scan progress announcements */}
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        data-testid="scan-live-region"
+        className="sr-only"
+      >
+        {liveAnnouncement}
+      </div>
+
+      {error && (
+        <div
+          role="alert"
+          data-testid="scan-error-banner"
+          className="rounded-[var(--radius-btn)] border border-danger/40 bg-danger/10 px-3.5 py-2.5 text-[12.5px] text-danger"
+        >
+          {error}
+        </div>
+      )}
+
+      <ScanConfigForm
+        mode={mode}
+        domainProfileId={domainProfileId}
+        targetProfileId={targetProfileId}
+        quickPreset={quickPreset}
+        checkFixtureControl={checkFixtureControl}
+        deepTargetUrl={deepTargetUrl}
+        deepMaxPages={deepMaxPages}
+        activeTabInfo={activeTabInfo}
+        companionHealth={companionHealth}
+        companionSettings={companionSettings}
+        disabled={isStarting || isRunning}
+        onModeChange={setMode}
+        onDomainChange={setDomainProfileId}
+        onTargetChange={setTargetProfileId}
+        onQuickPresetChange={setQuickPreset}
+        onCheckFixtureControlChange={setCheckFixtureControl}
+        onDeepTargetUrlChange={setDeepTargetUrl}
+        onDeepMaxPagesChange={setDeepMaxPages}
+        onRefreshActiveTab={() => void refreshActiveTab()}
+        onSyncDeepUrlToActiveTab={() => void syncDeepUrlToActiveTab()}
+        onSaveCompanionSettings={saveCompanionSettings}
+        onStartScan={() => void startScan()}
+      />
+
+      {activeRun && (
+        <ScanProgressCard
+          run={activeRun}
+          isCancelling={isCancelling}
+          onCancel={() => void cancelScan()}
+        />
+      )}
+
+      {report && <ScanReportView report={report} />}
+    </div>
+  );
+}

@@ -1,0 +1,363 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../../../entrypoints/sidepanel/App';
+import { SCAN_SCHEMA_VERSION, type ScanRun } from '../../../scan/contracts';
+import * as exportService from '../../../services/exportService';
+import type { ScanService } from '../../../services/scanService';
+import { clearScanDatabase, clearSessionDatabase } from '../../../storage/db';
+import { resetScanServiceToDefault, setScanService, useScanStore } from '../../../store/useScanStore';
+import { useSessionStore } from '../../../store/useSessionStore';
+
+function buildDeferred<T>() {
+  let resolve!: (val: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
+describe('ScanTab configuration, progress, cancellation, and report UI', () => {
+  beforeEach(async () => {
+    window.localStorage.clear();
+    useSessionStore.getState().cleanupSubscription();
+    useScanStore.getState().cleanupPolling();
+    await clearSessionDatabase();
+    await clearScanDatabase();
+
+    useSessionStore.setState({
+      activeTab: 'overview',
+      hydrated: false,
+      session: null,
+      actions: [],
+      checkpoints: [],
+      error: null,
+    });
+
+    useScanStore.setState({
+      mode: 'quick',
+      domainProfileId: 'generic',
+      targetProfileId: '',
+      quickPreset: 'current_page',
+      checkFixtureControl: false,
+      deepTargetUrl: '',
+      deepMaxPages: 5,
+      activeTabInfo: null,
+      companionHealth: null,
+      activeRun: null,
+      report: null,
+      hydrated: false,
+      isStarting: false,
+      isCancelling: false,
+      error: null,
+      liveAnnouncement: '',
+    });
+  });
+
+  afterEach(() => {
+    useScanStore.getState().cleanupPolling();
+    resetScanServiceToDefault();
+    vi.restoreAllMocks();
+  });
+
+  it('prefills active tab URL, defaults domain to Generic, runs Quick scan with fixture option, shows live progress & Cancel, and renders sorted report', async () => {
+    const user = userEvent.setup();
+    const downloads = vi.spyOn(exportService, 'downloadFile').mockResolvedValue(undefined);
+    const runningRun: ScanRun = {
+      schemaVersion: SCAN_SCHEMA_VERSION,
+      runId: 'run-ui-1',
+      requestId: 'req-ui-1',
+      windowId: 1,
+      mode: 'quick',
+      quickPreset: 'current_page',
+      sanitizedTarget: 'http://127.0.0.1:4174/',
+      origin: 'http://127.0.0.1:4174',
+      domainProfileId: 'generic',
+      domainProfileVersion: '1.0.0',
+      targetProfileId: 'local-fixture-generic',
+      targetProfileVersion: '1.0.0',
+      status: 'running',
+      sequence: 1,
+      startedAt: 1000,
+      updatedAt: 1100,
+      deadlineAt: 6000,
+      finishedAt: null,
+      progress: {
+        attemptedPages: 1,
+        maxPages: 1,
+        probedLinks: 0,
+        maxLinkProbes: 0,
+        currentCheck: 'Evaluating image health',
+      },
+      pages: [],
+      coverageEvents: [],
+    };
+
+    const cancelledRun: ScanRun = {
+      ...runningRun,
+      status: 'cancelled',
+      sequence: 2,
+      finishedAt: 1500,
+      terminalReason: 'user_cancelled',
+      progress: {
+        attemptedPages: 1,
+        maxPages: 1,
+        probedLinks: 0,
+        maxLinkProbes: 0,
+        currentCheck: 'Cancelled',
+      },
+      pages: [
+        {
+          pageId: 'page-1',
+          displayUrl: 'http://127.0.0.1:4174/',
+          depth: 0,
+          responseStatus: 200,
+          inspectionScope: 'dom_snapshot',
+          durationMs: 42,
+          startedAt: 1000,
+          outcomes: [
+            {
+              id: 'o-low',
+              ruleId: 'image-loaded',
+              checkType: 'ImageLoaded',
+              status: 'FAIL',
+              category: 'BROKEN_IMAGE',
+              severity: 'low',
+              pageId: 'page-1',
+              pageUrl: 'http://127.0.0.1:4174/',
+              target: '#broken-img',
+              evidence: { expected: 'Loaded image', observed: 'Broken image' },
+              occurrenceCount: 1,
+            },
+            {
+              id: 'o-high',
+              ruleId: 'runtime-http-error',
+              checkType: 'RuntimeTelemetry',
+              status: 'FAIL',
+              category: 'HTTP_ERROR',
+              severity: 'high',
+              pageId: 'page-1',
+              pageUrl: 'http://127.0.0.1:4174/',
+              target: '/api/fail',
+              evidence: { expected: '200 OK', observed: 'HTTP 500' },
+              occurrenceCount: 1,
+            },
+            {
+              id: 'o-pass',
+              ruleId: 'image-loaded',
+              checkType: 'ImageLoaded',
+              status: 'PASS',
+              pageId: 'page-1',
+              pageUrl: 'http://127.0.0.1:4174/',
+              target: '#ok-img',
+              evidence: { observed: 'Loaded' },
+              occurrenceCount: 1,
+            },
+          ],
+          coverageEvents: [
+            {
+              code: 'lazy_image_pending',
+              message: 'Pending lazy image skipped',
+              pageId: 'page-1',
+              count: 1,
+            },
+            {
+              code: 'iframe_not_covered',
+              message: '2 iframe(s) present; Quick/top-frame snapshot excludes embedded frames',
+              pageId: 'page-1',
+              count: 2,
+            },
+          ],
+        },
+      ],
+      coverageEvents: [
+        {
+          code: 'user_cancelled',
+          message: 'Cancelled by user',
+          count: 1,
+        },
+      ],
+    };
+
+    const startDeferred = buildDeferred<{ runId: string; run: ScanRun | null }>();
+    const startSpy = vi.fn().mockReturnValue(startDeferred.promise);
+    const cancelSpy = vi.fn().mockResolvedValue(runningRun);
+    const cancelledSnapshot = buildDeferred<ScanRun>();
+
+    const fakeService: ScanService = {
+      getActiveTabInfo: vi.fn().mockResolvedValue({
+        supported: true,
+        tabId: 7,
+        windowId: 1,
+        url: 'http://127.0.0.1:4174/',
+        sanitizedUrl: 'http://127.0.0.1:4174/',
+        origin: 'http://127.0.0.1:4174',
+        pathname: '/',
+      }),
+      startScan: startSpy,
+      getScan: vi.fn((runId?: string) => runId
+        ? cancelledSnapshot.promise
+        : Promise.resolve(useScanStore.getState().activeRun)),
+      cancelScan: cancelSpy,
+      checkCompanionHealth: vi.fn().mockResolvedValue({
+        ok: false,
+        protocolVersion: 1,
+        status: 'unavailable',
+        error: 'Companion offline',
+      }),
+      saveCompanionSettings: vi.fn().mockResolvedValue({
+        ok: true,
+        protocolVersion: 1,
+        status: 'ready',
+      }),
+    };
+    setScanService(fakeService);
+
+    render(<App />);
+    await user.click(screen.getByTestId('tab-scan'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('quick-active-tab-url')).toHaveTextContent(
+        'http://127.0.0.1:4174/'
+      );
+    });
+    expect(screen.getByTestId('scan-domain-select')).toHaveValue('generic');
+    expect(screen.getByTestId('quick-fixture-checkbox')).toBeInTheDocument();
+    await user.click(screen.getByTestId('quick-fixture-checkbox'));
+
+    await user.click(screen.getByTestId('start-scan-btn'));
+    startDeferred.resolve({ runId: 'run-ui-1', run: runningRun });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('scan-progress-card')).toBeInTheDocument();
+    });
+    expect(screen.getByTestId('scan-progress-pages')).toHaveTextContent(
+      'Attempted 1 / 1 pages'
+    );
+    expect(screen.getByTestId('scan-current-check')).toHaveTextContent(
+      'Evaluating image health'
+    );
+    expect(screen.getByTestId('scan-live-region')).toHaveTextContent(/Started quick scan/i);
+
+    await user.click(screen.getByTestId('scan-cancel-btn'));
+    expect(screen.getByTestId('scan-cancel-btn')).toBeDisabled();
+    expect(screen.getByTestId('scan-live-region')).toHaveTextContent('Cancellation requested');
+    cancelledSnapshot.resolve(cancelledRun);
+    await waitFor(() => {
+      expect(screen.getByTestId('scan-partial-badge')).toBeInTheDocument();
+    });
+
+    expect(screen.getByTestId('summary-inspected-pages')).toHaveTextContent('1');
+    expect(screen.getByTestId('summary-pass-rate')).toHaveTextContent('33%');
+
+    const issues = screen.getAllByTestId('scan-issue-item');
+    expect(issues).toHaveLength(2);
+    expect(issues[0]).toHaveTextContent('HTTP_ERROR');
+    expect(issues[1]).toHaveTextContent('BROKEN_IMAGE');
+    expect(screen.getByTestId('scan-coverage-list')).toHaveTextContent('lazy_image_pending');
+
+    expect(screen.getAllByTestId('copy-scan-issue')).toHaveLength(issues.length);
+    await user.click(within(issues[0]!).getByRole('button', { name: 'Copy issue details' }));
+    expect(await navigator.clipboard.readText()).toContain('Target: /api/fail');
+    const coverage = within(screen.getByTestId('scan-coverage-list')).getAllByRole('listitem');
+    const frames = coverage.find((item) => item.textContent?.includes('iframe_not_covered'))!;
+    expect(frames).toHaveTextContent('The page contains 2 embedded frames');
+    expect(screen.getAllByTestId('copy-scan-coverage')).toHaveLength(coverage.length);
+    await user.click(within(frames).getByRole('button', { name: 'Copy coverage details' }));
+    expect(await navigator.clipboard.readText()).toContain('Content inside those frames was outside this scan’s coverage');
+    expect(await navigator.clipboard.readText()).toContain('Page: http://127.0.0.1:4174/');
+
+    await act(() => useSessionStore.getState().loadDemoSession());
+    await user.click(screen.getByTestId('tab-export'));
+    await user.click(screen.getByTestId('export-scan-toggle'));
+    const format = await screen.findByTestId('export-format');
+    expect(screen.getByTestId('export-preview')).toHaveTextContent('# Bhramastra Exploratory Scan Report');
+    await user.click(format.querySelector('input[value="json"]')!);
+    expect(screen.getByTestId('export-preview')).toHaveTextContent('"runId": "run-ui-1"');
+    expect(downloads).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId('export-download-btn'));
+    expect(screen.getByTestId('export-preview')).toHaveTextContent('"runId": "run-ui-1"');
+
+    await user.click(format.querySelector('input[value="md"]')!);
+    await user.click(screen.getByTestId('export-download-btn'));
+    expect(screen.getByTestId('export-preview')).toHaveTextContent('# Bhramastra Exploratory Scan Report');
+    expect(screen.getByTestId('export-preview')).toHaveTextContent('The page contains 2 embedded frames');
+
+    await user.click(screen.getByTestId('export-functional-toggle'));
+    expect(screen.getByTestId('export-scan-toggle')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByTestId('export-preview')).toHaveTextContent("import { test, expect } from '@playwright/test';");
+    expect(screen.getAllByTestId('export-download-btn')).toHaveLength(1);
+    expect(downloads).toHaveBeenCalledTimes(2);
+    await user.click(screen.getByTestId('export-download-btn'));
+    expect(downloads.mock.calls.map(([filename]) => filename)).toEqual([
+      'bhramastra-scan-run-ui-1.json',
+      'bhramastra-scan-run-ui-1.md',
+      expect.stringMatching(/^bhramastra-session-.*\.spec\.ts$/),
+    ]);
+    expect(screen.getByTestId('export-preview')).toHaveTextContent("import { test, expect } from '@playwright/test';");
+  });
+
+  it('shows actionable error when active tab is unsupported or Deep companion is unavailable', async () => {
+    const user = userEvent.setup();
+    const fakeService: ScanService = {
+      getActiveTabInfo: vi.fn().mockResolvedValue({
+        supported: false,
+        reason: 'Active tab URL is not supported for Quick scan. Open an http or https webpage tab.',
+      }),
+      startScan: vi.fn().mockRejectedValue(
+        new Error('Local Playwright companion is unavailable. Start it with pnpm scan:companion and try again.')
+      ),
+      getScan: vi.fn().mockResolvedValue(null),
+      cancelScan: vi.fn().mockResolvedValue(null),
+      checkCompanionHealth: vi.fn().mockResolvedValue({
+        ok: false,
+        protocolVersion: 1,
+        status: 'unavailable',
+        error: 'Unavailable',
+      }),
+      saveCompanionSettings: vi.fn().mockResolvedValue({
+        ok: false,
+        protocolVersion: 1,
+        status: 'unavailable',
+      }),
+    };
+    setScanService(fakeService);
+
+    render(<App />);
+    await user.click(screen.getByTestId('tab-scan'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('quick-active-tab-url')).toHaveTextContent(
+        /not supported/i
+      );
+    });
+
+    await user.click(screen.getByTestId('start-scan-btn'));
+    expect(screen.getByTestId('scan-error-banner')).toHaveTextContent(/not supported/i);
+
+    // Switch to Deep mode and trigger runner unavailable error
+    await user.click(screen.getByTestId('scan-mode-deep'));
+    expect(screen.getByTestId('companion-status-text')).toHaveTextContent(/unavailable/i);
+    await user.type(screen.getByTestId('scan-target-url-input'), 'http://127.0.0.1:4174/');
+    await user.click(screen.getByTestId('start-scan-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('scan-error-banner')).toHaveTextContent(
+        /companion is unavailable/i
+      );
+    });
+
+    // Selecting a fixture target while seed URL is an external site shows mismatch hint and lets user switch back to read-only
+    await user.clear(screen.getByTestId('scan-target-url-input'));
+    await user.type(screen.getByTestId('scan-target-url-input'), 'https://www.amazon.in/');
+    await user.selectOptions(
+      screen.getByTestId('scan-target-profile-select'),
+      'local-fixture-ecommerce'
+    );
+    expect(screen.getByTestId('target-mismatch-hint')).toHaveTextContent(
+      /only permits http:\/\/127\.0\.0\.1:4174/i
+    );
+    await user.click(screen.getByRole('button', { name: /Use read-only/i }));
+    expect(screen.getByTestId('scan-target-profile-select')).toHaveValue('');
+    expect(screen.queryByTestId('target-mismatch-hint')).not.toBeInTheDocument();
+  });
+});

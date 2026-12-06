@@ -1,0 +1,119 @@
+import type {
+  ActiveTabInfo,
+  CompanionHealth,
+  CompanionSettings,
+  FixtureActionRule,
+  ScanRequest,
+  ScanRun,
+  SnapshotCollectorOptions,
+} from './contracts';
+import { validateScanRequest } from './validate';
+
+export type ScanPanelToWorkerMessage =
+  | { type: 'BHRAMASTRA_SCAN_START'; payload: ScanRequest }
+  | { type: 'BHRAMASTRA_SCAN_GET'; runId?: string; windowId?: number }
+  | { type: 'BHRAMASTRA_SCAN_CANCEL'; runId: string }
+  | { type: 'BHRAMASTRA_SCAN_GET_ACTIVE_TAB'; windowId?: number }
+  | { type: 'BHRAMASTRA_SCAN_COMPANION_HEALTH' }
+  | { type: 'BHRAMASTRA_SCAN_SAVE_COMPANION_SETTINGS'; settings: CompanionSettings };
+
+export type ScanWorkerToContentMessage =
+  | {
+      type: 'BHRAMASTRA_SCAN_SNAPSHOT';
+      runId: string;
+      requestId: string;
+      options: SnapshotCollectorOptions;
+    }
+  | {
+      type: 'BHRAMASTRA_SCAN_FIXTURE_ACTION';
+      runId: string;
+      rule: FixtureActionRule;
+      expectedPathname: string;
+      blockedConcepts: string[];
+      denySelectors: string[];
+      budgetMs: number;
+    };
+
+export interface ScanWorkerResponse {
+  ok: boolean;
+  error?: string;
+  code?: string;
+  runId?: string;
+  run?: ScanRun | null;
+  activeTab?: ActiveTabInfo;
+  health?: CompanionHealth;
+}
+
+export function isScanMessageType(type: unknown): boolean {
+  return typeof type === 'string' && type.startsWith('BHRAMASTRA_SCAN_');
+}
+
+export function isExtensionPageSender(sender: chrome.runtime.MessageSender): boolean {
+  if (typeof chrome !== 'undefined' && chrome.runtime?.id) {
+    if (sender.id && sender.id !== chrome.runtime.id) return false;
+    const expectedPrefix = chrome.runtime.getURL('');
+    if (sender.url) {
+      if (!sender.url.startsWith(expectedPrefix)) return false;
+      if (sender.tab?.url && !sender.tab.url.startsWith(expectedPrefix)) return false;
+      return true;
+    }
+  }
+  // When sender.url is absent (e.g. unit test mocks), reject if sender.tab is present.
+  return !sender.tab;
+}
+
+function isPlainObject(val: unknown): val is Record<string, unknown> {
+  return Boolean(val && typeof val === 'object' && !Array.isArray(val));
+}
+
+export { validateScanRequest };
+
+export function validateScanPanelMessage(
+  raw: unknown
+): ScanPanelToWorkerMessage | null {
+  if (!isPlainObject(raw) || typeof raw.type !== 'string') return null;
+
+  switch (raw.type) {
+    case 'BHRAMASTRA_SCAN_START': {
+      const payload = validateScanRequest(raw.payload);
+      return payload ? { type: 'BHRAMASTRA_SCAN_START', payload } : null;
+    }
+    case 'BHRAMASTRA_SCAN_GET': {
+      const runId = typeof raw.runId === 'string' ? raw.runId.trim() : undefined;
+      const windowId =
+        typeof raw.windowId === 'number' && Number.isInteger(raw.windowId)
+          ? raw.windowId
+          : undefined;
+      return { type: 'BHRAMASTRA_SCAN_GET', runId, windowId };
+    }
+    case 'BHRAMASTRA_SCAN_CANCEL': {
+      const runId = typeof raw.runId === 'string' ? raw.runId.trim() : '';
+      return runId ? { type: 'BHRAMASTRA_SCAN_CANCEL', runId } : null;
+    }
+    case 'BHRAMASTRA_SCAN_GET_ACTIVE_TAB': {
+      const windowId =
+        typeof raw.windowId === 'number' && Number.isInteger(raw.windowId)
+          ? raw.windowId
+          : undefined;
+      return { type: 'BHRAMASTRA_SCAN_GET_ACTIVE_TAB', windowId };
+    }
+    case 'BHRAMASTRA_SCAN_COMPANION_HEALTH':
+      return { type: 'BHRAMASTRA_SCAN_COMPANION_HEALTH' };
+    case 'BHRAMASTRA_SCAN_SAVE_COMPANION_SETTINGS': {
+      if (!isPlainObject(raw.settings)) return null;
+      const baseUrl =
+        typeof raw.settings.baseUrl === 'string' ? raw.settings.baseUrl.trim() : '';
+      const pairingToken =
+        typeof raw.settings.pairingToken === 'string'
+          ? raw.settings.pairingToken.trim()
+          : '';
+      if (!baseUrl || !pairingToken) return null;
+      return {
+        type: 'BHRAMASTRA_SCAN_SAVE_COMPANION_SETTINGS',
+        settings: { baseUrl, pairingToken },
+      };
+    }
+    default:
+      return null;
+  }
+}

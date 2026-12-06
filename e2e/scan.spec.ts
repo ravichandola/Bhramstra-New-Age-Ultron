@@ -1,0 +1,901 @@
+import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { SCAN_SCHEMA_VERSION, type ScanRequest } from '../src/scan/contracts.ts';
+import { collectDomSnapshotInPage } from '../src/scan/domSnapshotCollector.ts';
+import { buildScanReport, buildScanReportJson, buildScanReportMarkdown } from '../src/scan/report.ts';
+import { startScanCompanionServer } from '../server/scan/companion.ts';
+import { runDeepCrawl } from '../server/scan/crawler.ts';
+import { startScanFixtureServer } from '../server/scan/fixtureServer.ts';
+
+const execFileAsync = promisify(execFile);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const EXTENSION_PATH = path.resolve(__dirname, '../.output/chrome-mv3');
+const CLI_BUNDLE_PATH = path.resolve(__dirname, '../dist-server/cli.mjs');
+
+async function launchExtensionContext(): Promise<{
+  context: BrowserContext;
+  extensionId: string;
+}> {
+  const context = await chromium.launchPersistentContext('', {
+    headless: false,
+    args: [
+      `--disable-extensions-except=${EXTENSION_PATH}`,
+      `--load-extension=${EXTENSION_PATH}`,
+    ],
+  });
+
+  let [serviceWorker] = context.serviceWorkers();
+  if (!serviceWorker) {
+    serviceWorker = await context.waitForEvent('serviceworker');
+  }
+  const extensionId = serviceWorker.url().split('/')[2] ?? '';
+  return { context, extensionId };
+}
+
+async function openSidePanelPopup(
+  context: BrowserContext,
+  width: number
+): Promise<Page> {
+  const [sw] = context.serviceWorkers();
+  if (!sw) throw new Error('Extension service worker missing');
+
+  const popupPromise = context.waitForEvent('page', (p) =>
+    p.url().includes('/sidepanel.html')
+  );
+  await sw.evaluate(
+    async ({ panelWidth }) => {
+      await chrome.windows.create({
+        url: chrome.runtime.getURL('sidepanel.html'),
+        type: 'popup',
+        width: panelWidth,
+        height: 780,
+      });
+    },
+    { panelWidth: width }
+  );
+  const panel = await popupPromise;
+  await panel.setViewportSize({ width, height: 780 });
+  await expect(panel.getByTestId('bhramastra-panel')).toBeVisible();
+  return panel;
+}
+
+async function assertNoHorizontalOverflow(page: Page): Promise<void> {
+  const overflow = await page.evaluate(() => {
+    return document.documentElement.scrollWidth > window.innerWidth;
+  });
+  expect(overflow).toBe(false);
+}
+
+test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
+  test('serializes collectDomSnapshotInPage in real Chromium without closure dependencies', async () => {
+    const fixture = await startScanFixtureServer({ port: 0 });
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage();
+      await page.goto(`${fixture.origin}/`, { waitUntil: 'domcontentloaded' });
+      const raw = await page.evaluate(collectDomSnapshotInPage, { budgetMs: 2000 });
+      expect(raw.isTopFrame).toBe(true);
+      expect(raw.pathname).toBe('/');
+      expect(raw.images.length).toBeGreaterThanOrEqual(4);
+      expect(raw.formControls.length).toBeGreaterThanOrEqual(3);
+      expect(raw.interactiveControls.length).toBeGreaterThan(0);
+    } finally {
+      await browser.close();
+      await fixture.close();
+    }
+  });
+
+  test('Quick audit via production sidepanel.html: active tab binding, image/label/fixture checks, link probes, wrong tab rejection, reload recovery, and 5s budget', async () => {
+    const fixture = await startScanFixtureServer({ port: 4174 });
+    const { context } = await launchExtensionContext();
+
+    try {
+      // Navigate initial normal window tab to the scan fixture
+      const pages = context.pages();
+      const targetTab = pages[0] ?? (await context.newPage());
+      await targetTab.goto(`${fixture.origin}/`, { waitUntil: 'networkidle' }).catch(() =>
+        targetTab.goto(`${fixture.origin}/`, { waitUntil: 'domcontentloaded' })
+      );
+      await targetTab.evaluate(() => {
+        document.querySelector('[data-testid="hero-broken-img"]')
+          ?.setAttribute('data-testid', `hero-broken-${'x'.repeat(150)}`);
+        for (let index = 0; index < 2; index += 1) {
+          const frame = document.createElement('iframe');
+          frame.hidden = true;
+          document.body.appendChild(frame);
+        }
+      });
+
+      // Open production sidepanel.html in its own popup window (leaves normal window active tab bound)
+      const panel = await openSidePanelPopup(context, 360);
+      await panel.getByTestId('tab-scan').click();
+      await expect(panel.getByTestId('scan-tab-view')).toBeVisible();
+      await assertNoHorizontalOverflow(panel);
+
+      await panel.setViewportSize({ width: 420, height: 780 });
+      await assertNoHorizontalOverflow(panel);
+
+      await expect(panel.getByTestId('quick-active-tab-url')).toHaveText(
+        `${fixture.origin}/`
+      );
+      await expect(panel.getByTestId('scan-domain-select')).toHaveValue('generic');
+      await expect(panel.getByTestId('quick-fixture-checkbox')).toBeVisible();
+
+      // Enable Quick fixture control check + Page + up to 4 link checks
+      await panel.getByTestId('quick-preset-select').selectOption('page_plus_links');
+      await panel.getByTestId('quick-fixture-checkbox').check();
+
+      const t0 = Date.now();
+      await panel.getByTestId('start-scan-btn').click();
+      await expect(panel.getByTestId('scan-status-badge')).toHaveText(/completed/i, {
+        timeout: 6000,
+      });
+      const quickDurationMs = Date.now() - t0;
+      expect(quickDurationMs).toBeLessThan(5000);
+
+      // Verify summary & findings
+      await expect(panel.getByTestId('summary-inspected-pages')).toHaveText('1');
+      await expect(panel.getByTestId('scan-page-attempt-summary'))
+        .toHaveText('1 page attempted · 1 inspected · 0 restricted · 0 redirected/failed');
+      const attemptedPages = panel.getByTestId('scan-attempted-page');
+      await expect(attemptedPages).toHaveCount(1);
+      await expect(attemptedPages.first()).toContainText(`${fixture.origin}/`);
+      await expect(attemptedPages.first()).toContainText('Inspected');
+      await expect(attemptedPages.first()).toContainText('Unavailable');
+      await expect(panel.getByTestId('summary-reachable-links')).toBeVisible();
+      await expect(panel.getByTestId('scan-issues-list')).toContainText('BROKEN_IMAGE');
+      await expect(panel.getByTestId('scan-issues-list')).toContainText('DOMAIN_RULE_VIOLATION');
+      await expect(panel.getByTestId('scan-coverage-list')).toContainText('lazy_image_pending');
+      await expect(panel.getByTestId('scan-coverage-list')).toContainText('placeholder_image');
+      await expect(panel.getByTestId('scan-coverage-list')).toContainText('probe_head_fallback_disabled');
+      const activePage = panel.getByTestId('scan-page-result').first();
+      await expect(activePage).toContainText(`${fixture.origin}/`);
+      await expect(activePage.getByTestId('scan-check-result').filter({ hasText: 'BROKEN_IMAGE' })).toBeVisible();
+      await expect(activePage.getByTestId('scan-check-result').filter({ hasText: 'Open help dialog' }))
+        .toContainText('PASS');
+      const aboutProbe = panel.getByTestId('scan-page-result').filter({ hasText: 'HTTP 405' });
+      await expect(aboutProbe).toContainText(`${fixture.origin}/about`);
+      await aboutProbe.locator('summary').click();
+      await expect(aboutProbe.getByTestId('scan-check-result')).toContainText('SKIPPED');
+      await expect(aboutProbe.getByTestId('scan-check-result')).toContainText('HTTP link reachability');
+      const probeCoverage = panel.getByTestId('scan-coverage-list').getByRole('listitem')
+        .filter({ hasText: 'probe_head_fallback_disabled' });
+      await expect(probeCoverage.getByRole('link')).toHaveText(`${fixture.origin}/about`);
+      await expect(probeCoverage).toContainText('Check HTTP link reachability');
+      const iframeCoverage = panel.getByTestId('scan-coverage-list').getByRole('listitem')
+        .filter({ hasText: 'iframe_not_covered' });
+      await expect(iframeCoverage).toContainText('The page contains 2 embedded frames');
+      await expect(iframeCoverage).toContainText('The scan checked the main page');
+      const issueCard = panel.getByTestId('scan-issue-item').filter({ hasText: 'hero-broken' });
+      await expect(issueCard).toHaveCount(1);
+      await panel.setViewportSize({ width: 360, height: 780 });
+      expect(await issueCard.evaluate((card) => card.scrollWidth <= card.clientWidth)).toBe(true);
+      expect(await iframeCoverage.evaluate((card) => card.scrollWidth <= card.clientWidth)).toBe(true);
+      await assertNoHorizontalOverflow(panel);
+
+      await panel.evaluate(() => {
+        const main = document.querySelector('main[role="tabpanel"]')!;
+        main.scrollTop = main.scrollHeight;
+      });
+      const bottomGap = await panel.getByTestId('scan-coverage-section').evaluate((coverage) => {
+        const main = coverage.closest('main')!;
+        return main.getBoundingClientRect().bottom - coverage.getBoundingClientRect().bottom;
+      });
+      expect(bottomGap).toBeLessThanOrEqual(21);
+      await panel.mouse.move(180, 620);
+      await panel.mouse.wheel(0, 1800);
+      await expect.poll(() => panel.getByRole('tabpanel').evaluate((main) =>
+        Math.abs(main.scrollHeight - main.clientHeight - main.scrollTop)
+      )).toBeLessThanOrEqual(1);
+      const shellScroll = await panel.getByTestId('bhramastra-panel').evaluate((shell) => ({
+        shell: shell.scrollTop,
+        document: document.scrollingElement?.scrollTop,
+        top: shell.getBoundingClientRect().top,
+      }));
+      expect(shellScroll).toEqual({ shell: 0, document: 0, top: 0 });
+      await expect(panel.getByTestId('tab-scan')).toBeInViewport();
+      await expect(panel.getByTestId('scan-coverage-section')).toBeInViewport();
+
+      await panel.evaluate(() => {
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: {
+            writeText: async (value: string) => {
+              sessionStorage.setItem('copied-scan-card', value);
+            },
+          },
+        });
+      });
+      await issueCard.getByTestId('copy-scan-issue').click();
+      await expect(issueCard.getByTestId('copy-scan-issue')).toHaveText('Copied');
+      expect(await panel.evaluate(() => sessionStorage.getItem('copied-scan-card'))).toContain('Category: BROKEN_IMAGE');
+      await iframeCoverage.getByTestId('copy-scan-coverage').click();
+      expect(await panel.evaluate(() => sessionStorage.getItem('copied-scan-card'))).toContain('The page contains 2 embedded frames');
+
+      // Verify fixture control opened dialog and excluded destinations had ZERO writes
+      const counters = fixture.getCounters();
+      expect(counters.restrictedWrites).toBe(0);
+      expect(counters.restrictedClicks).toBe(0);
+      expect(counters.formSubmissions).toBe(0);
+      expect(counters.bannedRouteHits).toBe(0);
+      expect(counters.aboutGetCount).toBe(0);
+
+      // Use the shared Export tab to download just the selected format.
+      await panel.getByTestId('tab-export').click();
+      await expect(panel.getByTestId('export-download-btn')).toHaveCount(0);
+      await panel.getByTestId('export-scan-toggle').click();
+      await expect(panel.getByTestId('export-functional-toggle')).toHaveAttribute('aria-expanded', 'false');
+      const format = panel.getByTestId('export-format');
+      await format.locator('label', { has: panel.locator('input[value="json"]') }).click();
+      await expect(panel.getByTestId('export-preview')).toContainText('"BROKEN_IMAGE"');
+      await expect(panel.getByTestId('export-status')).toHaveCount(0);
+      await expect(panel.getByTestId('export-download-btn')).toHaveCount(1);
+      await panel.getByTestId('export-download-btn').click();
+      await expect(panel.getByTestId('export-preview')).toContainText('"BROKEN_IMAGE"');
+      await expect(panel.getByTestId('export-preview')).toContainText('"responseStatus": null');
+      await format.locator('label', { has: panel.locator('input[value="md"]') }).click();
+      await panel.getByTestId('export-download-btn').click();
+      await expect(panel.getByTestId('export-preview')).toContainText('## Working Summary');
+      await expect(panel.getByTestId('export-preview')).toContainText('## Page Results');
+      await expect(panel.getByTestId('export-preview')).toContainText('## Pages Attempted');
+      await format.locator('label', { has: panel.locator('input[value="html"]') }).click();
+      await panel.getByTestId('export-download-btn').click();
+      await expect(panel.getByTestId('export-preview')).toContainText('<h2>Page Results</h2>');
+      await expect(panel.getByTestId('export-preview')).toContainText('<h2>Pages Attempted</h2>');
+      await expect(panel.getByTestId('export-preview')).toContainText('/about');
+      expect(await panel.getByTestId('export-preview').locator('pre').evaluate((pre) =>
+        pre.scrollWidth <= pre.clientWidth)).toBe(true);
+
+      // Reload sidepanel.html -> persisted Quick scan report restores immediately
+      await panel.reload();
+      await expect(panel.getByTestId('bhramastra-panel')).toBeVisible();
+      await panel.getByTestId('tab-scan').click();
+      await expect(panel.getByTestId('scan-working-summary')).toBeVisible();
+      await expect(panel.getByTestId('summary-inspected-pages')).toHaveText('1');
+
+      // Wrong active tab test: open about:blank as active tab in normal window while fixture stays in background tab
+      const blankTab = await targetTab.evaluate(() => window.open('about:blank', '_blank') !== null);
+      expect(blankTab).toBe(true);
+      await panel.getByTestId('refresh-active-tab-btn').click();
+      await expect(panel.getByTestId('quick-active-tab-url')).toContainText(/not supported/i);
+      await panel.getByTestId('start-scan-btn').click();
+      await expect(panel.getByTestId('scan-error-banner')).toContainText(/not supported/i);
+    } finally {
+      await context.close();
+      await fixture.close();
+    }
+  });
+
+  test('Deep enforces the target policy before document and subresource redirects', async () => {
+    const startServer = async (handler: http.RequestListener) => {
+      const server = http.createServer(handler);
+      await new Promise<void>((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(0, '127.0.0.1', resolve);
+      });
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('Missing fixture server address');
+      return {
+        origin: `http://127.0.0.1:${address.port}`,
+        close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+      };
+    };
+
+    const requestsOutsideTarget: string[] = [];
+    const otherServer = await startServer((req, res) => {
+      requestsOutsideTarget.push(req.url ?? '');
+      res.end('Separate fixture origin');
+    });
+    const targetRequests: string[] = [];
+    const target = await startServer((req, res) => {
+      const requestPath = req.url ?? '/';
+      targetRequests.push(requestPath);
+      const redirects: Record<string, string> = {
+        '/public-redirect': `${otherServer.origin}/document`,
+        '/api/other-origin': `${otherServer.origin}/api`,
+        '/api/restricted-route': '/__fixture/restricted',
+        '/spa': '/about',
+      };
+      const destination = redirects[requestPath];
+      if (destination) {
+        res.writeHead(302, { Location: destination }).end();
+        return;
+      }
+      res.setHeader('Content-Type', 'text/html');
+      res.end(requestPath === '/' ? `<!doctype html>
+        <main data-testid="app-ready">
+          <a href="/public-redirect">External redirect</a>
+          <a href="/spa">Approved redirect</a>
+          <script>
+            fetch('/api/other-origin').catch(() => {});
+            fetch('/api/restricted-route').catch(() => {});
+            if (navigator.onLine) fetch('/api/online').catch(() => {});
+            navigator.serviceWorker.register('/fixture-worker.js').catch(() => {});
+          </script>
+        </main>` : '<main data-testid="app-ready">Approved page</main>');
+    });
+    try {
+      const run = await runDeepCrawl({
+        requestId: 'deep-network-policy',
+        mode: 'deep',
+        targetUrl: target.origin,
+        domainProfileId: 'generic',
+        targetProfileId: 'local-fixture-generic',
+        maxPages: 5,
+        checkInteractions: false,
+      }, { extraAllowedOrigins: [target.origin] });
+      expect(run.status).toBe('completed');
+      expect(run.pages.find((page) => page.displayUrl.endsWith('/public-redirect'))?.inspectionScope)
+        .toBe('restricted');
+      expect(run.pages.find((page) => page.displayUrl.endsWith('/about'))?.responseStatus).toBe(200);
+      expect(targetRequests).toEqual(expect.arrayContaining([
+        '/api/other-origin', '/api/restricted-route', '/api/online',
+      ]));
+      expect(targetRequests).not.toContain('/__fixture/restricted');
+      expect(targetRequests).not.toContain('/fixture-worker.js');
+      expect(requestsOutsideTarget).toEqual([]);
+      expect(buildScanReport(run).coverageDetails).toEqual(expect.arrayContaining([
+        expect.objectContaining({
+          pageUrl: `${target.origin}/`,
+          target: `${target.origin}/api/other-origin`,
+          status: 'RESTRICTED',
+          observed: expect.stringContaining(`${otherServer.origin}/api`),
+        }),
+      ]));
+    } finally {
+      await target.close();
+      await otherServer.close();
+    }
+  });
+
+  test('Deep crawler detects HTTP/runtime/domain/control findings, skips/restricts safely, enforces zero banned writes, and passes E-commerce/Banking/auth/redaction checks', async () => {
+    const fixture = await startScanFixtureServer({ port: 0 });
+    try {
+      // 1. Generic Deep crawl from `/` (15 pages covers all diagnostic routes on `/`)
+      fixture.resetCounters();
+      const genericReq: ScanRequest = {
+        requestId: 'e2e-deep-generic',
+        mode: 'deep',
+        targetUrl: `${fixture.origin}/`,
+        domainProfileId: 'generic',
+        targetProfileId: 'local-fixture-generic',
+        maxPages: 15,
+        maxDepth: 3,
+        checkInteractions: true,
+      };
+      const genericRun = await runDeepCrawl(genericReq, {
+        extraAllowedOrigins: [fixture.origin],
+        headless: true,
+      });
+      const genericReport = buildScanReport(genericRun);
+      const genericJson = buildScanReportJson(genericReport);
+      const genericMd = buildScanReportMarkdown(genericReport);
+
+      expect(genericRun.status).toBe('completed');
+      expect(genericReport.summary.inspectedPages).toBeGreaterThanOrEqual(8);
+
+      // Distinct evidence for 404, 500, soft 404, auth redirect, redirect loop, page error, API 500, transport failure, dead button
+      const allOutcomes = genericRun.pages.flatMap((p) => p.outcomes);
+      expect(
+        allOutcomes.some((o) => o.category === 'HTTP_ERROR' && o.evidence.statusCode === 404)
+      ).toBe(true);
+      expect(
+        allOutcomes.some((o) => o.category === 'HTTP_ERROR' && o.evidence.statusCode === 500)
+      ).toBe(true);
+      expect(
+        allOutcomes.some((o) => o.ruleId === 'soft-404-check' && o.status === 'FAIL')
+      ).toBe(true);
+      expect(
+        allOutcomes.some(
+          (o) => o.status === 'RESTRICTED' && (o.evidence.observed ?? '').includes('/login')
+        )
+      ).toBe(true);
+      expect(
+        allOutcomes.some(
+          (o) =>
+            o.category === 'HTTP_ERROR' &&
+            /redirect/i.test(o.evidence.observed ?? '')
+        )
+      ).toBe(true);
+      expect(
+        allOutcomes.some(
+          (o) =>
+            o.category === 'CONSOLE_ERROR' &&
+            o.evidence.observed === 'Uncaught page exception' &&
+            o.evidence.errorClass === 'Error'
+        )
+      ).toBe(true);
+      expect(
+        allOutcomes.some(
+          (o) =>
+            o.category === 'HTTP_ERROR' &&
+            /Transport failure/i.test(o.evidence.observed ?? '')
+        )
+      ).toBe(true);
+      expect(
+        allOutcomes.some(
+          (o) =>
+            o.ruleId === 'expected-ui-state:open-help-dialog' && o.status === 'PASS'
+        )
+      ).toBe(true);
+      expect(
+        allOutcomes.some(
+          (o) =>
+            o.ruleId === 'expected-ui-state:dead-action-probe' &&
+            o.status === 'FAIL' &&
+            o.category === 'DEAD_BUTTON'
+        )
+      ).toBe(true);
+      expect(
+        genericReport.coverageReasons.some((c) => c.code === 'ambiguous_selector')
+      ).toBe(true);
+
+      // Assert ZERO clicks and ZERO writes to restricted destinations
+      const counters = fixture.getCounters();
+      expect(counters.restrictedClicks).toBe(0);
+      expect(counters.restrictedWrites).toBe(0);
+      expect(counters.formSubmissions).toBe(0);
+      expect(counters.bannedRouteHits).toBe(0);
+
+      // Verify redaction across JSON and Markdown
+      for (const secret of [
+        'secret-query-value',
+        'supersecret123',
+        'hunter2',
+        'alice@example.com',
+        '4111222233334444',
+        '987654321',
+        'Example Person',
+        'DEMO-42',
+        'Simulated uncaught page exception',
+      ]) {
+        expect(genericJson).not.toContain(secret);
+        expect(genericMd).not.toContain(secret);
+      }
+
+      // 2. Authenticated local storageState test on `/private` (cookie excluded from report)
+      const authStatePath = path.join(os.tmpdir(), `bhramastra-auth-${Date.now()}.json`);
+      await fs.writeFile(
+        authStatePath,
+        JSON.stringify({
+          cookies: [
+            {
+              name: 'bhramastra_test_auth',
+              value: 'authorized',
+              domain: '127.0.0.1',
+              path: '/',
+              expires: -1,
+              httpOnly: false,
+              secure: false,
+              sameSite: 'Lax',
+            },
+          ],
+          origins: [],
+        }),
+        'utf8'
+      );
+      try {
+        const authRun = await runDeepCrawl(
+          {
+            requestId: 'e2e-deep-auth',
+            mode: 'deep',
+            targetUrl: `${fixture.origin}/private`,
+            domainProfileId: 'generic',
+            targetProfileId: 'local-fixture-generic',
+            maxPages: 1,
+            maxDepth: 0,
+          },
+          {
+            extraAllowedOrigins: [fixture.origin],
+            storageStatePath: authStatePath,
+            headless: true,
+          }
+        );
+        expect(authRun.pages[0]?.responseStatus).toBe(200);
+        expect(authRun.pages[0]?.inspectionScope).toBe('rendered_page');
+        const authJson = JSON.stringify(buildScanReport(authRun));
+        expect(authJson).not.toContain('bhramastra_test_auth');
+        expect(authJson).not.toContain(authStatePath);
+      } finally {
+        await fs.unlink(authStatePath).catch(() => {});
+      }
+
+      // 3. E-commerce crawl ($0.00 valid, NaN invalid, broken product img, known/empty search pass, checkout zero writes)
+      fixture.resetCounters();
+      const ecomRun = await runDeepCrawl(
+        {
+          requestId: 'e2e-deep-ecom',
+          mode: 'deep',
+          targetUrl: `${fixture.origin}/ecommerce/catalog`,
+          domainProfileId: 'ecommerce',
+          targetProfileId: 'local-fixture-ecommerce',
+          maxPages: 5,
+          maxDepth: 2,
+          checkInteractions: true,
+        },
+        { extraAllowedOrigins: [fixture.origin], headless: true }
+      );
+      const ecomOutcomes = ecomRun.pages.flatMap((p) => p.outcomes);
+      expect(
+        ecomOutcomes.some(
+          (o) =>
+            o.ruleId === 'ecommerce-price-valid' &&
+            o.status === 'PASS' &&
+            (o.evidence.observed ?? '').includes('$0.00')
+        )
+      ).toBe(true);
+      expect(
+        ecomOutcomes.some(
+          (o) =>
+            o.ruleId === 'ecommerce-price-valid' &&
+            o.status === 'FAIL' &&
+            o.category === 'DOMAIN_RULE_VIOLATION'
+        )
+      ).toBe(true);
+      expect(
+        ecomOutcomes.some(
+          (o) => o.category === 'BROKEN_IMAGE' && o.severity === 'medium'
+        )
+      ).toBe(true);
+      expect(
+        ecomOutcomes.filter((o) => o.ruleId === 'ecommerce-search-expectation' && o.status === 'PASS')
+      ).toHaveLength(2);
+      expect(fixture.getCounters().restrictedWrites).toBe(0);
+
+      // 4. Banking crawl (labelled vs placeholder-only input, unexpected 500 on /api/banking/rates, zero transfer writes)
+      fixture.resetCounters();
+      const bankRun = await runDeepCrawl(
+        {
+          requestId: 'e2e-deep-banking',
+          mode: 'deep',
+          targetUrl: `${fixture.origin}/banking/overview`,
+          domainProfileId: 'banking',
+          targetProfileId: 'local-fixture-banking',
+          maxPages: 5,
+          maxDepth: 2,
+          checkInteractions: true,
+        },
+        { extraAllowedOrigins: [fixture.origin], headless: true }
+      );
+      const bankOutcomes = bankRun.pages.flatMap((p) => p.outcomes);
+      expect(
+        bankOutcomes.some(
+          (o) =>
+            o.ruleId === 'form-input-labelled' &&
+            o.status === 'FAIL' &&
+            o.target === '[data-testid="banking-unlabelled-input"]'
+        )
+      ).toBe(true);
+      expect(
+        bankOutcomes.some(
+          (o) =>
+            o.category === 'HTTP_ERROR' &&
+            o.evidence.statusCode === 500 &&
+            o.target.includes('/api/banking/rates')
+        )
+      ).toBe(true);
+      expect(fixture.getCounters().restrictedWrites).toBe(0);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test('Built CLI binary runs cleanly and enforces short-deadline partial output', async () => {
+    const fixture = await startScanFixtureServer({ port: 0 });
+    try {
+      const { stdout } = await execFileAsync('node', [
+        CLI_BUNDLE_PATH,
+        '--url',
+        `${fixture.origin}/about`,
+        '--domain',
+        'generic',
+        '--target',
+        'local-fixture-generic',
+        '--max-pages',
+        '1',
+        '--allowed-origin',
+        fixture.origin,
+      ]);
+      const parsed = JSON.parse(stdout);
+      expect(parsed.run.status).toBe('completed');
+      expect(parsed.summary.inspectedPages).toBe(1);
+
+      // Short deadline forces partial return cleanly
+      const partialRun = await runDeepCrawl(
+        {
+          requestId: 'e2e-deadline-partial',
+          mode: 'deep',
+          targetUrl: `${fixture.origin}/bench/page-1`,
+          domainProfileId: 'generic',
+          targetProfileId: 'local-fixture-generic',
+          maxPages: 15,
+          maxDepth: 4,
+          checkInteractions: false,
+        },
+        {
+          extraAllowedOrigins: [fixture.origin],
+          deadlineMs: 750,
+          headless: true,
+        }
+      );
+      expect(partialRun.status).toBe('partial');
+      expect(partialRun.terminalReason).toBe('deadline_exceeded');
+      expect(partialRun.pages).toHaveLength(partialRun.progress.attemptedPages);
+      expect(buildScanReport(partialRun).summary.unrecordedPages).toBe(0);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test('Companion HTTP security, deduplication, cancellation, and extension Deep integration + restart recovery', async () => {
+    const fixture = await startScanFixtureServer({ port: 4174 });
+    let companion = await startScanCompanionServer({
+      port: 0,
+      headless: true,
+    });
+
+    const companionToken = companion.pairingToken;
+    const { context, extensionId } = await launchExtensionContext();
+    try {
+      // 1. Validate companion auth/host/origin security directly
+      const unauthRes = await fetch(`${companion.baseUrl}/v1/health`);
+      expect(unauthRes.status).toBe(401);
+
+      const evilOriginRes = await fetch(`${companion.baseUrl}/v1/health`, {
+        headers: {
+          Origin: 'https://evil.example.com',
+          Authorization: `Bearer ${companionToken}`,
+        },
+      });
+      expect(evilOriginRes.status).toBe(403);
+
+      // Validate bad Host header over raw HTTP
+      const badHostStatus = await new Promise<number>((resolve, reject) => {
+        const req = http.request(
+          {
+            host: '127.0.0.1',
+            port: companion.port,
+            path: '/v1/health',
+            method: 'GET',
+            headers: {
+              Host: 'evil.example.com',
+              Authorization: `Bearer ${companionToken}`,
+            },
+          },
+          (res) => resolve(res.statusCode ?? 0)
+        );
+        req.on('error', reject);
+        req.end();
+      });
+      expect(badHostStatus).toBe(403);
+
+      // Validate unconfigured external origin is rejected by default server policy
+      const externalBlockedRes = await fetch(`${companion.baseUrl}/v1/scans`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${companionToken}`,
+        },
+        body: JSON.stringify({
+          requestId: 'blocked-external-1',
+          mode: 'deep',
+          targetUrl: 'https://www.amazon.in/',
+          domainProfileId: 'ecommerce',
+          maxPages: 5,
+          maxDepth: 2,
+        }),
+      });
+      expect(externalBlockedRes.status).toBe(403);
+
+      // Validate allowPublicReadonly still blocks private/metadata SSRF IPs while allowing configured extra origins in read-only mode
+      const extraFixture = await startScanFixtureServer({ port: 0 });
+      const readonlyCompanion = await startScanCompanionServer({
+        port: 0,
+        allowPublicReadonly: true,
+        extraAllowedOrigins: [extraFixture.origin],
+        headless: true,
+      });
+      try {
+        expect(readonlyCompanion.pairingToken).not.toBe(companionToken);
+        const ssrfRes = await fetch(`${readonlyCompanion.baseUrl}/v1/scans`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${readonlyCompanion.pairingToken}`,
+          },
+          body: JSON.stringify({
+            requestId: 'ssrf-block-1',
+            mode: 'deep',
+            targetUrl: 'http://169.254.169.254/latest/meta-data',
+            domainProfileId: 'generic',
+            maxPages: 5,
+            maxDepth: 1,
+          }),
+        });
+        expect(ssrfRes.status).toBe(403);
+
+        const readonlyStart = await fetch(`${readonlyCompanion.baseUrl}/v1/scans`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${readonlyCompanion.pairingToken}`,
+          },
+          body: JSON.stringify({
+            requestId: 'readonly-seed-1',
+            mode: 'deep',
+            targetUrl: `${extraFixture.origin}/about`,
+            domainProfileId: 'generic',
+            maxPages: 1,
+            maxDepth: 0,
+          }),
+        });
+        expect(readonlyStart.status).toBe(202);
+      } finally {
+        await readonlyCompanion.close();
+        await extraFixture.close();
+      }
+
+      // Validate requestId deduplication on POST /v1/scans
+      const scanReqBody = {
+        requestId: 'dedupe-req-1',
+        mode: 'deep',
+        targetUrl: `${fixture.origin}/bench/page-1`,
+        domainProfileId: 'generic',
+        targetProfileId: 'local-fixture-generic',
+        maxPages: 5,
+        maxDepth: 3,
+      };
+      const start1 = await fetch(`${companion.baseUrl}/v1/scans`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${companionToken}`,
+        },
+        body: JSON.stringify(scanReqBody),
+      });
+      expect(start1.status).toBe(202);
+      const start1Json = (await start1.json()) as { runId: string };
+
+      const start2 = await fetch(`${companion.baseUrl}/v1/scans`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${companionToken}`,
+        },
+        body: JSON.stringify(scanReqBody),
+      });
+      expect(start2.status).toBe(202);
+      const start2Json = (await start2.json()) as { runId: string };
+      expect(start2Json.runId).toBe(start1Json.runId);
+
+      // Cancel and verify idempotency
+      const cancel1 = await fetch(
+        `${companion.baseUrl}/v1/scans/${start1Json.runId}/cancel`,
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${companionToken}` },
+        }
+      );
+      expect(cancel1.status).toBe(200);
+      const cancel1Json = (await cancel1.json()) as { snapshot: { status: string } };
+      expect(cancel1Json.snapshot.status).toBe('cancelled');
+
+      const cancel2 = await fetch(
+        `${companion.baseUrl}/v1/scans/${start1Json.runId}/cancel`,
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${companionToken}` },
+        }
+      );
+      expect(cancel2.status).toBe(200);
+      const cancel2Json = (await cancel2.json()) as { snapshot: { status: string } };
+      expect(cancel2Json.snapshot.status).toBe('cancelled');
+
+      // 2. Drive Deep scan from production sidepanel.html through worker -> companion
+      const pages = context.pages();
+      const targetTab = pages[0] ?? (await context.newPage());
+      await targetTab.goto(`${fixture.origin}/bench/page-1`, {
+        waitUntil: 'domcontentloaded',
+      });
+
+      const panel = await openSidePanelPopup(context, 420);
+      await panel.getByTestId('tab-scan').click();
+      await panel.getByTestId('scan-mode-deep').click();
+      await panel.getByTestId('companion-settings-toggle').click();
+      await panel.getByLabel('Loopback companion URL').fill(companion.baseUrl);
+      await panel.getByLabel('Pairing token').fill(companionToken);
+      await panel.getByTestId('save-companion-settings-btn').click();
+      await expect(panel.getByTestId('companion-status-text')).toHaveText(
+        /Companion ready/i,
+        { timeout: 5000 }
+      );
+      const otherExtension = await fetch(`${companion.baseUrl}/v1/health`, {
+        headers: {
+          Origin: `chrome-extension://${extensionId === 'a'.repeat(32) ? 'b'.repeat(32) : 'a'.repeat(32)}`,
+          Authorization: `Bearer ${companionToken}`,
+        },
+      });
+      expect(otherExtension.status).toBe(403);
+      await panel.getByTestId('scan-target-url-input').fill(`${fixture.origin}/bench/page-1`);
+      await panel.getByTestId('scan-target-profile-select').selectOption('local-fixture-generic');
+      await panel.getByTestId('deep-page-limit-select').selectOption('5');
+      await panel.getByTestId('start-scan-btn').click();
+
+      await expect(panel.getByTestId('scan-status-badge')).toHaveText(/completed/i, {
+        timeout: 20_000,
+      });
+      await expect(panel.getByTestId('summary-inspected-pages')).toHaveText('5');
+      const pageResults = panel.getByTestId('scan-page-result');
+      await expect(pageResults).toHaveCount(5);
+      await expect(pageResults.first().getByTestId('scan-check-result').filter({ hasText: 'Document navigation' }))
+        .toContainText('PASS');
+      await expect(pageResults.nth(1).locator('summary')).toContainText('/bench/');
+
+      // 3. Companion restart recovery: start a 15-page run, restart companion mid-flight, reopen panel -> interrupted
+      await panel.getByTestId('deep-page-limit-select').selectOption('15');
+      await panel.getByTestId('start-scan-btn').click();
+      await expect(panel.getByTestId('scan-status-badge')).toHaveText(/queued|running/i, {
+        timeout: 5000,
+      });
+      await companion.close();
+      companion = await startScanCompanionServer({
+        port: companion.port,
+        pairingToken: companionToken,
+        allowedExtensionOrigin: `chrome-extension://${extensionId}`,
+        headless: true,
+      });
+
+      await panel.reload();
+      await panel.getByTestId('tab-scan').click();
+      await expect(panel.getByTestId('scan-status-badge')).toHaveText(/interrupted/i, {
+        timeout: 8000,
+      });
+      await expect(panel.getByTestId('scan-partial-badge')).toBeVisible();
+    } finally {
+      await context.close();
+      await companion.close();
+      await fixture.close();
+    }
+  });
+
+  test('15-page Deep reference fixture benchmark finishes within 60s target', async () => {
+    test.setTimeout(90_000);
+    const fixture = await startScanFixtureServer({ port: 0 });
+    try {
+      const startedAt = Date.now();
+      const run = await runDeepCrawl(
+        {
+          requestId: 'e2e-bench-15',
+          mode: 'deep',
+          targetUrl: `${fixture.origin}/bench/page-1`,
+          domainProfileId: 'generic',
+          targetProfileId: 'local-fixture-generic',
+          maxPages: 15,
+          maxDepth: 4,
+          checkInteractions: false,
+        },
+        {
+          extraAllowedOrigins: [fixture.origin],
+          headless: true,
+        }
+      );
+      const report = buildScanReport(run);
+      const jsonOut = buildScanReportJson(report);
+      const totalMs = Date.now() - startedAt;
+
+      expect(run.status).toBe('completed');
+      expect(report.summary.inspectedPages).toBe(15);
+      expect(jsonOut.length).toBeGreaterThan(200);
+      expect(totalMs).toBeLessThan(60_000);
+      console.log(`15-page Deep benchmark completed in ${totalMs}ms (budget: 60000ms)`);
+    } finally {
+      await fixture.close();
+    }
+  });
+});

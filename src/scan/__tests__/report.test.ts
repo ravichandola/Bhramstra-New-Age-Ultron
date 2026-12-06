@@ -1,0 +1,340 @@
+import { describe, expect, it } from 'vitest';
+import { SCAN_SCHEMA_VERSION, type PageResult, type ScanRun } from '../contracts';
+import {
+  buildScanReport,
+  buildScanReportHtml,
+  buildScanReportJson,
+  buildScanReportMarkdown,
+} from '../report';
+import { summarizeScanPageAttempts } from '../reportDetails';
+
+describe('scan report aggregation and serialization', () => {
+  it('computes pass rate from evaluated checks, sorts issues by severity, and escapes markdown/html output', () => {
+    const run: ScanRun = {
+      schemaVersion: SCAN_SCHEMA_VERSION,
+      runId: 'run-report-1',
+      requestId: 'req-1',
+      mode: 'deep',
+      sanitizedTarget: 'http://127.0.0.1:4174/',
+      origin: 'http://127.0.0.1:4174',
+      domainProfileId: 'ecommerce',
+      domainProfileVersion: '1.0.0',
+      targetProfileId: 'local-fixture-ecommerce',
+      targetProfileVersion: '1.0.0',
+      status: 'partial',
+      sequence: 5,
+      startedAt: 1000,
+      updatedAt: 5000,
+      deadlineAt: 60_000,
+      finishedAt: 5000,
+      terminalReason: 'deadline_exceeded',
+      progress: {
+        attemptedPages: 3,
+        maxPages: 5,
+        probedLinks: 0,
+        maxLinkProbes: 0,
+        currentCheck: 'Stopped',
+      },
+      pages: [
+        {
+          pageId: 'page-1',
+          displayUrl: 'http://127.0.0.1:4174/ecommerce/catalog',
+          depth: 0,
+          responseStatus: 200,
+          inspectionScope: 'rendered_page',
+          durationMs: 120,
+          startedAt: 1000,
+          outcomes: [
+            {
+              id: 'o1',
+              ruleId: 'image-loaded',
+              checkType: 'ImageLoaded',
+              status: 'PASS',
+              pageId: 'page-1',
+              pageUrl: 'http://127.0.0.1:4174/ecommerce/catalog',
+              target: '#ok-img',
+              evidence: { observed: 'Loaded' },
+              occurrenceCount: 1,
+            },
+            {
+              id: 'o2',
+              ruleId: 'image-loaded',
+              checkType: 'ImageLoaded',
+              status: 'FAIL',
+              category: 'BROKEN_IMAGE',
+              severity: 'low',
+              pageId: 'page-1',
+              pageUrl: 'http://127.0.0.1:4174/ecommerce/catalog',
+              target: '#deco-img | <script>alert(1)</script>',
+              evidence: {
+                expected: 'Loaded image',
+                observed: 'Broken *markdown* [link](http://evil.test?token=abc)',
+              },
+              occurrenceCount: 2,
+            },
+            {
+              id: 'o3',
+              ruleId: 'route-health',
+              checkType: 'RouteHealth',
+              status: 'FAIL',
+              category: 'HTTP_ERROR',
+              severity: 'high',
+              pageId: 'page-1',
+              pageUrl: 'http://127.0.0.1:4174/ecommerce/catalog',
+              target: '/server-error',
+              evidence: {
+                expected: 'HTTP 200',
+                observed: 'Returned 500',
+              },
+              occurrenceCount: 1,
+            },
+            {
+              id: 'o4',
+              ruleId: 'image-loaded',
+              checkType: 'ImageLoaded',
+              status: 'SKIPPED',
+              pageId: 'page-1',
+              pageUrl: 'http://127.0.0.1:4174/ecommerce/catalog',
+              target: '#lazy-img',
+              evidence: { observed: 'Lazy pending' },
+              occurrenceCount: 1,
+            },
+            {
+              id: 'o5',
+              ruleId: 'expected-ui-state',
+              checkType: 'ExpectedUiState',
+              status: 'RESTRICTED',
+              pageId: 'page-1',
+              pageUrl: 'http://127.0.0.1:4174/ecommerce/catalog',
+              target: '[data-testid="checkout-pay-btn"]',
+              evidence: { observed: 'Restricted' },
+              occurrenceCount: 1,
+            },
+          ],
+          coverageEvents: [
+            {
+              code: 'lazy_image_pending',
+              message: 'Pending lazy image',
+              pageId: 'page-1',
+              target: '#lazy-img',
+              count: 1,
+            },
+          ],
+        },
+      ],
+      coverageEvents: [
+        {
+          code: 'deadline_exceeded',
+          message: 'Hit deadline',
+          count: 1,
+        },
+      ],
+    };
+
+    const report = buildScanReport(run);
+    expect(report.summary.completeness).toBe('partial');
+    expect(report.summary.inspectedPages).toBe(1);
+    expect(report.summary.attemptedPages).toBe(3);
+    expect(report.summary.unrecordedPages).toBe(2);
+    expect(report.pages[0]?.checkCounts).toEqual({ PASS: 1, FAIL: 2, SKIPPED: 1, RESTRICTED: 1 });
+    expect(report.summary.passedChecks).toBe(1);
+    expect(report.summary.failedChecks).toBe(2);
+    expect(report.summary.skippedChecks).toBe(1);
+    expect(report.summary.restrictedChecks).toBe(1);
+    // 1 / (1 + 2) = 33%
+    expect(report.summary.passRatePct).toBe(33);
+
+    // Sorted high before low
+    expect(report.issues[0]?.severity).toBe('high');
+    expect(report.issues[1]?.severity).toBe('low');
+    expect(report.coverageDetails).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        pageUrl: `${run.origin}/ecommerce/catalog`,
+        status: 'SKIPPED',
+        checkRuleId: 'image-loaded',
+        target: '#lazy-img',
+      }),
+      expect.objectContaining({
+        pageId: 'page-1',
+        status: 'RESTRICTED',
+        checkRuleId: 'expected-ui-state',
+      }),
+    ]));
+
+    const json = buildScanReportJson(report);
+    const md = buildScanReportMarkdown(report);
+    const html = buildScanReportHtml(report);
+
+    expect(JSON.parse(json).issues).toHaveLength(2);
+    expect(json).not.toContain('token=abc');
+    expect(md).toContain('## Working Summary');
+    expect(md).toContain('## Issues Detected');
+    expect(md).toContain('## Page Results');
+    expect(md).toContain('| ImageLoaded | PASS |');
+    expect(md).toContain('| ImageLoaded | SKIPPED |');
+    expect(md).toContain('| RESTRICTED |');
+    expect(md).toContain('**HTTP status:** 200');
+    expect(md).toContain('\\|');
+    expect(md).not.toContain('token=abc');
+    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(html).toContain('<h2>Page Results</h2>');
+    expect(html).toContain('Check: Image loading');
+  });
+
+  it('returns null passRatePct when zero checks passed or failed', () => {
+    const emptyRun: ScanRun = {
+      schemaVersion: SCAN_SCHEMA_VERSION,
+      runId: 'run-empty',
+      requestId: 'req-empty',
+      mode: 'quick',
+      sanitizedTarget: 'http://127.0.0.1:4174/',
+      origin: 'http://127.0.0.1:4174',
+      domainProfileId: 'generic',
+      domainProfileVersion: '1.0.0',
+      status: 'completed',
+      sequence: 2,
+      startedAt: 1000,
+      updatedAt: 1200,
+      deadlineAt: 6000,
+      finishedAt: 1200,
+      progress: {
+        attemptedPages: 1,
+        maxPages: 1,
+        probedLinks: 0,
+        maxLinkProbes: 0,
+        currentCheck: 'Done',
+      },
+      pages: [],
+      coverageEvents: [],
+    };
+    const report = buildScanReport(emptyRun);
+    expect(report.summary.passRatePct).toBeNull();
+    expect(buildScanReportMarkdown(report)).toContain('| Pass rate | Unavailable |');
+  });
+
+  it('uses recorded page attempts for the breakdown and redacts URLs in both exports', () => {
+    const origin = 'https://fixture.example.com';
+    const page = (name: string, overrides: Partial<PageResult> = {}): PageResult => ({
+      pageId: name,
+      displayUrl: `${origin}/${name}`,
+      depth: 1,
+      responseStatus: 200,
+      inspectionScope: 'rendered_page',
+      durationMs: 42,
+      startedAt: 1000,
+      outcomes: [],
+      coverageEvents: [],
+      ...overrides,
+    });
+
+    const run: ScanRun = {
+      schemaVersion: SCAN_SCHEMA_VERSION,
+      runId: 'report-attempts',
+      requestId: 'request-attempts',
+      mode: 'deep',
+      sanitizedTarget: origin,
+      origin,
+      domainProfileId: 'generic',
+      domainProfileVersion: '1.0.0',
+      status: 'completed',
+      sequence: 2,
+      startedAt: 1000,
+      updatedAt: 1500,
+      deadlineAt: 6000,
+      finishedAt: 1500,
+      progress: {
+        attemptedPages: 8,
+        maxPages: 15,
+        probedLinks: 1,
+        maxLinkProbes: 0,
+        currentCheck: 'Finished',
+      },
+      pages: [
+        page('rendered', {
+          displayUrl: 'https://fixture-user:fixture-password@fixture.example.com/rendered?token=rendered-secret',
+          depth: 0,
+          outcomes: [{
+            id: 'broken-img',
+            ruleId: 'image-loaded',
+            checkType: 'ImageLoaded',
+            status: 'FAIL',
+            category: 'BROKEN_IMAGE',
+            pageId: 'rendered',
+            pageUrl: `${origin}/rendered?token=rendered-secret`,
+            target: '#broken-img',
+            evidence: { observed: 'Image was broken' },
+            occurrenceCount: 4,
+          }],
+        }),
+        page('signin', { requestedUrl: `${origin}/account?token=account-secret`, inspectionScope: 'restricted' }),
+        page('destination', { requestedUrl: `${origin}/old?token=redirect-secret`, depth: 2, durationMs: 58 }),
+        page('legacy-redirect', { responseStatus: 302, inspectionScope: 'skipped' }),
+        page('server-error', { responseStatus: 500 }),
+        page('probe', { inspectionScope: 'head_probe' }),
+      ],
+      coverageEvents: [],
+    };
+
+    const report = buildScanReport(run);
+    const { attempts, summary } = summarizeScanPageAttempts(report.pages);
+    expect(attempts.map(({ status, issueCount }) => [status, issueCount])).toEqual([
+      ['Inspected', 1],
+      ['Restricted', 0],
+      ['Redirected', 0],
+      ['Redirected', 0],
+      ['Failed', 0],
+    ]);
+    const expectedSummary = '5 pages attempted · 1 inspected · 1 restricted · 3 redirected/failed';
+    expect(summary).toBe(expectedSummary);
+
+    const markdown = buildScanReportMarkdown(report);
+    const html = buildScanReportHtml(report);
+    expect(markdown).toContain('## Pages Attempted');
+    expect(markdown).toContain(expectedSummary);
+    expect(markdown).toContain(`| ${origin}/rendered | 0 | Inspected | 200 | 42 ms | 1 |`);
+    expect(markdown).toContain(`| ${origin}/signin | 1 | Restricted | 200 | 42 ms | 0 |`);
+    expect(markdown).toContain(`| ${origin}/destination | 2 | Redirected | 200 | 58 ms | 0 |`);
+    expect(markdown).toContain(`| ${origin}/server\\-error | 1 | Failed | 500 | 42 ms | 0 |`);
+    expect(html).toContain('<h2>Pages Attempted</h2>');
+    expect(html).toContain(expectedSummary);
+    expect(html).toContain(`<code>${origin}/destination</code></th><td>2</td><td>Redirected</td><td>200</td><td>58 ms</td><td>0</td>`);
+    for (const output of [markdown, html]) {
+      expect(output).not.toMatch(/fixture-user|fixture-password|rendered-secret|account-secret|redirect-secret/);
+    }
+  });
+
+  it('distinguishes failed redirects, incomplete attempts, and live work', () => {
+    const page = (pageId: string, overrides: Partial<PageResult>): PageResult => ({
+      pageId,
+      displayUrl: `https://fixture.example.com/${pageId}`,
+      depth: 0,
+      inspectionScope: 'skipped',
+      durationMs: 0,
+      startedAt: 1000,
+      outcomes: [],
+      coverageEvents: [],
+      ...overrides,
+    });
+    const result = summarizeScanPageAttempts([
+      page('loop', {
+        responseStatus: 302,
+        outcomes: [{
+          id: 'page:redirect_loop',
+          ruleId: 'route-health',
+          checkType: 'RouteHealth',
+          status: 'FAIL',
+          category: 'HTTP_ERROR',
+          pageId: 'loop',
+          pageUrl: 'https://fixture.example.com/loop',
+          target: '/loop',
+          evidence: { observed: 'Redirect loop detected' },
+          occurrenceCount: 1,
+        }],
+      }),
+      page('cut-short', {}),
+      page('active', { inspectionScope: 'pending' }),
+    ]);
+    expect(result.attempts.map(({ status }) => status)).toEqual(['Failed', 'Incomplete', 'In progress']);
+    expect(result.summary).toBe('3 pages attempted · 0 inspected · 0 restricted · 1 redirected/failed · 1 incomplete · 1 in progress');
+  });
+});

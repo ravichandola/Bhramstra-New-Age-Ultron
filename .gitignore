@@ -6,6 +6,7 @@ node_modules/
 .output/
 .wxt/
 dist/
+dist-server/
 *.zip
 *.crx
 
