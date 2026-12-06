@@ -219,4 +219,66 @@ describe('scan worker caller and payload validation', () => {
     expect(clearResponse).toMatchObject({ ok: true, run: null });
     expect(await listScanRuns()).toEqual([]);
   });
+
+  it('returns unchanged=true without full run payload when sinceSequence matches active run', async () => {
+    expect(
+      validateScanPanelMessage({
+        type: 'BHRAMASTRA_SCAN_GET',
+        runId: 'run-1',
+        sinceSequence: 4,
+      })
+    ).toEqual({
+      type: 'BHRAMASTRA_SCAN_GET',
+      runId: 'run-1',
+      windowId: undefined,
+      sinceSequence: 4,
+    });
+
+    const { clearScanDatabase } = await import('../../storage/db');
+    const { claimScanRun } = await import('../../storage/scanStore');
+    await clearScanDatabase();
+
+    await claimScanRun({
+      schemaVersion: 1,
+      runId: 'run-delta-1',
+      requestId: 'req-delta-1',
+      windowId: 1,
+      mode: 'deep',
+      deepRunner: 'browser',
+      sanitizedTarget: 'https://example.com/',
+      origin: 'https://example.com',
+      domainProfileId: 'generic',
+      domainProfileVersion: '1.0.0',
+      status: 'running',
+      sequence: 4,
+      startedAt: 1000,
+      updatedAt: 1000,
+      deadlineAt: 60_000,
+      finishedAt: null,
+      progress: {
+        attemptedPages: 0,
+        maxPages: 5,
+        probedLinks: 0,
+        maxLinkProbes: 0,
+        currentCheck: 'Running',
+      },
+      pages: [],
+      coverageEvents: [],
+    });
+
+    const unchangedRes = await new Promise<Record<string, unknown>>((resolve) => {
+      handleScanRuntimeMessage(
+        { type: 'BHRAMASTRA_SCAN_GET', runId: 'run-delta-1', sinceSequence: 4 },
+        { tab: undefined } as chrome.runtime.MessageSender,
+        (res) => resolve(res as unknown as Record<string, unknown>)
+      );
+    });
+    expect(unchangedRes).toMatchObject({
+      ok: true,
+      runId: 'run-delta-1',
+      sequence: 4,
+      unchanged: true,
+      run: null,
+    });
+  });
 });

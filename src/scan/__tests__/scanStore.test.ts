@@ -7,6 +7,10 @@ import {
   getLatestScanRun,
   getScanRun,
   hydrateScanRunWithStaleCheck,
+  listScanRuns,
+  listScanRunsPage,
+  MAX_SCAN_RUNS_PER_MODE,
+  pruneScanRuns,
   putScanRunMonotonic,
   ScanClaimConflictError,
   updateScanRunMonotonic,
@@ -239,5 +243,60 @@ describe('Dexie upgrades and scanStore transactional guarantees', () => {
 
     const latest = await getLatestScanRun(10);
     expect(latest?.status).toBe('interrupted');
+  });
+
+  it('prunes oldest terminal runs per mode beyond retention cap while never pruning active runs', async () => {
+    const deepTerminals = Array.from({ length: MAX_SCAN_RUNS_PER_MODE + 2 }, (_, idx) =>
+      makeRun({
+        runId: `deep-term-${idx + 1}`,
+        requestId: `req-dt-${idx + 1}`,
+        mode: 'deep',
+        status: 'completed',
+        sequence: 2,
+        startedAt: 1000 + idx * 100,
+        updatedAt: 1000 + idx * 100,
+        finishedAt: 1050 + idx * 100,
+      })
+    );
+    const activeDeep = makeRun({
+      runId: 'deep-active',
+      requestId: 'req-deep-active',
+      mode: 'deep',
+      status: 'running',
+      sequence: 1,
+      startedAt: 500, // older startedAt than terminal runs to prove active protection!
+    });
+    const quickRuns = [
+      makeRun({
+        runId: 'quick-1',
+        requestId: 'req-q1',
+        mode: 'quick',
+        status: 'completed',
+        startedAt: 200,
+      }),
+      makeRun({
+        runId: 'quick-2',
+        requestId: 'req-q2',
+        mode: 'quick',
+        status: 'completed',
+        startedAt: 300,
+      }),
+    ];
+
+    await db.scanRuns.bulkPut([...deepTerminals, activeDeep, ...quickRuns]);
+
+    const deleted = await pruneScanRuns('deep');
+    expect(deleted).toBe(2);
+
+    // Oldest 2 terminal deep runs removed, active run and quick runs untouched
+    expect(await getScanRun('deep-term-1')).toBeNull();
+    expect(await getScanRun('deep-term-2')).toBeNull();
+    expect(await getScanRun('deep-term-3')).not.toBeNull();
+    expect(await getScanRun('deep-active')).not.toBeNull();
+    expect((await listScanRuns('quick')).length).toBe(2);
+
+    const page = await listScanRunsPage('deep', 3);
+    expect(page.total).toBe(MAX_SCAN_RUNS_PER_MODE + 1);
+    expect(page.runs).toHaveLength(3);
   });
 });

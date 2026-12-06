@@ -269,7 +269,7 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
     expect(await navigator.clipboard.readText()).toContain('Page: http://127.0.0.1:4174/');
 
     await act(() => useSessionStore.getState().loadDemoSession());
-    await user.click(screen.getByTestId('tab-export'));
+    await user.click(screen.getByTestId('tab-metrics'));
     await user.click(screen.getByTestId('export-scan-toggle'));
     const format = await screen.findByTestId('export-format');
     expect(screen.getByTestId('export-preview')).toHaveTextContent('# Bhramastra Exploratory Scan Report');
@@ -448,6 +448,120 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
     await waitFor(() => {
       expect(screen.getByTestId('metrics-empty')).toBeInTheDocument();
       expect(screen.queryByTestId('metrics-source-deepscan')).not.toBeInTheDocument();
+    });
+  });
+
+  it('deep-links from Scan Page Results to Metrics and skips redundant report rebuilds on unchanged polls', async () => {
+    const user = userEvent.setup();
+    const reportMod = await import('../../../scan/report');
+    const buildSpy = vi.spyOn(reportMod, 'buildScanReport');
+
+    const baseRun: ScanRun = {
+      schemaVersion: SCAN_SCHEMA_VERSION,
+      runId: 'run-perf-poll',
+      requestId: 'req-perf-poll',
+      windowId: 1,
+      mode: 'deep',
+      deepRunner: 'browser',
+      sanitizedTarget: 'https://example.com/',
+      origin: 'https://example.com',
+      domainProfileId: 'generic',
+      domainProfileVersion: '1.0.0',
+      status: 'running',
+      sequence: 2,
+      startedAt: 1000,
+      updatedAt: 1500,
+      deadlineAt: 60_000,
+      finishedAt: null,
+      progress: {
+        attemptedPages: 1,
+        maxPages: 5,
+        probedLinks: 0,
+        maxLinkProbes: 0,
+        currentCheck: 'Inspected /',
+      },
+      pages: [
+        {
+          pageId: 'page-1',
+          displayUrl: 'https://example.com/',
+          kind: 'page',
+          depth: 0,
+          responseStatus: null,
+          inspectionScope: 'dom_snapshot',
+          durationMs: 120,
+          startedAt: 1000,
+          outcomes: [],
+          coverageEvents: [],
+          vitals: {
+            pageId: 'page-1',
+            pageUrl: 'https://example.com/',
+            pathname: '/',
+            navigationType: 'navigate',
+            lcp: { name: 'LCP', value: 180, rating: 'good', navigationType: 'navigate', timestamp: 1100 },
+            overallRating: 'good',
+            capturedAt: 1200,
+            clientPerf: {
+              source: 'cdp',
+              dom: { domNodes: 42 },
+            },
+          },
+        },
+      ],
+      coverageEvents: [],
+    };
+
+    const getDelta = vi
+      .fn()
+      .mockResolvedValueOnce({ unchanged: true, run: null })
+      .mockResolvedValueOnce({
+        unchanged: false,
+        run: {
+          ...baseRun,
+          sequence: 3,
+          progress: { ...baseRun.progress, currentCheck: 'Crawling /about' },
+        },
+      });
+
+    setScanService({
+      getActiveTabInfo: vi.fn().mockResolvedValue({
+        supported: true,
+        tabId: 1,
+        windowId: 1,
+        url: 'https://example.com/',
+        sanitizedUrl: 'https://example.com/',
+        origin: 'https://example.com',
+        pathname: '/',
+      }),
+      startScan: vi.fn(),
+      getScan: vi.fn().mockResolvedValue(baseRun),
+      getScanIfUpdated: getDelta,
+      cancelScan: vi.fn(),
+      clearAllScans: vi.fn().mockResolvedValue(undefined),
+      checkCompanionHealth: vi.fn().mockResolvedValue({ ok: true, protocolVersion: 1, status: 'ready' }),
+      saveCompanionSettings: vi.fn().mockResolvedValue({ ok: true, protocolVersion: 1, status: 'ready' }),
+    });
+
+    await useScanStore.getState().hydrate();
+    const buildsAfterHydrate = buildSpy.mock.calls.length;
+    expect(buildsAfterHydrate).toBe(1);
+
+    // 1. Unchanged poll -> skips state & buildScanReport
+    await useScanStore.getState().refreshRun();
+    expect(buildSpy).toHaveBeenCalledTimes(buildsAfterHydrate);
+
+    // 2. Progress-message-only poll (same pages/outcomes/status) -> updates progress without rebuilding report
+    await useScanStore.getState().refreshRun();
+    expect(useScanStore.getState().activeRun?.progress.currentCheck).toBe('Crawling /about');
+    expect(buildSpy).toHaveBeenCalledTimes(buildsAfterHydrate);
+
+    // 3. Clicking "View performance in Metrics" switches to Metrics and renders ClientPerfPanel
+    render(<App />);
+    await user.click(screen.getByTestId('tab-scan'));
+    expect(screen.queryByTestId('client-perf-panel')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('view-page-perf-metrics'));
+    await waitFor(() => {
+      expect(screen.getByTestId('client-perf-panel')).toBeInTheDocument();
+      expect(screen.getByTestId('vitals-detail-drawer')).toBeInTheDocument();
     });
   });
 });

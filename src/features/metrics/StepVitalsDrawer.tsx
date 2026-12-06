@@ -137,7 +137,11 @@ export function StepVitalsDrawer({ record, onClose }: StepVitalsDrawerProps) {
 
       {record.clientPerf && (
         <div data-testid="drawer-client-perf">
-          <ClientPerfPanel records={[record]} selectedPerf={record.clientPerf} />
+          <ClientPerfPanel
+            records={[record]}
+            selectedPerf={record.clientPerf}
+            panelTestId="drawer-client-perf-panel"
+          />
         </div>
       )}
     </section>

@@ -1,3 +1,5 @@
+import { ChevronDown, Code2, Cpu, Gauge, Globe, Layers, MemoryStick, type LucideIcon } from 'lucide-react';
+import { useId, useState, type ReactNode } from 'react';
 import type {
   ClientPerfTelemetry,
   CpuHotFunctionEntry,
@@ -5,6 +7,102 @@ import type {
   PageVitalsRecord,
   StepVitalsRecord,
 } from './webVitalsTypes';
+
+function PerformanceCard({ title, value, label, icon: Icon, children, testId, ratio, ratioLabel }: {
+  title: string; value: string; label: string; icon: LucideIcon; children: ReactNode;
+  testId: string; ratio?: number; ratioLabel?: string;
+}) {
+  return (
+    <details data-testid={testId} className="group min-w-0 self-start overflow-hidden rounded-[var(--radius-card)] border border-line bg-bg transition-colors hover:border-accent/50">
+      <summary className="cursor-pointer list-none p-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <span className="rounded-lg bg-accent/10 p-2 text-accent-text"><Icon size={17} aria-hidden="true" /></span>
+          <ChevronDown size={14} aria-hidden="true" className="text-muted transition-transform group-open:rotate-180 motion-reduce:transition-none" />
+        </div>
+        <span className="block text-[11px] font-semibold text-text">{title}</span>
+        <span className="mt-1 block break-words font-mono text-[21px] font-bold leading-tight tracking-tight text-text">{value}</span>
+        <span className="mt-1 block text-[10px] text-muted">{label}</span>
+        {ratio !== undefined && Number.isFinite(ratio) && (
+          <span className="mt-3 block">
+            <span className="block h-1.5 overflow-hidden rounded-full bg-line" aria-hidden="true"><span className="block h-full rounded-full bg-accent" style={{ width: `${Math.max(0, Math.min(100, ratio))}%` }} /></span>
+            <span className="mt-1 block text-[10px] text-muted">{ratioLabel}</span>
+          </span>
+        )}
+        <span className="mt-3 block text-[10px] font-medium text-accent-text"><span className="group-open:hidden">View details</span><span className="hidden group-open:inline">Hide details</span></span>
+      </summary>
+      <div className="border-t border-line p-3 text-[11px] [overflow-wrap:anywhere]">{children}</div>
+    </details>
+  );
+}
+
+function CpuEntryCard({ title, time, percent, children }: {
+  title: string; time: number; percent: number; children: ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const detailId = useId();
+  return (
+    <div className={`min-w-0 overflow-hidden rounded-[var(--radius-btn)] border bg-card transition-colors ${expanded ? 'border-accent/60' : 'border-line'}`}>
+      <button type="button" aria-expanded={expanded} aria-controls={detailId} onClick={() => setExpanded(!expanded)}
+        className="block w-full min-w-0 p-3 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="min-w-0 flex-1 truncate font-mono text-[12px] font-semibold text-text" title={title}>{title}</span>
+          <ChevronDown size={14} aria-hidden="true" className={`shrink-0 text-muted transition-transform duration-200 motion-reduce:transition-none ${expanded ? 'rotate-180' : ''}`} />
+        </span>
+        <span className="mt-2 flex items-baseline justify-between gap-2 font-mono">
+          <span className="text-[17px] font-bold text-text">{formatMs(time)}</span>
+          <span className="text-[11px] text-accent-text">{percent}% of JS time</span>
+        </span>
+        <span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-line" aria-hidden="true">
+          <span className="block h-full rounded-full bg-accent" style={{ width: `${Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : 0}%` }} />
+        </span>
+      </button>
+      <div id={detailId} aria-hidden={!expanded} className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${expanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}>
+        <div className="min-h-0 overflow-hidden">
+          <div className={`space-y-2 border-t border-line p-3 text-[11px] text-muted [overflow-wrap:anywhere] ${expanded ? 'visible' : 'invisible'}`}>{children}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CpuProfileExplorer({ profile, pageOrigin }: { profile: CpuProfileSummary; pageOrigin?: string }) {
+  const [view, setView] = useState<'scripts' | 'functions'>('scripts');
+  const scripts = profile.topScripts ?? [];
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      <div role="group" aria-label="CPU breakdown view" className="grid grid-cols-2 gap-1 rounded-[var(--radius-btn)] border border-line bg-bg p-1">
+        {(['scripts', 'functions'] as const).map((item) => (
+          <button key={item} type="button" aria-pressed={view === item} onClick={() => setView(item)}
+            className={`rounded-[var(--radius-btn)] px-2 py-2 text-[11px] font-semibold focus-visible:outline focus-visible:outline-accent ${view === item ? 'bg-accent text-accent-ink' : 'text-muted hover:text-text'}`}>
+            {item === 'scripts' ? `Scripts (${scripts.length})` : `Functions (${profile.hotFunctions.length})`}
+          </button>
+        ))}
+      </div>
+      <p className="m-0 text-[10px] text-muted">Share of page JavaScript execution time. Select a card for details.</p>
+      {view === 'scripts' ? (
+        scripts.length ? scripts.map((script) => {
+          const info = getScriptDisplayInfo(script.url, pageOrigin);
+          return <CpuEntryCard key={script.url} title={info.label} time={script.selfTimeMs} percent={script.selfPct}>
+            <p className="m-0 font-medium text-text">{info.isThirdParty ? 'Third-party script' : 'Page script'}</p>
+            <p className="m-0 font-mono">{script.url || 'Inline page script'}</p>
+          </CpuEntryCard>;
+        }) : <p className="m-0 text-[11px] text-muted">No script breakdown was recorded for this capture.</p>
+      ) : (
+        profile.hotFunctions.length ? profile.hotFunctions.map((fn, index) => {
+          const description = describeHotFunction(fn);
+          const info = getScriptDisplayInfo(fn.url, pageOrigin);
+          return <CpuEntryCard key={`${fn.functionName}-${fn.url}-${fn.lineNumber ?? index}`} title={description.title} time={fn.selfTimeMs} percent={fn.selfPct}>
+            <p className="m-0 font-mono text-text">{fn.functionName || 'Unnamed function'}{description.tag ? ` (${description.tag})` : ''}</p>
+            {fn.parentFunctionName && <p className="m-0">via <span className="font-mono">{fn.parentFunctionName}</span></p>}
+            <p className="m-0">{info.label}{fn.lineNumber !== undefined ? ` · line ${fn.lineNumber + 1}` : ''}{info.isThirdParty ? ' · 3rd-party' : ''}</p>
+            <p className="m-0 font-mono">{fn.url || 'Inline page script'}</p>
+            <p className="m-0">{formatMs(fn.selfTimeMs)} ({fn.selfPct}%) · {fn.hitCount} sample hits</p>
+          </CpuEntryCard>;
+        }) : <p className="m-0 text-[11px] text-muted">No heavy JS functions exceeded the sampling threshold during page load.</p>
+      )}
+    </div>
+  );
+}
 
 export function formatKb(bytes: number | undefined): string {
   if (bytes === undefined || !Number.isFinite(bytes)) return 'N/A';
@@ -111,9 +209,14 @@ function getCpuLoadVerdict(cpuProfile: CpuProfileSummary): {
 interface ClientPerfPanelProps {
   records: readonly (StepVitalsRecord | PageVitalsRecord)[];
   selectedPerf?: ClientPerfTelemetry;
+  panelTestId?: string;
 }
 
-export function ClientPerfPanel({ records, selectedPerf }: ClientPerfPanelProps) {
+export function ClientPerfPanel({
+  records,
+  selectedPerf,
+  panelTestId = 'client-perf-panel',
+}: ClientPerfPanelProps) {
   const perf =
     selectedPerf ??
     records.find((rec) => Boolean(rec.clientPerf))?.clientPerf;
@@ -134,7 +237,7 @@ export function ClientPerfPanel({ records, selectedPerf }: ClientPerfPanelProps)
   return (
     <section
       aria-labelledby="client-perf-heading"
-      data-testid="client-perf-panel"
+      data-testid={panelTestId}
       className="theme-surface flex flex-col gap-2.5 rounded-[var(--radius-card)] border border-line bg-card p-3.5"
     >
       <div className="flex items-center justify-between gap-2">
@@ -152,11 +255,11 @@ export function ClientPerfPanel({ records, selectedPerf }: ClientPerfPanelProps)
         </span>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 text-[11px]">
+      <p className="m-0 text-[11px] text-muted">Browser health at a glance. Open a card to explore its measurements.</p>
+      <div className="grid grid-cols-2 items-start gap-3 text-[11px]">
         {/* 1. Navigation & Paint */}
-        <div className="rounded-[var(--radius-btn)] border border-line bg-bg p-2.5" data-testid="perf-nav-card">
-          <div className="font-semibold text-text">Navigation &amp; Paint</div>
-          <dl className="mb-0 mt-1.5 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 font-mono">
+        <PerformanceCard title="Navigation &amp; Paint" icon={Gauge} value={formatMs(navigation?.loadEventMs)} label="Page load time" testId="perf-nav-card" >
+          <dl className="mb-0 mt-1.5 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-2 gap-y-0.5 font-mono">
             <dt className="text-muted">FP</dt>
             <dd className="m-0 text-right">{formatMs(cpuRendering?.fpMs)}</dd>
             <dt className="text-muted">Interactive</dt>
@@ -180,12 +283,11 @@ export function ClientPerfPanel({ records, selectedPerf }: ClientPerfPanelProps)
                 : 'N/A'}
             </dd>
           </dl>
-        </div>
+        </PerformanceCard>
 
         {/* 2. Network Resources */}
-        <div className="rounded-[var(--radius-btn)] border border-line bg-bg p-2.5" data-testid="perf-network-card">
-          <div className="font-semibold text-text">Network &amp; Cache</div>
-          <dl className="mb-0 mt-1.5 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 font-mono">
+        <PerformanceCard title="Network &amp; Cache" icon={Globe} value={network ? String(network.totalRequests) : 'N/A'} label="Resource requests" testId="perf-network-card" ratio={network && network.totalRequests > 0 ? network.cachedRequests / network.totalRequests * 100 : undefined} ratioLabel={network ? `${formatPct(network.cachedRequests, network.totalRequests)} served from cache` : undefined}>
+          <dl className="mb-0 mt-1.5 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-2 gap-y-0.5 font-mono">
             <dt className="text-muted">Requests</dt>
             <dd className="m-0 text-right">{network ? network.totalRequests : 'N/A'}</dd>
             <dt className="text-muted">Cached</dt>
@@ -195,12 +297,11 @@ export function ClientPerfPanel({ records, selectedPerf }: ClientPerfPanelProps)
             <dt className="text-muted">Decoded</dt>
             <dd className="m-0 text-right">{formatKb(network?.decodedBodyBytes)}</dd>
           </dl>
-        </div>
+        </PerformanceCard>
 
         {/* 3. Interactivity & CPU */}
-        <div className="rounded-[var(--radius-btn)] border border-line bg-bg p-2.5" data-testid="perf-cpu-card">
-          <div className="font-semibold text-text">Interactivity &amp; CPU</div>
-          <dl className="mb-0 mt-1.5 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 font-mono">
+        <PerformanceCard title="Interactivity &amp; CPU" icon={Cpu} value={formatMs(cpuRendering?.tbtMs)} label="Total blocking time" testId="perf-cpu-card" >
+          <dl className="mb-0 mt-1.5 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-2 gap-y-0.5 font-mono">
             <dt className="text-muted">TBT</dt>
             <dd className="m-0 text-right">{formatMs(cpuRendering?.tbtMs)}</dd>
             <dt className="text-muted">Script</dt>
@@ -212,12 +313,11 @@ export function ClientPerfPanel({ records, selectedPerf }: ClientPerfPanelProps)
             <dt className="text-muted">Shifts</dt>
             <dd className="m-0 text-right">{cpuRendering?.layoutShiftCount ?? 'N/A'}</dd>
           </dl>
-        </div>
+        </PerformanceCard>
 
         {/* 4. DOM & Rendering */}
-        <div className="rounded-[var(--radius-btn)] border border-line bg-bg p-2.5" data-testid="perf-dom-card">
-          <div className="font-semibold text-text">DOM &amp; Layout</div>
-          <dl className="mb-0 mt-1.5 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 font-mono">
+        <PerformanceCard title="DOM &amp; Layout" icon={Layers} value={dom ? dom.domNodes.toLocaleString() : 'N/A'} label="DOM nodes" testId="perf-dom-card" >
+          <dl className="mb-0 mt-1.5 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-2 gap-y-0.5 font-mono">
             <dt className="text-muted">DOM Nodes</dt>
             <dd className="m-0 text-right">{dom ? dom.domNodes : 'N/A'}</dd>
             <dt className="text-muted">Docs / Frames</dt>
@@ -243,23 +343,21 @@ export function ClientPerfPanel({ records, selectedPerf }: ClientPerfPanelProps)
                 : 'N/A'}
             </dd>
           </dl>
-        </div>
+        </PerformanceCard>
 
         {/* 5. Memory */}
-        <div className="rounded-[var(--radius-btn)] border border-line bg-bg p-2.5" data-testid="perf-memory-card">
-          <div className="font-semibold text-text">JS Heap Memory</div>
-          <dl className="mb-0 mt-1.5 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 font-mono">
+        <PerformanceCard title="JS Heap Memory" icon={MemoryStick} value={formatMb(memory?.jsHeapUsedBytes)} label="JavaScript heap used" testId="perf-memory-card" ratio={memory && memory.jsHeapTotalBytes > 0 ? memory.jsHeapUsedBytes / memory.jsHeapTotalBytes * 100 : undefined} ratioLabel={memory ? `${formatPct(memory.jsHeapUsedBytes, memory.jsHeapTotalBytes)} of allocated heap` : undefined}>
+          <dl className="mb-0 mt-1.5 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-2 gap-y-0.5 font-mono">
             <dt className="text-muted">Used</dt>
             <dd className="m-0 text-right">{formatMb(memory?.jsHeapUsedBytes)}</dd>
             <dt className="text-muted">Total</dt>
             <dd className="m-0 text-right">{formatMb(memory?.jsHeapTotalBytes)}</dd>
           </dl>
-        </div>
+        </PerformanceCard>
 
         {/* 6. Code Coverage */}
-        <div className="rounded-[var(--radius-btn)] border border-line bg-bg p-2.5" data-testid="perf-coverage-card">
-          <div className="font-semibold text-text">Unused Code (CDP)</div>
-          <dl className="mb-0 mt-1.5 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 font-mono">
+        <PerformanceCard title="Unused Code (CDP)" icon={Code2} value={coverage && coverage.totalJsBytes > 0 ? formatPct(coverage.unusedJsBytes, coverage.totalJsBytes) : 'N/A'} label="JavaScript unused during capture" testId="perf-coverage-card" >
+          <dl className="mb-0 mt-1.5 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-2 gap-y-0.5 font-mono">
             <dt className="text-muted">Unused JS</dt>
             <dd className="m-0 text-right">
               {coverage && coverage.totalJsBytes > 0
@@ -275,7 +373,7 @@ export function ClientPerfPanel({ records, selectedPerf }: ClientPerfPanelProps)
                 : 'N/A'}
             </dd>
           </dl>
-        </div>
+        </PerformanceCard>
 
         {/* 7. V8 CPU Profile (Human-Readable) */}
         {cpuProfile && (() => {
@@ -284,18 +382,18 @@ export function ClientPerfPanel({ records, selectedPerf }: ClientPerfPanelProps)
           const topScriptInfo = topScript
             ? getScriptDisplayInfo(topScript.url, pageOrigin)
             : null;
-          const topFn = cpuProfile.hotFunctions[0];
-          const topFnDesc = topFn ? describeHotFunction(topFn) : null;
 
           return (
-            <div
-              className="col-span-2 flex flex-col gap-2.5 rounded-[var(--radius-btn)] border border-line bg-bg p-2.5"
-              data-testid="perf-cpu-profile-card"
-            >
+            <div className="col-span-2 min-w-0">
+              <PerformanceCard
+                title="Where JavaScript Spent Time (CPU)"
+                icon={Cpu}
+                value={formatMs(cpuProfile.totalPageJsMs)}
+                label={`Page JavaScript execution · ${cpuProfile.sampleCount.toLocaleString()} samples`}
+                testId="perf-cpu-profile-card"
+              >
+              <div className="flex min-w-0 flex-col gap-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-text">
-                  Where JavaScript Spent Time (CPU)
-                </span>
                 <span
                   className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${verdict.badgeClass}`}
                 >
@@ -313,113 +411,14 @@ export function ClientPerfPanel({ records, selectedPerf }: ClientPerfPanelProps)
                     {' '}
                     Main culprit: <strong>{topScriptInfo.label}</strong> used{' '}
                     <strong>{topScript.selfPct}%</strong> ({formatMs(topScript.selfTimeMs)}) of JS time
-                    {topFn && topFnDesc && (
-                      <>
-                        , led by{' '}
-                        <span className="font-mono font-semibold">
-                          {topFnDesc.title}
-                        </span>
-                        {topFnDesc.tag === 'minified' ? ' (minified)' : ''} (
-                        {formatMs(topFn.selfTimeMs)})
-                      </>
-                    )}
                     .
                   </>
                 )}
               </p>
 
-              {cpuProfile.topScripts && cpuProfile.topScripts.length > 0 && (
-                <div className="flex flex-col gap-1">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-muted">
-                    Slowest Script Files
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    {cpuProfile.topScripts.slice(0, 4).map((script) => {
-                      const info = getScriptDisplayInfo(script.url, pageOrigin);
-                      return (
-                        <div
-                          key={script.url}
-                          title={script.url}
-                          className="flex items-center justify-between gap-2 text-[11px]"
-                        >
-                          <div className="min-w-0 truncate text-text">
-                            <span className="font-medium">{info.label}</span>
-                            {info.isThirdParty && (
-                              <span className="ml-1 rounded border border-line px-1 text-[9.5px] text-muted">
-                                3rd-party
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex shrink-0 items-center gap-1.5 font-mono text-[10.5px] text-muted">
-                            <span>{formatMs(script.selfTimeMs)}</span>
-                            <span className="font-semibold text-text">
-                              ({script.selfPct}%)
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {cpuProfile.hotFunctions.length > 0 ? (
-                <div className="flex flex-col gap-1 border-t border-line/70 pt-2">
-                  <div className="flex items-baseline justify-between">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-muted">
-                      Top Bottleneck Functions
-                    </span>
-                    <span className="font-mono text-[10px] text-muted">
-                      {cpuProfile.sampleCount.toLocaleString()} samples
-                    </span>
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    {cpuProfile.hotFunctions.map((fn, idx) => {
-                      const fnDesc = describeHotFunction(fn);
-                      const scriptInfo = getScriptDisplayInfo(fn.url, pageOrigin);
-                      const lineLabel =
-                        fn.lineNumber !== undefined ? `line ${fn.lineNumber + 1}` : '';
-                      return (
-                        <div
-                          key={`${fn.functionName}-${fn.url}-${fn.lineNumber ?? idx}`}
-                          title={`${fn.functionName} — ${fn.url}${lineLabel ? ` (${lineLabel})` : ''}`}
-                          className="flex items-start justify-between gap-2 text-[11px]"
-                        >
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-baseline gap-1">
-                              <span className="font-mono font-semibold text-text">
-                                {fnDesc.title}
-                              </span>
-                              {fnDesc.tag && (
-                                <span className="rounded bg-card px-1 text-[9.5px] text-muted">
-                                  {fnDesc.tag}
-                                </span>
-                              )}
-                              {fn.parentFunctionName && (
-                                <span className="text-[10px] text-muted">
-                                  via <span className="font-mono">{fn.parentFunctionName}</span>
-                                </span>
-                              )}
-                            </div>
-                            <div className="truncate text-[10px] text-muted">
-                              {scriptInfo.label}
-                              {lineLabel ? ` · ${lineLabel}` : ''}
-                              {scriptInfo.isThirdParty ? ' · 3rd-party' : ''}
-                            </div>
-                          </div>
-                          <span className="shrink-0 whitespace-nowrap font-mono text-[10.5px] text-muted">
-                            {formatMs(fn.selfTimeMs)} ({fn.selfPct}%)
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              ) : (
-                <p className="m-0 text-[10.5px] text-muted">
-                  No heavy JS functions exceeded the sampling threshold during page load.
-                </p>
-              )}
+              <CpuProfileExplorer profile={cpuProfile} pageOrigin={pageOrigin} />
+              </div>
+              </PerformanceCard>
             </div>
           );
         })()}

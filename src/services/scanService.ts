@@ -1,6 +1,7 @@
 import {
   clampScanBudgets,
   DEFAULT_COMPANION_URL,
+  isTerminalScanStatus,
   SCAN_SCHEMA_VERSION,
   type ActiveTabInfo,
   type CompanionHealth,
@@ -19,10 +20,16 @@ import {
 } from '../storage/scanStore';
 import { isLiveChromeExtensionRuntime } from './liveSessionService';
 
+export interface ScanDeltaResult {
+  unchanged: boolean;
+  run: ScanRun | null;
+}
+
 export interface ScanService {
   getActiveTabInfo(): Promise<ActiveTabInfo>;
   startScan(request: ScanRequest): Promise<{ runId: string; run: ScanRun | null }>;
   getScan(runId?: string): Promise<ScanRun | null>;
+  getScanIfUpdated?(runId: string, sinceSequence?: number): Promise<ScanDeltaResult>;
   cancelScan(runId: string): Promise<ScanRun | null>;
   clearAllScans(): Promise<void>;
   checkCompanionHealth(): Promise<CompanionHealth>;
@@ -110,6 +117,26 @@ export class LiveScanService implements ScanService {
       throw new Error(res?.error ?? 'Failed to retrieve scan status.');
     }
     return res.run ?? null;
+  }
+
+  async getScanIfUpdated(
+    runId: string,
+    sinceSequence?: number
+  ): Promise<ScanDeltaResult> {
+    const windowId = await resolvePanelTargetWindowId();
+    const res = (await chrome.runtime.sendMessage({
+      type: 'BHRAMASTRA_SCAN_GET',
+      runId,
+      windowId,
+      sinceSequence,
+    })) as ScanWorkerResponse | undefined;
+    if (!res?.ok) {
+      throw new Error(res?.error ?? 'Failed to retrieve scan status.');
+    }
+    if (res.unchanged) {
+      return { unchanged: true, run: null };
+    }
+    return { unchanged: false, run: res.run ?? null };
   }
 
   async cancelScan(runId: string): Promise<ScanRun | null> {
@@ -277,6 +304,22 @@ export class MockScanService implements ScanService {
 
   async getScan(runId?: string): Promise<ScanRun | null> {
     return hydrateScanRunWithStaleCheck(runId);
+  }
+
+  async getScanIfUpdated(
+    runId: string,
+    sinceSequence?: number
+  ): Promise<ScanDeltaResult> {
+    const run = await hydrateScanRunWithStaleCheck(runId);
+    if (
+      run &&
+      sinceSequence !== undefined &&
+      run.sequence <= sinceSequence &&
+      !isTerminalScanStatus(run.status)
+    ) {
+      return { unchanged: true, run: null };
+    }
+    return { unchanged: false, run };
   }
 
   async cancelScan(runId: string): Promise<ScanRun | null> {
