@@ -96,6 +96,9 @@ test.describe('Bhramastra Chrome Side Panel Happy Path', () => {
         await panel.getByTestId('tab-scan').click();
         await expect(panel.getByRole('tablist', { name: 'Recording views' })).toHaveCount(0);
         await assertNoHorizontalOverflow(panel);
+        await panel.getByTestId('tab-metrics').click();
+        await expect(panel.getByRole('tablist', { name: 'Recording views' })).toHaveCount(0);
+        await assertNoHorizontalOverflow(panel);
         await panel.getByTestId('tab-export').click();
         await expect(panel.getByRole('tablist', { name: 'Recording views' })).toHaveCount(0);
         await assertNoHorizontalOverflow(panel);
@@ -234,9 +237,9 @@ test.describe('Bhramastra Chrome Side Panel Happy Path', () => {
       await panel.getByTestId('export-download-btn').click();
       await expect(panel.getByTestId('export-status')).toContainText('.csv');
 
-      // 9. Stop recording back to idle/stopped controls
+      // 9. Stop recording back to idle/stopped controls (Record restores Actions tab)
       await panel.getByTestId('tab-record').click();
-      await expect(panel.getByTestId('tab-metrics')).toHaveAttribute('aria-selected', 'true');
+      await expect(panel.getByTestId('tab-actions')).toHaveAttribute('aria-selected', 'true');
       await panel.getByTestId('tab-overview').click();
       await panel.getByTestId('stop-btn').click();
       await expect(panel.getByTestId('status-pill')).toHaveText('Idle');

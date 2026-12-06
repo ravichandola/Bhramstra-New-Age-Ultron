@@ -60,11 +60,11 @@ describe('Bhramastra Side Panel UI', () => {
     const user = userEvent.setup();
     render(<App />);
     const record = screen.getByRole('tab', { name: 'Record' });
-    const metrics = screen.getByRole('tab', { name: 'Metrics' });
+    const actions = screen.getByRole('tab', { name: 'Actions' });
     expect(record).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tablist', { name: 'Recording views' })).toBeVisible();
 
-    await user.click(metrics);
+    await user.click(actions);
     await user.click(record);
     await user.keyboard('{ArrowRight}');
     expect(screen.getByRole('tab', { name: 'Scan' })).toHaveFocus();
@@ -73,12 +73,17 @@ describe('Bhramastra Side Panel UI', () => {
     expect(screen.queryByTestId('status-pill')).not.toBeInTheDocument();
 
     await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: 'Metrics' })).toHaveFocus();
+    expect(screen.getByTestId('metrics-empty')).toBeVisible();
+    expect(screen.queryByRole('tablist', { name: 'Recording views' })).not.toBeInTheDocument();
+
+    await user.keyboard('{ArrowRight}');
     expect(screen.getByRole('tab', { name: 'Export' })).toHaveFocus();
     expect(screen.getByTestId('export-functional-toggle')).toBeVisible();
     expect(screen.getByTestId('export-scan-toggle')).toBeVisible();
     await user.keyboard('{Home}');
     expect(record).toHaveFocus();
-    expect(screen.getByRole('tab', { name: 'Metrics' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Actions' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('supports filtering, sorting, row expansion, and >200 item virtualization in Actions tab', async () => {

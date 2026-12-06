@@ -123,7 +123,6 @@ test('live built extension runs zero-setup Deep Scan and displays Web Vitals + C
     expect(scanStrip).toMatch(/TBT \d+ ms/);
     expect(scanStrip).toMatch(/Nodes \d+/);
 
-    await panel.getByTestId('tab-record').click();
     await panel.getByTestId('tab-metrics').click();
     await panel.getByTestId('metrics-source-deepscan').click();
 

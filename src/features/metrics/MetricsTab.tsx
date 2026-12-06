@@ -1,5 +1,5 @@
 import { BarChart3, Download, Trash2 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ScanRun } from '../../scan/contracts';
 import { downloadFile } from '../../services/exportService';
 import { db } from '../../storage/db';
@@ -51,6 +51,7 @@ export function MetricsTab() {
   );
   const activeScanRun = useScanStore((state) => state.activeRun);
 
+  const userPickedSourceRef = useRef(false);
   const [source, setSource] = useState<MetricsSource>('recording');
   const [selectedRecord, setSelectedRecord] = useState<VitalsDetailRecord | null>(
     null
@@ -64,18 +65,24 @@ export function MetricsTab() {
       .then((runs) => {
         if (!active) return;
         setDeepScanRuns(runs);
-        if (runs.length === 0 && activeScanRun?.mode !== 'deep') {
+        const hasDeepRuns =
+          runs.length > 0 || activeScanRun?.mode === 'deep';
+        if (!hasDeepRuns) {
+          userPickedSourceRef.current = false;
           setSource('recording');
           setSelectedRecord(null);
+        } else if (!session && !userPickedSourceRef.current) {
+          setSource('deep-scan');
         }
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, [activeScanRun?.runId, activeScanRun?.status, activeScanRun?.mode]);
+  }, [activeScanRun?.runId, activeScanRun?.status, activeScanRun?.mode, session]);
 
   const handleClearDeepScans = async () => {
+    userPickedSourceRef.current = false;
     await useScanStore.getState().clearAllScans();
     setDeepScanRuns([]);
     setSelectedRecord(null);
@@ -211,7 +218,10 @@ export function MetricsTab() {
             <div className="flex rounded-[var(--radius-btn)] border border-line bg-bg p-0.5 text-[11px]">
               <button
                 type="button"
-                onClick={() => setSource('recording')}
+                onClick={() => {
+                  userPickedSourceRef.current = true;
+                  setSource('recording');
+                }}
                 className="rounded-[calc(var(--radius-btn)-2px)] bg-accent px-2 py-1 font-semibold text-accent-ink"
               >
                 Recording
@@ -219,7 +229,10 @@ export function MetricsTab() {
               <button
                 type="button"
                 data-testid="metrics-source-deepscan"
-                onClick={() => setSource('deep-scan')}
+                onClick={() => {
+                  userPickedSourceRef.current = true;
+                  setSource('deep-scan');
+                }}
                 className="px-2 py-1 font-medium text-muted hover:text-text"
               >
                 Deep Scan
@@ -283,6 +296,7 @@ export function MetricsTab() {
               type="button"
               data-testid="metrics-source-recording"
               onClick={() => {
+                userPickedSourceRef.current = true;
                 setSource('recording');
                 setSelectedRecord(null);
               }}
@@ -298,6 +312,7 @@ export function MetricsTab() {
               type="button"
               data-testid="metrics-source-deepscan"
               onClick={() => {
+                userPickedSourceRef.current = true;
                 setSource('deep-scan');
                 setSelectedRecord(null);
               }}

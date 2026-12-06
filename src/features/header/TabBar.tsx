@@ -45,7 +45,9 @@ export function TabBar<Id extends string>({
       onKeyDown={handleKeyDown}
       className={compact
         ? 'theme-surface flex shrink-0 items-center gap-5 border-b border-line bg-bg px-5'
-        : 'theme-surface mx-3 my-2 grid shrink-0 grid-cols-3 gap-1 rounded-[var(--radius-card)] border border-line bg-card p-1'}
+        : `theme-surface mx-3 my-2 grid shrink-0 ${
+            tabs.length === 4 ? 'grid-cols-4' : tabs.length === 2 ? 'grid-cols-2' : 'grid-cols-3'
+          } gap-1 rounded-[var(--radius-card)] border border-line bg-card p-1`}
     >
       {tabs.map((tab, index) => {
         const active = selected === tab.id;
@@ -64,10 +66,10 @@ export function TabBar<Id extends string>({
             onClick={() => onSelect(tab.id)}
             className={compact
               ? `theme-surface flex min-h-[40px] items-center text-[13px] hover:text-text ${active ? 'font-semibold text-accent-text' : 'text-muted'}`
-              : `theme-surface flex min-h-[44px] min-w-0 items-center justify-center gap-1.5 rounded-[var(--radius-btn)] px-1 text-[13px] font-semibold after:hidden ${active ? 'bg-accent text-accent-ink' : 'text-muted hover:bg-bg hover:text-text'}`}
+              : `theme-surface flex min-h-[44px] min-w-0 items-center justify-center gap-1 rounded-[var(--radius-btn)] px-1 text-[12px] font-semibold after:hidden ${active ? 'bg-accent text-accent-ink' : 'text-muted hover:bg-bg hover:text-text'}`}
           >
-            {Icon && <Icon size={15} className="shrink-0" aria-hidden="true" />}
-            {tab.label}
+            {Icon && <Icon size={14} className="shrink-0" aria-hidden="true" />}
+            <span className="truncate">{tab.label}</span>
           </button>
         );
       })}

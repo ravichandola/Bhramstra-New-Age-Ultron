@@ -430,7 +430,6 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
       expect(screen.getByTestId('scan-report-view')).toBeInTheDocument();
     });
 
-    await user.click(screen.getByTestId('tab-record'));
     await user.click(screen.getByTestId('tab-metrics'));
     await waitFor(() => {
       expect(screen.getByTestId('metrics-source-deepscan')).toBeInTheDocument();
@@ -445,7 +444,6 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
     });
     expect(await listScanRuns()).toEqual([]);
 
-    await user.click(screen.getByTestId('tab-record'));
     await user.click(screen.getByTestId('tab-metrics'));
     await waitFor(() => {
       expect(screen.getByTestId('metrics-empty')).toBeInTheDocument();
