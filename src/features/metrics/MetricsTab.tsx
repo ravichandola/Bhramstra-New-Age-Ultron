@@ -9,6 +9,7 @@ import { useScanStore } from '../../store/useScanStore';
 import { useSessionStore } from '../../store/useSessionStore';
 import { ActivityChart } from './ActivityChart';
 import { BreakdownTable } from './BreakdownTable';
+import { ClientPerfPanel } from './ClientPerfPanel';
 import {
   computeSessionMetrics,
   summarizePageVitals,
@@ -358,6 +359,11 @@ export function MetricsTab() {
       )}
 
       <WebVitalsCards summary={activeSummary} />
+
+      <ClientPerfPanel
+        records={activeRecords}
+        selectedPerf={selectedRecord?.clientPerf}
+      />
 
       <VitalsTable
         records={activeRecords}

@@ -65,22 +65,31 @@ test('PlaywrightCollectorInjector captures LCP, FCP, CLS, and TTFB under strict 
   }
 });
 
-test('runDeepCrawl attaches PageVitalsRecord to crawled pages', async () => {
+test('runDeepCrawl attaches PageVitalsRecord and CDP clientPerf to crawled pages', async () => {
   const server = http.createServer((req, res) => {
     const reqUrl = req.url ?? '/';
-    res.writeHead(200, {
-      'Content-Type': 'text/html; charset=utf-8',
-      'Content-Security-Policy': "default-src 'self'; script-src 'self';",
-    });
-    if (reqUrl === '/page-2') {
-      res.end('<!doctype html><html><body><h1>Page 2</h1></body></html>');
+    if (reqUrl === '/app.js') {
+      res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
+      res.end(
+        'function usedFn(){ return 1; } function unusedFn(){ return 2; } document.getElementById("title").dataset.ready = String(usedFn());'
+      );
       return;
     }
+    if (reqUrl === '/styles.css') {
+      res.writeHead(200, { 'Content-Type': 'text/css; charset=utf-8' });
+      res.end('h1 { color: #111; } .unused-rule { display: none; }');
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self';",
+    });
     res.end(`<!doctype html>
       <html>
+        <head><link rel="stylesheet" href="/styles.css" /></head>
         <body>
-          <h1>Deep Crawl Vitals Seed</h1>
-          <a href="/page-2">Go to page 2</a>
+          <h1 id="title">Deep Crawl Vitals Seed</h1>
+          <script src="/app.js"></script>
         </body>
       </html>`);
   });
@@ -116,6 +125,14 @@ test('runDeepCrawl attaches PageVitalsRecord to crawled pages', async () => {
       expect(page.vitals?.fcp?.value).toBeGreaterThanOrEqual(0);
       expect(page.vitals?.lcp?.value).toBeGreaterThanOrEqual(0);
       expect(page.vitals?.cls?.value).toBe(0);
+      expect(page.vitals?.clientPerf?.source).toBe('cdp');
+      expect(page.vitals?.clientPerf?.navigation?.domContentLoadedMs).toBeGreaterThanOrEqual(0);
+      expect(page.vitals?.clientPerf?.network?.totalRequests).toBeGreaterThanOrEqual(3);
+      expect(page.vitals?.clientPerf?.dom?.domNodes).toBeGreaterThan(0);
+      expect(page.vitals?.clientPerf?.cpuRendering?.layoutCount).toBeGreaterThanOrEqual(1);
+      expect(page.vitals?.clientPerf?.memory?.jsHeapUsedBytes).toBeGreaterThan(0);
+      expect(page.vitals?.clientPerf?.coverage?.totalJsBytes).toBeGreaterThan(0);
+      expect(page.vitals?.clientPerf?.coverage?.totalCssBytes).toBeGreaterThan(0);
     }
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));

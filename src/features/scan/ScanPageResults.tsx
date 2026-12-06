@@ -136,6 +136,12 @@ export function ScanPageResults({ pages }: { pages: ScanReportPage[] }) {
                     <span>CLS {formatVitalValue('CLS', page.vitals.cls?.value)}</span>
                     <span>FCP {formatVitalValue('FCP', page.vitals.fcp?.value)}</span>
                     <span>TTFB {formatVitalValue('TTFB', page.vitals.ttfb?.value)}</span>
+                    {page.vitals.clientPerf?.cpuRendering && (
+                      <span>TBT {page.vitals.clientPerf.cpuRendering.tbtMs} ms</span>
+                    )}
+                    {page.vitals.clientPerf?.dom && (
+                      <span>Nodes {page.vitals.clientPerf.dom.domNodes}</span>
+                    )}
                   </div>
                 )}
               </div>

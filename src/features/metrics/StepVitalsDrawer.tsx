@@ -117,16 +117,46 @@ export function StepVitalsDrawer({ record, onClose }: StepVitalsDrawerProps) {
       </div>
 
       <div className="rounded-[var(--radius-btn)] border border-line bg-bg px-2.5 py-2 text-[11px]">
-        <span className="font-semibold text-text">Long Tasks: </span>
+        <span className="font-semibold text-text">Long Tasks &amp; TBT: </span>
         {record.longTasks && record.longTasks.count > 0 ? (
           <span className="font-mono text-text">
             {record.longTasks.count} tasks · total {record.longTasks.totalDurationMs} ms · max{' '}
             {record.longTasks.maxDurationMs} ms
+            {record.clientPerf?.cpuRendering?.tbtMs !== undefined &&
+              ` · TBT ${record.clientPerf.cpuRendering.tbtMs} ms`}
           </span>
         ) : (
-          <span className="text-muted">None observed</span>
+          <span className="text-muted">
+            None observed
+            {record.clientPerf?.cpuRendering?.tbtMs !== undefined &&
+              ` · TBT ${record.clientPerf.cpuRendering.tbtMs} ms`}
+          </span>
         )}
       </div>
+
+      {record.clientPerf && (
+        <div
+          data-testid="drawer-client-perf"
+          className="rounded-[var(--radius-btn)] border border-line bg-bg px-2.5 py-2 text-[11px] font-mono text-muted"
+        >
+          {record.clientPerf.dom && (
+            <span>DOM {record.clientPerf.dom.domNodes} nodes</span>
+          )}
+          {record.clientPerf.navigation && (
+            <span>
+              {' · '}DCL {record.clientPerf.navigation.domContentLoadedMs} ms · Load{' '}
+              {record.clientPerf.navigation.loadEventMs} ms
+            </span>
+          )}
+          {record.clientPerf.network && (
+            <span>
+              {' · '}
+              {record.clientPerf.network.totalRequests} reqs (
+              {(record.clientPerf.network.transferBytes / 1024).toFixed(1)} KB)
+            </span>
+          )}
+        </div>
+      )}
     </section>
   );
 }

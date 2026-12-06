@@ -1,4 +1,9 @@
-import type { NavigationType, VitalSample, VitalsEvent } from '../features/metrics/webVitalsTypes';
+import type {
+  ClientPerfTelemetry,
+  NavigationType,
+  VitalSample,
+  VitalsEvent,
+} from '../features/metrics/webVitalsTypes';
 
 export const VITALS_COLLECTOR_CHANNEL = '__bhramastra_vitals_event__';
 export const VITALS_COLLECTOR_SNAPSHOT_KEY = '__bhramastraVitalsSnapshot';
@@ -19,6 +24,7 @@ export interface VitalsPageSnapshot {
     durationMs: number;
     attributionName?: string;
   }>;
+  clientPerf?: ClientPerfTelemetry;
   events: VitalsEvent[];
   capturedAt: number;
 }
@@ -215,10 +221,132 @@ export function installVitalsCollectorInPage(
     { once: true }
   );
 
+  let layoutShiftCount = 0;
+  let fpMs: number | undefined;
+  let fcpStartTime: number | undefined;
+
+  const collectClientPerf = (): ClientPerfTelemetry => {
+    const activationStart = getActivationStart();
+    let navigation: ClientPerfTelemetry['navigation'];
+    try {
+      const nav = performance.getEntriesByType('navigation')[0] as
+        | (PerformanceNavigationTiming & { activationStart?: number })
+        | undefined;
+      if (nav) {
+        navigation = {
+          redirectMs: Math.max(0, Math.round(nav.redirectEnd - nav.redirectStart)),
+          dnsLookupMs: Math.max(0, Math.round(nav.domainLookupEnd - nav.domainLookupStart)),
+          tcpConnectMs: Math.max(0, Math.round(nav.connectEnd - nav.connectStart)),
+          tlsHandshakeMs:
+            nav.secureConnectionStart > 0
+              ? Math.max(0, Math.round(nav.connectEnd - nav.secureConnectionStart))
+              : 0,
+          ttfbMs: Math.max(0, Math.round(nav.responseStart - activationStart)),
+          responseDownloadMs: Math.max(0, Math.round(nav.responseEnd - nav.responseStart)),
+          domInteractiveMs: Math.max(0, Math.round(nav.domInteractive - activationStart)),
+          domContentLoadedMs: Math.max(
+            0,
+            Math.round(nav.domContentLoadedEventEnd - activationStart)
+          ),
+          loadEventMs:
+            nav.loadEventEnd > 0
+              ? Math.max(0, Math.round(nav.loadEventEnd - activationStart))
+              : 0,
+        };
+      }
+    } catch {
+      // ignore
+    }
+
+    let network: ClientPerfTelemetry['network'];
+    try {
+      const resources = performance.getEntriesByType('resource') as PerformanceResourceTiming[];
+      let transferBytes = 0;
+      let decodedBodyBytes = 0;
+      let cachedRequests = 0;
+      for (const r of resources) {
+        const tSize = typeof r.transferSize === 'number' ? r.transferSize : 0;
+        const dSize = typeof r.decodedBodySize === 'number' ? r.decodedBodySize : 0;
+        transferBytes += Math.max(0, tSize);
+        decodedBodyBytes += Math.max(0, dSize);
+        if (tSize === 0 && dSize > 0) cachedRequests += 1;
+      }
+      network = {
+        totalRequests: resources.length + (navigation ? 1 : 0),
+        cachedRequests,
+        transferBytes,
+        decodedBodyBytes,
+      };
+    } catch {
+      // ignore
+    }
+
+    try {
+      const paints = performance.getEntriesByType('paint');
+      for (const entry of paints) {
+        if (entry.name === 'first-paint' && fpMs === undefined) {
+          fpMs = Math.max(0, Math.round(entry.startTime - activationStart));
+        } else if (entry.name === 'first-contentful-paint' && fcpStartTime === undefined) {
+          fcpStartTime = entry.startTime;
+        }
+      }
+    } catch {
+      // ignore
+    }
+
+    let tbtMs = 0;
+    const tbtOrigin = fcpStartTime ?? 0;
+    for (const lt of snapshot.longTasks) {
+      if (lt.startTime >= tbtOrigin && lt.durationMs > 50) {
+        tbtMs += lt.durationMs - 50;
+      }
+    }
+
+    const domNodes =
+      typeof document !== 'undefined' && document.getElementsByTagName
+        ? document.getElementsByTagName('*').length
+        : 0;
+
+    let memory: ClientPerfTelemetry['memory'];
+    try {
+      const perfMem = (
+        performance as Performance & {
+          memory?: { usedJSHeapSize?: number; totalJSHeapSize?: number };
+        }
+      ).memory;
+      if (
+        perfMem &&
+        typeof perfMem.usedJSHeapSize === 'number' &&
+        typeof perfMem.totalJSHeapSize === 'number'
+      ) {
+        memory = {
+          jsHeapUsedBytes: perfMem.usedJSHeapSize,
+          jsHeapTotalBytes: perfMem.totalJSHeapSize,
+        };
+      }
+    } catch {
+      // ignore
+    }
+
+    return {
+      source: 'browser',
+      navigation,
+      network,
+      dom: { domNodes },
+      cpuRendering: {
+        tbtMs: Math.round(tbtMs),
+        fpMs,
+        layoutShiftCount,
+      },
+      ...(memory ? { memory } : {}),
+    };
+  };
+
   win.__bhramastraFlushVitals = (): VitalsPageSnapshot => {
     checkTtfb();
     checkFcpFallback();
     ensureZeroClsAfterLoad();
+    snapshot.clientPerf = collectClientPerf();
     return snapshot;
   };
 
@@ -310,6 +438,7 @@ export function installVitalsCollectorInPage(
             sources?: Array<{ node?: Node | null }>;
           };
           if (entry.hadRecentInput || typeof entry.value !== 'number') continue;
+          layoutShiftCount += 1;
 
           const first = sessionEntries[0];
           const last = sessionEntries[sessionEntries.length - 1];

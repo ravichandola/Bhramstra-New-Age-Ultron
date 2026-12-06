@@ -47,6 +47,68 @@ export interface LongTaskSummary {
   maxDurationMs: number;
 }
 
+export interface NavigationTimingSummary {
+  redirectMs: number;
+  dnsLookupMs: number;
+  tcpConnectMs: number;
+  tlsHandshakeMs: number;
+  ttfbMs: number;
+  responseDownloadMs: number;
+  domInteractiveMs: number;
+  domContentLoadedMs: number;
+  loadEventMs: number;
+}
+
+export interface NetworkResourceSummary {
+  totalRequests: number;
+  cachedRequests: number;
+  transferBytes: number;
+  decodedBodyBytes: number;
+}
+
+export interface DomPerfSummary {
+  domNodes: number;
+  documents?: number;
+  frames?: number;
+  jsEventListeners?: number;
+  layoutObjects?: number;
+}
+
+export interface CpuRenderingSummary {
+  tbtMs: number;
+  fpMs?: number;
+  layoutShiftCount?: number;
+  layoutCount?: number;
+  layoutDurationMs?: number;
+  recalcStyleCount?: number;
+  recalcStyleDurationMs?: number;
+  scriptDurationMs?: number;
+  v8CompileDurationMs?: number;
+  taskDurationMs?: number;
+}
+
+export interface MemoryPerfSummary {
+  jsHeapUsedBytes: number;
+  jsHeapTotalBytes: number;
+}
+
+export interface CodeCoverageSummary {
+  unusedJsBytes: number;
+  totalJsBytes: number;
+  unusedCssBytes: number;
+  totalCssBytes: number;
+}
+
+export interface ClientPerfTelemetry {
+  source: 'browser' | 'cdp';
+  navigation?: NavigationTimingSummary;
+  network?: NetworkResourceSummary;
+  dom?: DomPerfSummary;
+  cpuRendering?: CpuRenderingSummary;
+  memory?: MemoryPerfSummary;
+  coverage?: CodeCoverageSummary;
+}
+
 export interface StepVitalsRecord {
   stepId: string;
   stepOrder: number;
@@ -62,6 +124,7 @@ export interface StepVitalsRecord {
   fcp?: VitalSample | null;
   ttfb?: VitalSample | null;
   longTasks?: LongTaskSummary;
+  clientPerf?: ClientPerfTelemetry;
   overallRating: MetricRating | null;
   capturedAt: number;
 }
@@ -77,6 +140,7 @@ export interface PageVitalsRecord {
   fcp?: VitalSample | null;
   ttfb?: VitalSample | null;
   longTasks?: LongTaskSummary;
+  clientPerf?: ClientPerfTelemetry;
   overallRating: MetricRating | null;
   capturedAt: number;
 }

@@ -112,6 +112,7 @@ async function waitForTabLoad(
       if (done) return;
       done = true;
       clearTimeout(timer);
+      clearInterval(pollTimer);
       chrome.tabs.onUpdated.removeListener(onUpdated);
       signal.removeEventListener('abort', onAbort);
       resolve(outcome);
@@ -120,18 +121,39 @@ async function waitForTabLoad(
     const onAbort = () => finish('cancelled');
     const onUpdated = (
       updatedTabId: number,
-      changeInfo: chrome.tabs.TabChangeInfo
+      changeInfo: chrome.tabs.TabChangeInfo,
+      tab: chrome.tabs.Tab
     ) => {
       if (updatedTabId !== tabId) return;
       if (changeInfo.status === 'loading') {
         sawLoading = true;
       }
-      if (changeInfo.status === 'complete' && sawLoading) {
+      if (
+        changeInfo.status === 'complete' &&
+        (sawLoading || (tab.url && tab.url !== 'about:blank'))
+      ) {
         finish('loaded');
       }
     };
 
     const timer = setTimeout(() => finish('timeout'), Math.max(400, timeoutMs));
+    const pollTimer = setInterval(() => {
+      void chrome.tabs
+        .get(tabId)
+        .then((tab) => {
+          if (
+            !done &&
+            tab.status === 'complete' &&
+            tab.url &&
+            tab.url !== 'about:blank' &&
+            sawLoading
+          ) {
+            finish('loaded');
+          }
+        })
+        .catch(() => {});
+    }, 150);
+
     chrome.tabs.onUpdated.addListener(onUpdated);
     signal.addEventListener('abort', onAbort, { once: true });
 
@@ -278,12 +300,14 @@ export async function runBrowserDeepCrawl(
 
   try {
     if (chrome.windows?.create) {
+      // Unfocused normal window allows Chromium to paint FCP & LCP (unlike minimized/hidden tabs)
       const win = await chrome.windows
         .create({
           url: 'about:blank',
           focused: false,
-          state: 'minimized',
           type: 'normal',
+          width: 1280,
+          height: 800,
         })
         .catch(() => undefined);
       crawlerWindowId = win?.id;
