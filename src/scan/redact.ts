@@ -304,8 +304,36 @@ function sanitizeVitalSample(sample: VitalSample | null | undefined): VitalSampl
   };
 }
 
+function sanitizeClientPerf(perf: PageVitalsRecord['clientPerf']): PageVitalsRecord['clientPerf'] {
+  if (!perf) return undefined;
+  if (!perf.cpuProfile) return perf;
+  return {
+    ...perf,
+    cpuProfile: {
+      ...perf.cpuProfile,
+      ...(perf.cpuProfile.topScripts
+        ? {
+            topScripts: perf.cpuProfile.topScripts.slice(0, 6).map((script) => ({
+              ...script,
+              url: script.url ? sanitizeScanDisplayUrl(script.url) : '',
+            })),
+          }
+        : {}),
+      hotFunctions: perf.cpuProfile.hotFunctions.slice(0, 12).map((fn) => ({
+        ...fn,
+        functionName: sanitizeEvidenceText(fn.functionName, 100) || '(anonymous)',
+        ...(fn.parentFunctionName
+          ? { parentFunctionName: sanitizeEvidenceText(fn.parentFunctionName, 80) }
+          : {}),
+        url: fn.url ? sanitizeScanDisplayUrl(fn.url) : '',
+      })),
+    },
+  };
+}
+
 function sanitizePageVitals(vitals: PageVitalsRecord | undefined): PageVitalsRecord | undefined {
   if (!vitals) return undefined;
+  const sanitizedPerf = sanitizeClientPerf(vitals.clientPerf);
   return {
     ...vitals,
     pageUrl: sanitizeScanDisplayUrl(vitals.pageUrl),
@@ -315,7 +343,7 @@ function sanitizePageVitals(vitals: PageVitalsRecord | undefined): PageVitalsRec
     cls: sanitizeVitalSample(vitals.cls),
     fcp: sanitizeVitalSample(vitals.fcp),
     ttfb: sanitizeVitalSample(vitals.ttfb),
-    ...(vitals.clientPerf ? { clientPerf: vitals.clientPerf } : {}),
+    ...(sanitizedPerf ? { clientPerf: sanitizedPerf } : {}),
   };
 }
 

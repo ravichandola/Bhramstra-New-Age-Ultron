@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { BarChart3, CircleDot, Download, ScanLine } from 'lucide-react';
+import { BarChart3, CircleDot, ScanLine } from 'lucide-react';
 import { ActionsTab } from '../../features/actions/ActionsTab';
-import { ExportTab } from '../../features/export/ExportTab';
 import { PanelHeader } from '../../features/header/PanelHeader';
 import { TabBar } from '../../features/header/TabBar';
 import { MetricsTab } from '../../features/metrics/MetricsTab';
@@ -17,7 +16,6 @@ const WORKSPACES = [
   { id: 'record', label: 'Record', icon: CircleDot },
   { id: 'scan', label: 'Scan', icon: ScanLine },
   { id: 'metrics', label: 'Metrics', icon: BarChart3 },
-  { id: 'export', label: 'Export', icon: Download },
 ] as const;
 
 const RECORD_TABS = [
@@ -34,9 +32,11 @@ export function App() {
       ? undefined
       : activeTab;
   const workspace =
-    activeTab === 'scan' || activeTab === 'metrics' || activeTab === 'export'
-      ? activeTab
-      : 'record';
+    activeTab === 'scan'
+      ? 'scan'
+      : activeTab === 'metrics' || activeTab === 'export'
+        ? 'metrics'
+        : 'record';
   const sessionStatus = useSessionStore((state) => state.session?.status);
   const error = useSessionStore((state) => state.error);
   const hydrate = useSessionStore((state) => state.hydrate);
@@ -108,8 +108,7 @@ export function App() {
 
           {activeTab === 'overview' && <OverviewTab />}
           {activeTab === 'actions' && <ActionsTab />}
-          {activeTab === 'metrics' && <MetricsTab />}
-          {activeTab === 'export' && <ExportTab />}
+          {(activeTab === 'metrics' || activeTab === 'export') && <MetricsTab />}
           {activeTab === 'scan' && <ScanTab />}
         </main>
       </div>

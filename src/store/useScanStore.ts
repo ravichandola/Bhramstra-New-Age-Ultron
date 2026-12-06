@@ -70,6 +70,7 @@ export interface ScanStoreState {
   isCancelling: boolean;
   error: string | null;
   liveAnnouncement: string;
+  metricsFocusPageId: string | null;
 
   hydrate: () => Promise<void>;
   refreshActiveTab: () => Promise<void>;
@@ -88,6 +89,7 @@ export interface ScanStoreState {
   clearAllScans: () => Promise<void>;
   refreshRun: (runId?: string) => Promise<void>;
   clearError: () => void;
+  setMetricsFocusPageId: (pageId: string | null) => void;
   cleanupPolling: () => void;
 }
 
@@ -99,6 +101,27 @@ function startPollingRun(
   pollTimer = setInterval(() => {
     void refreshRun(runId);
   }, 600);
+}
+
+function hasReportMeaningfullyChanged(prev: ScanRun | null, next: ScanRun): boolean {
+  if (!prev || prev.runId !== next.runId) return true;
+  if (isTerminalScanStatus(next.status) || next.status !== prev.status) return true;
+  if (
+    next.pages.length !== prev.pages.length ||
+    next.coverageEvents.length !== prev.coverageEvents.length
+  ) {
+    return true;
+  }
+  return next.pages.some((page, idx) => {
+    const oldPage = prev.pages[idx];
+    if (!oldPage) return true;
+    return (
+      oldPage.inspectionScope !== page.inspectionScope ||
+      oldPage.outcomes.length !== page.outcomes.length ||
+      oldPage.coverageEvents.length !== page.coverageEvents.length ||
+      Boolean(oldPage.vitals) !== Boolean(page.vitals)
+    );
+  });
 }
 
 function buildAnnouncement(prev: ScanRun | null, next: ScanRun): string {
@@ -138,6 +161,7 @@ export const useScanStore = create<ScanStoreState>((set, get) => ({
   isCancelling: false,
   error: null,
   liveAnnouncement: '',
+  metricsFocusPageId: null,
 
   hydrate: async () => {
     try {
@@ -400,20 +424,42 @@ export const useScanStore = create<ScanStoreState>((set, get) => ({
   },
 
   refreshRun: async (runId?: string) => {
-    const targetId = runId ?? get().activeRun?.runId;
+    const prevBefore = get().activeRun;
+    const targetId = runId ?? prevBefore?.runId;
     if (!targetId) return;
+    if (prevBefore?.runId === targetId && isTerminalScanStatus(prevBefore.status)) {
+      return;
+    }
 
     try {
-      const next = await activeScanService.getScan(targetId);
+      let next: ScanRun | null = null;
+      if (activeScanService.getScanIfUpdated) {
+        const delta = await activeScanService.getScanIfUpdated(
+          targetId,
+          prevBefore?.runId === targetId ? prevBefore.sequence : undefined
+        );
+        if (delta.unchanged) return;
+        next = delta.run;
+      } else {
+        next = await activeScanService.getScan(targetId);
+      }
+
       const prev = get().activeRun;
-      if (!next || prev?.runId !== next.runId || isTerminalScanStatus(prev.status) ||
-          next.sequence <= prev.sequence) return;
+      if (
+        !next ||
+        prev?.runId !== next.runId ||
+        isTerminalScanStatus(prev.status) ||
+        next.sequence <= prev.sequence
+      ) {
+        return;
+      }
 
       const announcement = buildAnnouncement(prev, next);
       const terminal = isTerminalScanStatus(next.status);
+      const shouldRebuildReport = hasReportMeaningfullyChanged(prev, next);
       set((s) => ({
         activeRun: next,
-        report: buildScanReport(next),
+        report: shouldRebuildReport || !s.report ? buildScanReport(next) : s.report,
         isCancelling: !terminal && s.isCancelling,
         liveAnnouncement: announcement || s.liveAnnouncement,
         error:
@@ -454,6 +500,7 @@ export const useScanStore = create<ScanStoreState>((set, get) => ({
   },
 
   clearError: () => set({ error: null }),
+  setMetricsFocusPageId: (metricsFocusPageId) => set({ metricsFocusPageId }),
 
   cleanupPolling: () => {
     stopPollTimer();

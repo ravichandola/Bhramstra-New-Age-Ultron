@@ -2,6 +2,7 @@ import {
   buildCdpCollectedTelemetry,
   type CdpCollectedTelemetry,
   type CssRuleUsageEntry,
+  type RawCpuTraceEvent,
 } from '../collector/cdpParser';
 
 export interface BrowserCdpSession {
@@ -13,9 +14,11 @@ export interface BrowserCdpSession {
 /**
  * Attaches Chrome DevTools Protocol (via `chrome.debugger`) to the temporary
  * background Deep Scan tab so Browser-native Deep Scan collects CDP
- * DOM, CPU/Layout, Heap, and CSS coverage metrics without needing Node.
- * Note: Chrome's `chrome.debugger` API does not expose the `Profiler` domain,
- * so Unused JS coverage requires the Playwright CDP companion runner.
+ * DOM, CPU/Layout, Heap, CSS coverage, and V8 CPU profile (via Tracing)
+ * without needing Node.
+ * Note: Chrome's `chrome.debugger` API omits the `Profiler` domain, so
+ * Unused JS coverage still requires Playwright CDP, while CPU Profiling runs
+ * natively via `Tracing.start` (`disabled-by-default-v8.cpu_profiler`).
  */
 export async function attachBrowserCdpSession(tabId: number): Promise<BrowserCdpSession> {
   const noop: BrowserCdpSession = {
@@ -31,7 +34,10 @@ export async function attachBrowserCdpSession(tabId: number): Promise<BrowserCdp
   const target: chrome.debugger.Debuggee = { tabId };
   let attached = false;
   let cssTrackingActive = false;
+  let tracingActive = false;
+  let traceCompleteResolver: (() => void) | null = null;
   const cssSheetLengths = new Map<string, number>();
+  const traceEvents: RawCpuTraceEvent[] = [];
 
   const onEvent = (
     source: chrome.debugger.Debuggee,
@@ -44,7 +50,51 @@ export async function attachBrowserCdpSession(tabId: number): Promise<BrowserCdp
       if (ev.header?.styleSheetId && typeof ev.header.length === 'number') {
         cssSheetLengths.set(ev.header.styleSheetId, ev.header.length);
       }
+    } else if (method === 'Tracing.dataCollected') {
+      const ev = params as { value?: RawCpuTraceEvent[] };
+      for (const item of ev.value ?? []) {
+        if (
+          traceEvents.length < 4000 &&
+          (item.name === 'Profile' || item.name === 'ProfileChunk')
+        ) {
+          traceEvents.push(item);
+        }
+      }
+    } else if (method === 'Tracing.tracingComplete') {
+      const resolve = traceCompleteResolver;
+      traceCompleteResolver = null;
+      resolve?.();
     }
+  };
+
+  const endTracing = async (): Promise<RawCpuTraceEvent[]> => {
+    if (!tracingActive) return [];
+    tracingActive = false;
+    const waitComplete = new Promise<void>((resolve) => {
+      const timer = setTimeout(() => {
+        if (traceCompleteResolver) {
+          traceCompleteResolver = null;
+          resolve();
+        }
+      }, 1200);
+      traceCompleteResolver = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+    });
+
+    const ended = await chrome.debugger
+      .sendCommand(target, 'Tracing.end')
+      .then(() => true)
+      .catch(() => false);
+    if (ended) {
+      await waitComplete;
+    } else {
+      traceCompleteResolver?.();
+    }
+    const collected = [...traceEvents];
+    traceEvents.length = 0;
+    return collected;
   };
 
   try {
@@ -64,12 +114,26 @@ export async function attachBrowserCdpSession(tabId: number): Promise<BrowserCdp
 
   const prepareForNavigation = async () => {
     if (!attached) return;
+    if (tracingActive) {
+      await endTracing();
+    }
     cssSheetLengths.clear();
     cssTrackingActive = false;
+    traceEvents.length = 0;
     await chrome.debugger
       .sendCommand(target, 'CSS.startRuleUsageTracking')
       .then(() => {
         cssTrackingActive = true;
+      })
+      .catch(() => {});
+    await chrome.debugger
+      .sendCommand(target, 'Tracing.start', {
+        traceConfig: {
+          includedCategories: ['disabled-by-default-v8.cpu_profiler'],
+        },
+      })
+      .then(() => {
+        tracingActive = true;
       })
       .catch(() => {});
   };
@@ -98,11 +162,14 @@ export async function attachBrowserCdpSession(tabId: number): Promise<BrowserCdp
         cssRuleUsage = cssRes?.ruleUsage;
       }
 
+      const collectedTraceEvents = tracingActive ? await endTracing() : undefined;
+
       return buildCdpCollectedTelemetry({
         perfMetrics: perfRes?.metrics,
         domCounters,
         cssRuleUsage,
         cssSheetLengths,
+        traceEvents: collectedTraceEvents,
       });
     } catch {
       return undefined;
@@ -111,6 +178,9 @@ export async function attachBrowserCdpSession(tabId: number): Promise<BrowserCdp
 
   const dispose = async () => {
     if (!attached) return;
+    if (tracingActive) {
+      await endTracing().catch(() => {});
+    }
     attached = false;
     chrome.debugger.onEvent.removeListener(onEvent);
     await chrome.debugger.detach(target).catch(() => {});

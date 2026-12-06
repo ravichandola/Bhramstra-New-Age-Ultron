@@ -11,7 +11,7 @@ import { validateScanRequest } from './validate';
 
 export type ScanPanelToWorkerMessage =
   | { type: 'BHRAMASTRA_SCAN_START'; payload: ScanRequest }
-  | { type: 'BHRAMASTRA_SCAN_GET'; runId?: string; windowId?: number }
+  | { type: 'BHRAMASTRA_SCAN_GET'; runId?: string; windowId?: number; sinceSequence?: number }
   | { type: 'BHRAMASTRA_SCAN_CANCEL'; runId: string }
   | { type: 'BHRAMASTRA_SCAN_CLEAR_ALL' }
   | { type: 'BHRAMASTRA_SCAN_GET_ACTIVE_TAB'; windowId?: number }
@@ -40,6 +40,8 @@ export interface ScanWorkerResponse {
   error?: string;
   code?: string;
   runId?: string;
+  sequence?: number;
+  unchanged?: boolean;
   run?: ScanRun | null;
   activeTab?: ActiveTabInfo;
   health?: CompanionHealth;
@@ -85,7 +87,13 @@ export function validateScanPanelMessage(
         typeof raw.windowId === 'number' && Number.isInteger(raw.windowId)
           ? raw.windowId
           : undefined;
-      return { type: 'BHRAMASTRA_SCAN_GET', runId, windowId };
+      const sinceSequence =
+        typeof raw.sinceSequence === 'number' &&
+        Number.isInteger(raw.sinceSequence) &&
+        raw.sinceSequence >= 0
+          ? raw.sinceSequence
+          : undefined;
+      return { type: 'BHRAMASTRA_SCAN_GET', runId, windowId, sinceSequence };
     }
     case 'BHRAMASTRA_SCAN_CANCEL': {
       const runId = typeof raw.runId === 'string' ? raw.runId.trim() : '';

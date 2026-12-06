@@ -2,6 +2,34 @@ import { isTerminalScanStatus, type ScanMode, type ScanRun } from '../scan/contr
 import { sanitizeScanRun } from '../scan/redact';
 import { db } from './db';
 
+export const MAX_SCAN_RUNS_PER_MODE = 15;
+
+async function pruneModeTerminalRunsInTx(
+  mode: ScanMode,
+  limitPerMode = MAX_SCAN_RUNS_PER_MODE
+): Promise<number> {
+  const modeRuns = await db.scanRuns.where('mode').equals(mode).toArray();
+  const terminalRuns = modeRuns
+    .filter((run) => isTerminalScanStatus(run.status))
+    .sort((a, b) => {
+      if (b.startedAt !== a.startedAt) return b.startedAt - a.startedAt;
+      return b.updatedAt - a.updatedAt;
+    });
+  if (terminalRuns.length <= limitPerMode) return 0;
+  const staleIds = terminalRuns.slice(limitPerMode).map((run) => run.runId);
+  await db.scanRuns.bulkDelete(staleIds);
+  return staleIds.length;
+}
+
+export async function pruneScanRuns(
+  mode: ScanMode,
+  limitPerMode = MAX_SCAN_RUNS_PER_MODE
+): Promise<number> {
+  return db.transaction('rw', db.scanRuns, () =>
+    pruneModeTerminalRunsInTx(mode, limitPerMode)
+  );
+}
+
 export class ScanClaimConflictError extends Error {
   readonly activeRunId: string;
 
@@ -59,6 +87,7 @@ export async function claimScanRun(initialRun: ScanRun, now = Date.now()): Promi
     }
 
     await db.scanRuns.put(sanitized);
+    await pruneModeTerminalRunsInTx(sanitized.mode);
     return { run: sanitized, deduplicated: false };
   });
 }
@@ -70,6 +99,9 @@ export async function putScanRunMonotonic(candidate: ScanRun): Promise<ScanRun> 
     const existing = await db.scanRuns.get(sanitized.runId);
     if (!existing) {
       await db.scanRuns.put(sanitized);
+      if (isTerminalScanStatus(sanitized.status)) {
+        await pruneModeTerminalRunsInTx(sanitized.mode);
+      }
       return sanitized;
     }
 
@@ -82,6 +114,9 @@ export async function putScanRunMonotonic(candidate: ScanRun): Promise<ScanRun> 
     }
 
     await db.scanRuns.put(sanitized);
+    if (isTerminalScanStatus(sanitized.status)) {
+      await pruneModeTerminalRunsInTx(sanitized.mode);
+    }
     return sanitized;
   });
 }
@@ -106,6 +141,9 @@ export async function updateScanRunMonotonic(
     });
 
     await db.scanRuns.put(sanitized);
+    if (isTerminalScanStatus(sanitized.status)) {
+      await pruneModeTerminalRunsInTx(sanitized.mode);
+    }
     return sanitized;
   });
 }
@@ -117,6 +155,23 @@ export async function getScanRun(runId: string): Promise<ScanRun | null> {
 export async function listScanRuns(mode?: ScanMode): Promise<ScanRun[]> {
   const all = await db.scanRuns.orderBy('startedAt').reverse().toArray();
   return mode ? all.filter((run) => run.mode === mode) : all;
+}
+
+export async function listScanRunsPage(
+  mode: ScanMode,
+  limit = 3
+): Promise<{ runs: ScanRun[]; total: number }> {
+  const total = await db.scanRuns.where('mode').equals(mode).count();
+  if (total === 0 || limit <= 0) {
+    return { runs: [], total };
+  }
+  const runs = await db.scanRuns
+    .orderBy('startedAt')
+    .reverse()
+    .filter((run) => run.mode === mode)
+    .limit(limit)
+    .toArray();
+  return { runs, total };
 }
 
 export async function getLatestScanRun(windowId?: number): Promise<ScanRun | null> {

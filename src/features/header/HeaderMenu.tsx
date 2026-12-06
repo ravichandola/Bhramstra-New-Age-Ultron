@@ -1,3 +1,4 @@
+import { confirmDeletion } from '../../shared/confirmDeletion';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Copy, MoreVertical, RotateCcw, Sparkles } from 'lucide-react';
 import { useState } from 'react';
@@ -64,7 +65,7 @@ export function HeaderMenu() {
 
           <DropdownMenu.Item
             disabled={!session || isActive}
-            onSelect={() => void resetSession()}
+            onSelect={() => { if (confirmDeletion('session')) void resetSession(); }}
             className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[var(--radius-btn)] px-3 text-[13px] text-danger outline-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 data-[highlighted]:bg-bg"
           >
             <RotateCcw size={15} aria-hidden="true" />

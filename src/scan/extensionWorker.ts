@@ -558,12 +558,17 @@ async function handleStartScan(request: ScanRequest): Promise<ScanWorkerResponse
   }
 }
 
-async function handleGetScan(runId?: string, windowId?: number): Promise<ScanWorkerResponse> {
+async function handleGetScan(
+  runId?: string,
+  windowId?: number,
+  sinceSequence?: number
+): Promise<ScanWorkerResponse> {
   const localRun = await hydrateScanRunWithStaleCheck(runId, windowId);
   if (!localRun) {
     return { ok: true, run: null };
   }
 
+  let effectiveRun = localRun;
   if (
     localRun.mode === 'deep' &&
     localRun.deepRunner !== 'browser' &&
@@ -576,14 +581,11 @@ async function handleGetScan(runId?: string, windowId?: number): Promise<ScanWor
     );
 
     if (remote.ok && remote.data?.snapshot) {
-      const merged = await putScanRunMonotonic({
+      effectiveRun = await putScanRunMonotonic({
         ...remote.data.snapshot,
         windowId: localRun.windowId,
       });
-      return { ok: true, runId: merged.runId, run: merged };
-    }
-
-    if (remote.status === 404 || remote.networkError) {
+    } else if (remote.status === 404 || remote.networkError) {
       const now = Date.now();
       const interrupted = await updateScanRunMonotonic(localRun.runId, (cur) => ({
         ...cur,
@@ -607,15 +609,31 @@ async function handleGetScan(runId?: string, windowId?: number): Promise<ScanWor
           }),
         ],
       }));
-      return {
-        ok: true,
-        runId: localRun.runId,
-        run: interrupted ?? localRun,
-      };
+      effectiveRun = interrupted ?? localRun;
     }
   }
 
-  return { ok: true, runId: localRun.runId, run: localRun };
+  if (
+    sinceSequence !== undefined &&
+    effectiveRun.sequence <= sinceSequence &&
+    !isTerminalScanStatus(effectiveRun.status)
+  ) {
+    return {
+      ok: true,
+      runId: effectiveRun.runId,
+      sequence: effectiveRun.sequence,
+      unchanged: true,
+      run: null,
+    };
+  }
+
+  return {
+    ok: true,
+    runId: effectiveRun.runId,
+    sequence: effectiveRun.sequence,
+    unchanged: false,
+    run: effectiveRun,
+  };
 }
 
 async function handleCancelScan(runId: string): Promise<ScanWorkerResponse> {
@@ -721,7 +739,7 @@ export async function dispatchScanPanelMessage(
     case 'BHRAMASTRA_SCAN_START':
       return handleStartScan(msg.payload);
     case 'BHRAMASTRA_SCAN_GET':
-      return handleGetScan(msg.runId, msg.windowId);
+      return handleGetScan(msg.runId, msg.windowId, msg.sinceSequence);
     case 'BHRAMASTRA_SCAN_CANCEL':
       return handleCancelScan(msg.runId);
     case 'BHRAMASTRA_SCAN_CLEAR_ALL':

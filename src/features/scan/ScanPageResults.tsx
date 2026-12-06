@@ -1,10 +1,14 @@
-import { ChevronDown } from 'lucide-react';
+import { ArrowRight, ChevronDown } from 'lucide-react';
+import { useState } from 'react';
 import type { CheckOutcome, CheckStatus, ScanReportPage } from '../../scan/contracts';
 import { formatScanIssueForCopy, INSPECTION_LABELS, scanCheckLabel } from '../../scan/reportDetails';
-import { ClientPerfPanel } from '../metrics/ClientPerfPanel';
+import { useScanStore } from '../../store/useScanStore';
+import { useSessionStore } from '../../store/useSessionStore';
 import { formatVitalValue } from '../metrics/metricsUtils';
 import type { MetricRating } from '../metrics/webVitalsTypes';
 import { CopyTextButton } from '../export/CopyTextButton';
+
+const INITIAL_PAGE_RENDER_LIMIT = 15;
 
 const VITALS_RATING_STYLE: Record<MetricRating, string> = {
   good: 'border-success/40 bg-success/10 text-success',
@@ -74,8 +78,12 @@ export function ScanCheckResult({ outcome, issue = false }: {
 }
 
 export function ScanPageResults({ pages }: { pages: ScanReportPage[] }) {
+  const [showAllPages, setShowAllPages] = useState(false);
   const pageCount = pages.filter((page) => page.kind === 'page').length;
   const probeCount = pages.length - pageCount;
+  const visiblePages = showAllPages
+    ? pages
+    : pages.slice(0, INITIAL_PAGE_RENDER_LIMIT);
 
   return (
     <section
@@ -93,7 +101,7 @@ export function ScanPageResults({ pages }: { pages: ScanReportPage[] }) {
         </span>
       </div>
       {pages.length === 0 && <p className="m-0 text-[12px] text-muted">No page details recorded yet.</p>}
-      {pages.map((page, index) => {
+      {visiblePages.map((page, index) => {
         const outcomes = OUTCOME_ORDER.flatMap((status) => page.outcomes.filter((outcome) => outcome.status === status));
         return (
           <details
@@ -157,11 +165,24 @@ export function ScanPageResults({ pages }: { pages: ScanReportPage[] }) {
               {page.coverageEvents.length > 0 && (
                 <a className="self-start text-[11px] text-accent-text underline" href="#scan-coverage-heading">Review coverage details</a>
               )}
-              {page.vitals?.clientPerf && (
-                <ClientPerfPanel
-                  records={[page.vitals]}
-                  selectedPerf={page.vitals.clientPerf}
-                />
+              {page.vitals && (
+                <div className="flex items-center justify-between gap-2 rounded-[var(--radius-btn)] border border-line bg-bg px-2.5 py-2 text-[11px]">
+                  <span className="text-muted">
+                    Full CPU profile, DOM, memory &amp; network breakdown
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="view-page-perf-metrics"
+                    onClick={() => {
+                      useScanStore.getState().setMetricsFocusPageId(page.pageId);
+                      useSessionStore.getState().setActiveTab('metrics');
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1 font-semibold text-accent-text hover:underline"
+                  >
+                    View performance in Metrics
+                    <ArrowRight size={12} aria-hidden="true" />
+                  </button>
+                </div>
               )}
               {outcomes.length > 0 ? (
                 <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
@@ -176,6 +197,16 @@ export function ScanPageResults({ pages }: { pages: ScanReportPage[] }) {
           </details>
         );
       })}
+      {pages.length > INITIAL_PAGE_RENDER_LIMIT && !showAllPages && (
+        <button
+          type="button"
+          data-testid="scan-show-all-pages"
+          onClick={() => setShowAllPages(true)}
+          className="theme-surface min-h-[36px] rounded-[var(--radius-btn)] border border-line bg-bg px-3 text-[12px] font-semibold text-accent-text hover:border-accent"
+        >
+          Show all {pages.length} pages
+        </button>
+      )}
     </section>
   );
 }

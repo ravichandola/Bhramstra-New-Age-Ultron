@@ -226,8 +226,8 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
       expect(counters.bannedRouteHits).toBe(0);
       expect(counters.aboutGetCount).toBe(0);
 
-      // Use the shared Export tab to download just the selected format.
-      await panel.getByTestId('tab-export').click();
+      // Use the Exports & Reports section inside Metrics to download the selected format.
+      await panel.getByTestId('tab-metrics').click();
       await expect(panel.getByTestId('export-download-btn')).toHaveCount(0);
       await panel.getByTestId('export-scan-toggle').click();
       await expect(panel.getByTestId('export-functional-toggle')).toHaveAttribute('aria-expanded', 'false');

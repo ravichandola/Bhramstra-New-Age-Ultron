@@ -209,17 +209,37 @@ function ReportSection({ kind, title, open, onOpen, children }: {
   );
 }
 
-export function ExportTab() {
+export function ReportsExportSection({ showHeading = true }: { showHeading?: boolean }) {
   const [openReport, setOpenReport] = useState<ReportKind | null>(null);
   return (
-    <div className="flex min-w-0 flex-col gap-3">
-      <h1 className="m-0 text-[18px] font-bold tracking-tight text-text">Export</h1>
+    <section
+      aria-labelledby="reports-export-heading"
+      data-testid="reports-export-section"
+      className="flex min-w-0 flex-col gap-3"
+    >
+      {showHeading && (
+        <h2
+          id="reports-export-heading"
+          className="m-0 text-[13px] font-semibold uppercase tracking-wider text-muted"
+        >
+          Exports &amp; Reports
+        </h2>
+      )}
       <ReportSection kind="scan" title="Scan Report" open={openReport === 'scan'} onOpen={(open) => setOpenReport(open ? 'scan' : null)}>
         <ScanReportExport />
       </ReportSection>
       <ReportSection kind="functional" title="Functional Report" open={openReport === 'functional'} onOpen={(open) => setOpenReport(open ? 'functional' : null)}>
         <FunctionalReportExport />
       </ReportSection>
+    </section>
+  );
+}
+
+export function ExportTab() {
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      <h1 className="m-0 text-[18px] font-bold tracking-tight text-text">Export</h1>
+      <ReportsExportSection showHeading={false} />
     </div>
   );
 }

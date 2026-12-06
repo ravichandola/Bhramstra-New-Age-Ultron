@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScanReportPage } from '../../../scan/contracts';
@@ -107,7 +107,14 @@ describe('Phase 5, 6, 7, 8 UI: MetricsTab and ScanPageResults', () => {
   beforeEach(async () => {
     await clearSessionDatabase();
     await clearSessionRunsHistory();
-    useScanStore.setState({ activeRun: null, report: null });
+    useSessionStore.setState({
+      session: null,
+      actions: [],
+      checkpoints: [],
+      stepVitals: [],
+      runHistory: [],
+    });
+    useScanStore.setState({ activeRun: null, report: null, metricsFocusPageId: null });
   });
 
   it('renders p75 cards with sample counts, filters, detail drawer, comparison deltas, and export triggers', async () => {
@@ -174,6 +181,8 @@ describe('Phase 5, 6, 7, 8 UI: MetricsTab and ScanPageResults', () => {
     expect(screen.getByTestId('vital-samples-LCP')).toHaveTextContent('1 sample');
     expect(screen.getByTestId('vital-samples-INP')).toHaveTextContent('3 samples');
 
+    expect(screen.queryByTestId('vitals-row-c1')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Step explorer/ }));
     // Per-step table + filters
     expect(screen.getByTestId('vitals-row-c1')).toBeInTheDocument();
     expect(screen.getByTestId('vitals-row-c2')).toBeInTheDocument();
@@ -191,11 +200,25 @@ describe('Phase 5, 6, 7, 8 UI: MetricsTab and ScanPageResults', () => {
     expect(drawer).toHaveTextContent('74 ms');
 
     // Run-to-run comparison shows delta table, regression, new/removed, and noise note (Criteria 11 & 12)
+    await user.click(screen.getByRole('button', { name: /Compare runs/ }));
     const compare = screen.getByTestId('vitals-compare-section');
     expect(compare).toHaveTextContent('noise possible');
     expect(within(compare).getByTestId('compare-status-new')).toHaveTextContent('new');
     expect(within(compare).getByTestId('compare-status-removed')).toHaveTextContent('removed');
     expect(within(compare).getAllByTestId('compare-trend-regressed').length).toBeGreaterThan(0);
+    const baselineSelector = within(compare).getByTestId('compare-baseline-select') as HTMLSelectElement;
+    const currentSelector = within(compare).getByTestId('compare-current-select') as HTMLSelectElement;
+    const baselineBeforeSwap = baselineSelector.value;
+    const currentBeforeSwap = currentSelector.value;
+    await user.click(within(compare).getByRole('button', { name: 'Swap runs' }));
+    expect(baselineSelector.value).toBe(currentBeforeSwap);
+    expect(currentSelector.value).toBe(baselineBeforeSwap);
+    await user.click(within(compare).getByRole('button', { name: 'Swap runs' }));
+    await user.click(within(compare).getByRole('button', { name: 'regressed' }));
+    expect(within(compare).queryByTestId('compare-status-new')).not.toBeInTheDocument();
+    expect(within(compare).getAllByTestId('compare-trend-regressed').length).toBeGreaterThan(0);
+    await user.click(within(compare).getByRole('button', { name: 'all' }));
+
 
     // Export triggers (Criterion 13)
     await user.click(screen.getByTestId('export-vitals-csv'));
@@ -288,6 +311,9 @@ describe('Phase 5, 6, 7, 8 UI: MetricsTab and ScanPageResults', () => {
     expect(screen.getByTestId('scan-page-vitals-strip')).toHaveTextContent('LCP 2900 ms');
     expect(screen.getByTestId('scan-page-vitals-strip')).toHaveTextContent('TBT 24 ms');
     expect(screen.getByTestId('scan-page-vitals-strip')).toHaveTextContent('Nodes 420');
+    // Detailed 7-card ClientPerfPanel stays in Metrics (not duplicated in Scan)
+    expect(screen.queryByTestId('client-perf-panel')).not.toBeInTheDocument();
+    expect(screen.getByTestId('view-page-perf-metrics')).toBeInTheDocument();
   });
 
   it('renders ClientPerfPanel breakdown cards for Navigation, Network, CPU/TBT, DOM, Memory, and Coverage', async () => {
@@ -367,6 +393,29 @@ describe('Phase 5, 6, 7, 8 UI: MetricsTab and ScanPageResults', () => {
                   unusedCssBytes: 4096,
                   totalCssBytes: 8192,
                 },
+                cpuProfile: {
+                  totalSampledMs: 120.5,
+                  totalPageJsMs: 85.4,
+                  sampleCount: 410,
+                  topScripts: [
+                    {
+                      url: 'https://example.com/bundle.js',
+                      selfTimeMs: 70.2,
+                      selfPct: 82.2,
+                    },
+                  ],
+                  hotFunctions: [
+                    {
+                      functionName: 'hydrateCatalog',
+                      url: 'https://example.com/bundle.js',
+                      lineNumber: 41,
+                      parentFunctionName: 'bootApp',
+                      selfTimeMs: 42.3,
+                      selfPct: 49.5,
+                      hitCount: 190,
+                    },
+                  ],
+                },
               },
             },
           },
@@ -382,10 +431,120 @@ describe('Phase 5, 6, 7, 8 UI: MetricsTab and ScanPageResults', () => {
     expect(panel).toBeInTheDocument();
     expect(screen.getByTestId('client-perf-source')).toHaveTextContent('CDP + Browser');
     expect(screen.getByTestId('perf-nav-card')).toHaveTextContent('540 ms');
+    const navigationCard = screen.getByTestId('perf-nav-card');
+    const navigationToggle = navigationCard.querySelector('summary')!;
+    expect(navigationCard).not.toHaveAttribute('open');
+    await user.click(navigationToggle);
+    expect(navigationCard).toHaveAttribute('open');
+    await user.click(navigationToggle);
+    expect(navigationCard).not.toHaveAttribute('open');
+
     expect(screen.getByTestId('perf-network-card')).toHaveTextContent('12');
     expect(screen.getByTestId('perf-cpu-card')).toHaveTextContent('45 ms');
     expect(screen.getByTestId('perf-dom-card')).toHaveTextContent('310');
     expect(screen.getByTestId('perf-memory-card')).toHaveTextContent('10.0 MB');
     expect(screen.getByTestId('perf-coverage-card')).toHaveTextContent('50%');
+    expect(screen.getByTestId('perf-cpu-profile-card')).toHaveTextContent('bundle.js');
+    expect(screen.getByTestId('cpu-profile-summary')).toHaveTextContent('Main culprit: bundle.js');
+    const cpuCard = screen.getByTestId('perf-cpu-profile-card');
+    const cpuToggle = cpuCard.querySelector('summary')!;
+    expect(cpuCard).not.toHaveAttribute('open');
+    expect(cpuToggle).toHaveTextContent('Page JavaScript execution');
+    await user.click(cpuToggle);
+    expect(cpuCard).toHaveAttribute('open');
+    expect(within(cpuCard).getByRole('button', { name: /Scripts/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(cpuCard).not.toHaveTextContent('via bootApp');
+    await user.click(within(cpuCard).getByRole('button', { name: /Functions/ }));
+    const functionButton = within(cpuCard).getByRole('button', { name: /hydrateCatalog/ });
+    expect(functionButton).toHaveAttribute('aria-expanded', 'false');
+    await user.click(functionButton);
+    expect(functionButton).toHaveAttribute('aria-expanded', 'true');
+    expect(cpuCard).toHaveTextContent('via bootApp');
+    expect(cpuCard).toHaveTextContent('42.3 ms (49.5%)');
+    await user.click(functionButton);
+    expect(functionButton).toHaveAttribute('aria-expanded', 'false');
+    await user.click(within(cpuCard).getByRole('button', { name: /Scripts/ }));
+    expect(within(cpuCard).queryByRole('button', { name: /hydrateCatalog/ })).not.toBeInTheDocument();
+
+    await user.click(cpuToggle);
+    expect(cpuCard).not.toHaveAttribute('open');
+
+  });
+
+  it('lazily loads only the latest 3 Deep Scan runs initially and loads older history on demand', async () => {
+    const user = userEvent.setup();
+    const { clearScanDatabase, db } = await import('../../../storage/db');
+    await clearScanDatabase();
+
+    const runs = Array.from({ length: 5 }, (_, idx) => ({
+      schemaVersion: 1,
+      runId: `deep-lazy-${idx + 1}`,
+      requestId: `req-lazy-${idx + 1}`,
+      windowId: 1,
+      mode: 'deep' as const,
+      deepRunner: 'browser' as const,
+      sanitizedTarget: `https://example.com/run-${idx + 1}`,
+      origin: 'https://example.com',
+      domainProfileId: 'generic' as const,
+      domainProfileVersion: '1.0.0',
+      status: 'completed' as const,
+      sequence: 2,
+      startedAt: 1000 + idx * 1000,
+      updatedAt: 1500 + idx * 1000,
+      deadlineAt: 60000,
+      finishedAt: 1500 + idx * 1000,
+      progress: {
+        attemptedPages: 1,
+        maxPages: 5,
+        probedLinks: 0,
+        maxLinkProbes: 0,
+        currentCheck: 'Deep scan complete',
+      },
+      pages: [
+        {
+          pageId: 'page-1',
+          displayUrl: `https://example.com/run-${idx + 1}`,
+          depth: 0,
+          responseStatus: null,
+          inspectionScope: 'dom_snapshot' as const,
+          durationMs: 50,
+          startedAt: 1000 + idx * 1000,
+          outcomes: [],
+          coverageEvents: [],
+          vitals: {
+            pageId: 'page-1',
+            pageUrl: `https://example.com/run-${idx + 1}`,
+            pathname: `/run-${idx + 1}`,
+            navigationType: 'navigate' as const,
+            lcp: {
+              name: 'LCP' as const,
+              value: 900 + idx * 100,
+              rating: 'good' as const,
+              navigationType: 'navigate' as const,
+              timestamp: 1000,
+            },
+            overallRating: 'good' as const,
+            capturedAt: 1000 + idx * 1000,
+          },
+        },
+      ],
+      coverageEvents: [],
+    }));
+    await db.scanRuns.bulkPut(runs);
+
+    render(<MetricsTab />);
+
+    await screen.findByRole('button', { name: /Compare runs/ });
+    await user.click(screen.getByRole('button', { name: /Compare runs/ }));
+    const loadOlderBtn = await screen.findByTestId('metrics-load-older-runs');
+    expect(loadOlderBtn).toHaveTextContent('Load older runs (2 more)');
+    await user.click(screen.getByRole('button', { name: /Compare runs/ }));
+    expect(screen.getByTestId('compare-baseline-select').querySelectorAll('option')).toHaveLength(3);
+
+    await user.click(loadOlderBtn);
+    await waitFor(() => {
+      expect(screen.queryByTestId('metrics-load-older-runs')).not.toBeInTheDocument();
+    });
+    expect(screen.getByTestId('compare-baseline-select').querySelectorAll('option')).toHaveLength(5);
   });
 });

@@ -99,6 +99,31 @@ export interface CodeCoverageSummary {
   totalCssBytes: number;
 }
 
+export interface CpuHotFunctionEntry {
+  functionName: string;
+  url: string;
+  lineNumber?: number;
+  columnNumber?: number;
+  parentFunctionName?: string;
+  selfTimeMs: number;
+  selfPct: number;
+  hitCount: number;
+}
+
+export interface CpuScriptSummary {
+  url: string;
+  selfTimeMs: number;
+  selfPct: number;
+}
+
+export interface CpuProfileSummary {
+  totalSampledMs: number;
+  totalPageJsMs: number;
+  sampleCount: number;
+  topScripts?: CpuScriptSummary[];
+  hotFunctions: CpuHotFunctionEntry[];
+}
+
 export interface ClientPerfTelemetry {
   source: 'browser' | 'cdp';
   navigation?: NavigationTimingSummary;
@@ -107,6 +132,7 @@ export interface ClientPerfTelemetry {
   cpuRendering?: CpuRenderingSummary;
   memory?: MemoryPerfSummary;
   coverage?: CodeCoverageSummary;
+  cpuProfile?: CpuProfileSummary;
 }
 
 export interface StepVitalsRecord {

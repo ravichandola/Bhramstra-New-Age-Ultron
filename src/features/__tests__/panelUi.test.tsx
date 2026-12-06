@@ -43,12 +43,9 @@ describe('Bhramastra Side Panel UI', () => {
       'No coverage gaps recorded'
     );
 
-    // Metrics empty state
+    // Metrics empty + export collapsibles state
     await user.click(screen.getByTestId('tab-metrics'));
     expect(screen.getByTestId('metrics-empty')).toBeInTheDocument();
-
-    // Export disabled state
-    await user.click(screen.getByTestId('tab-export'));
     expect(screen.queryByRole('tablist', { name: 'Recording views' })).not.toBeInTheDocument();
     expect(screen.queryByTestId('export-download-btn')).not.toBeInTheDocument();
     await user.click(screen.getByTestId('export-functional-toggle'));
@@ -75,10 +72,6 @@ describe('Bhramastra Side Panel UI', () => {
     await user.keyboard('{ArrowRight}');
     expect(screen.getByRole('tab', { name: 'Metrics' })).toHaveFocus();
     expect(screen.getByTestId('metrics-empty')).toBeVisible();
-    expect(screen.queryByRole('tablist', { name: 'Recording views' })).not.toBeInTheDocument();
-
-    await user.keyboard('{ArrowRight}');
-    expect(screen.getByRole('tab', { name: 'Export' })).toHaveFocus();
     expect(screen.getByTestId('export-functional-toggle')).toBeVisible();
     expect(screen.getByTestId('export-scan-toggle')).toBeVisible();
     await user.keyboard('{Home}');
@@ -141,12 +134,12 @@ describe('Bhramastra Side Panel UI', () => {
     });
 
     await user.click(screen.getByTestId('tab-metrics'));
+    await user.click(screen.getByRole('button', { name: /Session activity/ }));
     expect(screen.getByTestId('metric-coverage')).toBeInTheDocument();
     expect(screen.getByTestId('metric-pass-rate')).toHaveTextContent('100%');
     expect(screen.getByText('Activity over time')).toBeInTheDocument();
     expect(screen.getByText('Breakdown')).toBeInTheDocument();
 
-    await user.click(screen.getByTestId('tab-export'));
     await user.click(screen.getByTestId('export-functional-toggle'));
     expect(screen.getByTestId('export-summary')).toBeInTheDocument();
     expect(screen.getByTestId('export-download-btn')).toBeEnabled();
@@ -245,8 +238,8 @@ describe('Bhramastra Side Panel UI', () => {
     await user.click(screen.getByTestId('action-row-1'));
     expect(screen.getByTestId('action-details-1')).toHaveTextContent('Order page');
 
-    // Verify Playwright export includes page tags
-    await user.click(screen.getByTestId('tab-export'));
+    // Verify Playwright export includes page tags inside Metrics
+    await user.click(screen.getByTestId('tab-metrics'));
     await user.click(screen.getByTestId('export-functional-toggle'));
     await user.click(screen.getByTestId('export-download-btn'));
     expect(screen.getByTestId('export-preview')).toHaveTextContent('[Order page]');

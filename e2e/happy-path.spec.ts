@@ -99,9 +99,6 @@ test.describe('Bhramastra Chrome Side Panel Happy Path', () => {
         await panel.getByTestId('tab-metrics').click();
         await expect(panel.getByRole('tablist', { name: 'Recording views' })).toHaveCount(0);
         await assertNoHorizontalOverflow(panel);
-        await panel.getByTestId('tab-export').click();
-        await expect(panel.getByRole('tablist', { name: 'Recording views' })).toHaveCount(0);
-        await assertNoHorizontalOverflow(panel);
         await record.click();
         await expect(overview).toBeVisible();
         await assertNoHorizontalOverflow(panel);
@@ -212,7 +209,7 @@ test.describe('Bhramastra Chrome Side Panel Happy Path', () => {
       await panel.getByTestId('action-row-1').click();
       await expect(panel.getByTestId('action-details-1')).toBeVisible();
 
-      // 7. Metrics tab
+      // 7. Metrics & Export (Playwright + JSON + CSV)
       await panel.getByTestId('tab-metrics').click();
       await expect(panel.getByTestId('metric-coverage')).toBeVisible();
       await expect(panel.getByTestId('metric-pass-rate')).toHaveText(/100%/);
@@ -220,8 +217,6 @@ test.describe('Bhramastra Chrome Side Panel Happy Path', () => {
       await expect(panel.getByText('Breakdown')).toBeVisible();
       await assertNoHorizontalOverflow(panel);
 
-      // 8. Export tab (Playwright + JSON + CSV)
-      await panel.getByTestId('tab-export').click();
       await expect(panel.getByRole('tablist', { name: 'Recording views' })).toHaveCount(0);
       await expect(panel.getByTestId('status-pill')).toHaveText('Recording');
       await expect(panel.getByTestId('export-download-btn')).toHaveCount(0);

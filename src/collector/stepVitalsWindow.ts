@@ -183,6 +183,7 @@ export interface CdpPerfInput {
   cpuRendering?: Partial<CpuRenderingSummary>;
   memory?: ClientPerfTelemetry['memory'];
   coverage?: ClientPerfTelemetry['coverage'];
+  cpuProfile?: ClientPerfTelemetry['cpuProfile'];
 }
 
 /**
@@ -250,6 +251,7 @@ export function buildPageVitalsFromSnapshot(
               : undefined,
           memory: cdpPerf?.memory ?? browserPerf?.memory,
           coverage: cdpPerf?.coverage ?? browserPerf?.coverage,
+          cpuProfile: cdpPerf?.cpuProfile ?? browserPerf?.cpuProfile,
         }
       : undefined;
 
