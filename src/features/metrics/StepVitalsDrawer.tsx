@@ -1,4 +1,5 @@
 import { X } from 'lucide-react';
+import { ClientPerfPanel } from './ClientPerfPanel';
 import { formatVitalValue } from './metricsUtils';
 import { RATING_BADGE_CLASS, RATING_LABEL } from './WebVitalsCards';
 import { CORE_VITAL_NAMES, isVitalApplicableForNavigation } from './webVitalsThresholds';
@@ -135,26 +136,8 @@ export function StepVitalsDrawer({ record, onClose }: StepVitalsDrawerProps) {
       </div>
 
       {record.clientPerf && (
-        <div
-          data-testid="drawer-client-perf"
-          className="rounded-[var(--radius-btn)] border border-line bg-bg px-2.5 py-2 text-[11px] font-mono text-muted"
-        >
-          {record.clientPerf.dom && (
-            <span>DOM {record.clientPerf.dom.domNodes} nodes</span>
-          )}
-          {record.clientPerf.navigation && (
-            <span>
-              {' · '}DCL {record.clientPerf.navigation.domContentLoadedMs} ms · Load{' '}
-              {record.clientPerf.navigation.loadEventMs} ms
-            </span>
-          )}
-          {record.clientPerf.network && (
-            <span>
-              {' · '}
-              {record.clientPerf.network.totalRequests} reqs (
-              {(record.clientPerf.network.transferBytes / 1024).toFixed(1)} KB)
-            </span>
-          )}
+        <div data-testid="drawer-client-perf">
+          <ClientPerfPanel records={[record]} selectedPerf={record.clientPerf} />
         </div>
       )}
     </section>

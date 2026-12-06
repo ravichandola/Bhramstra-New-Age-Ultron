@@ -1,21 +1,21 @@
 import type { ClientPerfTelemetry, PageVitalsRecord, StepVitalsRecord } from './webVitalsTypes';
 
-function formatKb(bytes: number | undefined): string {
+export function formatKb(bytes: number | undefined): string {
   if (bytes === undefined || !Number.isFinite(bytes)) return 'N/A';
   return `${(bytes / 1024).toFixed(1)} KB`;
 }
 
-function formatMb(bytes: number | undefined): string {
+export function formatMb(bytes: number | undefined): string {
   if (bytes === undefined || !Number.isFinite(bytes)) return 'N/A';
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function formatMs(val: number | undefined): string {
+export function formatMs(val: number | undefined): string {
   if (val === undefined || !Number.isFinite(val)) return 'N/A';
   return `${Math.round(val * 10) / 10} ms`;
 }
 
-function formatPct(part: number, total: number): string {
+export function formatPct(part: number, total: number): string {
   if (!total || total <= 0) return 'N/A';
   return `${Math.round((part / total) * 1000) / 10}%`;
 }
@@ -62,10 +62,14 @@ export function ClientPerfPanel({ records, selectedPerf }: ClientPerfPanelProps)
           <dl className="mb-0 mt-1.5 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 font-mono">
             <dt className="text-muted">FP</dt>
             <dd className="m-0 text-right">{formatMs(cpuRendering?.fpMs)}</dd>
+            <dt className="text-muted">Interactive</dt>
+            <dd className="m-0 text-right">{formatMs(navigation?.domInteractiveMs)}</dd>
             <dt className="text-muted">DCL</dt>
             <dd className="m-0 text-right">{formatMs(navigation?.domContentLoadedMs)}</dd>
             <dt className="text-muted">Load</dt>
             <dd className="m-0 text-right">{formatMs(navigation?.loadEventMs)}</dd>
+            <dt className="text-muted">Redirect</dt>
+            <dd className="m-0 text-right">{formatMs(navigation?.redirectMs)}</dd>
             <dt className="text-muted">DNS / TCP</dt>
             <dd className="m-0 text-right">
               {navigation
@@ -108,6 +112,8 @@ export function ClientPerfPanel({ records, selectedPerf }: ClientPerfPanelProps)
             <dd className="m-0 text-right">{formatMs(cpuRendering?.v8CompileDurationMs)}</dd>
             <dt className="text-muted">Tasks</dt>
             <dd className="m-0 text-right">{formatMs(cpuRendering?.taskDurationMs)}</dd>
+            <dt className="text-muted">Shifts</dt>
+            <dd className="m-0 text-right">{cpuRendering?.layoutShiftCount ?? 'N/A'}</dd>
           </dl>
         </div>
 
@@ -117,8 +123,16 @@ export function ClientPerfPanel({ records, selectedPerf }: ClientPerfPanelProps)
           <dl className="mb-0 mt-1.5 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 font-mono">
             <dt className="text-muted">DOM Nodes</dt>
             <dd className="m-0 text-right">{dom ? dom.domNodes : 'N/A'}</dd>
+            <dt className="text-muted">Docs / Frames</dt>
+            <dd className="m-0 text-right">
+              {dom?.documents !== undefined
+                ? `${dom.documents} / ${dom.frames ?? 'N/A'}`
+                : 'N/A'}
+            </dd>
             <dt className="text-muted">Listeners</dt>
             <dd className="m-0 text-right">{dom?.jsEventListeners ?? 'N/A'}</dd>
+            <dt className="text-muted">Layout Obj</dt>
+            <dd className="m-0 text-right">{dom?.layoutObjects ?? 'N/A'}</dd>
             <dt className="text-muted">Layouts</dt>
             <dd className="m-0 text-right">
               {cpuRendering?.layoutCount !== undefined
@@ -152,13 +166,15 @@ export function ClientPerfPanel({ records, selectedPerf }: ClientPerfPanelProps)
             <dt className="text-muted">Unused JS</dt>
             <dd className="m-0 text-right">
               {coverage && coverage.totalJsBytes > 0
-                ? `${formatPct(coverage.unusedJsBytes, coverage.totalJsBytes)} (${formatKb(coverage.unusedJsBytes)})`
-                : 'N/A'}
+                ? `${formatPct(coverage.unusedJsBytes, coverage.totalJsBytes)} (${formatKb(coverage.unusedJsBytes)}/${formatKb(coverage.totalJsBytes)})`
+                : perf.source === 'cdp'
+                  ? 'N/A (Playwright only)'
+                  : 'N/A'}
             </dd>
             <dt className="text-muted">Unused CSS</dt>
             <dd className="m-0 text-right">
               {coverage && coverage.totalCssBytes > 0
-                ? `${formatPct(coverage.unusedCssBytes, coverage.totalCssBytes)} (${formatKb(coverage.unusedCssBytes)})`
+                ? `${formatPct(coverage.unusedCssBytes, coverage.totalCssBytes)} (${formatKb(coverage.unusedCssBytes)}/${formatKb(coverage.totalCssBytes)})`
                 : 'N/A'}
             </dd>
           </dl>

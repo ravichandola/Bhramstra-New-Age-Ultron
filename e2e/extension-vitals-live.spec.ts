@@ -140,15 +140,25 @@ test('live built extension runs zero-setup Deep Scan and displays Web Vitals + C
     expect(lcpSamples).toMatch(/[1-9]\d* sample/);
 
     await expect(panel.getByTestId('client-perf-panel')).toBeVisible();
+    const perfSource = await panel.getByTestId('client-perf-source').textContent();
     const navText = await panel.getByTestId('perf-nav-card').textContent();
     const netText = await panel.getByTestId('perf-network-card').textContent();
     const cpuText = await panel.getByTestId('perf-cpu-card').textContent();
     const domText = await panel.getByTestId('perf-dom-card').textContent();
+    const memText = await panel.getByTestId('perf-memory-card').textContent();
+    const covText = await panel.getByTestId('perf-coverage-card').textContent();
 
+    expect(perfSource).toBe('CDP + Browser');
     expect(navText).not.toContain('DCLN/A');
     expect(netText).toMatch(/Requests\s*[1-9]/);
     expect(cpuText).toMatch(/TBT\s*\d+/);
+    expect(cpuText).toMatch(/Script\s*\d+/);
     expect(domText).toMatch(/DOM Nodes\s*[1-9]/);
+    expect(domText).toMatch(/Listeners\s*[1-9]/);
+    expect(domText).toMatch(/Layouts\s*[1-9]/);
+    expect(memText).toMatch(/Used\s*\d+\.\d+ MB/);
+    expect(covText).toMatch(/Unused JS\s*N\/A \(Playwright only\)/);
+    expect(covText).toMatch(/Unused CSS\s*\d+(\.\d+)?%/);
 
     console.log('LIVE EXTENSION DEEP SCAN OUTPUT:', {
       scanStrip,
@@ -157,10 +167,13 @@ test('live built extension runs zero-setup Deep Scan and displays Web Vitals + C
       ttfbText,
       clsText,
       lcpSamples,
+      perfSource,
       navText,
       netText,
       cpuText,
       domText,
+      memText,
+      covText,
     });
   } finally {
     await context.close();
