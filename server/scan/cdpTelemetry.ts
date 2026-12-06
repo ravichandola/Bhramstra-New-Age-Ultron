@@ -3,6 +3,7 @@ import {
   buildCdpCollectedTelemetry,
   type CdpCollectedTelemetry,
   type CssRuleUsageEntry,
+  type RawV8CpuProfile,
   type V8ScriptCoverage,
 } from '../../src/collector/cdpParser.ts';
 
@@ -16,6 +17,7 @@ export interface CdpTelemetrySession {
 export async function attachCdpTelemetry(page: Page): Promise<CdpTelemetrySession> {
   let client: CDPSession | null = null;
   let profilerActive = false;
+  let cpuProfilerActive = false;
   let cssTrackingActive = false;
   const cssSheetLengths = new Map<string, number>();
 
@@ -24,6 +26,13 @@ export async function attachCdpTelemetry(page: Page): Promise<CdpTelemetrySessio
     await client.send('Performance.enable').catch(() => {});
 
     await client.send('Profiler.enable').catch(() => {});
+    await client.send('Profiler.setSamplingInterval', { interval: 200 }).catch(() => {});
+    await client
+      .send('Profiler.start')
+      .then(() => {
+        cpuProfilerActive = true;
+      })
+      .catch(() => {});
     await client
       .send('Profiler.startPreciseCoverage', { callCount: false, detailed: true })
       .then(() => {
@@ -80,6 +89,15 @@ export async function attachCdpTelemetry(page: Page): Promise<CdpTelemetrySessio
         jsCoverage = covRes?.result;
       }
 
+      let cpuProfile: RawV8CpuProfile | undefined;
+      if (cpuProfilerActive) {
+        const profRes = (await client
+          .send('Profiler.stop')
+          .catch(() => null)) as { profile?: RawV8CpuProfile } | null;
+        cpuProfilerActive = false;
+        cpuProfile = profRes?.profile;
+      }
+
       let cssRuleUsage: CssRuleUsageEntry[] | undefined;
       if (cssTrackingActive) {
         const cssRes = (await client
@@ -94,6 +112,7 @@ export async function attachCdpTelemetry(page: Page): Promise<CdpTelemetrySessio
         jsCoverage,
         cssRuleUsage,
         cssSheetLengths,
+        cpuProfile,
       });
     } finally {
       await dispose();

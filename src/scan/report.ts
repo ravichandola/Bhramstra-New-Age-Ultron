@@ -290,6 +290,30 @@ function formatPageVitalsMarkdown(page: ScanReport['pages'][number]): string[] {
       `${cp.coverage.unusedJsBytes} B of ${cp.coverage.totalJsBytes} B / ${cp.coverage.unusedCssBytes} B of ${cp.coverage.totalCssBytes} B`,
     ]);
   }
+  if (cp?.cpuProfile) {
+    rows.push([
+      'CPU Profile (page JS / samples)',
+      `${cp.cpuProfile.totalPageJsMs} ms (${cp.cpuProfile.sampleCount} samples)`,
+    ]);
+    if (cp.cpuProfile.topScripts && cp.cpuProfile.topScripts.length > 0) {
+      const scriptSummary = cp.cpuProfile.topScripts
+        .slice(0, 4)
+        .map((s) => `${s.url} (${s.selfTimeMs} ms / ${s.selfPct}%)`)
+        .join('; ');
+      rows.push(['Slowest JS Files', scriptSummary]);
+    }
+    if (cp.cpuProfile.hotFunctions.length > 0) {
+      const topSummary = cp.cpuProfile.hotFunctions
+        .slice(0, 5)
+        .map((fn) => {
+          const line = fn.lineNumber !== undefined ? `:${fn.lineNumber + 1}` : '';
+          const via = fn.parentFunctionName ? ` via ${fn.parentFunctionName}` : '';
+          return `${fn.functionName}${via} (${fn.selfTimeMs} ms / ${fn.selfPct}%${line})`;
+        })
+        .join('; ');
+      rows.push(['Top CPU Functions', topSummary]);
+    }
+  }
   return [
     '',
     '| Performance Metric | Value |',

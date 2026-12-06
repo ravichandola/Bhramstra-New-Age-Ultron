@@ -1,6 +1,9 @@
 import type {
   ClientPerfTelemetry,
+  CpuHotFunctionEntry,
+  CpuProfileSummary,
   CpuRenderingSummary,
+  CpuScriptSummary,
 } from '../features/metrics/webVitalsTypes';
 
 export interface CdpCollectedTelemetry {
@@ -9,6 +12,41 @@ export interface CdpCollectedTelemetry {
   cpuRendering?: Partial<CpuRenderingSummary>;
   memory?: ClientPerfTelemetry['memory'];
   coverage?: ClientPerfTelemetry['coverage'];
+  cpuProfile?: CpuProfileSummary;
+}
+
+export interface RawCpuProfileCallFrame {
+  functionName?: string;
+  url?: string;
+  lineNumber?: number;
+  columnNumber?: number;
+  scriptId?: string | number;
+}
+
+export interface RawCpuProfileNode {
+  id: number;
+  parent?: number;
+  children?: number[];
+  callFrame?: RawCpuProfileCallFrame;
+}
+
+export interface RawV8CpuProfile {
+  nodes?: RawCpuProfileNode[];
+  samples?: number[];
+  timeDeltas?: number[];
+}
+
+export interface RawCpuTraceEvent {
+  name?: string;
+  cat?: string;
+  id?: string;
+  tid?: number;
+  args?: {
+    data?: {
+      timeDeltas?: number[];
+      cpuProfile?: RawV8CpuProfile;
+    };
+  };
 }
 
 export interface OffsetRange {
@@ -98,6 +136,222 @@ export function computeV8ScriptCoveredBytes(ranges: readonly V8CoverageRange[]):
   return covered;
 }
 
+interface ProfileStreamState {
+  nodeMap: Map<number, RawCpuProfileCallFrame>;
+  parentMap: Map<number, number>;
+  samples: Array<{ nodeId: number; deltaUs: number }>;
+}
+
+const INTERNAL_FRAME_NAMES = new Set([
+  '',
+  '(root)',
+  '(program)',
+  '(idle)',
+  '(garbage collector)',
+  '(anonymous)',
+]);
+
+function findReadableCaller(
+  stream: ProfileStreamState,
+  startNodeId: number,
+  selfName: string
+): string | undefined {
+  let cur = stream.parentMap.get(startNodeId);
+  let fallback: string | undefined;
+  const seen = new Set<number>([startNodeId]);
+  for (let depth = 0; depth < 16 && cur !== undefined; depth += 1) {
+    if (seen.has(cur)) break;
+    seen.add(cur);
+    const frame = stream.nodeMap.get(cur);
+    const name = frame?.functionName?.trim() ?? '';
+    if (name && !INTERNAL_FRAME_NAMES.has(name) && name !== selfName) {
+      if (name.length > 2) return name;
+      if (!fallback) fallback = name;
+    }
+    cur = stream.parentMap.get(cur);
+  }
+  return fallback;
+}
+
+function accumulateCpuStream(
+  stream: ProfileStreamState,
+  profile: RawV8CpuProfile | undefined,
+  externalTimeDeltas?: number[]
+): void {
+  if (!profile) return;
+  for (const node of profile.nodes ?? []) {
+    if (typeof node.id !== 'number') continue;
+    if (node.callFrame) {
+      stream.nodeMap.set(node.id, node.callFrame);
+    }
+    if (typeof node.parent === 'number') {
+      stream.parentMap.set(node.id, node.parent);
+    }
+    for (const childId of node.children ?? []) {
+      if (typeof childId === 'number') {
+        stream.parentMap.set(childId, node.id);
+      }
+    }
+  }
+  const samples = profile.samples ?? [];
+  const deltas = profile.timeDeltas ?? externalTimeDeltas ?? [];
+  for (let i = 0; i < samples.length; i += 1) {
+    const nodeId = samples[i];
+    if (typeof nodeId !== 'number') continue;
+    const rawDelta = deltas[i];
+    const deltaUs =
+      typeof rawDelta === 'number' && Number.isFinite(rawDelta) && rawDelta > 0
+        ? rawDelta
+        : 200;
+    stream.samples.push({ nodeId, deltaUs });
+  }
+}
+
+/**
+ * Summarizes either a CDP `Profiler.stop` profile or Chrome `Tracing.dataCollected`
+ * `disabled-by-default-v8.cpu_profiler` trace events into top page JS hot functions.
+ */
+export function summarizeV8CpuProfile(input: {
+  cpuProfile?: RawV8CpuProfile;
+  traceEvents?: readonly RawCpuTraceEvent[];
+  maxFunctions?: number;
+}): CpuProfileSummary | undefined {
+  const streams = new Map<string, ProfileStreamState>();
+  const getStream = (key: string): ProfileStreamState => {
+    let existing = streams.get(key);
+    if (!existing) {
+      existing = { nodeMap: new Map(), parentMap: new Map(), samples: [] };
+      streams.set(key, existing);
+    }
+    return existing;
+  };
+
+  if (input.cpuProfile) {
+    accumulateCpuStream(getStream('cdp-profiler'), input.cpuProfile);
+  }
+
+  for (const ev of input.traceEvents ?? []) {
+    if (ev.name !== 'Profile' && ev.name !== 'ProfileChunk') continue;
+    const streamKey = String(ev.id ?? ev.tid ?? 'trace-0');
+    accumulateCpuStream(
+      getStream(streamKey),
+      ev.args?.data?.cpuProfile,
+      ev.args?.data?.timeDeltas
+    );
+  }
+
+  if (streams.size === 0) return undefined;
+
+  let activeSampledUs = 0;
+  let totalPageJsUs = 0;
+  let sampleCount = 0;
+  const scriptUs = new Map<string, number>();
+  const aggregated = new Map<
+    string,
+    {
+      functionName: string;
+      url: string;
+      lineNumber?: number;
+      columnNumber?: number;
+      parentFunctionName?: string;
+      selfUs: number;
+      hitCount: number;
+    }
+  >();
+
+  for (const stream of streams.values()) {
+    for (const sample of stream.samples) {
+      const frame = stream.nodeMap.get(sample.nodeId);
+      if (!frame) continue;
+      if (frame.functionName === '(idle)') continue;
+
+      sampleCount += 1;
+      activeSampledUs += sample.deltaUs;
+
+      const url = typeof frame.url === 'string' ? frame.url : '';
+      if (!url.startsWith('http://') && !url.startsWith('https://')) {
+        continue;
+      }
+
+      totalPageJsUs += sample.deltaUs;
+      scriptUs.set(url, (scriptUs.get(url) ?? 0) + sample.deltaUs);
+
+      const functionName = frame.functionName?.trim() || '(anonymous)';
+      const lineNumber =
+        typeof frame.lineNumber === 'number' && frame.lineNumber >= 0
+          ? frame.lineNumber
+          : undefined;
+      const columnNumber =
+        typeof frame.columnNumber === 'number' && frame.columnNumber >= 0
+          ? frame.columnNumber
+          : undefined;
+      const key = `${functionName}\0${url}\0${lineNumber ?? -1}`;
+      const existing = aggregated.get(key);
+      if (existing) {
+        existing.selfUs += sample.deltaUs;
+        existing.hitCount += 1;
+      } else {
+        aggregated.set(key, {
+          functionName,
+          url,
+          lineNumber,
+          columnNumber,
+          parentFunctionName: findReadableCaller(
+            stream,
+            sample.nodeId,
+            functionName
+          ),
+          selfUs: sample.deltaUs,
+          hitCount: 1,
+        });
+      }
+    }
+  }
+
+  if (sampleCount === 0 && aggregated.size === 0) return undefined;
+
+  const pctDenom = totalPageJsUs > 0 ? totalPageJsUs : activeSampledUs;
+  const maxFunctions = Math.max(1, input.maxFunctions ?? 8);
+
+  const topScripts: CpuScriptSummary[] = Array.from(scriptUs.entries())
+    .map(([url, us]) => ({
+      url,
+      selfTimeMs: Math.round((us / 1000) * 10) / 10,
+      selfPct: pctDenom > 0 ? Math.round((us / pctDenom) * 1000) / 10 : 0,
+    }))
+    .sort((a, b) => b.selfTimeMs - a.selfTimeMs)
+    .slice(0, 5);
+
+  const hotFunctions: CpuHotFunctionEntry[] = Array.from(aggregated.values())
+    .map((entry) => ({
+      functionName: entry.functionName,
+      url: entry.url,
+      ...(entry.lineNumber !== undefined ? { lineNumber: entry.lineNumber } : {}),
+      ...(entry.columnNumber !== undefined ? { columnNumber: entry.columnNumber } : {}),
+      ...(entry.parentFunctionName
+        ? { parentFunctionName: entry.parentFunctionName }
+        : {}),
+      selfTimeMs: Math.round((entry.selfUs / 1000) * 10) / 10,
+      selfPct:
+        pctDenom > 0 ? Math.round((entry.selfUs / pctDenom) * 1000) / 10 : 0,
+      hitCount: entry.hitCount,
+    }))
+    .sort((a, b) => {
+      if (b.selfTimeMs !== a.selfTimeMs) return b.selfTimeMs - a.selfTimeMs;
+      if (b.hitCount !== a.hitCount) return b.hitCount - a.hitCount;
+      return a.functionName.localeCompare(b.functionName);
+    })
+    .slice(0, maxFunctions);
+
+  return {
+    totalSampledMs: Math.round((activeSampledUs / 1000) * 10) / 10,
+    totalPageJsMs: Math.round((totalPageJsUs / 1000) * 10) / 10,
+    sampleCount,
+    ...(topScripts.length > 0 ? { topScripts } : {}),
+    hotFunctions,
+  };
+}
+
 export function buildCdpCollectedTelemetry(input: {
   perfMetrics?: Array<{ name: string; value: number }>;
   domCounters?: { documents?: number; nodes?: number; jsEventListeners?: number } | null;
@@ -105,6 +359,8 @@ export function buildCdpCollectedTelemetry(input: {
   jsScriptUrls?: ReadonlyMap<string, string>;
   cssRuleUsage?: CssRuleUsageEntry[];
   cssSheetLengths?: ReadonlyMap<string, number>;
+  cpuProfile?: RawV8CpuProfile;
+  traceEvents?: readonly RawCpuTraceEvent[];
 }): CdpCollectedTelemetry {
   const metricMap = new Map<string, number>();
   for (const item of input.perfMetrics ?? []) {
@@ -216,11 +472,17 @@ export function buildCdpCollectedTelemetry(input: {
         }
       : undefined;
 
+  const cpuProfile = summarizeV8CpuProfile({
+    cpuProfile: input.cpuProfile,
+    traceEvents: input.traceEvents,
+  });
+
   return {
     source: 'cdp',
     dom,
     cpuRendering,
     ...(memory ? { memory } : {}),
     ...(coverage ? { coverage } : {}),
+    ...(cpuProfile ? { cpuProfile } : {}),
   };
 }

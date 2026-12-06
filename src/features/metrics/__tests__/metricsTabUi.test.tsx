@@ -367,6 +367,29 @@ describe('Phase 5, 6, 7, 8 UI: MetricsTab and ScanPageResults', () => {
                   unusedCssBytes: 4096,
                   totalCssBytes: 8192,
                 },
+                cpuProfile: {
+                  totalSampledMs: 120.5,
+                  totalPageJsMs: 85.4,
+                  sampleCount: 410,
+                  topScripts: [
+                    {
+                      url: 'https://example.com/bundle.js',
+                      selfTimeMs: 70.2,
+                      selfPct: 82.2,
+                    },
+                  ],
+                  hotFunctions: [
+                    {
+                      functionName: 'hydrateCatalog',
+                      url: 'https://example.com/bundle.js',
+                      lineNumber: 41,
+                      parentFunctionName: 'bootApp',
+                      selfTimeMs: 42.3,
+                      selfPct: 49.5,
+                      hitCount: 190,
+                    },
+                  ],
+                },
               },
             },
           },
@@ -387,5 +410,10 @@ describe('Phase 5, 6, 7, 8 UI: MetricsTab and ScanPageResults', () => {
     expect(screen.getByTestId('perf-dom-card')).toHaveTextContent('310');
     expect(screen.getByTestId('perf-memory-card')).toHaveTextContent('10.0 MB');
     expect(screen.getByTestId('perf-coverage-card')).toHaveTextContent('50%');
+    expect(screen.getByTestId('perf-cpu-profile-card')).toHaveTextContent('hydrateCatalog');
+    expect(screen.getByTestId('perf-cpu-profile-card')).toHaveTextContent('via bootApp');
+    expect(screen.getByTestId('perf-cpu-profile-card')).toHaveTextContent('bundle.js');
+    expect(screen.getByTestId('perf-cpu-profile-card')).toHaveTextContent('42.3 ms (49.5%)');
+    expect(screen.getByTestId('cpu-profile-summary')).toHaveTextContent('Main culprit: bundle.js');
   });
 });

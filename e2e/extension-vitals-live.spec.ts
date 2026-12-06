@@ -13,7 +13,7 @@ async function startFixtureSite() {
     if (reqUrl === '/app.js') {
       res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
       res.end(
-        'function renderReady(){ document.body.dataset.ready = "1"; } function deadCode(){ return 42; } renderReady();'
+        'function renderReady(){ let acc = 0; for (let i = 0; i < 600000; i++) acc += Math.sqrt(i); document.body.dataset.ready = String(Math.round(acc)); } function deadCode(){ return 42; } renderReady();'
       );
       return;
     }
@@ -146,6 +146,7 @@ test('live built extension runs zero-setup Deep Scan and displays Web Vitals + C
     const domText = await panel.getByTestId('perf-dom-card').textContent();
     const memText = await panel.getByTestId('perf-memory-card').textContent();
     const covText = await panel.getByTestId('perf-coverage-card').textContent();
+    const cpuProfileText = await panel.getByTestId('perf-cpu-profile-card').textContent();
 
     expect(perfSource).toBe('CDP + Browser');
     expect(navText).not.toContain('DCLN/A');
@@ -158,6 +159,8 @@ test('live built extension runs zero-setup Deep Scan and displays Web Vitals + C
     expect(memText).toMatch(/Used\s*\d+\.\d+ MB/);
     expect(covText).toMatch(/Unused JS\s*N\/A \(Playwright only\)/);
     expect(covText).toMatch(/Unused CSS\s*\d+(\.\d+)?%/);
+    expect(cpuProfileText).toContain('Where JavaScript Spent Time (CPU)');
+    expect(cpuProfileText).toContain('renderReady');
 
     console.log('LIVE EXTENSION DEEP SCAN OUTPUT:', {
       scanStrip,
@@ -173,6 +176,7 @@ test('live built extension runs zero-setup Deep Scan and displays Web Vitals + C
       domText,
       memText,
       covText,
+      cpuProfileText,
     });
   } finally {
     await context.close();
@@ -207,6 +211,8 @@ test('Playwright CDP Deep Scan captures full CPU, Layout, Memory, and JS/CSS cov
     expect(perf?.memory?.jsHeapUsedBytes).toBeGreaterThan(0);
     expect(perf?.coverage?.unusedJsBytes).toBeGreaterThan(0);
     expect(perf?.coverage?.unusedCssBytes).toBeGreaterThan(0);
+    expect(perf?.cpuProfile?.sampleCount).toBeGreaterThan(0);
+    expect(perf?.cpuProfile?.hotFunctions.some((f) => f.functionName === 'renderReady')).toBe(true);
 
     console.log('LIVE CDP DEEP SCAN OUTPUT:', {
       vitals: {

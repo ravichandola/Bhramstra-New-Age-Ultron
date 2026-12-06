@@ -363,4 +363,90 @@ describe('Phase 7: JSON and CSV export (recording, deep scan, comparison)', () =
     expect(json.currentRunId).toBe('r2');
     expect(json.summaryDeltas.LCP.trend).toBe('regressed');
   });
+
+  it('summarizes V8 CPU profiles from both CDP Profiler.stop and Chrome Tracing chunks', async () => {
+    const { buildCdpCollectedTelemetry } = await import('../../../collector/cdpParser');
+
+    const fromProfiler = buildCdpCollectedTelemetry({
+      cpuProfile: {
+        nodes: [
+          { id: 1, callFrame: { functionName: '(idle)', url: '' } },
+          {
+            id: 2,
+            callFrame: {
+              functionName: 'heavySort',
+              url: 'https://shop.example.com/app.js?token=secret123',
+              lineNumber: 12,
+            },
+          },
+          {
+            id: 3,
+            callFrame: {
+              functionName: 'internalExt',
+              url: 'chrome-extension://abc/content.js',
+              lineNumber: 1,
+            },
+          },
+        ],
+        samples: [1, 2, 2, 3],
+        timeDeltas: [50000, 3000, 2000, 1000],
+      },
+    });
+    expect(fromProfiler.cpuProfile?.totalPageJsMs).toBe(5);
+    expect(fromProfiler.cpuProfile?.hotFunctions[0]).toMatchObject({
+      functionName: 'heavySort',
+      lineNumber: 12,
+      selfTimeMs: 5,
+      selfPct: 100,
+      hitCount: 2,
+    });
+
+    const fromTrace = buildCdpCollectedTelemetry({
+      traceEvents: [
+        {
+          name: 'ProfileChunk',
+          id: '0x1',
+          args: {
+            data: {
+              cpuProfile: {
+                nodes: [
+                  { id: 1, callFrame: { functionName: '(idle)', url: '' } },
+                  {
+                    id: 10,
+                    parent: 1,
+                    callFrame: {
+                      functionName: 'mountDealsPage',
+                      url: 'http://127.0.0.1:4174/main.js',
+                      lineNumber: 1,
+                    },
+                  },
+                  {
+                    id: 2,
+                    parent: 10,
+                    callFrame: {
+                      functionName: 'renderList',
+                      url: 'http://127.0.0.1:4174/main.js',
+                      lineNumber: 4,
+                    },
+                  },
+                ],
+                samples: [1, 2],
+              },
+              timeDeltas: [10000, 2500],
+            },
+          },
+        },
+      ],
+    });
+    expect(fromTrace.cpuProfile?.totalPageJsMs).toBe(2.5);
+    expect(fromTrace.cpuProfile?.topScripts?.[0]).toMatchObject({
+      url: 'http://127.0.0.1:4174/main.js',
+      selfTimeMs: 2.5,
+      selfPct: 100,
+    });
+    expect(fromTrace.cpuProfile?.hotFunctions[0]).toMatchObject({
+      functionName: 'renderList',
+      parentFunctionName: 'mountDealsPage',
+    });
+  });
 });
