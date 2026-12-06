@@ -102,6 +102,15 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
       await targetTab.goto(`${fixture.origin}/`, { waitUntil: 'networkidle' }).catch(() =>
         targetTab.goto(`${fixture.origin}/`, { waitUntil: 'domcontentloaded' })
       );
+      await targetTab.evaluate(() => {
+        document.querySelector('[data-testid="hero-broken-img"]')
+          ?.setAttribute('data-testid', `hero-broken-${'x'.repeat(150)}`);
+        for (let index = 0; index < 2; index += 1) {
+          const frame = document.createElement('iframe');
+          frame.hidden = true;
+          document.body.appendChild(frame);
+        }
+      });
 
       // Open production sidepanel.html in its own popup window (leaves normal window active tab bound)
       const panel = await openSidePanelPopup(context, 360);
@@ -132,12 +141,82 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
 
       // Verify summary & findings
       await expect(panel.getByTestId('summary-inspected-pages')).toHaveText('1');
+      await expect(panel.getByTestId('scan-page-attempt-summary'))
+        .toHaveText('1 page attempted · 1 inspected · 0 restricted · 0 redirected/failed');
+      const attemptedPages = panel.getByTestId('scan-attempted-page');
+      await expect(attemptedPages).toHaveCount(1);
+      await expect(attemptedPages.first()).toContainText(`${fixture.origin}/`);
+      await expect(attemptedPages.first()).toContainText('Inspected');
+      await expect(attemptedPages.first()).toContainText('Unavailable');
       await expect(panel.getByTestId('summary-reachable-links')).toBeVisible();
       await expect(panel.getByTestId('scan-issues-list')).toContainText('BROKEN_IMAGE');
       await expect(panel.getByTestId('scan-issues-list')).toContainText('DOMAIN_RULE_VIOLATION');
       await expect(panel.getByTestId('scan-coverage-list')).toContainText('lazy_image_pending');
       await expect(panel.getByTestId('scan-coverage-list')).toContainText('placeholder_image');
       await expect(panel.getByTestId('scan-coverage-list')).toContainText('probe_head_fallback_disabled');
+      const activePage = panel.getByTestId('scan-page-result').first();
+      await expect(activePage).toContainText(`${fixture.origin}/`);
+      await expect(activePage.getByTestId('scan-check-result').filter({ hasText: 'BROKEN_IMAGE' })).toBeVisible();
+      await expect(activePage.getByTestId('scan-check-result').filter({ hasText: 'Open help dialog' }))
+        .toContainText('PASS');
+      const aboutProbe = panel.getByTestId('scan-page-result').filter({ hasText: 'HTTP 405' });
+      await expect(aboutProbe).toContainText(`${fixture.origin}/about`);
+      await aboutProbe.locator('summary').click();
+      await expect(aboutProbe.getByTestId('scan-check-result')).toContainText('SKIPPED');
+      await expect(aboutProbe.getByTestId('scan-check-result')).toContainText('HTTP link reachability');
+      const probeCoverage = panel.getByTestId('scan-coverage-list').getByRole('listitem')
+        .filter({ hasText: 'probe_head_fallback_disabled' });
+      await expect(probeCoverage.getByRole('link')).toHaveText(`${fixture.origin}/about`);
+      await expect(probeCoverage).toContainText('Check HTTP link reachability');
+      const iframeCoverage = panel.getByTestId('scan-coverage-list').getByRole('listitem')
+        .filter({ hasText: 'iframe_not_covered' });
+      await expect(iframeCoverage).toContainText('The page contains 2 embedded frames');
+      await expect(iframeCoverage).toContainText('The scan checked the main page');
+      const issueCard = panel.getByTestId('scan-issue-item').filter({ hasText: 'hero-broken' });
+      await expect(issueCard).toHaveCount(1);
+      await panel.setViewportSize({ width: 360, height: 780 });
+      expect(await issueCard.evaluate((card) => card.scrollWidth <= card.clientWidth)).toBe(true);
+      expect(await iframeCoverage.evaluate((card) => card.scrollWidth <= card.clientWidth)).toBe(true);
+      await assertNoHorizontalOverflow(panel);
+
+      await panel.evaluate(() => {
+        const main = document.querySelector('main[role="tabpanel"]')!;
+        main.scrollTop = main.scrollHeight;
+      });
+      const bottomGap = await panel.getByTestId('scan-coverage-section').evaluate((coverage) => {
+        const main = coverage.closest('main')!;
+        return main.getBoundingClientRect().bottom - coverage.getBoundingClientRect().bottom;
+      });
+      expect(bottomGap).toBeLessThanOrEqual(21);
+      await panel.mouse.move(180, 620);
+      await panel.mouse.wheel(0, 1800);
+      await expect.poll(() => panel.getByRole('tabpanel').evaluate((main) =>
+        Math.abs(main.scrollHeight - main.clientHeight - main.scrollTop)
+      )).toBeLessThanOrEqual(1);
+      const shellScroll = await panel.getByTestId('bhramastra-panel').evaluate((shell) => ({
+        shell: shell.scrollTop,
+        document: document.scrollingElement?.scrollTop,
+        top: shell.getBoundingClientRect().top,
+      }));
+      expect(shellScroll).toEqual({ shell: 0, document: 0, top: 0 });
+      await expect(panel.getByTestId('tab-scan')).toBeInViewport();
+      await expect(panel.getByTestId('scan-coverage-section')).toBeInViewport();
+
+      await panel.evaluate(() => {
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: {
+            writeText: async (value: string) => {
+              sessionStorage.setItem('copied-scan-card', value);
+            },
+          },
+        });
+      });
+      await issueCard.getByTestId('copy-scan-issue').click();
+      await expect(issueCard.getByTestId('copy-scan-issue')).toHaveText('Copied');
+      expect(await panel.evaluate(() => sessionStorage.getItem('copied-scan-card'))).toContain('Category: BROKEN_IMAGE');
+      await iframeCoverage.getByTestId('copy-scan-coverage').click();
+      expect(await panel.evaluate(() => sessionStorage.getItem('copied-scan-card'))).toContain('The page contains 2 embedded frames');
 
       // Verify fixture control opened dialog and excluded destinations had ZERO writes
       const counters = fixture.getCounters();
@@ -147,12 +226,31 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
       expect(counters.bannedRouteHits).toBe(0);
       expect(counters.aboutGetCount).toBe(0);
 
-      // Export JSON and Markdown and verify sanitized output matches
-      await panel.getByTestId('scan-export-json-btn').click();
+      // Use the shared Export tab to download just the selected format.
+      await panel.getByTestId('tab-export').click();
+      await expect(panel.getByTestId('export-download-btn')).toHaveCount(0);
+      await panel.getByTestId('export-scan-toggle').click();
+      await expect(panel.getByTestId('export-functional-toggle')).toHaveAttribute('aria-expanded', 'false');
+      const format = panel.getByTestId('export-format');
+      await format.locator('label', { has: panel.locator('input[value="json"]') }).click();
+      await expect(panel.getByTestId('export-preview')).toContainText('"BROKEN_IMAGE"');
+      await expect(panel.getByTestId('export-status')).toHaveCount(0);
+      await expect(panel.getByTestId('export-download-btn')).toHaveCount(1);
+      await panel.getByTestId('export-download-btn').click();
       await expect(panel.getByTestId('export-preview')).toContainText('"BROKEN_IMAGE"');
       await expect(panel.getByTestId('export-preview')).toContainText('"responseStatus": null');
-      await panel.getByTestId('scan-export-md-btn').click();
+      await format.locator('label', { has: panel.locator('input[value="md"]') }).click();
+      await panel.getByTestId('export-download-btn').click();
       await expect(panel.getByTestId('export-preview')).toContainText('## Working Summary');
+      await expect(panel.getByTestId('export-preview')).toContainText('## Page Results');
+      await expect(panel.getByTestId('export-preview')).toContainText('## Pages Attempted');
+      await format.locator('label', { has: panel.locator('input[value="html"]') }).click();
+      await panel.getByTestId('export-download-btn').click();
+      await expect(panel.getByTestId('export-preview')).toContainText('<h2>Page Results</h2>');
+      await expect(panel.getByTestId('export-preview')).toContainText('<h2>Pages Attempted</h2>');
+      await expect(panel.getByTestId('export-preview')).toContainText('/about');
+      expect(await panel.getByTestId('export-preview').locator('pre').evaluate((pre) =>
+        pre.scrollWidth <= pre.clientWidth)).toBe(true);
 
       // Reload sidepanel.html -> persisted Quick scan report restores immediately
       await panel.reload();
@@ -242,6 +340,14 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
       expect(targetRequests).not.toContain('/__fixture/restricted');
       expect(targetRequests).not.toContain('/fixture-worker.js');
       expect(requestsOutsideTarget).toEqual([]);
+      expect(buildScanReport(run).coverageDetails).toEqual(expect.arrayContaining([
+        expect.objectContaining({
+          pageUrl: `${target.origin}/`,
+          target: `${target.origin}/api/other-origin`,
+          status: 'RESTRICTED',
+          observed: expect.stringContaining(`${otherServer.origin}/api`),
+        }),
+      ]));
     } finally {
       await target.close();
       await otherServer.close();
@@ -520,6 +626,8 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
       );
       expect(partialRun.status).toBe('partial');
       expect(partialRun.terminalReason).toBe('deadline_exceeded');
+      expect(partialRun.pages).toHaveLength(partialRun.progress.attemptedPages);
+      expect(buildScanReport(partialRun).summary.unrecordedPages).toBe(0);
     } finally {
       await fixture.close();
     }
@@ -723,6 +831,11 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
         timeout: 20_000,
       });
       await expect(panel.getByTestId('summary-inspected-pages')).toHaveText('5');
+      const pageResults = panel.getByTestId('scan-page-result');
+      await expect(pageResults).toHaveCount(5);
+      await expect(pageResults.first().getByTestId('scan-check-result').filter({ hasText: 'Document navigation' }))
+        .toContainText('PASS');
+      await expect(pageResults.nth(1).locator('summary')).toContainText('/bench/');
 
       // 3. Companion restart recovery: start a 15-page run, restart companion mid-flight, reopen panel -> interrupted
       await panel.getByTestId('deep-page-limit-select').selectOption('15');

@@ -540,14 +540,13 @@ export async function runDeepCrawl(
   }
 
   let sequence = 1;
-  const completedPages: PageResult[] = [];
+  const recordedPages: PageResult[] = [];
   const topCoverageEvents: CoverageEvent[] = [];
   const queuedOrVisited = new Set<string>([seedKey]);
   const queue: QueueEntry[] = [
     { url: request.targetUrl, canonicalKey: seedKey, depth: 0 },
   ];
   let attemptedPages = 0;
-  let pageCounter = 0;
   let cancelled = Boolean(options.signal?.aborted);
   let deadlineReached = false;
 
@@ -557,7 +556,7 @@ export async function runDeepCrawl(
       buildRunSnapshot({
         sequence,
         status: 'running',
-        pages: [...completedPages],
+        pages: [...recordedPages],
         coverageEvents: [...topCoverageEvents],
         progress: {
           attemptedPages,
@@ -606,6 +605,7 @@ export async function runDeepCrawl(
     throw error;
   });
   const scannerAbortedRequests = new WeakSet<Request>();
+  const pageRecords = new WeakMap<Page, PageResult>();
   let context: BrowserContext | null = null;
   const serialInteractionPages: Array<{
     url: string;
@@ -624,12 +624,20 @@ export async function runDeepCrawl(
       serviceWorkers: 'block',
     });
 
-    const { navigate } = await installCrawlNetwork(context, targetProfile, deadlineAt, (req) => {
+    const { navigate } = await installCrawlNetwork(context, targetProfile, deadlineAt, (req, reason) => {
       scannerAbortedRequests.add(req);
-      if (topCoverageEvents.length < MAX_QUEUE_SIZE) {
-        topCoverageEvents.push({
+      let record: PageResult | undefined;
+      try {
+        record = pageRecords.get(req.frame().page());
+      } catch {
+        // Some requests have no associated browser frame.
+      }
+      const events = record?.coverageEvents ?? topCoverageEvents;
+      if (events.length < MAX_QUEUE_SIZE) {
+        events.push({
           code: 'blocked_request',
-          message: 'Request or redirect blocked by the Deep scan network policy',
+          message: reason,
+          pageId: record?.pageId,
           target: sanitizeScanDisplayUrl(req.url()),
           count: 1,
         });
@@ -647,183 +655,217 @@ export async function runDeepCrawl(
         return;
       }
 
-      pageCounter += 1;
-      const pageId = `page-${pageCounter}`;
+      attemptedPages += 1;
+      const pageId = `page-${attemptedPages}`;
       const pageStartedAt = Date.now();
       const displayUrl = sanitizeScanDisplayUrl(entry.url);
       const entryPath = sanitizeScanPath(new URL(entry.url).pathname);
-
-      emitProgress(`Inspecting ${entryPath}`);
-
-      const page = await context!.newPage();
       const pageOutcomes: CheckOutcome[] = [];
       const pageCoverage: CoverageEvent[] = [];
+      const record: PageResult = {
+        pageId,
+        kind: 'page',
+        displayUrl,
+        depth: entry.depth,
+        sourcePageId: entry.sourcePageId,
+        responseStatus: null,
+        inspectionScope: 'pending',
+        durationMs: 0,
+        startedAt: pageStartedAt,
+        outcomes: pageOutcomes,
+        coverageEvents: pageCoverage,
+      };
+      recordedPages.push(record);
+      emitProgress(`Inspecting ${entryPath}`);
+
+      let openedPage: Page | undefined;
       let observedRequestCount = 0;
       let docResponseStatus: number | null = null;
       let initialNavComplete = false;
       let sawPageError = false;
 
-      // Register Playwright listeners BEFORE calling page.goto
-      page.on('pageerror', (err) => {
-        sawPageError = true;
-        pageOutcomes.push(
-          sanitizeCheckOutcome({
-            id: `${pageId}:pageerror:${pageOutcomes.length}`,
-            ruleId: 'runtime-console-error',
-            checkType: 'RuntimeTelemetry',
-            status: 'FAIL',
-            category: 'CONSOLE_ERROR',
-            severity: initialNavComplete ? 'medium' : 'high',
-            pageId,
-            pageUrl: displayUrl,
-            target: entryPath,
-            evidence: {
-              errorClass: sanitizeRuntimeErrorClass(err.name),
-              expected: 'Zero uncaught page exceptions',
-              observed: 'Uncaught page exception',
-            },
-            occurrenceCount: 1,
-          })
-        );
-      });
+      try {
+        const page = await context!.newPage();
+        openedPage = page;
+        pageRecords.set(page, record);
 
-      page.on('console', (msg) => {
-        if (msg.type() !== 'error') return;
-        const text = msg.text();
-        // Avoid duplicating Chromium's generic resource-load mirror when response/requestfailed already records exact endpoint
-        if (/^Failed to load resource:/i.test(text)) return;
-        pageOutcomes.push(
-          sanitizeCheckOutcome({
-            id: `${pageId}:console-error:${pageOutcomes.length}`,
-            ruleId: 'runtime-console-error',
-            checkType: 'RuntimeTelemetry',
-            status: 'FAIL',
-            category: 'CONSOLE_ERROR',
-            severity: domainProfile.severityDefaults.CONSOLE_ERROR,
-            pageId,
-            pageUrl: displayUrl,
-            target: entryPath,
-            evidence: {
-              expected: 'No console error events',
-              observed: 'Browser reported a console error',
-            },
-            occurrenceCount: 1,
-          })
-        );
-      });
-
-      page.on('response', (res: Response) => {
-        if (observedRequestCount >= MAX_OBSERVED_REQUESTS_PER_PAGE) return;
-        observedRequestCount += 1;
-        const req = res.request();
-        const resType = req.resourceType();
-        if (resType !== 'xhr' && resType !== 'fetch') return;
-
-        let resParsed: URL;
-        try {
-          resParsed = new URL(res.url());
-        } catch {
-          return;
-        }
-        if (!isApprovedOrigin(resParsed.origin, targetProfile)) return;
-
-        const status = res.status();
-        if (status < 400) return;
-
-        const endpointDisplay = sanitizeScanDisplayUrl(res.url());
-        const isAuthStatus = status === 401 || status === 403;
-        const isExpectedAuthEndpoint =
-          isAuthStatus &&
-          targetProfile.approvedRoutes.some(
-            (r) =>
-              r.isAuthGate &&
-              matchesRoutePattern(resParsed.pathname || '/', r.pattern)
-          );
-
-        if (isExpectedAuthEndpoint) {
+        // Register Playwright listeners BEFORE calling page.goto
+        page.on('pageerror', (err) => {
+          sawPageError = true;
           pageOutcomes.push(
             sanitizeCheckOutcome({
-              id: `${pageId}:xhr-auth:${pageOutcomes.length}`,
-              ruleId: 'banking-auth-telemetry',
+              id: `${pageId}:pageerror:${pageOutcomes.length}`,
+              ruleId: 'runtime-console-error',
               checkType: 'RuntimeTelemetry',
-              status: 'RESTRICTED',
+              status: 'FAIL',
+              category: 'CONSOLE_ERROR',
+              severity: initialNavComplete ? 'medium' : 'high',
+              pageId,
+              pageUrl: displayUrl,
+              target: entryPath,
+              evidence: {
+                errorClass: sanitizeRuntimeErrorClass(err.name),
+                expected: 'Zero uncaught page exceptions',
+                observed: 'Uncaught page exception',
+              },
+              occurrenceCount: 1,
+            })
+          );
+        });
+
+        page.on('console', (msg) => {
+          if (msg.type() !== 'error') return;
+          const text = msg.text();
+          // Avoid duplicating Chromium's generic resource-load mirror when response/requestfailed already records exact endpoint
+          if (/^Failed to load resource:/i.test(text)) return;
+          pageOutcomes.push(
+            sanitizeCheckOutcome({
+              id: `${pageId}:console-error:${pageOutcomes.length}`,
+              ruleId: 'runtime-console-error',
+              checkType: 'RuntimeTelemetry',
+              status: 'FAIL',
+              category: 'CONSOLE_ERROR',
+              severity: domainProfile.severityDefaults.CONSOLE_ERROR,
+              pageId,
+              pageUrl: displayUrl,
+              target: entryPath,
+              evidence: {
+                expected: 'No console error events',
+                observed: 'Browser reported a console error',
+              },
+              occurrenceCount: 1,
+            })
+          );
+        });
+
+        page.on('response', (res: Response) => {
+          if (observedRequestCount >= MAX_OBSERVED_REQUESTS_PER_PAGE) return;
+          observedRequestCount += 1;
+          const req = res.request();
+          const resType = req.resourceType();
+          if (resType !== 'xhr' && resType !== 'fetch') return;
+
+          let resParsed: URL;
+          try {
+            resParsed = new URL(res.url());
+          } catch {
+            return;
+          }
+          if (!isApprovedOrigin(resParsed.origin, targetProfile)) return;
+
+          const status = res.status();
+          const endpointDisplay = sanitizeScanDisplayUrl(res.url());
+          if (status >= 200 && status < 300) {
+            pageOutcomes.push({
+              id: `${pageId}:xhr-http:${pageOutcomes.length}`,
+              ruleId: 'runtime-http-error',
+              checkType: 'RuntimeTelemetry',
+              status: 'PASS',
               pageId,
               pageUrl: displayUrl,
               target: endpointDisplay,
               evidence: {
                 statusCode: status,
-                observed: `Expected auth restriction (${status}) on gated endpoint`,
+                expected: 'First-party API HTTP 2xx response',
+                observed: `First-party ${resType} request returned HTTP ${status}`,
+              },
+              occurrenceCount: 1,
+            });
+          }
+          if (status < 400) return;
+
+          const isAuthStatus = status === 401 || status === 403;
+          const isExpectedAuthEndpoint =
+            isAuthStatus &&
+            targetProfile.approvedRoutes.some(
+              (r) =>
+                r.isAuthGate &&
+                matchesRoutePattern(resParsed.pathname || '/', r.pattern)
+            );
+
+          if (isExpectedAuthEndpoint) {
+            pageOutcomes.push(
+              sanitizeCheckOutcome({
+                id: `${pageId}:xhr-auth:${pageOutcomes.length}`,
+                ruleId: 'banking-auth-telemetry',
+                checkType: 'RuntimeTelemetry',
+                status: 'RESTRICTED',
+                pageId,
+                pageUrl: displayUrl,
+                target: endpointDisplay,
+                evidence: {
+                  statusCode: status,
+                  observed: `Expected auth restriction (${status}) on gated endpoint`,
+                },
+                occurrenceCount: 1,
+              })
+            );
+            pageCoverage.push(
+              sanitizeCoverageEvent({
+                code: 'auth_redirect',
+                message: `Expected HTTP ${status} on auth-gated endpoint`,
+                pageId,
+                target: endpointDisplay,
+                count: 1,
+              })
+            );
+            return;
+          }
+
+          pageOutcomes.push(
+            sanitizeCheckOutcome({
+              id: `${pageId}:xhr-http:${pageOutcomes.length}`,
+              ruleId: 'runtime-http-error',
+              checkType: 'RuntimeTelemetry',
+              status: 'FAIL',
+              category: 'HTTP_ERROR',
+              severity: status >= 500 || domainProfile.id === 'banking' ? 'high' : 'medium',
+              pageId,
+              pageUrl: displayUrl,
+              target: endpointDisplay,
+              evidence: {
+                statusCode: status,
+                expected: 'First-party API HTTP 2xx response',
+                observed: `First-party ${resType} request returned HTTP ${status}`,
               },
               occurrenceCount: 1,
             })
           );
-          pageCoverage.push(
-            sanitizeCoverageEvent({
-              code: 'auth_redirect',
-              message: `Expected HTTP ${status} on auth-gated endpoint`,
+        });
+
+        page.on('requestfailed', (req: Request) => {
+          if (scannerAbortedRequests.has(req)) return;
+          const resType = req.resourceType();
+          if (resType !== 'xhr' && resType !== 'fetch' && resType !== 'document') return;
+
+          let reqOrigin = '';
+          try {
+            reqOrigin = new URL(req.url()).origin;
+          } catch {
+            return;
+          }
+          if (!isApprovedOrigin(reqOrigin, targetProfile)) return;
+
+          pageOutcomes.push(
+            sanitizeCheckOutcome({
+              id: `${pageId}:reqfailed:${pageOutcomes.length}`,
+              ruleId: 'runtime-http-error',
+              checkType: 'RuntimeTelemetry',
+              status: 'FAIL',
+              category: 'HTTP_ERROR',
+              severity: 'high',
               pageId,
-              target: endpointDisplay,
-              count: 1,
+              pageUrl: displayUrl,
+              target: sanitizeScanDisplayUrl(req.url()),
+              evidence: {
+                expected: 'Network transport succeeds',
+                observed: 'Transport failure while requesting a first-party endpoint',
+              },
+              occurrenceCount: 1,
             })
           );
-          return;
-        }
+        });
 
-        pageOutcomes.push(
-          sanitizeCheckOutcome({
-            id: `${pageId}:xhr-http:${pageOutcomes.length}`,
-            ruleId: 'runtime-http-error',
-            checkType: 'RuntimeTelemetry',
-            status: 'FAIL',
-            category: 'HTTP_ERROR',
-            severity: status >= 500 || domainProfile.id === 'banking' ? 'high' : 'medium',
-            pageId,
-            pageUrl: displayUrl,
-            target: endpointDisplay,
-            evidence: {
-              statusCode: status,
-              expected: 'First-party API HTTP 2xx response',
-              observed: `First-party ${resType} request returned HTTP ${status}`,
-            },
-            occurrenceCount: 1,
-          })
-        );
-      });
-
-      page.on('requestfailed', (req: Request) => {
-        if (scannerAbortedRequests.has(req)) return;
-        const resType = req.resourceType();
-        if (resType !== 'xhr' && resType !== 'fetch' && resType !== 'document') return;
-
-        let reqOrigin = '';
-        try {
-          reqOrigin = new URL(req.url()).origin;
-        } catch {
-          return;
-        }
-        if (!isApprovedOrigin(reqOrigin, targetProfile)) return;
-
-        pageOutcomes.push(
-          sanitizeCheckOutcome({
-            id: `${pageId}:reqfailed:${pageOutcomes.length}`,
-            ruleId: 'runtime-http-error',
-            checkType: 'RuntimeTelemetry',
-            status: 'FAIL',
-            category: 'HTTP_ERROR',
-            severity: 'high',
-            pageId,
-            pageUrl: displayUrl,
-            target: sanitizeScanDisplayUrl(req.url()),
-            evidence: {
-              expected: 'Network transport succeeds',
-              observed: 'Transport failure while requesting a first-party endpoint',
-            },
-            occurrenceCount: 1,
-          })
-        );
-      });
-
-      try {
         let redirectIssue: 'redirect_loop' | 'redirect_limit' | undefined;
         let restrictedRedirect = false;
 
@@ -840,26 +882,30 @@ export async function runDeepCrawl(
           if (cancelled || Date.now() >= deadlineAt) {
             if (Date.now() >= deadlineAt) deadlineReached = true;
             return;
-          } else {
-            pageOutcomes.push(
-              sanitizeCheckOutcome({
-                id: `${pageId}:goto-fail`,
-                ruleId: 'route-health',
-                checkType: 'RouteHealth',
-                status: 'FAIL',
-                category: 'HTTP_ERROR',
-                severity: 'high',
-                pageId,
-                pageUrl: displayUrl,
-                target: entryPath,
-                evidence: {
-                  expected: 'HTTP 200 document load',
-                  observed: 'Navigation failed before the document finished loading',
-                },
-                occurrenceCount: 1,
-              })
-            );
           }
+          const observed = 'Navigation failed before the document finished loading';
+          pageOutcomes.push({
+            id: `${pageId}:goto-fail`,
+            ruleId: 'route-health',
+            checkType: 'RouteHealth',
+            status: 'FAIL',
+            category: 'HTTP_ERROR',
+            severity: 'high',
+            pageId,
+            pageUrl: displayUrl,
+            target: entryPath,
+            evidence: { expected: 'Document loads successfully', observed },
+            occurrenceCount: 1,
+          });
+          pageCoverage.push({
+            code: 'inspection_incomplete',
+            message: observed,
+            pageId,
+            target: entryPath,
+            count: 1,
+          });
+          record.inspectionScope = 'skipped';
+          return;
         }
 
         if (redirectIssue) {
@@ -884,17 +930,13 @@ export async function runDeepCrawl(
               occurrenceCount: 1,
             })
           );
-          completedPages.push({
+          record.inspectionScope = 'skipped';
+          pageCoverage.push({
+            code: 'inspection_incomplete',
+            message: 'Document inspection ended before a final page was reached',
             pageId,
-            displayUrl,
-            depth: entry.depth,
-            sourcePageId: entry.sourcePageId,
-            responseStatus: docResponseStatus,
-            inspectionScope: 'rendered_page',
-            durationMs: Math.max(0, Date.now() - pageStartedAt),
-            startedAt: pageStartedAt,
-            outcomes: mergeDuplicateOutcomes(pageOutcomes),
-            coverageEvents: pageCoverage,
+            target: entryPath,
+            count: 1,
           });
           return;
         }
@@ -928,18 +970,7 @@ export async function runDeepCrawl(
               count: 1,
             })
           );
-          completedPages.push({
-            pageId,
-            displayUrl,
-            depth: entry.depth,
-            sourcePageId: entry.sourcePageId,
-            responseStatus: docResponseStatus,
-            inspectionScope: 'restricted',
-            durationMs: Math.max(0, Date.now() - pageStartedAt),
-            startedAt: pageStartedAt,
-            outcomes: mergeDuplicateOutcomes(pageOutcomes),
-            coverageEvents: pageCoverage,
-          });
+          record.inspectionScope = 'restricted';
           return;
         }
 
@@ -974,21 +1005,16 @@ export async function runDeepCrawl(
               count: 1,
             })
           );
-          completedPages.push({
-            pageId,
-            displayUrl,
-            depth: entry.depth,
-            sourcePageId: entry.sourcePageId,
-            responseStatus: docResponseStatus,
-            inspectionScope: 'restricted',
-            durationMs: Math.max(0, Date.now() - pageStartedAt),
-            startedAt: pageStartedAt,
-            outcomes: mergeDuplicateOutcomes(pageOutcomes),
-            coverageEvents: pageCoverage,
-          });
+          record.inspectionScope = 'restricted';
+          record.requestedUrl = displayUrl;
+          record.displayUrl = finalDisplayUrl;
           return;
         }
 
+        if (finalDisplayUrl !== displayUrl) {
+          record.requestedUrl = displayUrl;
+          record.displayUrl = finalDisplayUrl;
+        }
         if (docResponseStatus !== null && docResponseStatus >= 400) {
           const isRequired = matchApprovedRoute(entryPath, targetProfile)?.required;
           pageOutcomes.push(
@@ -1013,16 +1039,57 @@ export async function runDeepCrawl(
           );
         }
 
+        if (docResponseStatus != null && docResponseStatus >= 200 && docResponseStatus < 300) {
+          pageOutcomes.push({
+            id: `${pageId}:doc-http`,
+            ruleId: 'route-health',
+            checkType: 'RouteHealth',
+            status: 'PASS',
+            pageId,
+            pageUrl: finalDisplayUrl,
+            target: finalPath,
+            evidence: {
+              statusCode: docResponseStatus,
+              expected: 'Successful document response',
+              observed: `Document returned HTTP ${docResponseStatus}`,
+            },
+            occurrenceCount: 1,
+          });
+        }
+
         // Wait boundedly for app-readiness marker and delayed async telemetry/images
-        if (targetProfile.readinessSelector) {
-          await page
+        if (targetProfile.readinessSelector && docResponseStatus === 200) {
+          const ready = await page
             .locator(targetProfile.readinessSelector)
             .first()
             .waitFor({
               state: 'visible',
               timeout: Math.min(800, Math.max(150, deadlineAt - Date.now())),
             })
-            .catch(() => {});
+            .then(() => true, () => false);
+          const observed = ready
+            ? 'The configured readiness indicator was visible'
+            : 'The readiness indicator did not become visible within the observation window';
+          pageOutcomes.push({
+            id: `${pageId}:app-readiness`,
+            ruleId: 'app-readiness',
+            checkType: 'ExpectedUiState',
+            status: ready ? 'PASS' : 'SKIPPED',
+            pageId,
+            pageUrl: finalDisplayUrl,
+            target: targetProfile.readinessSelector,
+            evidence: { expected: 'Configured readiness indicator becomes visible', observed },
+            occurrenceCount: 1,
+          });
+          if (!ready) {
+            pageCoverage.push({
+              code: 'readiness_not_observed',
+              message: observed,
+              pageId,
+              target: targetProfile.readinessSelector,
+              count: 1,
+            });
+          }
         }
         initialNavComplete = true;
 
@@ -1069,6 +1136,28 @@ export async function runDeepCrawl(
           });
           pageOutcomes.push(...evalRes.outcomes);
           pageCoverage.push(...evalRes.coverageEvents);
+        } else {
+          const observed = docResponseStatus == null
+            ? 'Document HTTP status was unavailable'
+            : `Document returned HTTP ${docResponseStatus}`;
+          pageOutcomes.push({
+            id: `${pageId}:dom-inspection`,
+            ruleId: 'dom-inspection',
+            checkType: 'RouteHealth',
+            status: 'SKIPPED',
+            pageId,
+            pageUrl: finalDisplayUrl,
+            target: finalPath,
+            evidence: { expected: 'HTTP 200 document for DOM checks', observed },
+            occurrenceCount: 1,
+          });
+          pageCoverage.push({
+            code: 'dom_checks_skipped',
+            message: observed,
+            pageId,
+            target: finalPath,
+            count: 1,
+          });
         }
 
         // Enqueue newly discovered approved same-origin links in bounded BFS order
@@ -1123,20 +1212,46 @@ export async function runDeepCrawl(
           });
         }
 
-        completedPages.push({
-          pageId,
-          displayUrl: finalDisplayUrl,
-          depth: entry.depth,
-          sourcePageId: entry.sourcePageId,
-          responseStatus: docResponseStatus,
-          inspectionScope: 'rendered_page',
-          durationMs: Math.max(0, Date.now() - pageStartedAt),
-          startedAt: pageStartedAt,
-          outcomes: mergeDuplicateOutcomes(pageOutcomes),
-          coverageEvents: pageCoverage,
-        });
+        if (!pageOutcomes.some((outcome) => outcome.category === 'CONSOLE_ERROR')) {
+          pageOutcomes.push({
+            id: `${pageId}:console-clear`,
+            ruleId: 'runtime-console-error',
+            checkType: 'RuntimeTelemetry',
+            status: 'PASS',
+            pageId,
+            pageUrl: finalDisplayUrl,
+            target: finalPath,
+            evidence: {
+              expected: 'No console errors or uncaught exceptions during observation',
+              observed: 'No console errors or uncaught exceptions observed',
+            },
+            occurrenceCount: 1,
+          });
+        }
+        record.inspectionScope = 'rendered_page';
+      } catch {
+        // Keep the attempt and any observations collected before the browser stopped.
       } finally {
-        await page.close().catch(() => {});
+        if (record.inspectionScope === 'pending') {
+          const expired = Date.now() >= deadlineAt;
+          if (expired) deadlineReached = true;
+          record.inspectionScope = 'skipped';
+          pageCoverage.push({
+            code: cancelled ? 'user_cancelled' : expired ? 'deadline_exceeded' : 'inspection_incomplete',
+            message: cancelled
+              ? 'Scan was cancelled before page inspection finished'
+              : expired
+                ? 'The scan deadline arrived before page inspection finished'
+                : 'Page inspection ended before its DOM snapshot was saved',
+            pageId,
+            target: record.displayUrl,
+            count: 1,
+          });
+        }
+        record.responseStatus = docResponseStatus;
+        record.durationMs = Math.max(0, Date.now() - pageStartedAt);
+        record.outcomes = mergeDuplicateOutcomes(pageOutcomes);
+        await openedPage?.close().catch(() => {});
       }
     };
 
@@ -1156,18 +1271,16 @@ export async function runDeepCrawl(
         const next = queue.shift();
         if (!next) return;
 
-        attemptedPages += 1;
         await inspectQueueEntry(next);
-        emitProgress(`Inspected ${completedPages.length} / ${budgets.maxPages} pages`);
+        emitProgress(`Finished attempt for ${sanitizeScanPath(next.url)}`);
       }
     };
 
     // Seed page is visited first so initial links populate queue before second slot drains
     if (queue.length > 0 && attemptedPages < budgets.maxPages && !cancelled && Date.now() < deadlineAt) {
       const first = queue.shift()!;
-      attemptedPages += 1;
       await inspectQueueEntry(first);
-      emitProgress(`Inspected ${completedPages.length} / ${budgets.maxPages} pages`);
+      emitProgress('Finished inspecting the seed route');
     }
 
     if (queue.length > 0 && attemptedPages < budgets.maxPages && !cancelled && Date.now() < deadlineAt) {
@@ -1190,7 +1303,7 @@ export async function runDeepCrawl(
           break;
         }
 
-        const targetPageResult = completedPages.find((p) => p.pageId === item.pageId);
+        const targetPageResult = recordedPages.find((p) => p.pageId === item.pageId);
         if (!targetPageResult) continue;
 
         const matchingRules = targetProfile.fixtureInteractions
@@ -1199,6 +1312,7 @@ export async function runDeepCrawl(
 
         if (matchingRules.length > 0) {
           const intPage = await context.newPage();
+          pageRecords.set(intPage, targetPageResult);
           try {
             if ((await navigate(intPage, item.url, 4000)).kind !== 'loaded') continue;
             for (const rule of matchingRules) {
@@ -1248,6 +1362,14 @@ export async function runDeepCrawl(
       }
     }
 
+    if (!cancelled && attemptedPages >= budgets.maxPages && queue.length > 0) {
+      topCoverageEvents.push({
+        code: 'page_limit_reached',
+        message: 'The page limit was reached with eligible routes still queued',
+        count: queue.length,
+      });
+    }
+
     if (cancelled) {
       topCoverageEvents.push(
         sanitizeCoverageEvent({
@@ -1285,7 +1407,7 @@ export async function runDeepCrawl(
       status: finalStatus,
       finishedAt,
       terminalReason,
-      pages: completedPages,
+      pages: recordedPages,
       coverageEvents: topCoverageEvents,
       progress: {
         attemptedPages,

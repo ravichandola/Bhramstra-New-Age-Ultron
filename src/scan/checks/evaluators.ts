@@ -333,6 +333,23 @@ export function evaluateDomainTextRules(
           occurrenceCount: 1,
         })
       );
+    } else if (targetProfile.soft404Markers.notFoundSelectors.length ||
+        targetProfile.soft404Markers.notFoundTextPatterns.length) {
+      outcomes.push({
+        id: makeOutcomeId(pageId, 'soft-404-check', 'document', 0),
+        ruleId: 'soft-404-check',
+        checkType: 'TextMatches',
+        status: 'PASS',
+        pageId,
+        pageUrl,
+        target: 'document',
+        evidence: {
+          expected: 'Rendered content without configured not-found markers',
+          observed: 'No configured not-found marker observed',
+          statusCode: responseStatus ?? undefined,
+        },
+        occurrenceCount: 1,
+      });
     }
   }
 
@@ -537,6 +554,22 @@ export function evaluateDomSnapshotChecks(
         count: 1,
       })
     );
+  }
+  const cappedObservations = Object.entries(snapshot.truncated)
+    .filter(([, truncated]) => truncated)
+    .map(([kind]) => ({
+      links: 'links',
+      images: 'images',
+      formControls: 'form fields',
+      interactiveControls: 'interactive controls',
+    })[kind]);
+  if (cappedObservations.length > 0) {
+    coverageEvents.push({
+      code: 'collection_limit',
+      message: `The snapshot reached the collection limit for ${cappedObservations.join(', ')}`,
+      pageId,
+      count: cappedObservations.length,
+    });
   }
 
   return { outcomes, coverageEvents };

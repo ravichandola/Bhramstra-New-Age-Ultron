@@ -33,6 +33,11 @@ export function resetScanServiceToDefault(): void {
   activeScanService = getDefaultScanService();
 }
 
+export async function loadLatestScanReport(): Promise<ScanReport | null> {
+  const run = await activeScanService.getScan();
+  return run ? buildScanReport(run) : null;
+}
+
 function createRequestId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();

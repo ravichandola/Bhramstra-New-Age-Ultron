@@ -1,8 +1,9 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../../entrypoints/sidepanel/App';
 import { SCAN_SCHEMA_VERSION, type ScanRun } from '../../../scan/contracts';
+import * as exportService from '../../../services/exportService';
 import type { ScanService } from '../../../services/scanService';
 import { clearScanDatabase, clearSessionDatabase } from '../../../storage/db';
 import { resetScanServiceToDefault, setScanService, useScanStore } from '../../../store/useScanStore';
@@ -56,10 +57,12 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
   afterEach(() => {
     useScanStore.getState().cleanupPolling();
     resetScanServiceToDefault();
+    vi.restoreAllMocks();
   });
 
   it('prefills active tab URL, defaults domain to Generic, runs Quick scan with fixture option, shows live progress & Cancel, and renders sorted report', async () => {
     const user = userEvent.setup();
+    const downloads = vi.spyOn(exportService, 'downloadFile').mockResolvedValue(undefined);
     const runningRun: ScanRun = {
       schemaVersion: SCAN_SCHEMA_VERSION,
       runId: 'run-ui-1',
@@ -158,6 +161,12 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
               pageId: 'page-1',
               count: 1,
             },
+            {
+              code: 'iframe_not_covered',
+              message: '2 iframe(s) present; Quick/top-frame snapshot excludes embedded frames',
+              pageId: 'page-1',
+              count: 2,
+            },
           ],
         },
       ],
@@ -186,7 +195,9 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
         pathname: '/',
       }),
       startScan: startSpy,
-      getScan: vi.fn((runId?: string) => runId ? cancelledSnapshot.promise : Promise.resolve(null)),
+      getScan: vi.fn((runId?: string) => runId
+        ? cancelledSnapshot.promise
+        : Promise.resolve(useScanStore.getState().activeRun)),
       cancelScan: cancelSpy,
       checkCompanionHealth: vi.fn().mockResolvedValue({
         ok: false,
@@ -245,11 +256,45 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
     expect(issues[1]).toHaveTextContent('BROKEN_IMAGE');
     expect(screen.getByTestId('scan-coverage-list')).toHaveTextContent('lazy_image_pending');
 
-    await user.click(screen.getByTestId('scan-export-json-btn'));
+    expect(screen.getAllByTestId('copy-scan-issue')).toHaveLength(issues.length);
+    await user.click(within(issues[0]!).getByRole('button', { name: 'Copy issue details' }));
+    expect(await navigator.clipboard.readText()).toContain('Target: /api/fail');
+    const coverage = within(screen.getByTestId('scan-coverage-list')).getAllByRole('listitem');
+    const frames = coverage.find((item) => item.textContent?.includes('iframe_not_covered'))!;
+    expect(frames).toHaveTextContent('The page contains 2 embedded frames');
+    expect(screen.getAllByTestId('copy-scan-coverage')).toHaveLength(coverage.length);
+    await user.click(within(frames).getByRole('button', { name: 'Copy coverage details' }));
+    expect(await navigator.clipboard.readText()).toContain('Content inside those frames was outside this scan’s coverage');
+    expect(await navigator.clipboard.readText()).toContain('Page: http://127.0.0.1:4174/');
+
+    await act(() => useSessionStore.getState().loadDemoSession());
+    await user.click(screen.getByTestId('tab-export'));
+    await user.click(screen.getByTestId('export-scan-toggle'));
+    const format = await screen.findByTestId('export-format');
+    expect(screen.getByTestId('export-preview')).toHaveTextContent('# Bhramastra Exploratory Scan Report');
+    await user.click(format.querySelector('input[value="json"]')!);
+    expect(screen.getByTestId('export-preview')).toHaveTextContent('"runId": "run-ui-1"');
+    expect(downloads).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId('export-download-btn'));
     expect(screen.getByTestId('export-preview')).toHaveTextContent('"runId": "run-ui-1"');
 
-    await user.click(screen.getByTestId('scan-export-md-btn'));
+    await user.click(format.querySelector('input[value="md"]')!);
+    await user.click(screen.getByTestId('export-download-btn'));
     expect(screen.getByTestId('export-preview')).toHaveTextContent('# Bhramastra Exploratory Scan Report');
+    expect(screen.getByTestId('export-preview')).toHaveTextContent('The page contains 2 embedded frames');
+
+    await user.click(screen.getByTestId('export-functional-toggle'));
+    expect(screen.getByTestId('export-scan-toggle')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByTestId('export-preview')).toHaveTextContent("import { test, expect } from '@playwright/test';");
+    expect(screen.getAllByTestId('export-download-btn')).toHaveLength(1);
+    expect(downloads).toHaveBeenCalledTimes(2);
+    await user.click(screen.getByTestId('export-download-btn'));
+    expect(downloads.mock.calls.map(([filename]) => filename)).toEqual([
+      'bhramastra-scan-run-ui-1.json',
+      'bhramastra-scan-run-ui-1.md',
+      expect.stringMatching(/^bhramastra-session-.*\.spec\.ts$/),
+    ]);
+    expect(screen.getByTestId('export-preview')).toHaveTextContent("import { test, expect } from '@playwright/test';");
   });
 
   it('shows actionable error when active tab is unsupported or Deep companion is unavailable', async () => {

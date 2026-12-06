@@ -64,7 +64,7 @@ Open `http://127.0.0.1:4174/` in Chrome. The fixture deliberately includes broke
 3. Choose **Generic**. For the first pass, leave **Quick scope** on **Current page only**.
 4. Click **Start Exploratory Scan**. Review **Issues Detected** for the fixture’s broken image and form-label finding. Check **Coverage & Restrictions** for pending or placeholder images.
 5. To try the other checks, select **QA Fixture · Generic** and **Page + up to 4 link checks**. When the fixture checkbox appears, you can opt in to its help-dialog check.
-6. Choose a format under **Export Report** to download the file and open a copyable preview.
+6. Open **Export → Scan Report**, choose a file format, then click **Export** to download the file and open a copyable preview.
 
 ### Run a Deep scan from Chrome
 
@@ -195,7 +195,7 @@ Use this section to understand the run before reading individual findings. It co
 | Panel metric | How to read it |
 | --- | --- |
 | **Inspected pages · Attempted** | `Attempted` is how many page visits the runner started. `Inspected` counts results recorded as DOM snapshots or rendered pages. A visit that ends at an expected login gate can count as attempted while remaining restricted. In Quick, the active page is the one page attempt. |
-| **Reachable links · Probed** | Quick counts a link as reachable when the anonymous `HEAD` probe returns HTTP 2xx. `Probed` counts link attempts. Deep counts non-seed rendered results with HTTP 2xx, 3xx, or an unavailable status. Read the page’s outcomes to see how it behaved. |
+| **Reachable links · Probed** | Quick counts a link as reachable when the anonymous `HEAD` probe returns HTTP 2xx. `Probed` counts link attempts. Deep counts inspected pages reached by discovery with HTTP 2xx or 3xx. Read the page’s outcomes to see how it behaved. |
 | **Checks passed · Failed** | These are rule outcomes, such as an image-load or form-label check. A single page can produce many outcomes. The totals count reported check entries, and each entry can have its own occurrence count. |
 | **Pass rate** | `PASS ÷ (PASS + FAIL) × 100`, rounded to a whole percent. Skipped and restricted checks are excluded from the calculation. The panel shows a dash when there are no evaluated checks. |
 | **Skipped · Restricted** | These are counts of check outcomes. Read **Coverage & Restrictions** for the reasons and for broader limits such as an iframe or a deadline. |
@@ -207,6 +207,10 @@ Use this section to understand the run before reading individual findings. It co
 | `FAIL` | The observed behavior violated the rule and appears under **Issues Detected**. |
 | `SKIPPED` | The check could not be evaluated within the available scope, state, or time. |
 | `RESTRICTED` | An authorization boundary or policy limited the check. |
+
+### Page Results
+
+Expand a page or link probe to see its URL, inspection state, HTTP status when known, duration, and counts for all four check outcomes. The expanded view lists the checks recorded for that attempt, with their target and expected or observed behavior. For a redirected Deep visit, the report can show both the requested URL and the URL reached. A stopped or restricted attempt remains visible with its available observations and coverage reasons.
 
 ### Issues Detected
 
@@ -224,7 +228,7 @@ For a broken image, use the issue’s page and selector to locate the element. T
 
 ### Coverage & Restrictions
 
-This section explains why something could not be inspected or why policy stopped an action or request. Each row shows a reason code, a plain-language message, and a count. The report groups matching codes and messages across the run and adds their counts. A coverage entry can describe a check, an element, a request, or a run-level event, so the totals here can differ from the summary’s skipped and restricted check counts.
+This section shows the affected page, check or reason, target, and what happened when that context was recorded. For example, an embedded-frame entry tells you how many frames the page contains and explains that the scan checked the main page while the separate documents inside those frames were outside its coverage. The same coverage reason on two pages is shown with each page’s details. Run-level events, such as the overall deadline, are marked separately. A coverage entry can describe a check, an element, a request, or a run-level event, so the totals here can differ from the summary’s skipped and restricted check counts.
 
 | Coverage reason | Meaning | How to use it |
 | --- | --- | --- |
@@ -247,7 +251,7 @@ Suppose Deep attempted five pages and inspected four. The fifth reached an expec
 
 ### Share the results
 
-Use **Export Report** to save the results with the seed, profile, and budget. JSON contains structured run, page, check, issue, and coverage records. Markdown presents page and check outcomes for tickets and reviews. HTML provides a standalone browser-readable summary.
+Use **Copy** on any item under **Issues Detected** or **Coverage & Restrictions** to copy that item’s page, check, and evidence as plain text. Open **Export → Scan Report**, choose a format, and click **Export** to download the latest report. JSON contains structured run, page, check, issue, and coverage records. Markdown and HTML include the per-page outcomes and contextual coverage details for sharing.
 
 [Report model and serializers](../src/scan/report.ts) · [Scan report view](../src/features/scan/ScanReportView.tsx)
 

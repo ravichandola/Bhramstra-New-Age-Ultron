@@ -78,16 +78,43 @@ test.describe('Bhramastra Chrome Side Panel Happy Path', () => {
       // 1. Verify all 4 themes at 360px width (no horizontal overflow + correct tokens + logo variants)
       const themeBtn = panel.getByTestId('theme-toggle');
       const brandLogo = panel.getByTestId('brand-logo');
+      const verifyToolNavigation = async () => {
+        const record = panel.getByTestId('tab-record');
+        const overview = panel.getByTestId('tab-overview');
+        await expect(record).toHaveAttribute('aria-selected', 'true');
+        await expect(overview).toHaveAttribute('aria-selected', 'true');
+        await expect.poll(() => record.evaluate((button) => {
+          const current = getComputedStyle(button).backgroundColor;
+          const accent = document.createElement('span');
+          accent.style.backgroundColor = 'var(--accent)';
+          document.body.appendChild(accent);
+          const expected = getComputedStyle(accent).backgroundColor;
+          accent.remove();
+          return current === expected;
+        })).toBe(true);
+        await expect(overview).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+        await panel.getByTestId('tab-scan').click();
+        await expect(panel.getByRole('tablist', { name: 'Recording views' })).toHaveCount(0);
+        await assertNoHorizontalOverflow(panel);
+        await panel.getByTestId('tab-export').click();
+        await expect(panel.getByRole('tablist', { name: 'Recording views' })).toHaveCount(0);
+        await assertNoHorizontalOverflow(panel);
+        await record.click();
+        await expect(overview).toBeVisible();
+        await assertNoHorizontalOverflow(panel);
+      };
       await expect(themeBtn).toHaveText('Dark');
       await expect(panel.locator('html')).toHaveAttribute('data-theme', 'dark');
       await expect(brandLogo).toHaveAttribute('data-logo-variant', 'amber');
       await assertNoHorizontalOverflow(panel);
+      await verifyToolNavigation();
 
       await themeBtn.click();
       await expect(themeBtn).toHaveText('Light');
       await expect(panel.locator('html')).toHaveAttribute('data-theme', 'light');
       await expect(brandLogo).toHaveAttribute('data-logo-variant', 'cobalt');
       await assertNoHorizontalOverflow(panel);
+      await verifyToolNavigation();
 
       await themeBtn.click();
       await expect(themeBtn).toHaveText('Reading');
@@ -100,6 +127,7 @@ test.describe('Bhramastra Chrome Side Panel Happy Path', () => {
       expect(readingStyles.fontSize).toBe('16px');
       expect(readingStyles.fontFamily.toLowerCase()).toContain('source serif 4');
       await assertNoHorizontalOverflow(panel);
+      await verifyToolNavigation();
 
       await themeBtn.click();
       await expect(themeBtn).toHaveText('Matrix mode');
@@ -112,6 +140,7 @@ test.describe('Bhramastra Chrome Side Panel Happy Path', () => {
       expect(matrixStyles.fontSize).toBe('13px');
       expect(matrixStyles.fontFamily.toLowerCase()).toContain('jetbrains mono');
       await assertNoHorizontalOverflow(panel);
+      await verifyToolNavigation();
 
       await themeBtn.click();
       await expect(themeBtn).toHaveText('Dark');
@@ -190,16 +219,24 @@ test.describe('Bhramastra Chrome Side Panel Happy Path', () => {
 
       // 8. Export tab (Playwright + JSON + CSV)
       await panel.getByTestId('tab-export').click();
+      await expect(panel.getByRole('tablist', { name: 'Recording views' })).toHaveCount(0);
+      await expect(panel.getByTestId('status-pill')).toHaveText('Recording');
+      await expect(panel.getByTestId('export-download-btn')).toHaveCount(0);
+      await panel.getByTestId('export-functional-toggle').click();
       await expect(panel.getByTestId('export-summary')).toBeVisible();
-      await panel.getByTestId('export-playwright-btn').click();
+      await panel.getByTestId('export-download-btn').click();
       await expect(panel.getByTestId('export-status')).toContainText('.spec.ts');
       await expect(panel.getByTestId('export-preview')).toContainText("import { test, expect } from '@playwright/test';");
-      await panel.getByTestId('export-json-btn').click();
+      await panel.getByTestId('export-format').locator('label', { has: panel.locator('input[value="json"]') }).click();
+      await panel.getByTestId('export-download-btn').click();
       await expect(panel.getByTestId('export-status')).toContainText('.json');
-      await panel.getByTestId('export-csv-btn').click();
+      await panel.getByTestId('export-format').locator('label', { has: panel.locator('input[value="csv"]') }).click();
+      await panel.getByTestId('export-download-btn').click();
       await expect(panel.getByTestId('export-status')).toContainText('.csv');
 
       // 9. Stop recording back to idle/stopped controls
+      await panel.getByTestId('tab-record').click();
+      await expect(panel.getByTestId('tab-metrics')).toHaveAttribute('aria-selected', 'true');
       await panel.getByTestId('tab-overview').click();
       await panel.getByTestId('stop-btn').click();
       await expect(panel.getByTestId('status-pill')).toHaveText('Idle');

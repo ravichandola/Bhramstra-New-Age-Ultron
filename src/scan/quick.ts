@@ -405,24 +405,35 @@ async function probeQuickLinks(
         };
       }
     } catch (err) {
-      if (abortSignal.aborted) break;
-      const aborted = perProbeController.signal.aborted;
+      const interrupted = abortSignal.aborted;
+      if (interrupted) {
+        scope = 'skipped';
+        pageCoverage.push({
+          code: 'inspection_incomplete',
+          message: 'This link probe was stopped before a response arrived',
+          pageId,
+          target: displayUrl,
+          count: 1,
+        });
+      }
       outcome = {
         id: `${pageId}:link-probe`,
         ruleId: 'link-probe',
         checkType: 'LinkProbe',
-        status: 'FAIL',
-        category: 'HTTP_ERROR',
-        severity: 'medium',
+        status: interrupted ? 'SKIPPED' : 'FAIL',
+        category: interrupted ? undefined : 'HTTP_ERROR',
+        severity: interrupted ? undefined : 'medium',
         pageId,
         pageUrl: displayUrl,
         target: displayUrl,
         evidence: {
           method: 'HEAD',
           expected: 'HTTP 2xx response',
-          observed: aborted
-            ? 'Link probe timed out'
-            : `Network error (${err instanceof Error ? err.name : 'FetchError'})`,
+          observed: interrupted
+            ? 'Probe stopped before a response arrived'
+            : perProbeController.signal.aborted
+              ? 'Link probe timed out'
+              : `Network error (${err instanceof Error ? err.name : 'FetchError'})`,
         },
         occurrenceCount: 1,
       };
@@ -433,6 +444,7 @@ async function probeQuickLinks(
 
     pageResults.push({
       pageId,
+      kind: 'link_probe',
       displayUrl,
       depth: 1,
       sourcePageId: 'page-1',
@@ -539,11 +551,50 @@ export async function runQuickScan(
     abortController.abort();
   }, Math.max(50, deadlineAt - Date.now()));
 
+  const pageId = 'page-1';
+  const pageStartedAt = Date.now();
+  const attemptedPage: PageResult = {
+    pageId,
+    kind: 'page',
+    displayUrl: tabInfo.sanitizedUrl ?? sanitizeScanDisplayUrl(tabInfo.url ?? request.targetUrl),
+    depth: 0,
+    responseStatus: null,
+    inspectionScope: 'pending',
+    startedAt: pageStartedAt,
+    durationMs: 0,
+    outcomes: [],
+    coverageEvents: [],
+  };
+
+  const stopBeforeSnapshot = async (
+    status: 'cancelled' | 'partial' | 'failed',
+    code: CoverageEvent['code'],
+    message: string
+  ) => {
+    const now = Date.now();
+    await updateScanRunMonotonic(runId, (cur) => ({
+      ...cur,
+      status,
+      updatedAt: now,
+      finishedAt: now,
+      terminalReason: code,
+      errorMessage: status === 'cancelled' ? undefined : message,
+      progress: { ...cur.progress, currentCheck: message },
+      pages: [{
+        ...attemptedPage,
+        inspectionScope: 'skipped',
+        durationMs: Math.max(0, now - pageStartedAt),
+        coverageEvents: [{ code, message, pageId, count: 1 }],
+      }],
+    }));
+  };
+
   try {
     await updateScanRunMonotonic(runId, (cur) => ({
       ...cur,
       status: 'running',
       updatedAt: Date.now(),
+      pages: [attemptedPage],
       progress: {
         ...cur.progress,
         attemptedPages: 1,
@@ -584,12 +635,10 @@ export async function runQuickScan(
       );
     });
 
-    const pageStartedAt = Date.now();
     let snapshotRes: Awaited<ReturnType<typeof requestTopFrameSnapshot>>;
     try {
       snapshotRes = await Promise.race([snapshotPromise, abortPromise]);
     } catch {
-      const now = Date.now();
       const reasonCode = cancelled
         ? 'user_cancelled'
         : tabClosed
@@ -597,62 +646,31 @@ export async function runQuickScan(
           : navigatedAway
             ? 'tab_navigated'
             : 'deadline_exceeded';
-      await updateScanRunMonotonic(runId, (cur) => ({
-        ...cur,
-        status: cancelled ? 'cancelled' : 'partial',
-        updatedAt: now,
-        finishedAt: now,
-        terminalReason: reasonCode,
-        errorMessage: raceReason ?? undefined,
-        coverageEvents: [
-          ...cur.coverageEvents,
-          sanitizeCoverageEvent({
-            code: reasonCode,
-            message:
-              raceReason ??
-              (cancelled
-                ? 'Quick scan cancelled before snapshot completed'
-                : 'Quick scan exceeded deadline before snapshot completed'),
-            count: 1,
-          }),
-        ],
-      }));
+      await stopBeforeSnapshot(
+        cancelled ? 'cancelled' : 'partial',
+        reasonCode,
+        raceReason ?? (cancelled
+          ? 'Quick scan was cancelled before the page snapshot completed'
+          : 'Quick scan exceeded its deadline before the page snapshot completed')
+      );
       return;
     }
 
     if (cancelled || Date.now() > deadlineAt) {
-      const now = Date.now();
-      await updateScanRunMonotonic(runId, (cur) => ({
-        ...cur,
-        status: cancelled ? 'cancelled' : 'partial',
-        updatedAt: now,
-        finishedAt: now,
-        terminalReason: cancelled ? 'user_cancelled' : 'deadline_exceeded',
-      }));
+      await stopBeforeSnapshot(
+        cancelled ? 'cancelled' : 'partial',
+        cancelled ? 'user_cancelled' : 'deadline_exceeded',
+        cancelled ? 'Quick scan was cancelled' : 'Quick scan exceeded its deadline'
+      );
       return;
     }
 
     if (!snapshotRes.ok || !snapshotRes.snapshot) {
-      const now = Date.now();
-      const code = snapshotRes.missingPermission
-        ? 'missing_host_permission'
-        : 'unsupported_tab';
-      await updateScanRunMonotonic(runId, (cur) => ({
-        ...cur,
-        status: 'failed',
-        updatedAt: now,
-        finishedAt: now,
-        terminalReason: code,
-        errorMessage: snapshotRes.error ?? 'Failed to collect page snapshot.',
-        coverageEvents: [
-          ...cur.coverageEvents,
-          sanitizeCoverageEvent({
-            code,
-            message: snapshotRes.error ?? 'Failed to collect page snapshot.',
-            count: 1,
-          }),
-        ],
-      }));
+      await stopBeforeSnapshot(
+        'failed',
+        snapshotRes.missingPermission ? 'missing_host_permission' : 'unsupported_tab',
+        snapshotRes.error ?? 'Failed to collect the active page snapshot.'
+      );
       return;
     }
 
@@ -671,31 +689,16 @@ export async function runQuickScan(
       snapshot.pathname !== boundPathname ||
       (liveTabAfter && (!liveUrlAfter || livePathAfter !== boundPathname))
     ) {
-      const now = Date.now();
-      const reasonCode = !snapshot.isTopFrame ? 'frame_mismatch' : 'tab_navigated';
-      await updateScanRunMonotonic(runId, (cur) => ({
-        ...cur,
-        status: 'partial',
-        updatedAt: now,
-        finishedAt: now,
-        terminalReason: reasonCode,
-        errorMessage:
-          reasonCode === 'frame_mismatch'
-            ? 'Snapshot response rejected because it was not from the top frame.'
-            : 'Tab URL changed during Quick scan collection.',
-        coverageEvents: [
-          ...cur.coverageEvents,
-          sanitizeCoverageEvent({
-            code: reasonCode,
-            message: 'Discarded snapshot due to frame/navigation mismatch',
-            count: 1,
-          }),
-        ],
-      }));
+      await stopBeforeSnapshot(
+        'partial',
+        !snapshot.isTopFrame ? 'frame_mismatch' : 'tab_navigated',
+        !snapshot.isTopFrame
+          ? 'The snapshot response came from outside the top frame'
+          : 'The bound tab changed its URL while Quick scan was collecting the snapshot'
+      );
       return;
     }
 
-    const pageId = 'page-1';
     const evalRes = evaluateDomSnapshotChecks({
       pageId,
       snapshot,
@@ -804,10 +807,8 @@ export async function runQuickScan(
     }
 
     const primaryPage: PageResult = {
-      pageId,
+      ...attemptedPage,
       displayUrl: snapshot.documentUrl,
-      depth: 0,
-      responseStatus: null,
       inspectionScope: 'dom_snapshot',
       durationMs: Math.max(0, Date.now() - pageStartedAt),
       startedAt: pageStartedAt,

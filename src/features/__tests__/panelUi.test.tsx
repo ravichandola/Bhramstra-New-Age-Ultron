@@ -49,11 +49,36 @@ describe('Bhramastra Side Panel UI', () => {
 
     // Export disabled state
     await user.click(screen.getByTestId('tab-export'));
+    expect(screen.queryByRole('tablist', { name: 'Recording views' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('export-download-btn')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('export-functional-toggle'));
     expect(screen.getByTestId('export-empty-notice')).toBeInTheDocument();
-    expect(screen.getByTestId('export-playwright-btn')).toBeDisabled();
-    expect(screen.getByTestId('export-steps-btn')).toBeDisabled();
-    expect(screen.getByTestId('export-json-btn')).toBeDisabled();
-    expect(screen.getByTestId('export-csv-btn')).toBeDisabled();
+    expect(screen.queryByTestId('export-download-btn')).not.toBeInTheDocument();
+  });
+
+  it('navigates between tools and restores the previous recording view', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const record = screen.getByRole('tab', { name: 'Record' });
+    const metrics = screen.getByRole('tab', { name: 'Metrics' });
+    expect(record).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tablist', { name: 'Recording views' })).toBeVisible();
+
+    await user.click(metrics);
+    await user.click(record);
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: 'Scan' })).toHaveFocus();
+    expect(await screen.findByTestId('scan-tab-view')).toBeVisible();
+    expect(screen.queryByRole('tablist', { name: 'Recording views' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('status-pill')).not.toBeInTheDocument();
+
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: 'Export' })).toHaveFocus();
+    expect(screen.getByTestId('export-functional-toggle')).toBeVisible();
+    expect(screen.getByTestId('export-scan-toggle')).toBeVisible();
+    await user.keyboard('{Home}');
+    expect(record).toHaveFocus();
+    expect(screen.getByRole('tab', { name: 'Metrics' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('supports filtering, sorting, row expansion, and >200 item virtualization in Actions tab', async () => {
@@ -117,17 +142,18 @@ describe('Bhramastra Side Panel UI', () => {
     expect(screen.getByText('Breakdown')).toBeInTheDocument();
 
     await user.click(screen.getByTestId('tab-export'));
+    await user.click(screen.getByTestId('export-functional-toggle'));
     expect(screen.getByTestId('export-summary')).toBeInTheDocument();
-    expect(screen.getByTestId('export-playwright-btn')).toBeEnabled();
-    expect(screen.getByTestId('export-json-btn')).toBeEnabled();
-    expect(screen.getByTestId('export-csv-btn')).toBeEnabled();
+    expect(screen.getByTestId('export-download-btn')).toBeEnabled();
+    expect(screen.getByRole('radio', { name: 'Playwright (.spec.ts)' })).toBeChecked();
 
-    await user.click(screen.getByTestId('export-playwright-btn'));
+    await user.click(screen.getByTestId('export-download-btn'));
     expect(screen.getByTestId('export-preview')).toHaveTextContent(
       "import { test, expect } from '@playwright/test';"
     );
 
-    await user.click(screen.getByTestId('export-steps-btn'));
+    await user.click(screen.getByTestId('export-format').querySelector('input[value="md"]')!);
+    await user.click(screen.getByTestId('export-download-btn'));
     expect(screen.getByTestId('export-preview')).toHaveTextContent('## Test Steps');
     expect(screen.getByTestId('export-preview')).toHaveTextContent(
       'Click on "Sign in" button'
@@ -216,7 +242,8 @@ describe('Bhramastra Side Panel UI', () => {
 
     // Verify Playwright export includes page tags
     await user.click(screen.getByTestId('tab-export'));
-    await user.click(screen.getByTestId('export-playwright-btn'));
+    await user.click(screen.getByTestId('export-functional-toggle'));
+    await user.click(screen.getByTestId('export-download-btn'));
     expect(screen.getByTestId('export-preview')).toHaveTextContent('[Order page]');
     expect(screen.getByTestId('export-preview')).toHaveTextContent('[Checkout page]');
   });

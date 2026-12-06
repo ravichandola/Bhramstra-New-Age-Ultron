@@ -30,13 +30,13 @@ export function ExportSummary({
       </div>
 
       <dl className="m-0 divide-y divide-line text-[13px]">
-        <div className="flex items-center justify-between px-4 py-2.5">
+        <div className="flex items-start justify-between gap-3 px-4 py-2.5">
           <dt className="text-muted">Environment</dt>
-          <dd className="m-0 font-medium text-text">{session.targetLabel}</dd>
+          <dd className="m-0 min-w-0 text-right font-medium text-text [overflow-wrap:anywhere]">{session.targetLabel}</dd>
         </div>
-        <div className="flex items-center justify-between px-4 py-2.5">
+        <div className="flex items-start justify-between gap-3 px-4 py-2.5">
           <dt className="text-muted">Origin</dt>
-          <dd className="m-0 font-mono text-[12px] text-text">{session.origin}</dd>
+          <dd className="m-0 min-w-0 text-right font-mono text-[12px] text-text [overflow-wrap:anywhere]">{session.origin}</dd>
         </div>
         <div className="flex items-center justify-between px-4 py-2.5">
           <dt className="text-muted">Duration</dt>

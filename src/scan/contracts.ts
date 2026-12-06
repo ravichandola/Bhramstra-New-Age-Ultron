@@ -44,6 +44,11 @@ export type CoverageReasonCode =
   | 'tab_closed'
   | 'frame_mismatch'
   | 'deadline_exceeded'
+  | 'inspection_incomplete'
+  | 'dom_checks_skipped'
+  | 'readiness_not_observed'
+  | 'collection_limit'
+  | 'page_limit_reached'
   | 'user_cancelled'
   | 'runner_unavailable'
   | 'runner_restarted'
@@ -118,6 +123,7 @@ export interface CoverageEvent {
 }
 
 export type PageInspectionScope =
+  | 'pending'
   | 'dom_snapshot'
   | 'rendered_page'
   | 'head_probe'
@@ -125,9 +131,13 @@ export type PageInspectionScope =
   | 'skipped'
   | 'restricted';
 
+export type ScanPageKind = 'page' | 'link_probe';
+
 export interface PageResult {
   pageId: string;
   displayUrl: string;
+  requestedUrl?: string;
+  kind?: ScanPageKind;
   depth: number;
   sourcePageId?: string;
   responseStatus?: number | null;
@@ -177,7 +187,12 @@ export type ScanCompleteness = 'complete' | 'partial' | 'failed';
 
 export interface ScanSummary {
   attemptedPages: number;
+  maxPages: number;
   inspectedPages: number;
+  restrictedPages: number;
+  incompletePages: number;
+  pendingPages: number;
+  unrecordedPages: number;
   probedLinks: number;
   reachableLinks: number;
   passedChecks: number;
@@ -186,6 +201,24 @@ export interface ScanSummary {
   restrictedChecks: number;
   passRatePct: number | null;
   completeness: ScanCompleteness;
+}
+
+export interface ScanReportPage extends PageResult {
+  kind: ScanPageKind;
+  sourcePageUrl?: string;
+  checkCounts: Record<CheckStatus, number>;
+}
+
+export interface ScanCoverageDetail {
+  pageId?: string;
+  pageUrl?: string;
+  target?: string;
+  reasonCode?: CoverageReasonCode;
+  checkRuleId?: string;
+  status: 'SKIPPED' | 'RESTRICTED' | 'LIMIT';
+  expected?: string;
+  observed: string;
+  count: number;
 }
 
 export interface ScanReport {
@@ -209,9 +242,10 @@ export interface ScanReport {
     durationMs: number;
   };
   summary: ScanSummary;
-  pages: PageResult[];
+  pages: ScanReportPage[];
   issues: CheckOutcome[];
   coverageReasons: CoverageEvent[];
+  coverageDetails: ScanCoverageDetail[];
 }
 
 // DOM Snapshot observations shared between extension content script and Playwright page.evaluate

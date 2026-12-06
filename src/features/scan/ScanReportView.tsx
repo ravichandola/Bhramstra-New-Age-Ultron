@@ -1,54 +1,26 @@
+import { CheckCircle2 } from 'lucide-react';
+import type { ScanReport } from '../../scan/contracts';
 import {
-  AlertTriangle,
-  CheckCircle2,
-  Download,
-  FileCode2,
-  FileJson,
-  FileText,
-  ShieldOff,
-} from 'lucide-react';
-import { useState } from 'react';
-import type { IssueSeverity, ScanReport } from '../../scan/contracts';
-import {
-  buildScanReportHtml,
-  buildScanReportJson,
-  buildScanReportMarkdown,
-} from '../../scan/report';
-import { downloadFile } from '../../services/exportService';
-import { ExportPreview } from '../export/ExportPreview';
+  describeScanCoverage,
+  formatScanCoverageForCopy,
+  scanCheckLabel,
+  scanCoverageLabel,
+  summarizeScanPageAttempts,
+} from '../../scan/reportDetails';
+import { CopyTextButton } from '../export/CopyTextButton';
+import { ScanCheckResult, ScanPageResults } from './ScanPageResults';
 
 interface ScanReportViewProps {
   report: ScanReport;
 }
 
-const SEVERITY_BADGE: Record<IssueSeverity, string> = {
-  high: 'border-danger/40 bg-danger/15 text-danger',
-  medium: 'border-warning/40 bg-warning/15 text-warning',
-  low: 'border-line bg-bg text-muted',
-};
-
 export function ScanReportView({ report }: ScanReportViewProps) {
-  const [preview, setPreview] = useState<{ title: string; content: string } | null>(
-    null
-  );
-  const [exportStatus, setExportStatus] = useState<string | null>(null);
-
+  const { attempts, counts, summary } = summarizeScanPageAttempts(report.pages);
   const passRateText =
     report.summary.passRatePct === null ? '—' : `${report.summary.passRatePct}%`;
 
-  const triggerExport = async (
-    ext: 'json' | 'md' | 'html',
-    content: string,
-    mimeType: string
-  ) => {
-    const filename = `bhramastra-scan-${report.run.runId.slice(0, 8)}.${ext}`;
-    await downloadFile(filename, content, mimeType);
-    setPreview({ title: filename, content });
-    setExportStatus(`Exported ${filename}`);
-  };
-
   return (
-    <div className="flex flex-col gap-4" data-testid="scan-report-view">
+    <div className="flex min-w-0 flex-col gap-4 [overflow-wrap:anywhere]" data-testid="scan-report-view">
       {/* Working Summary */}
       <section
         aria-labelledby="working-summary-heading"
@@ -70,6 +42,8 @@ export function ScanReportView({ report }: ScanReportViewProps) {
           </span>
         </div>
 
+        <p data-testid="scan-page-attempt-summary" className="m-0 text-[12px] font-semibold text-text">{summary}</p>
+
         <div className="grid grid-cols-2 gap-2">
           <div className="rounded-[var(--radius-btn)] border border-line bg-bg p-2.5">
             <div className="text-[11px] text-muted">Inspected pages</div>
@@ -77,10 +51,10 @@ export function ScanReportView({ report }: ScanReportViewProps) {
               data-testid="summary-inspected-pages"
               className="mt-0.5 font-mono text-[16px] font-bold text-text"
             >
-              {report.summary.inspectedPages}
+              {counts.Inspected}
             </div>
             <div className="text-[11px] text-muted">
-              Attempted: {report.summary.attemptedPages}
+              Page limit {report.summary.maxPages}
             </div>
           </div>
 
@@ -93,7 +67,9 @@ export function ScanReportView({ report }: ScanReportViewProps) {
               {report.summary.reachableLinks}
             </div>
             <div className="text-[11px] text-muted">
-              Probed: {report.summary.probedLinks}
+              {report.run.mode === 'quick'
+                ? `${report.summary.probedLinks} HTTP probes attempted`
+                : 'Discovered pages reached'}
             </div>
           </div>
 
@@ -106,7 +82,7 @@ export function ScanReportView({ report }: ScanReportViewProps) {
               {report.summary.passedChecks}
             </div>
             <div className="text-[11px] text-muted">
-              Failed: {report.summary.failedChecks}
+              {report.summary.failedChecks} failed · {report.summary.skippedChecks} skipped · {report.summary.restrictedChecks} restricted
             </div>
           </div>
 
@@ -119,12 +95,57 @@ export function ScanReportView({ report }: ScanReportViewProps) {
               {passRateText}
             </div>
             <div className="text-[11px] text-muted">
-              Skipped {report.summary.skippedChecks} · Restricted{' '}
-              {report.summary.restrictedChecks}
+              {report.summary.passedChecks + report.summary.failedChecks} evaluated checks
             </div>
           </div>
         </div>
+        {report.summary.unrecordedPages > 0 && (
+          <p className="m-0 text-[11px] text-muted">
+            {report.summary.unrecordedPages} {report.summary.unrecordedPages === 1 ? 'attempt has' : 'attempts have'} no saved page details.
+          </p>
+        )}
       </section>
+
+      <section
+        aria-labelledby="scan-pages-attempted-heading"
+        data-testid="scan-pages-attempted"
+        className="theme-surface flex min-w-0 flex-col gap-2 rounded-[var(--radius-card)] border border-line bg-card p-3.5"
+      >
+        <h2 id="scan-pages-attempted-heading" className="m-0 text-[13px] font-semibold uppercase tracking-wider text-muted">
+          Pages Attempted
+        </h2>
+        {attempts.length === 0 ? (
+          <p className="m-0 text-[12px] text-muted">No page attempts recorded.</p>
+        ) : (
+          <ul className="m-0 flex list-none flex-col gap-2 p-0">
+            {attempts.map((attempt) => (
+              <li
+                key={attempt.pageId}
+                data-testid="scan-attempted-page"
+                className="min-w-0 rounded-[var(--radius-btn)] border border-line bg-bg p-2.5"
+              >
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+                  <a
+                    href={`#scan-page-${attempt.pageId}`}
+                    className="min-w-0 font-mono text-[12px] font-medium text-accent-text underline"
+                  >
+                    {attempt.displayUrl}
+                  </a>
+                  <span className="text-[11px] font-semibold text-text">{attempt.status}</span>
+                </div>
+                <dl className="mb-0 mt-2 grid grid-cols-2 gap-1.5 text-[11px]">
+                  <div><dt className="text-muted">Crawl depth</dt><dd className="m-0">{attempt.depth}</dd></div>
+                  <div><dt className="text-muted">Response status</dt><dd className="m-0">{attempt.responseStatus ?? 'Unavailable'}</dd></div>
+                  <div><dt className="text-muted">Duration</dt><dd className="m-0">{attempt.status === 'In progress' ? 'In progress' : `${attempt.durationMs} ms`}</dd></div>
+                  <div><dt className="text-muted">Detected issues</dt><dd className="m-0">{attempt.issueCount}</dd></div>
+                </dl>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <ScanPageResults key={report.run.runId} pages={report.pages} />
 
       {/* Issues Detected */}
       <section
@@ -150,71 +171,18 @@ export function ScanReportView({ report }: ScanReportViewProps) {
             className="flex items-center gap-2 rounded-[var(--radius-btn)] border border-line bg-bg px-3 py-2.5 text-[12.5px] text-success"
           >
             <CheckCircle2 size={15} aria-hidden="true" />
-            <span>No issues detected in evaluated checks.</span>
+            <span>{report.summary.passedChecks > 0
+              ? 'No issues detected in evaluated checks.'
+              : 'No evaluated checks are available for this run.'}</span>
           </div>
         ) : (
           <ul
             data-testid="scan-issues-list"
             className="m-0 flex list-none flex-col gap-2 p-0"
           >
-            {report.issues.map((issue) => {
-              const sev = issue.severity ?? 'low';
-              return (
-                <li
-                  key={issue.id}
-                  data-testid="scan-issue-item"
-                  className="flex flex-col gap-1.5 rounded-[var(--radius-btn)] border border-line bg-bg p-2.5 text-[12px]"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <div className="flex items-center gap-1.5">
-                      <AlertTriangle
-                        size={13}
-                        className={
-                          sev === 'high'
-                            ? 'text-danger'
-                            : sev === 'medium'
-                              ? 'text-warning'
-                              : 'text-muted'
-                        }
-                        aria-hidden="true"
-                      />
-                      <span className="font-mono text-[11.5px] font-semibold text-text">
-                        {issue.category ?? 'DOMAIN_RULE_VIOLATION'}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      {issue.occurrenceCount > 1 && (
-                        <span className="rounded-full border border-line bg-card px-1.5 py-0.5 font-mono text-[10.5px] text-muted">
-                          ×{issue.occurrenceCount}
-                        </span>
-                      )}
-                      <span
-                        className={`rounded-full border px-2 py-0.5 text-[10.5px] font-semibold uppercase ${SEVERITY_BADGE[sev]}`}
-                      >
-                        {sev}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="font-mono text-[11px] break-all text-muted">
-                    {issue.pageUrl} · {issue.target}
-                  </div>
-
-                  {issue.evidence.expected && (
-                    <div className="text-[11.5px] text-muted">
-                      <strong className="font-medium text-text">Expected:</strong>{' '}
-                      {issue.evidence.expected}
-                    </div>
-                  )}
-                  {issue.evidence.observed && (
-                    <div className="text-[11.5px] text-text">
-                      <strong className="font-medium">Observed:</strong>{' '}
-                      {issue.evidence.observed}
-                    </div>
-                  )}
-                </li>
-              );
-            })}
+            {report.issues.map((issue) => (
+              <ScanCheckResult key={issue.id} outcome={issue} issue />
+            ))}
           </ul>
         )}
       </section>
@@ -232,114 +200,57 @@ export function ScanReportView({ report }: ScanReportViewProps) {
           Coverage &amp; Restrictions
         </h2>
 
-        {report.coverageReasons.length === 0 ? (
-          <p className="m-0 text-[12px] text-muted">
-            No skipped or restricted checks recorded.
-          </p>
+        {report.coverageDetails.length === 0 ? (
+          <p className="m-0 text-[12px] text-muted">No coverage limits or restricted checks recorded.</p>
         ) : (
-          <ul
-            data-testid="scan-coverage-list"
-            className="m-0 flex list-none flex-col gap-1.5 p-0"
-          >
-            {report.coverageReasons.map((ev) => (
+          <ul data-testid="scan-coverage-list" className="m-0 flex list-none flex-col gap-1.5 p-0">
+            {report.coverageDetails.map((entry) => (
               <li
-                key={`${ev.code}:${ev.message}`}
-                className="flex items-start justify-between gap-2 rounded-[var(--radius-btn)] border border-line bg-bg px-2.5 py-2 text-[12px]"
+                key={JSON.stringify(entry)}
+                className="min-w-0 rounded-[var(--radius-btn)] border border-line bg-bg p-2.5 text-[12px]"
               >
-                <div className="flex min-w-0 items-start gap-2">
-                  <ShieldOff
-                    size={13}
-                    className="mt-0.5 shrink-0 text-muted"
-                    aria-hidden="true"
-                  />
+                <div className="mb-2 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
                   <div className="min-w-0">
-                    <div className="font-mono text-[11px] font-semibold text-text">
-                      {ev.code}
-                    </div>
-                    <div className="text-[11.5px] text-muted">{ev.message}</div>
+                    <p className="m-0 text-[13px] font-semibold text-text">
+                      {entry.reasonCode ? scanCoverageLabel(entry.reasonCode) : scanCheckLabel(entry.checkRuleId ?? 'Check outcome')}
+                    </p>
+                    <p className="mb-0 mt-1 w-fit rounded-full bg-card px-1.5 py-0.5 text-[10px] font-semibold text-warning">
+                      {entry.status === 'LIMIT' ? 'Coverage limit' : entry.status}{entry.count > 1 && ` ×${entry.count}`}
+                    </p>
                   </div>
+                  <CopyTextButton
+                    text={formatScanCoverageForCopy(entry)}
+                    label="Copy coverage details"
+                    testId="copy-scan-coverage"
+                  />
                 </div>
-                <span className="shrink-0 rounded-full border border-line bg-card px-2 py-0.5 font-mono text-[11px] font-semibold text-text">
-                  {ev.count}
-                </span>
+                <p className="m-0 leading-relaxed text-text">{describeScanCoverage(entry)}</p>
+                <div className="mt-2 space-y-1 border-t border-line pt-2 text-[11px]">
+                  {entry.pageUrl && entry.pageId ? (
+                    <p className="m-0 text-muted">
+                      <span className="mr-2">Page</span>
+                      <a className="text-accent-text underline" href={`#scan-page-${entry.pageId}`}>{entry.pageUrl}</a>
+                    </p>
+                  ) : (
+                    <p className="m-0 text-[11px] text-muted">Run-level event</p>
+                  )}
+                  {entry.checkRuleId && entry.reasonCode && (
+                    <p className="m-0 text-muted"><strong>Check</strong> {scanCheckLabel(entry.checkRuleId)}</p>
+                  )}
+                  {entry.target && entry.target !== entry.pageUrl && (
+                    <p className="m-0 text-muted"><strong>Target</strong> <code>{entry.target}</code></p>
+                  )}
+                  {entry.expected && <p className="m-0 break-words text-muted"><strong>Expected</strong> {entry.expected}</p>}
+                  {entry.reasonCode && (
+                    <p className="m-0 text-[10px] text-muted">Code <code>{entry.reasonCode}</code></p>
+                  )}
+                </div>
               </li>
             ))}
           </ul>
         )}
       </section>
 
-      {/* Scan Exports */}
-      <section
-        aria-label="Export scan report"
-        className="theme-surface flex flex-col gap-2 rounded-[var(--radius-card)] border border-line bg-card p-3.5"
-      >
-        <h2 className="m-0 text-[13px] font-semibold uppercase tracking-wider text-muted">
-          Export Report
-        </h2>
-        <div className="grid grid-cols-3 gap-2">
-          <button
-            type="button"
-            data-testid="scan-export-json-btn"
-            onClick={() =>
-              void triggerExport(
-                'json',
-                buildScanReportJson(report),
-                'application/json'
-              )
-            }
-            className="theme-surface inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[var(--radius-btn)] border border-line bg-bg px-2 text-[12px] font-semibold text-text hover:border-accent"
-          >
-            <FileJson size={14} aria-hidden="true" />
-            <span>JSON</span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="scan-export-md-btn"
-            onClick={() =>
-              void triggerExport(
-                'md',
-                buildScanReportMarkdown(report),
-                'text/markdown;charset=utf-8'
-              )
-            }
-            className="theme-surface inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[var(--radius-btn)] border border-line bg-bg px-2 text-[12px] font-semibold text-text hover:border-accent"
-          >
-            <FileText size={14} aria-hidden="true" />
-            <span>Markdown</span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="scan-export-html-btn"
-            onClick={() =>
-              void triggerExport(
-                'html',
-                buildScanReportHtml(report),
-                'text/html;charset=utf-8'
-              )
-            }
-            className="theme-surface inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[var(--radius-btn)] border border-line bg-bg px-2 text-[12px] font-semibold text-text hover:border-accent"
-          >
-            <FileCode2 size={14} aria-hidden="true" />
-            <span>HTML</span>
-          </button>
-        </div>
-
-        {exportStatus && (
-          <div
-            role="status"
-            aria-live="polite"
-            data-testid="scan-export-status"
-            className="flex items-center gap-2 rounded-[var(--radius-btn)] border border-success/30 bg-success/10 px-3 py-2 text-[12px] text-success"
-          >
-            <Download size={13} aria-hidden="true" />
-            <span>{exportStatus}</span>
-          </div>
-        )}
-
-        {preview && <ExportPreview title={preview.title} content={preview.content} />}
-      </section>
     </div>
   );
 }

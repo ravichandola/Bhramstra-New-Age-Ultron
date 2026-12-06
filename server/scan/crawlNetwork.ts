@@ -6,6 +6,7 @@ import {
   isDeniedRoute,
   matchApprovedRoute,
 } from '../../src/scan/profiles/index.ts';
+import { sanitizeScanDisplayUrl } from '../../src/scan/redact.ts';
 
 const MAX_REDIRECTS = 6;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
@@ -61,17 +62,20 @@ export async function installCrawlNetwork(
   context: BrowserContext,
   profile: TargetProfile,
   deadlineAt: number,
-  onBlockedRequest: (request: Request) => void
+  onBlockedRequest: (request: Request, reason: string) => void
 ) {
   const navigationRedirects = new WeakMap<Request, NavigationRedirect>();
   const activeNavigations = new WeakMap<Page, string>();
 
-  const isAllowed = (url: URL, document: boolean) =>
-    isApprovedOrigin(url.origin, profile) &&
-    !isDeniedRoute(url.pathname, profile) &&
-    (!document ||
-      Boolean(matchApprovedRoute(url.pathname, profile)) ||
-      profile.authRedirectPaths.includes(url.pathname));
+  const restriction = (url: URL | null, document: boolean): string | undefined => {
+    if (!url) return 'The URL scheme or credentials are outside scan policy';
+    if (!isApprovedOrigin(url.origin, profile)) return 'The destination origin is outside the target profile';
+    if (isDeniedRoute(url.pathname, profile)) return 'The destination route is restricted by the target profile';
+    if (document && !matchApprovedRoute(url.pathname, profile) &&
+        !profile.authRedirectPaths.includes(url.pathname)) {
+      return 'The document route is outside the target profile';
+    }
+  };
 
   await context.routeWebSocket('**/*', async (socket) => {
     await socket.close({ code: 1008, reason: 'WebSocket disabled during Deep scan' });
@@ -82,12 +86,13 @@ export async function installCrawlNetwork(
     const method = request.method();
     const document = request.isNavigationRequest();
     let url = parseHttpUrl(request.url());
-    const block = async () => {
-      onBlockedRequest(request);
+    const block = async (reason: string) => {
+      onBlockedRequest(request, reason);
       await route.abort('blockedbyclient');
     };
-    if (!url || !isAllowed(url, document) || (method !== 'GET' && method !== 'HEAD')) {
-      await block();
+    const requestRestriction = restriction(url, document);
+    if (!url || requestRestriction || (method !== 'GET' && method !== 'HEAD')) {
+      await block(requestRestriction ?? `HTTP ${method} is outside the GET and HEAD scan policy`);
       return;
     }
 
@@ -118,22 +123,32 @@ export async function installCrawlNetwork(
           }
 
           const next = parseHttpUrl(location, url);
-          const approved = next && isAllowed(next, document) ? next : null;
+          const redirectRestriction = restriction(next, document);
+          const approved = redirectRestriction ? null : next;
+          const redirectReason = next && redirectRestriction
+            ? `${redirectRestriction}. Redirect destination ${sanitizeScanDisplayUrl(next.href)}`
+            : redirectRestriction;
           if (document) {
             const frame = request.frame();
             const page = frame.page();
             if (frame === page.mainFrame() && activeNavigations.get(page) === withoutFragment(url)) {
-              if (!approved) onBlockedRequest(request);
+              if (redirectReason) onBlockedRequest(request, redirectReason);
               navigationRedirects.set(request, { status, destination: approved });
               await route.fulfill({ status: 200, contentType: 'text/html', body: '' });
               return;
             }
-            await block();
+            await block(redirectReason ?? 'Redirect from a document outside the current crawl attempt was stopped');
             return;
           }
 
-          if (!approved || redirectCount >= MAX_REDIRECTS || visited.has(withoutFragment(approved))) {
-            await block();
+          if (!approved) {
+            await block(redirectReason ?? 'Redirect destination was unavailable');
+            return;
+          }
+          if (redirectCount >= MAX_REDIRECTS || visited.has(withoutFragment(approved))) {
+            await block(redirectCount >= MAX_REDIRECTS
+              ? 'The request reached the redirect limit'
+              : 'The request repeated a redirect destination');
             return;
           }
 

@@ -283,9 +283,35 @@ export function sanitizeCoverageEvent(event: CoverageEvent): CoverageEvent {
 
 export function sanitizePageResult(page: PageResult): PageResult {
   const isDomSnapshot = page.inspectionScope === 'dom_snapshot';
+  const outcomeLimit = 'Additional check outcomes exceeded the report limit';
+  const eventLimit = 'Additional coverage events exceeded the report limit';
+  const limitCounts = new Map<string, number>();
+  const events = page.coverageEvents.filter((event) => {
+    if (event.code !== 'collection_limit' || (event.message !== outcomeLimit && event.message !== eventLimit)) {
+      return true;
+    }
+    limitCounts.set(event.message, event.count);
+    return false;
+  });
+  const coverageEvents = events.slice(0, 40).map(sanitizeCoverageEvent);
+  const overLimit = page.outcomes.length > 240;
+  const outcomes = overLimit ? [
+    ...page.outcomes.filter((outcome) => outcome.status !== 'PASS'),
+    ...page.outcomes.filter((outcome) => outcome.status === 'PASS'),
+  ].slice(0, 240) : page.outcomes;
+  const limits: [string, number][] = [
+    [outcomeLimit, Math.max(0, page.outcomes.length - outcomes.length)],
+    [eventLimit, Math.max(0, events.length - coverageEvents.length)],
+  ];
+  for (const [message, newCount] of limits) {
+    const count = newCount + (limitCounts.get(message) ?? 0);
+    if (count > 0) coverageEvents.push({ code: 'collection_limit', pageId: page.pageId, message, count });
+  }
   return {
     pageId: page.pageId,
     displayUrl: sanitizeScanDisplayUrl(page.displayUrl),
+    requestedUrl: page.requestedUrl ? sanitizeScanDisplayUrl(page.requestedUrl) : undefined,
+    kind: page.kind,
     depth: Math.max(0, Math.trunc(page.depth || 0)),
     sourcePageId: page.sourcePageId,
     responseStatus: isDomSnapshot
@@ -294,8 +320,8 @@ export function sanitizePageResult(page: PageResult): PageResult {
     inspectionScope: page.inspectionScope,
     durationMs: Math.max(0, Math.round(page.durationMs || 0)),
     startedAt: page.startedAt,
-    outcomes: page.outcomes.slice(0, 120).map((outcome) => {
-      if (isDomSnapshot && outcome.ruleId === 'soft-404-check') {
+    outcomes: outcomes.map((outcome) => {
+      if (isDomSnapshot && outcome.ruleId === 'soft-404-check' && outcome.status === 'FAIL') {
         return sanitizeCheckOutcome({
           ...outcome,
           category: 'DOMAIN_RULE_VIOLATION',
@@ -307,7 +333,7 @@ export function sanitizePageResult(page: PageResult): PageResult {
       }
       return sanitizeCheckOutcome(outcome);
     }),
-    coverageEvents: page.coverageEvents.slice(0, 40).map(sanitizeCoverageEvent),
+    coverageEvents,
   };
 }
 
