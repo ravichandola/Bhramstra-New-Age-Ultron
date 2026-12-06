@@ -1,0 +1,33 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true
+  },
+  "include": [
+    "./**/*.ts",
+    "../src/scan/contracts.ts",
+    "../src/scan/validate.ts",
+    "../src/scan/redact.ts",
+    "../src/scan/domSnapshotCollector.ts",
+    "../src/scan/snapshot.ts",
+    "../src/scan/report.ts",
+    "../src/scan/profiles/**/*.ts",
+    "../src/scan/checks/**/*.ts"
+  ],
+  "exclude": [
+    "../node_modules",
+    "../dist",
+    "../dist-server",
+    "../.output"
+  ]
+}

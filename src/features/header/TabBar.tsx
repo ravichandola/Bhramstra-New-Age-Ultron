@@ -12,6 +12,7 @@ const TABS: TabItem[] = [
   { id: 'actions', label: 'Actions' },
   { id: 'metrics', label: 'Metrics' },
   { id: 'export', label: 'Export' },
+  { id: 'scan', label: 'Scan' },
 ];
 
 export function TabBar() {
@@ -67,7 +68,7 @@ export function TabBar() {
               tabIndex={selected ? 0 : -1}
               data-testid={`tab-${tab.id}`}
               onClick={() => setActiveTab(tab.id)}
-              className={`theme-surface flex min-h-[44px] flex-1 items-center justify-center whitespace-nowrap px-2 text-[13px] font-medium transition-colors ${
+              className={`theme-surface flex min-h-[44px] flex-1 items-center justify-center whitespace-nowrap px-1.5 text-[12.5px] font-medium transition-colors ${
                 selected ? 'text-text font-semibold' : 'text-muted hover:text-text'
               }`}
             >

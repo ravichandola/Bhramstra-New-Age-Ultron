@@ -1,6 +1,6 @@
 export type ThemeMode = 'dark' | 'light' | 'reading' | 'matrix';
 
-export type TabId = 'overview' | 'actions' | 'metrics' | 'export';
+export type TabId = 'overview' | 'actions' | 'metrics' | 'export' | 'scan';
 
 export type SessionStatus = 'idle' | 'recording' | 'paused' | 'stopped';
 

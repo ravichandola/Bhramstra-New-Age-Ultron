@@ -5,6 +5,7 @@ import { PanelHeader } from '../../features/header/PanelHeader';
 import { TabBar } from '../../features/header/TabBar';
 import { MetricsTab } from '../../features/metrics/MetricsTab';
 import { OverviewTab } from '../../features/overview/OverviewTab';
+import { ScanTab } from '../../features/scan/ScanTab';
 import { useThemeStore } from '../../features/theme/useThemeStore';
 import { useSessionStore } from '../../store/useSessionStore';
 
@@ -61,6 +62,7 @@ export function App() {
         {activeTab === 'actions' && <ActionsTab />}
         {activeTab === 'metrics' && <MetricsTab />}
         {activeTab === 'export' && <ExportTab />}
+        {activeTab === 'scan' && <ScanTab />}
       </main>
     </div>
   );

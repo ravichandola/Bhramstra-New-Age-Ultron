@@ -1,0 +1,520 @@
+import crypto from 'node:crypto';
+import http, { type IncomingMessage, type ServerResponse } from 'node:http';
+import { fileURLToPath } from 'node:url';
+import {
+  clampScanBudgets,
+  DEFAULT_PAIRING_TOKEN,
+  isTerminalScanStatus,
+  SCAN_SCHEMA_VERSION,
+  type ScanRequest,
+  type ScanRun,
+} from '../../src/scan/contracts.ts';
+import {
+  BUILTIN_TARGET_PROFILES,
+  createReadonlySeedTargetProfile,
+  getDomainProfile,
+  getTargetProfile,
+  isApprovedOrigin,
+  matchApprovedRoute,
+  matchTargetProfileForUrl,
+} from '../../src/scan/profiles/index.ts';
+import {
+  isSupportedHttpUrl,
+  sanitizeCoverageEvent,
+  sanitizeScanDisplayUrl,
+  sanitizeScanPath,
+  sanitizeScanRun,
+} from '../../src/scan/redact.ts';
+import { validateScanRequest } from '../../src/scan/validate.ts';
+import { runDeepCrawl } from './crawler.ts';
+
+export interface CompanionServerOptions {
+  host?: string;
+  port?: number;
+  pairingToken?: string;
+  allowedExtensionOrigin?: string;
+  extraAllowedOrigins?: string[];
+  allowPublicReadonly?: boolean;
+  storageStatePath?: string;
+  headless?: boolean;
+  deadlineMs?: number;
+}
+
+export interface CompanionServerHandle {
+  port: number;
+  baseUrl: string;
+  pairingToken: string;
+  close: () => Promise<void>;
+}
+
+interface CompanionJob {
+  runId: string;
+  callerKey: string;
+  requestId: string;
+  snapshot: ScanRun;
+  abortController: AbortController;
+  completionPromise: Promise<void>;
+}
+
+const MAX_RETAINED_JOBS = 25;
+const MAX_BODY_BYTES = 32 * 1024;
+
+function isLoopbackHostHeader(hostHeader: string | undefined): boolean {
+  if (!hostHeader) return false;
+  const hostname = hostHeader.replace(/:\d+$/, '').toLowerCase();
+  return hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]';
+}
+
+function isPrivateOrMetadataHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  if (
+    lower === 'localhost' ||
+    lower === '0.0.0.0' ||
+    lower === '[::1]' ||
+    lower.endsWith('.local') ||
+    lower.endsWith('.internal')
+  ) {
+    return true;
+  }
+  const m = lower.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return false;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  if (a === 10 || a === 127 || a === 0) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  return false;
+}
+
+function timingSafeTokenMatches(actual: string, expected: string): boolean {
+  const bufA = Buffer.from(actual, 'utf8');
+  const bufB = Buffer.from(expected, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function sendJson(res: ServerResponse, statusCode: number, body: unknown): void {
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+  });
+  res.end(JSON.stringify(body));
+}
+
+async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buf.length;
+    if (total > MAX_BODY_BYTES) {
+      throw new Error('Payload too large');
+    }
+    chunks.push(buf);
+  }
+  const text = Buffer.concat(chunks).toString('utf8').trim();
+  if (!text) return {};
+  return JSON.parse(text);
+}
+
+export async function startScanCompanionServer(
+  options: CompanionServerOptions = {}
+): Promise<CompanionServerHandle> {
+  const host = options.host ?? '127.0.0.1';
+  const requestedPort = options.port ?? 4179;
+  const pairingToken =
+    options.pairingToken ??
+    process.env.BHRAMASTRA_COMPANION_TOKEN ??
+    DEFAULT_PAIRING_TOKEN;
+  const extraAllowedOrigins = options.extraAllowedOrigins ?? [];
+  const allowPublicReadonly = Boolean(options.allowPublicReadonly);
+  const configuredAllowedOrigins = Array.from(
+    new Set([
+      ...BUILTIN_TARGET_PROFILES.flatMap((t) => t.allowedOrigins),
+      ...extraAllowedOrigins,
+    ])
+  );
+
+  const jobs = new Map<string, CompanionJob>();
+  const requestDedupeIndex = new Map<string, string>();
+
+  const pruneOldTerminalJobs = () => {
+    if (jobs.size <= MAX_RETAINED_JOBS) return;
+    for (const [id, job] of jobs.entries()) {
+      if (jobs.size <= MAX_RETAINED_JOBS) break;
+      if (isTerminalScanStatus(job.snapshot.status)) {
+        jobs.delete(id);
+        requestDedupeIndex.delete(`${job.callerKey}|${job.requestId}`);
+      }
+    }
+  };
+
+  const server = http.createServer(async (req, res) => {
+    if (!isLoopbackHostHeader(req.headers.host)) {
+      sendJson(res, 403, { error: 'Forbidden host header' });
+      return;
+    }
+
+    const originHeader = req.headers.origin;
+    if (originHeader !== undefined) {
+      const allowed = options.allowedExtensionOrigin
+        ? originHeader === options.allowedExtensionOrigin
+        : /^chrome-extension:\/\/[a-p]{32}$/i.test(originHeader);
+      if (!allowed) {
+        sendJson(res, 403, { error: 'Origin not allowed' });
+        return;
+      }
+      res.setHeader('Access-Control-Allow-Origin', originHeader);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    }
+
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+
+    const authHeader = req.headers.authorization ?? '';
+    const bearerPrefix = 'Bearer ';
+    const suppliedToken = authHeader.startsWith(bearerPrefix)
+      ? authHeader.slice(bearerPrefix.length).trim()
+      : '';
+    if (!suppliedToken || !timingSafeTokenMatches(suppliedToken, pairingToken)) {
+      sendJson(res, 401, { error: 'Unauthorized companion request' });
+      return;
+    }
+
+    const url = new URL(req.url ?? '/', `http://${host}`);
+    const pathname = url.pathname;
+    const method = (req.method ?? 'GET').toUpperCase();
+    const callerKey = originHeader ?? 'trusted-loopback-caller';
+
+    if (method === 'GET' && pathname === '/v1/health') {
+      sendJson(res, 200, {
+        ok: true,
+        protocolVersion: 1,
+        status: 'ready',
+        allowedOrigins: configuredAllowedOrigins,
+        allowPublicReadonly,
+      });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/v1/scans') {
+      let body: unknown;
+      try {
+        body = await readJsonBody(req);
+      } catch {
+        sendJson(res, 400, { error: 'Invalid JSON request body' });
+        return;
+      }
+
+      const validated = validateScanRequest(body);
+      if (!validated || validated.mode !== 'deep') {
+        sendJson(res, 400, { error: 'Invalid Deep scan request payload' });
+        return;
+      }
+
+      if (!isSupportedHttpUrl(validated.targetUrl)) {
+        sendJson(res, 400, { error: 'Target URL must use http or https' });
+        return;
+      }
+
+      const dedupeKey = `${callerKey}|${validated.requestId}`;
+      const existingRunId = requestDedupeIndex.get(dedupeKey);
+      if (existingRunId) {
+        const existingJob = jobs.get(existingRunId);
+        if (existingJob) {
+          sendJson(res, 202, {
+            runId: existingJob.runId,
+            snapshot: existingJob.snapshot,
+          });
+          return;
+        }
+      }
+
+      // If a prior active job is mid-cancellation, wait briefly for its browser shutdown before checking conflict
+      for (const activeJob of jobs.values()) {
+        if (
+          !isTerminalScanStatus(activeJob.snapshot.status) &&
+          activeJob.abortController.signal.aborted
+        ) {
+          await Promise.race([
+            activeJob.completionPromise,
+            new Promise<void>((r) => setTimeout(r, 2000)),
+          ]);
+        }
+      }
+
+      // Enforce single concurrent active job in companion for initial release
+      for (const activeJob of jobs.values()) {
+        if (!isTerminalScanStatus(activeJob.snapshot.status)) {
+          sendJson(res, 409, {
+            error: 'Another Deep scan is already running in companion.',
+            activeRunId: activeJob.runId,
+          });
+          return;
+        }
+      }
+
+      const parsedUrl = new URL(validated.targetUrl);
+      const explicitTarget = getTargetProfile(
+        validated.targetProfileId,
+        extraAllowedOrigins
+      );
+      if (validated.targetProfileId && !explicitTarget) {
+        sendJson(res, 400, {
+          error: `Unknown target profile "${validated.targetProfileId}".`,
+        });
+        return;
+      }
+
+      const matchedProfile =
+        explicitTarget ??
+        matchTargetProfileForUrl(
+          validated.targetUrl,
+          validated.domainProfileId,
+          extraAllowedOrigins
+        );
+
+      const canUseReadonlySeed = Boolean(
+        !explicitTarget &&
+          !matchedProfile &&
+          (extraAllowedOrigins.includes(parsedUrl.origin) ||
+            (allowPublicReadonly && !isPrivateOrMetadataHostname(parsedUrl.hostname)))
+      );
+
+      const targetProfile = canUseReadonlySeed
+        ? createReadonlySeedTargetProfile(validated.targetUrl, validated.domainProfileId)
+        : matchedProfile;
+
+      if (!targetProfile || !isApprovedOrigin(parsedUrl.origin, targetProfile)) {
+        sendJson(res, 403, {
+          error:
+            explicitTarget
+              ? `Origin ${parsedUrl.origin} is not permitted by "${explicitTarget.label}".`
+              : `Target origin ${parsedUrl.origin} is not permitted by server policy. Launch companion with BHRAMASTRA_ALLOWED_ORIGIN=${parsedUrl.origin} or BHRAMASTRA_ALLOW_PUBLIC_READONLY=1.`,
+        });
+        return;
+      }
+
+      const seedPath = sanitizeScanPath(parsedUrl.pathname);
+      if (!matchApprovedRoute(seedPath, targetProfile)) {
+        sendJson(res, 403, {
+          error: `Target route ${seedPath} is not in approved route policy.`,
+        });
+        return;
+      }
+
+      const budgets = clampScanBudgets(validated);
+      const clampedRequest: ScanRequest = {
+        ...validated,
+        targetProfileId: canUseReadonlySeed ? undefined : targetProfile.id,
+        maxPages: budgets.maxPages,
+        maxDepth: budgets.maxDepth,
+        checkInteractions: canUseReadonlySeed ? false : validated.checkInteractions,
+      };
+      const domainProfile = getDomainProfile(clampedRequest.domainProfileId);
+      const runId = crypto.randomUUID();
+      const now = Date.now();
+      const abortController = new AbortController();
+
+      const initialSnapshot: ScanRun = sanitizeScanRun({
+        schemaVersion: SCAN_SCHEMA_VERSION,
+        runId,
+        requestId: clampedRequest.requestId,
+        windowId: clampedRequest.windowId,
+        mode: 'deep',
+        sanitizedTarget: sanitizeScanDisplayUrl(clampedRequest.targetUrl),
+        origin: parsedUrl.origin,
+        domainProfileId: domainProfile.id,
+        domainProfileVersion: domainProfile.version,
+        targetProfileId: targetProfile.id,
+        targetProfileVersion: targetProfile.version,
+        status: 'queued',
+        sequence: 1,
+        startedAt: now,
+        updatedAt: now,
+        deadlineAt: now + (options.deadlineMs ?? budgets.deadlineMs),
+        finishedAt: null,
+        progress: {
+          attemptedPages: 0,
+          maxPages: budgets.maxPages,
+          probedLinks: 0,
+          maxLinkProbes: 0,
+          currentCheck: 'Queued in Playwright companion',
+        },
+        pages: [],
+        coverageEvents: [],
+      });
+
+      const completionPromise = runDeepCrawl(clampedRequest, {
+        runId,
+        extraAllowedOrigins,
+        allowReadonlySeedTarget: canUseReadonlySeed,
+        storageStatePath: options.storageStatePath,
+        headless: options.headless ?? true,
+        deadlineMs: options.deadlineMs,
+        signal: abortController.signal,
+        onProgress: (snap) => {
+          const current = jobs.get(runId);
+          if (!current) return;
+          if (isTerminalScanStatus(current.snapshot.status)) return;
+          if (snap.sequence <= current.snapshot.sequence) return;
+          current.snapshot = snap;
+        },
+      })
+        .then((finalSnap) => {
+          const current = jobs.get(runId);
+          if (!current) return;
+          if (isTerminalScanStatus(current.snapshot.status)) return;
+          current.snapshot = sanitizeScanRun({
+            ...finalSnap,
+            sequence: Math.max(current.snapshot.sequence + 1, finalSnap.sequence),
+          });
+        })
+        .catch((err) => {
+          const current = jobs.get(runId);
+          if (!current || isTerminalScanStatus(current.snapshot.status)) return;
+          const failTs = Date.now();
+          current.snapshot = sanitizeScanRun({
+            ...current.snapshot,
+            status: 'failed',
+            sequence: current.snapshot.sequence + 1,
+            updatedAt: failTs,
+            finishedAt: failTs,
+            terminalReason: 'execution_error',
+            errorMessage:
+              err instanceof Error ? err.message : 'Playwright runner failed unexpectedly.',
+          });
+        });
+
+      const job: CompanionJob = {
+        runId,
+        callerKey,
+        requestId: clampedRequest.requestId,
+        snapshot: initialSnapshot,
+        abortController,
+        completionPromise,
+      };
+      jobs.set(runId, job);
+      requestDedupeIndex.set(dedupeKey, runId);
+      pruneOldTerminalJobs();
+
+      sendJson(res, 202, { runId, snapshot: initialSnapshot });
+      return;
+    }
+
+    const getMatch = pathname.match(/^\/v1\/scans\/([^/]+)$/);
+    if (method === 'GET' && getMatch?.[1]) {
+      const id = decodeURIComponent(getMatch[1]);
+      const job = jobs.get(id);
+      if (!job) {
+        sendJson(res, 404, { error: 'Scan job not found' });
+        return;
+      }
+      sendJson(res, 200, { snapshot: job.snapshot });
+      return;
+    }
+
+    const cancelMatch = pathname.match(/^\/v1\/scans\/([^/]+)\/cancel$/);
+    if (method === 'POST' && cancelMatch?.[1]) {
+      const id = decodeURIComponent(cancelMatch[1]);
+      const job = jobs.get(id);
+      if (!job) {
+        sendJson(res, 404, { error: 'Scan job not found' });
+        return;
+      }
+      if (!isTerminalScanStatus(job.snapshot.status)) {
+        job.abortController.abort();
+        await Promise.race([
+          job.completionPromise,
+          new Promise<void>((r) => setTimeout(r, 2500)),
+        ]);
+        if (!isTerminalScanStatus(job.snapshot.status)) {
+          const now = Date.now();
+          job.snapshot = sanitizeScanRun({
+            ...job.snapshot,
+            status: 'cancelled',
+            sequence: job.snapshot.sequence + 1,
+            updatedAt: now,
+            finishedAt: now,
+            terminalReason: 'user_cancelled',
+            coverageEvents: [
+              ...job.snapshot.coverageEvents,
+              sanitizeCoverageEvent({
+                code: 'user_cancelled',
+                message: 'Scan cancelled by user',
+                count: 1,
+              }),
+            ],
+          });
+        }
+      }
+      sendJson(res, 200, { snapshot: job.snapshot });
+      return;
+    }
+
+    sendJson(res, 404, { error: 'Not found' });
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(requestedPort, host, () => resolve());
+  });
+
+  const addr = server.address();
+  const port = typeof addr === 'object' && addr ? addr.port : requestedPort;
+
+  return {
+    port,
+    baseUrl: `http://${host}:${port}`,
+    pairingToken,
+    close: async () => {
+      for (const job of jobs.values()) {
+        if (!isTerminalScanStatus(job.snapshot.status)) {
+          job.abortController.abort();
+        }
+      }
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      });
+    },
+  };
+}
+
+const isMainModule =
+  typeof process !== 'undefined' &&
+  Array.isArray(process.argv) &&
+  process.argv[1] &&
+  fileURLToPath(import.meta.url) === process.argv[1];
+
+if (isMainModule) {
+  const argv = process.argv.slice(2);
+  const port = Number(process.env.BHRAMASTRA_COMPANION_PORT ?? 4179);
+  const envOrigins = (process.env.BHRAMASTRA_ALLOWED_ORIGIN ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const flagOrigins: string[] = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === '--allowed-origin' && argv[i + 1]) {
+      flagOrigins.push(argv[i + 1]!.trim());
+      i += 1;
+    }
+  }
+  const allowPublicReadonly =
+    process.env.BHRAMASTRA_ALLOW_PUBLIC_READONLY === '1' ||
+    argv.includes('--allow-public-readonly');
+  const extOrigin = process.env.BHRAMASTRA_EXTENSION_ORIGIN || undefined;
+  const handle = await startScanCompanionServer({
+    port,
+    extraAllowedOrigins: Array.from(new Set([...envOrigins, ...flagOrigins])),
+    allowPublicReadonly,
+    allowedExtensionOrigin: extOrigin,
+  });
+  console.log(`Bhramastra scan companion listening on ${handle.baseUrl}`);
+}

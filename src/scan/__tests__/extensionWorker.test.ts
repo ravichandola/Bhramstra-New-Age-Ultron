@@ -1,0 +1,113 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { handleScanRuntimeMessage } from '../extensionWorker';
+import { isExtensionPageSender, validateScanPanelMessage } from '../messages';
+
+describe('scan worker caller and payload validation', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('rejects scan commands sent from a webpage content script and allows trusted extension pages', () => {
+    vi.stubGlobal('chrome', {
+      runtime: {
+        id: 'test-ext-id',
+        getURL: (p: string) => `chrome-extension://test-ext-id/${p}`,
+      },
+    });
+
+    expect(
+      isExtensionPageSender({
+        id: 'test-ext-id',
+        url: 'https://shop.example.com/cart',
+        tab: { id: 42, url: 'https://shop.example.com/cart' },
+      } as chrome.runtime.MessageSender)
+    ).toBe(false);
+
+    expect(
+      isExtensionPageSender({
+        id: 'test-ext-id',
+        url: 'chrome-extension://test-ext-id/sidepanel.html',
+      } as chrome.runtime.MessageSender)
+    ).toBe(true);
+
+    expect(
+      isExtensionPageSender({
+        id: 'test-ext-id',
+        url: 'chrome-extension://test-ext-id/sidepanel.html',
+        tab: { id: 5, url: 'chrome-extension://test-ext-id/sidepanel.html' },
+      } as chrome.runtime.MessageSender)
+    ).toBe(true);
+
+    const sendResponse = vi.fn();
+    const handled = handleScanRuntimeMessage(
+      {
+        type: 'BHRAMASTRA_SCAN_START',
+        payload: {
+          requestId: 'req-1',
+          mode: 'quick',
+          targetUrl: 'http://127.0.0.1:4174/',
+          domainProfileId: 'generic',
+        },
+      },
+      {
+        id: 'test-ext-id',
+        url: 'https://shop.example.com/cart',
+        tab: { id: 42, url: 'https://shop.example.com/cart' },
+      } as chrome.runtime.MessageSender,
+      sendResponse
+    );
+
+    expect(handled).toBe(true);
+    expect(sendResponse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ok: false,
+        code: 'unauthorized_sender',
+      })
+    );
+  });
+
+  it('validates runtime message payloads and rejects malformed scan commands', () => {
+    expect(validateScanPanelMessage(null)).toBeNull();
+    expect(validateScanPanelMessage({ type: 'BHRAMASTRA_SCAN_CANCEL', runId: '' })).toBeNull();
+    expect(
+      validateScanPanelMessage({
+        type: 'BHRAMASTRA_SCAN_START',
+        payload: {
+          requestId: 'req-1',
+          mode: 'invalid-mode',
+          targetUrl: 'http://127.0.0.1:4174/',
+          domainProfileId: 'generic',
+        },
+      })
+    ).toBeNull();
+
+    const valid = validateScanPanelMessage({
+      type: 'BHRAMASTRA_SCAN_START',
+      payload: {
+        requestId: 'req-ok',
+        mode: 'deep',
+        targetUrl: 'http://127.0.0.1:4174/',
+        domainProfileId: 'banking',
+        maxPages: 50,
+      },
+    });
+    expect(valid?.type).toBe('BHRAMASTRA_SCAN_START');
+    if (valid?.type === 'BHRAMASTRA_SCAN_START') {
+      expect(valid.payload.maxPages).toBe(15);
+    }
+
+    const sendResponse = vi.fn();
+    const handled = handleScanRuntimeMessage(
+      { type: 'BHRAMASTRA_SCAN_START', payload: { bad: true } },
+      {} as chrome.runtime.MessageSender,
+      sendResponse
+    );
+    expect(handled).toBe(true);
+    expect(sendResponse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ok: false,
+        code: 'invalid_payload',
+      })
+    );
+  });
+});

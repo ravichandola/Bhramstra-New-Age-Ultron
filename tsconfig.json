@@ -16,6 +16,8 @@
     "node_modules",
     ".output",
     "dist",
+    "dist-server",
+    "server",
     "tests",
     "src/background",
     "src/content",

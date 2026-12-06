@@ -10,6 +10,12 @@ import {
   formatSelectStep,
   getCleanElementLabel,
 } from '../content/stepFormatter';
+import {
+  collectDomSnapshotInPage,
+  executeFixtureActionInPage,
+  type FixtureActionEvaluationArgs,
+} from '../scan/domSnapshotCollector';
+import { finalizeDomSnapshot } from '../scan/snapshot';
 import type { ActionKind, CheckpointKind } from '../types/session';
 
 declare global {
@@ -585,6 +591,60 @@ export default defineContentScript({
           status: visible ? 'pass' : 'fail',
           actualValue: visible ? 'Visible in viewport' : 'Element hidden',
         });
+        return true;
+      }
+
+      if (msg?.type === 'BHRAMASTRA_SCAN_SNAPSHOT') {
+        let isTopFrame = true;
+        try {
+          isTopFrame = window.self === window.top;
+        } catch {
+          isTopFrame = false;
+        }
+        if (!isTopFrame) {
+          sendResponse({ ok: false, isTopFrame: false, runId: msg.runId });
+          return true;
+        }
+        const raw = collectDomSnapshotInPage(msg.options ?? {});
+        const snapshot = finalizeDomSnapshot(raw);
+        sendResponse({
+          ok: true,
+          runId: msg.runId,
+          requestId: msg.requestId,
+          snapshot,
+        });
+        return true;
+      }
+
+      if (msg?.type === 'BHRAMASTRA_SCAN_FIXTURE_ACTION') {
+        let isTopFrame = true;
+        try {
+          isTopFrame = window.self === window.top;
+        } catch {
+          isTopFrame = false;
+        }
+        if (!isTopFrame) {
+          sendResponse({ ok: false, isTopFrame: false, runId: msg.runId });
+          return true;
+        }
+        const args: FixtureActionEvaluationArgs = {
+          rule: msg.rule,
+          expectedPathname: msg.expectedPathname,
+          blockedConcepts: Array.isArray(msg.blockedConcepts) ? msg.blockedConcepts : [],
+          denySelectors: Array.isArray(msg.denySelectors) ? msg.denySelectors : [],
+          budgetMs: typeof msg.budgetMs === 'number' ? msg.budgetMs : 800,
+        };
+        void executeFixtureActionInPage(args)
+          .then((result) => {
+            sendResponse({ ok: true, runId: msg.runId, result });
+          })
+          .catch(() => {
+            sendResponse({
+              ok: false,
+              runId: msg.runId,
+              error: 'Fixture action evaluation failed',
+            });
+          });
         return true;
       }
 

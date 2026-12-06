@@ -1,10 +1,12 @@
 import Dexie, { type EntityTable } from 'dexie';
+import type { ScanRun } from '../scan/contracts';
 import type { ActionItem, CheckpointItem, RecordingSession } from '../types/session';
 
 class BhramastraDatabase extends Dexie {
   sessions!: EntityTable<RecordingSession, 'id'>;
   actions!: EntityTable<ActionItem, 'id'>;
   checkpoints!: EntityTable<CheckpointItem, 'id'>;
+  scanRuns!: EntityTable<ScanRun, 'runId'>;
 
   constructor() {
     super('bhramastra_panel_db');
@@ -12,6 +14,12 @@ class BhramastraDatabase extends Dexie {
       sessions: 'id, startedAt, status, targetId',
       actions: 'id, sessionId, step, timestamp, kind',
       checkpoints: 'id, sessionId, createdAt, status',
+    });
+    this.version(2).stores({
+      sessions: 'id, startedAt, status, targetId',
+      actions: 'id, sessionId, step, timestamp, kind',
+      checkpoints: 'id, sessionId, createdAt, status',
+      scanRuns: 'runId, requestId, windowId, mode, status, startedAt, updatedAt',
     });
   }
 }
@@ -24,4 +32,8 @@ export async function clearSessionDatabase(): Promise<void> {
     await db.actions.clear();
     await db.checkpoints.clear();
   });
+}
+
+export async function clearScanDatabase(): Promise<void> {
+  await db.scanRuns.clear();
 }

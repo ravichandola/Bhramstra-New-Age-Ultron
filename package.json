@@ -7,7 +7,12 @@
     "dev": "wxt",
     "build": "wxt prepare && tsc --noEmit && wxt build && rm -rf dist && cp -R .output/chrome-mv3 dist",
     "zip": "wxt zip",
-    "typecheck": "wxt prepare && tsc --noEmit",
+    "typecheck": "wxt prepare && tsc --noEmit && tsc -p server/tsconfig.json --noEmit",
+    "typecheck:server": "tsc -p server/tsconfig.json --noEmit",
+    "build:server": "esbuild server/scan/cli.ts server/scan/companion.ts server/scan/fixtureServer.ts --bundle --platform=node --format=esm --packages=external --outdir=dist-server --out-extension:.js=.mjs",
+    "scan:cli": "pnpm run build:server && node dist-server/cli.mjs",
+    "scan:companion": "pnpm run build:server && node dist-server/companion.mjs",
+    "scan:fixture": "pnpm run build:server && node dist-server/fixtureServer.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test"
@@ -22,6 +27,7 @@
     "@tanstack/react-virtual": "^3.13.6",
     "dexie": "^4.0.11",
     "lucide-react": "^0.487.0",
+    "playwright": "1.65.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "zustand": "^5.0.3"

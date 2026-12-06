@@ -1,0 +1,323 @@
+import type {
+  CheckEvidence,
+  CheckOutcome,
+  CoverageEvent,
+  PageResult,
+  ScanRun,
+} from './contracts';
+
+const SENSITIVE_QUERY_KEY_PATTERN =
+  /^(token|auth|secret|password|passwd|pwd|code|otp|pin|session|sid|key|api_key|apikey|signature|sig|jwt|bearer|access_token|refresh_token|csrf)$/i;
+
+const TRACKING_QUERY_KEY_PATTERN =
+  /^(dib|dib_tag|crid|sprefix|aref|sp_csd|ref|ref_|qid|sr|pf_rd_.*|pd_rd_.*|utm_.*|fbclid|gclid)$/i;
+
+const SENSITIVE_PARENT_SEGMENT_PATTERN =
+  /^(token|auth|reset|verify|session|account|accounts|customer|customers|user|users|card|cards|iban|profile|order|orders|invoice|invoices)$/i;
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const JWT_PATTERN = /^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)?$/;
+const LONG_HEX_OR_TOKEN_PATTERN = /^[A-Za-z0-9_-]{18,}$/;
+const LONG_HEX_PATTERN = /^[0-9a-f]{16,}$/i;
+const NUMERIC_ID_PATTERN = /^\d{5,}$/;
+const PREFIXED_ID_PATTERN = /^[a-z]{1,6}[-_]\d{4,}$/i;
+
+function redactPathname(pathname: string): string {
+  const segments = pathname.split('/');
+  const redacted = segments.map((segment, index) => {
+    if (!segment) return '';
+    let decoded = segment;
+    try {
+      decoded = decodeURIComponent(segment);
+    } catch {
+      decoded = segment;
+    }
+
+    if (decoded.includes('@')) return ':email';
+    if (JWT_PATTERN.test(decoded)) return ':token';
+    if (UUID_PATTERN.test(decoded)) return ':id';
+    if (LONG_HEX_PATTERN.test(decoded)) return ':token';
+    if (NUMERIC_ID_PATTERN.test(decoded)) return ':id';
+    if (PREFIXED_ID_PATTERN.test(decoded)) return ':id';
+    if (
+      LONG_HEX_OR_TOKEN_PATTERN.test(decoded) &&
+      /\d/.test(decoded) &&
+      /[a-zA-Z]/.test(decoded)
+    ) {
+      return ':token';
+    }
+
+    const prev = index > 0 ? segments[index - 1] ?? '' : '';
+    if (
+      SENSITIVE_PARENT_SEGMENT_PATTERN.test(prev) &&
+      (/^[\d]{3,}$/.test(decoded) ||
+        (/^[A-Za-z0-9_-]{6,}$/.test(decoded) && /\d/.test(decoded)))
+    ) {
+      return ':id';
+    }
+
+    return segment;
+  });
+
+  const joined = redacted.join('/');
+  return joined.startsWith('/') ? joined : `/${joined}`;
+}
+
+export function isSupportedHttpUrl(rawUrl: string | undefined): boolean {
+  if (!rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+export function hasEmbeddedCredentials(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return Boolean(parsed.username || parsed.password);
+  } catch {
+    return /:\/\/[^/@\s]+@/.test(rawUrl);
+  }
+}
+
+export function sanitizeScanDisplayUrl(
+  rawUrl: string,
+  options?: { includeOrigin?: boolean }
+): string {
+  const includeOrigin = options?.includeOrigin ?? true;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return '[unsupported-url]';
+    }
+    const cleanPath = redactPathname(parsed.pathname || '/');
+    return includeOrigin ? `${parsed.origin}${cleanPath}` : cleanPath;
+  } catch {
+    if (rawUrl.startsWith('/')) {
+      return redactPathname(rawUrl.split(/[?#]/)[0] || '/');
+    }
+    return '[redacted-url]';
+  }
+}
+
+export function sanitizeScanPath(rawUrlOrPath: string): string {
+  return sanitizeScanDisplayUrl(rawUrlOrPath, { includeOrigin: false });
+}
+
+export function buildCanonicalCrawlKey(
+  rawUrl: string,
+  options?: { allowedQueryKeys?: string[]; allowHashRoutes?: boolean }
+): string | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    parsed.username = '';
+    parsed.password = '';
+
+    const normalizedPath =
+      parsed.pathname.length > 1 && parsed.pathname.endsWith('/')
+        ? parsed.pathname.slice(0, -1)
+        : parsed.pathname || '/';
+
+    const allowedKeys = new Set(
+      (options?.allowedQueryKeys ?? []).map((k) => k.toLowerCase())
+    );
+    const keptParams = new URLSearchParams();
+    const entries = Array.from(parsed.searchParams.entries()).sort(([a], [b]) =>
+      a.localeCompare(b)
+    );
+    for (const [key, value] of entries) {
+      const lower = key.toLowerCase();
+      if (
+        SENSITIVE_QUERY_KEY_PATTERN.test(lower) ||
+        TRACKING_QUERY_KEY_PATTERN.test(lower)
+      ) {
+        continue;
+      }
+      if (allowedKeys.has(lower)) {
+        keptParams.append(key, value);
+      }
+    }
+
+    const queryString = keptParams.toString();
+    let hashPart = '';
+    if (options?.allowHashRoutes && parsed.hash.startsWith('#/')) {
+      hashPart = parsed.hash.split('?')[0] ?? '';
+    }
+
+    return `${parsed.origin}${normalizedPath}${queryString ? `?${queryString}` : ''}${hashPart}`;
+  } catch {
+    return null;
+  }
+}
+
+export function sanitizeEvidenceText(text: string, maxLen = 160): string {
+  if (!text) return '';
+
+  let clean = text.replace(
+    /https?:\/\/[^\s"'<>?#]+(?:\?[^\s"'<>#]*)?(?:#[^\s"'<>]*)?/gi,
+    (match) => sanitizeScanDisplayUrl(match)
+  );
+
+  clean = clean
+    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{6,}/gi, '$1 [redacted]')
+    .replace(
+      /\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}(?:\.[A-Za-z0-9_-]+)?\b/g,
+      '[redacted-jwt]'
+    )
+    .replace(
+      /\b(token|auth|secret|password|passwd|pwd|otp|pin|cookie|set-cookie|authorization|session|sid|api_?key)\s*[:=]\s*[^\s,;]+/gi,
+      '$1=[redacted]'
+    )
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[redacted-email]')
+    .replace(/\b\d{10,19}\b/g, '[redacted-number]')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (clean.length > maxLen) {
+    return `${clean.slice(0, Math.max(0, maxLen - 1)).trimEnd()}…`;
+  }
+  return clean;
+}
+
+export function sanitizeSelector(selector: string): string {
+  if (!selector) return '';
+  let clean = selector
+    .replace(
+      /(\[(?:href|src|action|formaction)\s*=\s*["'])([^"']+)(["']\])/gi,
+      (_m, prefix: string, urlVal: string, suffix: string) =>
+        `${prefix}${sanitizeScanDisplayUrl(urlVal, {
+          includeOrigin: /^https?:\/\//i.test(urlVal),
+        })}${suffix}`
+    )
+    .replace(
+      /(\[value\s*=\s*["'])([^"']*)(["']\])/gi,
+      '$1[redacted]$3'
+    );
+  clean = sanitizeEvidenceText(clean, 160);
+  return clean;
+}
+
+export function sanitizeCheckEvidence(evidence: CheckEvidence): CheckEvidence {
+  const sanitized: CheckEvidence = {};
+  if (typeof evidence.expected === 'string' && evidence.expected.length > 0) {
+    sanitized.expected = sanitizeEvidenceText(evidence.expected, 140);
+  }
+  if (typeof evidence.observed === 'string' && evidence.observed.length > 0) {
+    sanitized.observed = sanitizeEvidenceText(evidence.observed, 140);
+  }
+  if (typeof evidence.statusCode === 'number' && Number.isFinite(evidence.statusCode)) {
+    sanitized.statusCode = Math.trunc(evidence.statusCode);
+  }
+  if (typeof evidence.errorClass === 'string' && evidence.errorClass.length > 0) {
+    sanitized.errorClass = sanitizeEvidenceText(evidence.errorClass, 64);
+  }
+  if (typeof evidence.detail === 'string' && evidence.detail.length > 0) {
+    sanitized.detail = sanitizeEvidenceText(evidence.detail, 140);
+  }
+  if (typeof evidence.method === 'string' && evidence.method.length > 0) {
+    sanitized.method = sanitizeEvidenceText(evidence.method, 48);
+  }
+  return sanitized;
+}
+
+export function sanitizeCheckOutcome(outcome: CheckOutcome): CheckOutcome {
+  return {
+    id: outcome.id,
+    ruleId: sanitizeEvidenceText(outcome.ruleId, 64),
+    checkType: outcome.checkType,
+    status: outcome.status,
+    category: outcome.category,
+    severity: outcome.severity,
+    pageId: outcome.pageId,
+    pageUrl: sanitizeScanDisplayUrl(outcome.pageUrl),
+    target: outcome.target.startsWith('http')
+      ? sanitizeScanDisplayUrl(outcome.target)
+      : sanitizeSelector(outcome.target),
+    evidence: sanitizeCheckEvidence(outcome.evidence),
+    occurrenceCount: Math.max(1, Math.trunc(outcome.occurrenceCount || 1)),
+  };
+}
+
+export function sanitizeCoverageEvent(event: CoverageEvent): CoverageEvent {
+  return {
+    code: event.code,
+    message: sanitizeEvidenceText(event.message, 160),
+    pageId: event.pageId,
+    target: event.target
+      ? event.target.startsWith('http')
+        ? sanitizeScanDisplayUrl(event.target)
+        : sanitizeSelector(event.target)
+      : undefined,
+    count: Math.max(1, Math.trunc(event.count || 1)),
+  };
+}
+
+export function sanitizePageResult(page: PageResult): PageResult {
+  return {
+    pageId: page.pageId,
+    displayUrl: sanitizeScanDisplayUrl(page.displayUrl),
+    depth: Math.max(0, Math.trunc(page.depth || 0)),
+    sourcePageId: page.sourcePageId,
+    responseStatus:
+      typeof page.responseStatus === 'number' ? Math.trunc(page.responseStatus) : page.responseStatus,
+    inspectionScope: page.inspectionScope,
+    durationMs: Math.max(0, Math.round(page.durationMs || 0)),
+    startedAt: page.startedAt,
+    outcomes: page.outcomes.slice(0, 120).map(sanitizeCheckOutcome),
+    coverageEvents: page.coverageEvents.slice(0, 40).map(sanitizeCoverageEvent),
+  };
+}
+
+export function sanitizeScanRun(run: ScanRun): ScanRun {
+  const safeOrigin = (() => {
+    try {
+      const u = new URL(run.origin);
+      return u.protocol === 'http:' || u.protocol === 'https:' ? u.origin : '[invalid-origin]';
+    } catch {
+      return sanitizeEvidenceText(run.origin, 80);
+    }
+  })();
+
+  return {
+    schemaVersion: run.schemaVersion,
+    runId: run.runId,
+    requestId: run.requestId,
+    windowId: run.windowId,
+    tabId: run.tabId,
+    mode: run.mode,
+    quickPreset: run.quickPreset,
+    sanitizedTarget: sanitizeScanDisplayUrl(run.sanitizedTarget),
+    origin: safeOrigin,
+    domainProfileId: run.domainProfileId,
+    domainProfileVersion: run.domainProfileVersion,
+    targetProfileId: run.targetProfileId,
+    targetProfileVersion: run.targetProfileVersion,
+    status: run.status,
+    sequence: Math.max(0, Math.trunc(run.sequence)),
+    startedAt: run.startedAt,
+    updatedAt: run.updatedAt,
+    deadlineAt: run.deadlineAt,
+    finishedAt: run.finishedAt,
+    progress: {
+      attemptedPages: Math.max(0, Math.trunc(run.progress.attemptedPages)),
+      maxPages: Math.max(1, Math.trunc(run.progress.maxPages)),
+      probedLinks: Math.max(0, Math.trunc(run.progress.probedLinks)),
+      maxLinkProbes: Math.max(0, Math.trunc(run.progress.maxLinkProbes)),
+      currentCheck: sanitizeEvidenceText(run.progress.currentCheck, 80),
+    },
+    terminalReason: run.terminalReason
+      ? sanitizeEvidenceText(run.terminalReason, 80)
+      : undefined,
+    errorMessage: run.errorMessage
+      ? sanitizeEvidenceText(run.errorMessage, 160)
+      : undefined,
+    pages: run.pages.slice(0, 30).map(sanitizePageResult),
+    coverageEvents: run.coverageEvents.slice(0, 80).map(sanitizeCoverageEvent),
+  };
+}

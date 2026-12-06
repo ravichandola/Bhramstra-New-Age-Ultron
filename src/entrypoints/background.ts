@@ -1,4 +1,5 @@
 import { defineBackground } from 'wxt/utils/define-background';
+import { handleScanRuntimeMessage } from '../scan/extensionWorker';
 import {
   formatNavigationRoute,
   getOrigin,
@@ -114,6 +115,10 @@ export default defineBackground(() => {
   }
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (handleScanRuntimeMessage(message, sender, sendResponse)) {
+      return true;
+    }
+
     void (async () => {
       if (!message || typeof message.type !== 'string') {
         sendResponse({ ok: false });
