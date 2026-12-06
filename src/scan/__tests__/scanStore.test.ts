@@ -43,13 +43,13 @@ function makeRun(overrides: Partial<ScanRun> = {}): ScanRun {
   };
 }
 
-describe('Dexie V1->V2 upgrade and scanStore transactional guarantees', () => {
+describe('Dexie upgrades and scanStore transactional guarantees', () => {
   beforeEach(async () => {
     await clearSessionDatabase();
     await clearScanDatabase();
   });
 
-  it('upgrades an existing V1 database to V2 without losing sessions, actions, or checkpoints and keeps scan retention separate', async () => {
+  it('upgrades a V1 database without losing recordings and keeps scan retention separate', async () => {
     db.close();
     await Dexie.delete('bhramastra_panel_db');
 
@@ -97,7 +97,6 @@ describe('Dexie V1->V2 upgrade and scanStore transactional guarantees', () => {
     });
     v1Db.close();
 
-    // Open V2 database
     await db.open();
     expect(await db.sessions.get('v1-sess')).toBeDefined();
     expect(await db.actions.get('v1-act')).toBeDefined();
@@ -110,6 +109,53 @@ describe('Dexie V1->V2 upgrade and scanStore transactional guarantees', () => {
     await clearSessionDatabase();
     expect(await db.sessions.count()).toBe(0);
     expect(await getScanRun('v2-scan')).not.toBeNull();
+  });
+
+  it('removes page-provided console evidence from existing V2 runs', async () => {
+    db.close();
+    await Dexie.delete('bhramastra_panel_db');
+    const v2Db = new Dexie('bhramastra_panel_db');
+    v2Db.version(2).stores({
+      sessions: 'id, startedAt, status, targetId',
+      actions: 'id, sessionId, step, timestamp, kind',
+      checkpoints: 'id, sessionId, createdAt, status',
+      scanRuns: 'runId, requestId, windowId, mode, status, startedAt, updatedAt',
+    });
+    const prior = makeRun({ mode: 'deep', status: 'completed', sequence: 4 });
+    await v2Db.table<ScanRun>('scanRuns').put({
+      ...prior,
+      pages: [{
+        pageId: 'page-1',
+        displayUrl: prior.sanitizedTarget,
+        depth: 0,
+        inspectionScope: 'rendered_page',
+        durationMs: 5,
+        startedAt: 1000,
+        outcomes: [{
+          id: 'page-1:pageerror:0',
+          ruleId: 'runtime-console-error',
+          checkType: 'RuntimeTelemetry',
+          status: 'FAIL',
+          category: 'CONSOLE_ERROR',
+          pageId: 'page-1',
+          pageUrl: prior.sanitizedTarget,
+          target: '/',
+          evidence: { errorClass: 'Example Person', observed: 'Case DEMO-42 failed' },
+          occurrenceCount: 1,
+        }],
+        coverageEvents: [],
+      }],
+    });
+    v2Db.close();
+
+    await db.open();
+    const updated = await db.scanRuns.get(prior.runId);
+    expect(updated?.sequence).toBe(prior.sequence);
+    expect(updated?.pages[0]?.outcomes[0]?.evidence).toEqual({
+      errorClass: 'Error',
+      expected: 'Zero uncaught page exceptions',
+      observed: 'Uncaught page exception',
+    });
   });
 
   it('rejects simultaneous scans in the same window and deduplicates identical requestId', async () => {

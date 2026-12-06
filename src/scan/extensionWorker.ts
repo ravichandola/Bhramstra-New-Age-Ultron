@@ -1,7 +1,6 @@
 import {
   clampScanBudgets,
   DEFAULT_COMPANION_URL,
-  DEFAULT_PAIRING_TOKEN,
   isTerminalScanStatus,
   SCAN_SCHEMA_VERSION,
   type CompanionHealth,
@@ -57,7 +56,8 @@ export function isLoopbackCompanionUrl(rawUrl: string): boolean {
     const u = new URL(rawUrl);
     return (
       u.protocol === 'http:' &&
-      (u.hostname === '127.0.0.1' || u.hostname === 'localhost')
+      (u.hostname === '127.0.0.1' || u.hostname === 'localhost') &&
+      !u.username && !u.password && u.pathname === '/' && !u.search && !u.hash
     );
   } catch {
     return false;
@@ -66,6 +66,7 @@ export function isLoopbackCompanionUrl(rawUrl: string): boolean {
 
 export async function loadCompanionSettings(): Promise<CompanionSettings> {
   try {
+    await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
     const res = await chrome.storage.local.get(COMPANION_SETTINGS_KEY);
     const raw = res[COMPANION_SETTINGS_KEY] as Partial<CompanionSettings> | undefined;
     if (
@@ -76,7 +77,7 @@ export async function loadCompanionSettings(): Promise<CompanionSettings> {
       raw.pairingToken.trim().length > 0
     ) {
       return {
-        baseUrl: raw.baseUrl.replace(/\/+$/, ''),
+        baseUrl: new URL(raw.baseUrl).origin,
         pairingToken: raw.pairingToken.trim(),
       };
     }
@@ -85,7 +86,7 @@ export async function loadCompanionSettings(): Promise<CompanionSettings> {
   }
   return {
     baseUrl: DEFAULT_COMPANION_URL,
-    pairingToken: DEFAULT_PAIRING_TOKEN,
+    pairingToken: '',
   };
 }
 
@@ -95,10 +96,13 @@ export async function saveCompanionSettings(
   if (!isLoopbackCompanionUrl(settings.baseUrl)) {
     throw new Error('Companion URL must use http://127.0.0.1 or http://localhost.');
   }
+  const pairingToken = settings.pairingToken.trim();
+  if (!pairingToken) throw new Error('Enter the pairing token printed by the companion.');
   const normalized: CompanionSettings = {
-    baseUrl: settings.baseUrl.replace(/\/+$/, ''),
-    pairingToken: settings.pairingToken.trim(),
+    baseUrl: new URL(settings.baseUrl).origin,
+    pairingToken,
   };
+  await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
   await chrome.storage.local.set({ [COMPANION_SETTINGS_KEY]: normalized });
   return normalized;
 }
@@ -109,6 +113,13 @@ async function fetchCompanionJson<T>(
   timeoutMs = 2000
 ): Promise<{ ok: boolean; status: number; data?: T; error?: string; networkError?: boolean }> {
   const settings = await loadCompanionSettings();
+  if (!settings.pairingToken) {
+    return {
+      ok: false,
+      status: 0,
+      error: 'Start the companion and enter its pairing token in Scan settings.',
+    };
+  }
   if (!isLoopbackCompanionUrl(settings.baseUrl)) {
     return {
       ok: false,
@@ -123,10 +134,12 @@ async function fetchCompanionJson<T>(
   try {
     const res = await fetch(`${settings.baseUrl}${path}`, {
       ...init,
+      redirect: 'error',
       signal: controller.signal,
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${settings.pairingToken}`,
+        'X-Bhramastra-Extension-Origin': `chrome-extension://${chrome.runtime.id}`,
         ...(init.headers ?? {}),
       },
     });
@@ -163,16 +176,23 @@ async function fetchCompanionJson<T>(
   }
 }
 
-async function handleCheckCompanionHealth(): Promise<ScanWorkerResponse> {
-  const res = await fetchCompanionJson<CompanionHealth>('/v1/health', { method: 'GET' }, 1500);
+async function handleCheckCompanionHealth(pair = false): Promise<ScanWorkerResponse> {
+  const res = await fetchCompanionJson<CompanionHealth>(
+    pair ? '/v1/pair' : '/v1/health',
+    { method: pair ? 'POST' : 'GET' },
+    1500
+  );
   if (!res.ok || !res.data) {
+    const error = res.status === 401
+      ? 'Enter the current companion pairing token in Scan settings.'
+      : res.error ?? 'Local Playwright companion is unavailable.';
     return {
       ok: true,
       health: {
         ok: false,
         protocolVersion: 1,
         status: 'unavailable',
-        error: res.error ?? 'Local Playwright companion is unavailable.',
+        error,
       },
     };
   }
@@ -474,7 +494,7 @@ async function handleCancelScan(runId: string): Promise<ScanWorkerResponse> {
   const remote = await fetchCompanionJson<{ snapshot: ScanRun }>(
     `/v1/scans/${encodeURIComponent(runId)}/cancel`,
     { method: 'POST', body: '{}' },
-    2000
+    3500
   );
   if (remote.ok && remote.data?.snapshot) {
     const saved = await putScanRunMonotonic({
@@ -484,23 +504,11 @@ async function handleCancelScan(runId: string): Promise<ScanWorkerResponse> {
     return { ok: true, runId, run: saved };
   }
 
-  const now = Date.now();
-  const updated = await updateScanRunMonotonic(runId, (cur) => ({
-    ...cur,
-    status: 'cancelled',
-    updatedAt: now,
-    finishedAt: now,
-    terminalReason: 'user_cancelled',
-    coverageEvents: [
-      ...cur.coverageEvents,
-      sanitizeCoverageEvent({
-        code: 'user_cancelled',
-        message: 'Deep scan cancelled locally (companion unreachable)',
-        count: 1,
-      }),
-    ],
-  }));
-  return { ok: true, runId, run: updated ?? localRun };
+  if (remote.status === 404) return handleGetScan(runId, localRun.windowId);
+  return {
+    ok: false,
+    error: remote.error ?? 'The companion did not confirm cancellation.',
+  };
 }
 
 export async function dispatchScanPanelMessage(
@@ -516,7 +524,7 @@ export async function dispatchScanPanelMessage(
     case 'BHRAMASTRA_SCAN_SAVE_COMPANION_SETTINGS': {
       try {
         await saveCompanionSettings(msg.settings);
-        return handleCheckCompanionHealth();
+        return handleCheckCompanionHealth(true);
       } catch (err) {
         return {
           ok: false,

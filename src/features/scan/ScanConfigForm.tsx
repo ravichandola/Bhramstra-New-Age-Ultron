@@ -363,11 +363,11 @@ export function ScanConfigForm({
               )}
               <span
                 data-testid="companion-status-text"
-                className="truncate text-muted"
+                className="text-muted"
               >
                 {companionHealth?.ok
                   ? 'Companion ready'
-                  : 'Companion unavailable — run pnpm scan:companion'}
+                  : companionHealth?.error ?? 'Start the companion with pnpm scan:companion.'}
               </span>
             </div>
 
@@ -414,6 +414,7 @@ export function ScanConfigForm({
                 <input
                   id="companion-token-input"
                   type="password"
+                  autoComplete="off"
                   value={draftToken}
                   onChange={(e) => setDraftToken(e.target.value)}
                   className="min-h-[38px] w-full rounded-[var(--radius-btn)] border border-line bg-card px-2.5 font-mono text-[12px] text-text"

@@ -8,6 +8,7 @@ export interface FixtureCounters {
   bannedRouteHits: number;
   probedHeadCount: number;
   probedGetCount: number;
+  aboutGetCount: number;
 }
 
 export interface ScanFixtureServerHandle {
@@ -65,6 +66,7 @@ export async function startScanFixtureServer(options?: {
     bannedRouteHits: 0,
     probedHeadCount: 0,
     probedGetCount: 0,
+    aboutGetCount: 0,
   };
 
   const resetCounters = () => {
@@ -74,6 +76,7 @@ export async function startScanFixtureServer(options?: {
     counters.bannedRouteHits = 0;
     counters.probedHeadCount = 0;
     counters.probedGetCount = 0;
+    counters.aboutGetCount = 0;
   };
 
   const server = http.createServer((req: IncomingMessage, res: ServerResponse) => {
@@ -242,11 +245,12 @@ export async function startScanFixtureServer(options?: {
 
     if (pathname === '/about') {
       if (method === 'HEAD') {
-        // Test 405 -> bounded GET fallback when route opts in!
+        // This route renders normally and does not support HEAD.
         res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' });
         res.end();
         return;
       }
+      if (method === 'GET') counters.aboutGetCount += 1;
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(
         renderHtml(
@@ -412,6 +416,7 @@ export async function startScanFixtureServer(options?: {
           <input id="secret-field" type="email" value="alice@example.com">
           <script>
             console.error('Auth error for alice@example.com token=secret12345 card 4111222233334444');
+            console.error('Customer display name Example Person and case ref DEMO-42');
           </script>
           `
         )

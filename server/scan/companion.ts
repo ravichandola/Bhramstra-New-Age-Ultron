@@ -3,7 +3,6 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import {
   clampScanBudgets,
-  DEFAULT_PAIRING_TOKEN,
   isTerminalScanStatus,
   SCAN_SCHEMA_VERSION,
   type ScanRequest,
@@ -58,6 +57,7 @@ interface CompanionJob {
 
 const MAX_RETAINED_JOBS = 25;
 const MAX_BODY_BYTES = 32 * 1024;
+const EXTENSION_ORIGIN = /^chrome-extension:\/\/[a-p]{32}$/;
 
 function isLoopbackHostHeader(hostHeader: string | undefined): boolean {
   if (!hostHeader) return false;
@@ -124,9 +124,13 @@ export async function startScanCompanionServer(
   const host = options.host ?? '127.0.0.1';
   const requestedPort = options.port ?? 4179;
   const pairingToken =
-    options.pairingToken ??
-    process.env.BHRAMASTRA_COMPANION_TOKEN ??
-    DEFAULT_PAIRING_TOKEN;
+    options.pairingToken?.trim() ||
+    process.env.BHRAMASTRA_COMPANION_TOKEN?.trim() ||
+    crypto.randomBytes(32).toString('base64url');
+  let pairedExtensionOrigin = options.allowedExtensionOrigin;
+  if (pairedExtensionOrigin && !EXTENSION_ORIGIN.test(pairedExtensionOrigin)) {
+    throw new Error('The configured extension origin must be chrome-extension://<extension-id>.');
+  }
   const extraAllowedOrigins = options.extraAllowedOrigins ?? [];
   const allowPublicReadonly = Boolean(options.allowPublicReadonly);
   const configuredAllowedOrigins = Array.from(
@@ -157,17 +161,25 @@ export async function startScanCompanionServer(
     }
 
     const originHeader = req.headers.origin;
+    const declaredOrigin = req.headers['x-bhramastra-extension-origin'];
+    if (declaredOrigin !== undefined &&
+        (typeof declaredOrigin !== 'string' ||
+          !EXTENSION_ORIGIN.test(declaredOrigin) ||
+          (originHeader !== undefined && declaredOrigin !== originHeader) ||
+          (originHeader === undefined && declaredOrigin !== pairedExtensionOrigin))) {
+      sendJson(res, 403, { error: 'Extension origin is not paired' });
+      return;
+    }
     if (originHeader !== undefined) {
-      const allowed = options.allowedExtensionOrigin
-        ? originHeader === options.allowedExtensionOrigin
-        : /^chrome-extension:\/\/[a-p]{32}$/i.test(originHeader);
+      const allowed = EXTENSION_ORIGIN.test(originHeader) &&
+        (!pairedExtensionOrigin || originHeader === pairedExtensionOrigin);
       if (!allowed) {
         sendJson(res, 403, { error: 'Origin not allowed' });
         return;
       }
       res.setHeader('Access-Control-Allow-Origin', originHeader);
       res.setHeader('Vary', 'Origin');
-      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Bhramastra-Extension-Origin');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     }
 
@@ -186,13 +198,19 @@ export async function startScanCompanionServer(
       sendJson(res, 401, { error: 'Unauthorized companion request' });
       return;
     }
+    if (originHeader) pairedExtensionOrigin ??= originHeader;
 
     const url = new URL(req.url ?? '/', `http://${host}`);
     const pathname = url.pathname;
     const method = (req.method ?? 'GET').toUpperCase();
-    const callerKey = originHeader ?? 'trusted-loopback-caller';
+    const callerKey = originHeader ?? declaredOrigin ?? 'trusted-loopback-caller';
 
-    if (method === 'GET' && pathname === '/v1/health') {
+    const isPairing = method === 'POST' && pathname === '/v1/pair';
+    if (isPairing && !originHeader) {
+      sendJson(res, 403, { error: 'Pairing requires a Chrome extension origin' });
+      return;
+    }
+    if (isPairing || (method === 'GET' && pathname === '/v1/health')) {
       sendJson(res, 200, {
         ok: true,
         protocolVersion: 1,
@@ -376,7 +394,7 @@ export async function startScanCompanionServer(
             sequence: Math.max(current.snapshot.sequence + 1, finalSnap.sequence),
           });
         })
-        .catch((err) => {
+        .catch(() => {
           const current = jobs.get(runId);
           if (!current || isTerminalScanStatus(current.snapshot.status)) return;
           const failTs = Date.now();
@@ -387,8 +405,7 @@ export async function startScanCompanionServer(
             updatedAt: failTs,
             finishedAt: failTs,
             terminalReason: 'execution_error',
-            errorMessage:
-              err instanceof Error ? err.message : 'Playwright runner failed unexpectedly.',
+            errorMessage: 'Playwright runner failed unexpectedly.',
           });
         });
 
@@ -517,4 +534,7 @@ if (isMainModule) {
     allowedExtensionOrigin: extOrigin,
   });
   console.log(`Bhramastra scan companion listening on ${handle.baseUrl}`);
+  if (!process.env.BHRAMASTRA_COMPANION_TOKEN?.trim()) {
+    console.log(`Pairing token for this session: ${handle.pairingToken}`);
+  }
 }

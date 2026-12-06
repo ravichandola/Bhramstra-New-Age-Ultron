@@ -311,21 +311,24 @@ export function evaluateDomainTextRules(
     );
 
     if (matchedNotFoundMarker) {
+      const confirmedSoft404 = responseStatus === 200;
       outcomes.push(
         sanitizeCheckOutcome({
           id: makeOutcomeId(pageId, 'soft-404-check', matchedNotFoundMarker.selector, 0),
           ruleId: 'soft-404-check',
           checkType: 'TextMatches',
           status: 'FAIL',
-          category: 'HTTP_ERROR',
+          category: confirmedSoft404 ? 'HTTP_ERROR' : 'DOMAIN_RULE_VIOLATION',
           severity: 'high',
           pageId,
           pageUrl,
           target: matchedNotFoundMarker.selector,
           evidence: {
             expected: 'Rendered route content without not-found marker',
-            observed: `Soft 404 detected on HTTP 200 page (${matchedNotFoundMarker.text})`,
-            statusCode: responseStatus ?? 200,
+            observed: confirmedSoft404
+              ? 'Not-found marker detected on an HTTP 200 page'
+              : 'Not-found marker detected. Document HTTP status unavailable',
+            statusCode: responseStatus ?? undefined,
           },
           occurrenceCount: 1,
         })

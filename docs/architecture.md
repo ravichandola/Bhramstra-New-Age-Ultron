@@ -25,7 +25,7 @@ flowchart TB
 | Component | Responsibilities |
 | --- | --- |
 | [Panel entrypoint](../src/entrypoints/sidepanel/main.tsx) | Loads styles and bundled fonts, applies the cached theme, and mounts React. |
-| [Panel app](../src/entrypoints/sidepanel/App.tsx) | Renders the header and four views. Hydrates theme and session state and updates the active timer while recording. |
+| [Panel app](../src/entrypoints/sidepanel/App.tsx) | Renders the header, recording views, and Scan. Hydrates theme and session state and updates the active timer while recording. |
 | [Session store](../src/store/useSessionStore.ts) | Owns the UI snapshot, recording commands, selected environment and page, and the action subscription. Selects the live service when Chrome APIs are available. |
 | [Live session service](../src/services/liveSessionService.ts) | Resolves the target tab, coordinates the worker, persists session events, and runs live checkpoints. |
 | [Background worker](../src/entrypoints/background.ts) | Opens the side panel from the toolbar, tracks capture state and related tabs, handles route changes, and queues events for the panel. |
@@ -82,4 +82,4 @@ The packaged extension starts at `src/entrypoints/background.ts`, `src/entrypoin
 
 The earlier collector has its own message types, database, and debugger-related code. The older tests use this design as a reference. The current content entrypoint imports some shared locator, formatting, and URL helpers from those directories. TypeScript follows those imports even when the directories are outside the project’s root-file selection. [Earlier worker](../src/background/worker.ts) · [Earlier recorder](../src/content/recorder.ts) · [TypeScript config](../tsconfig.json)
 
-The proposed exploratory scan introduces an on-demand audit and a separate Playwright runner. Its architecture and implementation order are in the [scan plan](./exploratory-scan-implementation.md).
+The Scan tab shares the extension worker and content entrypoints with recording. Quick requests a top-frame snapshot from the active tab. Deep submits a job to the loopback companion, which launches a fresh Playwright Chromium context. Scan runs use their own Dexie table and report format. [Exploratory Scan architecture](./exploratory-scan-implementation.md#choose-a-mode)

@@ -1,5 +1,6 @@
 import Dexie, { type EntityTable } from 'dexie';
 import type { ScanRun } from '../scan/contracts';
+import { sanitizeScanRun } from '../scan/redact';
 import type { ActionItem, CheckpointItem, RecordingSession } from '../types/session';
 
 class BhramastraDatabase extends Dexie {
@@ -21,6 +22,11 @@ class BhramastraDatabase extends Dexie {
       checkpoints: 'id, sessionId, createdAt, status',
       scanRuns: 'runId, requestId, windowId, mode, status, startedAt, updatedAt',
     });
+    this.version(3).upgrade((transaction) =>
+      transaction.table<ScanRun, string>('scanRuns').toCollection().modify((run, context) => {
+        context.value = sanitizeScanRun(run);
+      })
+    );
   }
 }
 

@@ -108,6 +108,7 @@ async function ensureContentScriptAndState(
 }
 
 export default defineBackground(() => {
+  void chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }).catch(() => {});
   if (typeof chrome !== 'undefined' && chrome.sidePanel?.setPanelBehavior) {
     chrome.sidePanel
       .setPanelBehavior({ openPanelOnActionClick: true })

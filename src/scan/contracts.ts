@@ -401,7 +401,6 @@ export function isTerminalScanStatus(status: ScanRunStatus): boolean {
 export const QUICK_DEFAULT_DEADLINE_MS = 5_000;
 export const DEEP_DEFAULT_DEADLINE_MS = 55_000;
 export const DEFAULT_COMPANION_URL = 'http://127.0.0.1:4179';
-export const DEFAULT_PAIRING_TOKEN = 'bhramastra-local-dev-token';
 
 export function clampScanBudgets(request: ScanRequest): NormalizedScanBudgets {
   if (request.mode === 'quick') {

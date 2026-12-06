@@ -245,11 +245,7 @@ async function probeQuickLinks(
   const pageResults: PageResult[] = [];
   const coverageEvents: CoverageEvent[] = [];
   const seen = new Set<string>();
-  const approvedCandidates: Array<{
-    url: string;
-    pathname: string;
-    allowGetFallback: boolean;
-  }> = [];
+  const approvedCandidates: string[] = [];
 
   for (const rawCandidate of candidates) {
     if (approvedCandidates.length >= maxProbes) break;
@@ -267,14 +263,9 @@ async function probeQuickLinks(
     if (seen.has(cleanUrl)) continue;
     seen.add(cleanUrl);
 
-    const routeRule = matchApprovedRoute(parsed.pathname || '/', targetProfile);
-    if (!routeRule) continue;
-
-    approvedCandidates.push({
-      url: cleanUrl,
-      pathname: parsed.pathname || '/',
-      allowGetFallback: Boolean(routeRule.allowProbeGetFallback),
-    });
+    if (matchApprovedRoute(parsed.pathname || '/', targetProfile)) {
+      approvedCandidates.push(cleanUrl);
+    }
   }
 
   let probedCount = 0;
@@ -294,7 +285,7 @@ async function probeQuickLinks(
 
     const candidate = approvedCandidates[i]!;
     const pageId = `probe-${i + 1}`;
-    const displayUrl = sanitizeScanDisplayUrl(candidate.url);
+    const displayUrl = sanitizeScanDisplayUrl(candidate);
     const probeStartedAt = Date.now();
     probedCount += 1;
 
@@ -306,37 +297,20 @@ async function probeQuickLinks(
       Math.min(1200, Math.max(150, remainingMs - 80))
     );
 
-    let methodUsed: 'HEAD' | 'GET' = 'HEAD';
     let scope: PageResult['inspectionScope'] = 'head_probe';
     let outcome: CheckOutcome;
     let responseStatus: number | null = null;
     const pageCoverage: CoverageEvent[] = [];
 
     try {
-      let res = await fetch(candidate.url, {
+      const res = await fetch(candidate, {
         method: 'HEAD',
         credentials: 'omit',
         redirect: 'manual',
         signal: perProbeController.signal,
       });
 
-      if ((res.status === 405 || res.status === 501) && candidate.allowGetFallback) {
-        methodUsed = 'GET';
-        scope = 'get_probe';
-        res = await fetch(candidate.url, {
-          method: 'GET',
-          credentials: 'omit',
-          redirect: 'manual',
-          signal: perProbeController.signal,
-        });
-        try {
-          await res.body?.cancel();
-        } catch {
-          // Ignore body cancel failure
-        }
-      }
-
-      responseStatus = res.status;
+      responseStatus = res.status || null;
 
       if (
         res.type === 'opaqueredirect' ||
@@ -357,7 +331,7 @@ async function probeQuickLinks(
           target: displayUrl,
           evidence: {
             statusCode: res.status || undefined,
-            method: methodUsed,
+            method: 'HEAD',
             observed:
               res.type === 'opaqueredirect'
                 ? 'Opaque redirect prevented anonymous verification'
@@ -374,6 +348,26 @@ async function probeQuickLinks(
             count: 1,
           })
         );
+      } else if (res.status === 405 || res.status === 501) {
+        const message = 'Route does not support an anonymous HEAD probe';
+        outcome = {
+          id: `${pageId}:link-probe`,
+          ruleId: 'link-probe',
+          checkType: 'LinkProbe',
+          status: 'SKIPPED',
+          pageId,
+          pageUrl: displayUrl,
+          target: displayUrl,
+          evidence: { statusCode: res.status, method: 'HEAD', observed: message },
+          occurrenceCount: 1,
+        };
+        pageCoverage.push({
+          code: 'probe_head_fallback_disabled',
+          message,
+          pageId,
+          target: displayUrl,
+          count: 1,
+        });
       } else if (res.status >= 200 && res.status < 300) {
         outcome = {
           id: `${pageId}:link-probe`,
@@ -385,7 +379,7 @@ async function probeQuickLinks(
           target: displayUrl,
           evidence: {
             statusCode: res.status,
-            method: methodUsed,
+            method: 'HEAD',
             observed: `HTTP ${res.status} reachable`,
           },
           occurrenceCount: 1,
@@ -403,7 +397,7 @@ async function probeQuickLinks(
           target: displayUrl,
           evidence: {
             statusCode: res.status,
-            method: methodUsed,
+            method: 'HEAD',
             expected: 'HTTP 2xx response',
             observed: `Probe returned HTTP ${res.status}`,
           },
@@ -411,6 +405,7 @@ async function probeQuickLinks(
         };
       }
     } catch (err) {
+      if (abortSignal.aborted) break;
       const aborted = perProbeController.signal.aborted;
       outcome = {
         id: `${pageId}:link-probe`,
@@ -423,7 +418,7 @@ async function probeQuickLinks(
         pageUrl: displayUrl,
         target: displayUrl,
         evidence: {
-          method: methodUsed,
+          method: 'HEAD',
           expected: 'HTTP 2xx response',
           observed: aborted
             ? 'Link probe timed out'
@@ -706,7 +701,7 @@ export async function runQuickScan(
       snapshot,
       domainProfile,
       targetProfile,
-      responseStatus: 200,
+      responseStatus: null,
     });
 
     const pageOutcomes = [...evalRes.outcomes];
@@ -754,7 +749,8 @@ export async function runQuickScan(
           }));
 
           try {
-            const actionRes = await sendMessageToTopFrame<{
+            if (abortController.signal.aborted) throw new Error('Quick scan stopped');
+            const actionPromise = sendMessageToTopFrame<{
               ok?: boolean;
               result?: FixtureActionExecutionResult;
             }>(
@@ -770,7 +766,8 @@ export async function runQuickScan(
               },
               boundDocumentId
             );
-            if (actionRes?.ok && actionRes.result && !navigatedAway && !cancelled) {
+            const actionRes = await Promise.race([actionPromise, abortPromise]);
+            if (!abortController.signal.aborted && actionRes?.ok && actionRes.result && !navigatedAway && !cancelled) {
               const mapped = buildOutcomeFromFixtureAction(
                 pageId,
                 snapshot.documentUrl,
@@ -784,14 +781,14 @@ export async function runQuickScan(
               }
             }
           } catch {
-            pageCoverage.push(
-              sanitizeCoverageEvent({
+            if (!abortController.signal.aborted) {
+              pageCoverage.push({
                 code: 'tab_navigated',
                 message: 'Quick fixture control check could not complete on bound tab',
                 pageId,
                 count: 1,
-              })
-            );
+              });
+            }
           }
         }
       } else {
@@ -810,7 +807,7 @@ export async function runQuickScan(
       pageId,
       displayUrl: snapshot.documentUrl,
       depth: 0,
-      responseStatus: 200,
+      responseStatus: null,
       inspectionScope: 'dom_snapshot',
       durationMs: Math.max(0, Date.now() - pageStartedAt),
       startedAt: pageStartedAt,
@@ -879,6 +876,14 @@ export async function runQuickScan(
           : hitDeadline
             ? 'deadline_exceeded'
             : undefined;
+
+    if (terminalReason && !topCoverage.some((event) => event.code === terminalReason)) {
+      topCoverage.push({
+        code: terminalReason,
+        message: raceReason ?? (cancelled ? 'Quick scan cancelled by user' : 'Quick scan reached its deadline'),
+        count: 1,
+      });
+    }
 
     await updateScanRunMonotonic(runId, (cur) => ({
       ...cur,

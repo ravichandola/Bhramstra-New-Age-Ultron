@@ -172,7 +172,8 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
 
     const startDeferred = buildDeferred<{ runId: string; run: ScanRun | null }>();
     const startSpy = vi.fn().mockReturnValue(startDeferred.promise);
-    const cancelSpy = vi.fn().mockResolvedValue(cancelledRun);
+    const cancelSpy = vi.fn().mockResolvedValue(runningRun);
+    const cancelledSnapshot = buildDeferred<ScanRun>();
 
     const fakeService: ScanService = {
       getActiveTabInfo: vi.fn().mockResolvedValue({
@@ -185,7 +186,7 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
         pathname: '/',
       }),
       startScan: startSpy,
-      getScan: vi.fn().mockResolvedValue(null),
+      getScan: vi.fn((runId?: string) => runId ? cancelledSnapshot.promise : Promise.resolve(null)),
       cancelScan: cancelSpy,
       checkCompanionHealth: vi.fn().mockResolvedValue({
         ok: false,
@@ -228,6 +229,9 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
     expect(screen.getByTestId('scan-live-region')).toHaveTextContent(/Started quick scan/i);
 
     await user.click(screen.getByTestId('scan-cancel-btn'));
+    expect(screen.getByTestId('scan-cancel-btn')).toBeDisabled();
+    expect(screen.getByTestId('scan-live-region')).toHaveTextContent('Cancellation requested');
+    cancelledSnapshot.resolve(cancelledRun);
     await waitFor(() => {
       expect(screen.getByTestId('scan-partial-badge')).toBeInTheDocument();
     });

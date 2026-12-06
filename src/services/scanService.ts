@@ -1,7 +1,6 @@
 import {
   clampScanBudgets,
   DEFAULT_COMPANION_URL,
-  DEFAULT_PAIRING_TOKEN,
   SCAN_SCHEMA_VERSION,
   type ActiveTabInfo,
   type CompanionHealth,
@@ -176,7 +175,7 @@ function createId(): string {
 export class MockScanService implements ScanService {
   private companionSettings: CompanionSettings = {
     baseUrl: DEFAULT_COMPANION_URL,
-    pairingToken: DEFAULT_PAIRING_TOKEN,
+    pairingToken: '',
   };
 
   async getActiveTabInfo(): Promise<ActiveTabInfo> {
@@ -238,7 +237,7 @@ export class MockScanService implements ScanService {
           pageId: 'page-1',
           displayUrl: sanitizeScanDisplayUrl(targetUrl),
           depth: 0,
-          responseStatus: 200,
+          responseStatus: null,
           inspectionScope: request.mode === 'quick' ? 'dom_snapshot' : 'rendered_page',
           durationMs: 12,
           startedAt: now,

@@ -35,11 +35,13 @@ import {
   sanitizeCheckOutcome,
   sanitizeCoverageEvent,
   sanitizeEvidenceText,
+  sanitizeRuntimeErrorClass,
   sanitizeScanDisplayUrl,
   sanitizeScanPath,
   sanitizeScanRun,
 } from '../../src/scan/redact.ts';
 import { finalizeDomSnapshot } from '../../src/scan/snapshot.ts';
+import { installCrawlNetwork, startBlockedNetworkProxy } from './crawlNetwork.ts';
 
 export interface DeepCrawlOptions {
   runId?: string;
@@ -61,7 +63,6 @@ interface QueueEntry {
 }
 
 const MAX_QUEUE_SIZE = 100;
-const MAX_REDIRECTS = 6;
 const MAX_OBSERVED_REQUESTS_PER_PAGE = 100;
 const MAX_INTERACTIONS_PER_PAGE = 10;
 
@@ -333,6 +334,7 @@ async function runBrowserInteractionRule(
 
 async function runEcommerceSearchFixture(
   context: BrowserContext,
+  navigate: Awaited<ReturnType<typeof installCrawlNetwork>>['navigate'],
   origin: string,
   pageId: string,
   targetProfile: TargetProfile,
@@ -345,10 +347,7 @@ async function runEcommerceSearchFixture(
 
   try {
     const knownUrl = `${origin}${sf.searchUrl}?${encodeURIComponent(sf.queryParam)}=${encodeURIComponent(sf.knownQuery)}`;
-    await page.goto(knownUrl, {
-      waitUntil: 'domcontentloaded',
-      timeout: Math.min(4000, Math.max(500, deadlineAt - Date.now())),
-    });
+    if ((await navigate(page, knownUrl, 4000)).kind !== 'loaded') return outcomes;
     const knownFound =
       (await page.locator(sf.expectedResultSelector).count()) > 0 &&
       (await page.locator(sf.expectedResultSelector).first().isVisible());
@@ -376,10 +375,7 @@ async function runEcommerceSearchFixture(
 
     if (Date.now() + 300 < deadlineAt) {
       const emptyUrl = `${origin}${sf.searchUrl}?${encodeURIComponent(sf.queryParam)}=${encodeURIComponent(sf.emptyQuery)}`;
-      await page.goto(emptyUrl, {
-        waitUntil: 'domcontentloaded',
-        timeout: Math.min(4000, Math.max(500, deadlineAt - Date.now())),
-      });
+      if ((await navigate(page, emptyUrl, 4000)).kind !== 'loaded') return outcomes;
       const emptyFound =
         (await page.locator(sf.emptyStateSelector).count()) > 0 &&
         (await page.locator(sf.emptyStateSelector).first().isVisible());
@@ -595,10 +591,20 @@ export async function runDeepCrawl(
     return earlyCancelled;
   }
 
+  const browserNetwork = await startBlockedNetworkProxy();
   const browser = await chromium.launch({
     headless: options.headless ?? true,
+    // Browser traffic that bypasses routing reaches a proxy that never forwards requests.
+    // The single-hop requests made through Playwright's Node API use the route policy below.
+    args: [
+      `--proxy-server=${browserNetwork.url}`,
+      '--proxy-bypass-list=<-loopback>',
+      '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+    ],
+  }).catch(async (error: unknown) => {
+    await browserNetwork.close();
+    throw error;
   });
-
   const scannerAbortedRequests = new WeakSet<Request>();
   let context: BrowserContext | null = null;
   const serialInteractionPages: Array<{
@@ -615,60 +621,19 @@ export async function runDeepCrawl(
     context = await browser.newContext({
       viewport: { width: 1280, height: 800 },
       storageState: options.storageStatePath || undefined,
+      serviceWorkers: 'block',
     });
 
-    // Enforce strict origin & route/method boundaries at browser context layer
-    await context.route('**/*', async (route) => {
-      const req = route.request();
-      const rawUrl = req.url();
-      if (rawUrl.startsWith('data:') || rawUrl.startsWith('blob:')) {
-        await route.continue();
-        return;
+    const { navigate } = await installCrawlNetwork(context, targetProfile, deadlineAt, (req) => {
+      scannerAbortedRequests.add(req);
+      if (topCoverageEvents.length < MAX_QUEUE_SIZE) {
+        topCoverageEvents.push({
+          code: 'blocked_request',
+          message: 'Request or redirect blocked by the Deep scan network policy',
+          target: sanitizeScanDisplayUrl(req.url()),
+          count: 1,
+        });
       }
-
-      if (!isSupportedHttpUrl(rawUrl)) {
-        scannerAbortedRequests.add(req);
-        topCoverageEvents.push(
-          sanitizeCoverageEvent({
-            code: 'blocked_request',
-            message: 'Blocked unsupported URL scheme in runner',
-            count: 1,
-          })
-        );
-        await route.abort('blockedbyclient');
-        return;
-      }
-
-      const parsed = new URL(rawUrl);
-      if (!isApprovedOrigin(parsed.origin, targetProfile)) {
-        scannerAbortedRequests.add(req);
-        topCoverageEvents.push(
-          sanitizeCoverageEvent({
-            code: 'blocked_request',
-            message: `Blocked request to unapproved origin ${parsed.origin}`,
-            count: 1,
-          })
-        );
-        await route.abort('blockedbyclient');
-        return;
-      }
-
-      const path = parsed.pathname || '/';
-      const method = req.method().toUpperCase();
-      if (isDeniedRoute(path, targetProfile) || (method !== 'GET' && method !== 'HEAD')) {
-        scannerAbortedRequests.add(req);
-        topCoverageEvents.push(
-          sanitizeCoverageEvent({
-            code: 'blocked_request',
-            message: `Blocked ${method} request to restricted route ${sanitizeScanPath(path)}`,
-            count: 1,
-          })
-        );
-        await route.abort('blockedbyclient');
-        return;
-      }
-
-      await route.continue();
     });
 
     const onAbort = () => {
@@ -713,9 +678,9 @@ export async function runDeepCrawl(
             pageUrl: displayUrl,
             target: entryPath,
             evidence: {
-              errorClass: err.name || 'Error',
+              errorClass: sanitizeRuntimeErrorClass(err.name),
               expected: 'Zero uncaught page exceptions',
-              observed: `Uncaught ${err.name || 'Error'}: ${err.message}`,
+              observed: 'Uncaught page exception',
             },
             occurrenceCount: 1,
           })
@@ -740,7 +705,7 @@ export async function runDeepCrawl(
             target: entryPath,
             evidence: {
               expected: 'No console error events',
-              observed: `Console error: ${text}`,
+              observed: 'Browser reported a console error',
             },
             occurrenceCount: 1,
           })
@@ -851,7 +816,7 @@ export async function runDeepCrawl(
             target: sanitizeScanDisplayUrl(req.url()),
             evidence: {
               expected: 'Network transport succeeds',
-              observed: `Transport failure: ${req.failure()?.errorText || 'Network error'}`,
+              observed: 'Transport failure while requesting a first-party endpoint',
             },
             occurrenceCount: 1,
           })
@@ -859,20 +824,20 @@ export async function runDeepCrawl(
       });
 
       try {
-        const navTimeout = Math.min(8000, Math.max(800, deadlineAt - Date.now()));
-        let gotoRes: Response | null = null;
-        let redirectLoopDetected = false;
+        let redirectIssue: 'redirect_loop' | 'redirect_limit' | undefined;
+        let restrictedRedirect = false;
 
         try {
-          gotoRes = await page.goto(entry.url, {
-            waitUntil: 'domcontentloaded',
-            timeout: navTimeout,
-          });
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          if (/ERR_TOO_MANY_REDIRECTS|redirect/i.test(msg)) {
-            redirectLoopDetected = true;
-          } else if (cancelled || Date.now() >= deadlineAt) {
+          const navigation = await navigate(page, entry.url, 8000);
+          if (navigation.kind === 'loaded') {
+            docResponseStatus = navigation.response?.status() ?? null;
+          } else {
+            docResponseStatus = navigation.status;
+            if (navigation.kind === 'restricted') restrictedRedirect = true;
+            else redirectIssue = navigation.kind;
+          }
+        } catch {
+          if (cancelled || Date.now() >= deadlineAt) {
             if (Date.now() >= deadlineAt) deadlineReached = true;
             return;
           } else {
@@ -889,7 +854,7 @@ export async function runDeepCrawl(
                 target: entryPath,
                 evidence: {
                   expected: 'HTTP 200 document load',
-                  observed: `Navigation failed: ${msg}`,
+                  observed: 'Navigation failed before the document finished loading',
                 },
                 occurrenceCount: 1,
               })
@@ -897,10 +862,10 @@ export async function runDeepCrawl(
           }
         }
 
-        if (redirectLoopDetected) {
+        if (redirectIssue) {
           pageOutcomes.push(
             sanitizeCheckOutcome({
-              id: `${pageId}:redirect-loop`,
+              id: `${pageId}:${redirectIssue}`,
               ruleId: 'route-health',
               checkType: 'RouteHealth',
               status: 'FAIL',
@@ -911,7 +876,10 @@ export async function runDeepCrawl(
               target: entryPath,
               evidence: {
                 expected: 'Single-pass route resolution',
-                observed: 'Redirect loop detected (ERR_TOO_MANY_REDIRECTS)',
+                statusCode: docResponseStatus ?? undefined,
+                observed: redirectIssue === 'redirect_loop'
+                  ? 'Redirect loop detected'
+                  : 'Redirect chain exceeded the allowed number of hops',
               },
               occurrenceCount: 1,
             })
@@ -921,7 +889,7 @@ export async function runDeepCrawl(
             displayUrl,
             depth: entry.depth,
             sourcePageId: entry.sourcePageId,
-            responseStatus: 302,
+            responseStatus: docResponseStatus,
             inspectionScope: 'rendered_page',
             durationMs: Math.max(0, Date.now() - pageStartedAt),
             startedAt: pageStartedAt,
@@ -931,50 +899,30 @@ export async function runDeepCrawl(
           return;
         }
 
-        docResponseStatus = gotoRes ? gotoRes.status() : null;
-
-        // Inspect redirect chain length and destinations
-        const redirectChain: string[] = [];
-        let curReq: Request | null = gotoRes?.request() ?? null;
-        while (curReq) {
-          const prev = curReq.redirectedFrom();
-          if (prev) {
-            redirectChain.unshift(sanitizeScanPath(new URL(prev.url()).pathname));
-          }
-          curReq = prev;
-        }
-
         const finalUrl = page.url();
         const finalParsed = isSupportedHttpUrl(finalUrl) ? new URL(finalUrl) : null;
         const finalPath = finalParsed ? sanitizeScanPath(finalParsed.pathname) : entryPath;
         const finalDisplayUrl = finalParsed ? sanitizeScanDisplayUrl(finalUrl) : displayUrl;
 
-        if (redirectChain.length > MAX_REDIRECTS) {
-          pageOutcomes.push(
-            sanitizeCheckOutcome({
-              id: `${pageId}:redirect-limit`,
-              ruleId: 'route-health',
-              checkType: 'RouteHealth',
-              status: 'FAIL',
-              category: 'HTTP_ERROR',
-              severity: 'high',
-              pageId,
-              pageUrl: finalDisplayUrl,
-              target: entryPath,
-              evidence: {
-                expected: `<= ${MAX_REDIRECTS} redirects`,
-                observed: `Excessive redirects (${redirectChain.length})`,
-              },
-              occurrenceCount: 1,
-            })
-          );
-        }
-
-        if (!finalParsed || !isApprovedOrigin(finalParsed.origin, targetProfile)) {
+        if (restrictedRedirect || !finalParsed || !isApprovedOrigin(finalParsed.origin, targetProfile)) {
+          pageOutcomes.push({
+            id: `${pageId}:redirect-restricted`,
+            ruleId: 'route-health',
+            checkType: 'RouteHealth',
+            status: 'RESTRICTED',
+            pageId,
+            pageUrl: displayUrl,
+            target: entryPath,
+            evidence: {
+              observed: 'Navigation did not reach an approved target route',
+              statusCode: docResponseStatus ?? undefined,
+            },
+            occurrenceCount: 1,
+          });
           pageCoverage.push(
             sanitizeCoverageEvent({
-              code: 'external_origin',
-              message: 'Navigation redirected outside approved target origin',
+              code: restrictedRedirect ? 'blocked_request' : 'external_origin',
+              message: 'Navigation did not reach an approved target route',
               pageId,
               target: entryPath,
               count: 1,
@@ -1252,10 +1200,7 @@ export async function runDeepCrawl(
         if (matchingRules.length > 0) {
           const intPage = await context.newPage();
           try {
-            await intPage.goto(item.url, {
-              waitUntil: 'domcontentloaded',
-              timeout: Math.min(4000, Math.max(500, deadlineAt - Date.now())),
-            });
+            if ((await navigate(intPage, item.url, 4000)).kind !== 'loaded') continue;
             for (const rule of matchingRules) {
               if (cancelled || Date.now() + 150 >= deadlineAt) break;
               emitProgress(`Checking interaction: ${rule.label}`);
@@ -1290,6 +1235,7 @@ export async function runDeepCrawl(
           emitProgress('Verifying E-commerce search fixture');
           const searchOutcomes = await runEcommerceSearchFixture(
             context,
+            navigate,
             seedParsed.origin,
             item.pageId,
             targetProfile,
@@ -1359,5 +1305,6 @@ export async function runDeepCrawl(
       await context.close().catch(() => {});
     }
     await browser.close().catch(() => {});
+    await browserNetwork.close();
   }
 }

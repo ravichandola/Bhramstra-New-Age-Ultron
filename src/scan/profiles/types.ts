@@ -34,7 +34,6 @@ export interface RouteRule {
   pageType: string;
   required?: boolean;
   isAuthGate?: boolean;
-  allowProbeGetFallback?: boolean;
 }
 
 export interface RequiredImageRule {

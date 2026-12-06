@@ -14,7 +14,7 @@ export const LOCAL_FIXTURE_GENERIC_TARGET: TargetProfile = {
   allowedOrigins: DEFAULT_FIXTURE_ORIGINS,
   approvedRoutes: [
     { pattern: '/', pageType: 'home', required: true },
-    { pattern: '/about', pageType: 'info', allowProbeGetFallback: true },
+    { pattern: '/about', pageType: 'info' },
     { pattern: '/spa', pageType: 'spa' },
     { pattern: '/spa/details', pageType: 'spa' },
     { pattern: '/delayed', pageType: 'delayed' },
@@ -25,6 +25,7 @@ export const LOCAL_FIXTURE_GENERIC_TARGET: TargetProfile = {
     { pattern: '/private', pageType: 'auth-protected', isAuthGate: true },
     { pattern: '/login', pageType: 'auth-gate', isAuthGate: true },
     { pattern: '/auth-loop', pageType: 'auth-loop-probe' },
+    { pattern: '/auth-loop-step', pageType: 'auth-loop-probe' },
     { pattern: '/runtime-error', pageType: 'runtime-error-probe' },
     { pattern: '/sensitive-leak', pageType: 'redaction-probe' },
     { pattern: '/bench/*', pageType: 'benchmark' },

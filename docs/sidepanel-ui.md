@@ -1,6 +1,6 @@
 # Side panel guide
 
-Open Bhramastra from the Chrome toolbar while the web app you want to test is open. The side panel organizes a session into four views.
+Open Bhramastra from the Chrome toolbar while the web app you want to test is open. The side panel gives you four recording views and a Scan view for on-demand audits.
 
 ```mermaid
 flowchart TB
@@ -9,10 +9,12 @@ flowchart TB
   Panel --> Actions["Actions"]
   Panel --> Metrics["Metrics"]
   Panel --> Export["Export"]
+  Panel --> Scan["Scan"]
   Overview --> Record["Record and add checkpoints"]
   Actions --> Inspect["Filter and inspect steps"]
   Metrics --> Measure["Review activity and checkpoint pass rate"]
   Export --> Download["Preview, copy, or download"]
+  Scan --> Audit["Run a Quick audit or Deep scan"]
 ```
 
 ## Record in Overview
@@ -71,6 +73,10 @@ The Export view becomes available once the session has an action or checkpoint. 
 | **CSV** (`.csv`) | Inspect actions and checkpoints in a spreadsheet. |
 
 The generated Playwright test supports a `BASE_URL` environment variable. Parameterized inputs may require `PARAM_1` and similar variables. The exporter converts recorded action types and checkpoints into test code. Review the generated assertions against the intended behavior, especially where the live evaluator and Playwright matcher use different rules. [Export view](../src/features/export/ExportTab.tsx) · [Export service](../src/services/exportService.ts)
+
+## Run an audit in Scan
+
+Use **Quick audit** for the active page or **Deep scan** for approved routes in a separate browser. Use **Export Report** in Scan to download an audit report. [Exploratory Scan guide](./exploratory-scan-implementation.md)
 
 ## Header controls and keyboard navigation
 

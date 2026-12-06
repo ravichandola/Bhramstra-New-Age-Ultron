@@ -1,7 +1,6 @@
 import { create } from 'zustand';
 import {
   DEFAULT_COMPANION_URL,
-  DEFAULT_PAIRING_TOKEN,
   isTerminalScanStatus,
   type ActiveTabInfo,
   type CompanionHealth,
@@ -124,7 +123,7 @@ export const useScanStore = create<ScanStoreState>((set, get) => ({
   companionHealth: null,
   companionSettings: {
     baseUrl: DEFAULT_COMPANION_URL,
-    pairingToken: DEFAULT_PAIRING_TOKEN,
+    pairingToken: '',
   },
   activeRun: null,
   report: null,
@@ -367,15 +366,20 @@ export const useScanStore = create<ScanStoreState>((set, get) => ({
     set({ isCancelling: true });
     try {
       const updated = await activeScanService.cancelScan(activeRun.runId);
-      stopPollTimer();
-      const finalRun = updated ?? activeRun;
+      const current = get().activeRun;
+      if (current?.runId !== activeRun.runId || isTerminalScanStatus(current.status)) return;
+      const next = updated && updated.sequence > current.sequence ? updated : current;
+      const terminal = isTerminalScanStatus(next.status);
+      if (terminal) stopPollTimer();
       set({
-        activeRun: finalRun,
-        report: buildScanReport(finalRun),
-        isCancelling: false,
-        liveAnnouncement: `Scan cancelled: ${finalRun.progress.attemptedPages} of ${finalRun.progress.maxPages} pages attempted.`,
+        activeRun: next,
+        report: buildScanReport(next),
+        isCancelling: !terminal,
+        liveAnnouncement: terminal ? buildAnnouncement(current, next) : 'Cancellation requested.',
       });
     } catch (err) {
+      const current = get().activeRun;
+      if (current?.runId !== activeRun.runId || isTerminalScanStatus(current.status)) return;
       set({
         isCancelling: false,
         error: err instanceof Error ? err.message : 'Failed to cancel scan.',
@@ -384,18 +388,21 @@ export const useScanStore = create<ScanStoreState>((set, get) => ({
   },
 
   refreshRun: async (runId?: string) => {
-    const prev = get().activeRun;
-    const targetId = runId ?? prev?.runId;
+    const targetId = runId ?? get().activeRun?.runId;
     if (!targetId) return;
 
     try {
       const next = await activeScanService.getScan(targetId);
-      if (!next) return;
+      const prev = get().activeRun;
+      if (!next || prev?.runId !== next.runId || isTerminalScanStatus(prev.status) ||
+          next.sequence <= prev.sequence) return;
 
       const announcement = buildAnnouncement(prev, next);
+      const terminal = isTerminalScanStatus(next.status);
       set((s) => ({
         activeRun: next,
         report: buildScanReport(next),
+        isCancelling: !terminal && s.isCancelling,
         liveAnnouncement: announcement || s.liveAnnouncement,
         error:
           next.status === 'failed' || next.status === 'interrupted'
@@ -403,11 +410,12 @@ export const useScanStore = create<ScanStoreState>((set, get) => ({
             : s.error,
       }));
 
-      if (isTerminalScanStatus(next.status)) {
+      if (terminal) {
         stopPollTimer();
       }
     } catch (err) {
-      stopPollTimer();
+      const current = get().activeRun;
+      if (current?.runId !== targetId || isTerminalScanStatus(current.status)) return;
       set({
         error: err instanceof Error ? err.message : 'Lost connection while polling scan.',
       });
@@ -418,5 +426,6 @@ export const useScanStore = create<ScanStoreState>((set, get) => ({
 
   cleanupPolling: () => {
     stopPollTimer();
+    set({ isCancelling: false });
   },
 }));

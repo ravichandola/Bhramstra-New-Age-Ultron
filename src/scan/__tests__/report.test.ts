@@ -152,6 +152,11 @@ describe('scan report aggregation and serialization', () => {
     expect(json).not.toContain('token=abc');
     expect(md).toContain('## Working Summary');
     expect(md).toContain('## Issues Detected');
+    expect(md).toContain('## Page Results');
+    expect(md).toContain('| ImageLoaded | PASS |');
+    expect(md).toContain('| ImageLoaded | SKIPPED |');
+    expect(md).toContain('| RESTRICTED |');
+    expect(md).toContain('**HTTP status:** 200');
     expect(md).toContain('\\|');
     expect(md).not.toContain('token=abc');
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');

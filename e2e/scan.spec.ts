@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { DEFAULT_PAIRING_TOKEN, SCAN_SCHEMA_VERSION, type ScanRequest } from '../src/scan/contracts.ts';
+import { SCAN_SCHEMA_VERSION, type ScanRequest } from '../src/scan/contracts.ts';
 import { collectDomSnapshotInPage } from '../src/scan/domSnapshotCollector.ts';
 import { buildScanReport, buildScanReportJson, buildScanReportMarkdown } from '../src/scan/report.ts';
 import { startScanCompanionServer } from '../server/scan/companion.ts';
@@ -137,6 +137,7 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
       await expect(panel.getByTestId('scan-issues-list')).toContainText('DOMAIN_RULE_VIOLATION');
       await expect(panel.getByTestId('scan-coverage-list')).toContainText('lazy_image_pending');
       await expect(panel.getByTestId('scan-coverage-list')).toContainText('placeholder_image');
+      await expect(panel.getByTestId('scan-coverage-list')).toContainText('probe_head_fallback_disabled');
 
       // Verify fixture control opened dialog and excluded destinations had ZERO writes
       const counters = fixture.getCounters();
@@ -144,10 +145,12 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
       expect(counters.restrictedClicks).toBe(0);
       expect(counters.formSubmissions).toBe(0);
       expect(counters.bannedRouteHits).toBe(0);
+      expect(counters.aboutGetCount).toBe(0);
 
       // Export JSON and Markdown and verify sanitized output matches
       await panel.getByTestId('scan-export-json-btn').click();
       await expect(panel.getByTestId('export-preview')).toContainText('"BROKEN_IMAGE"');
+      await expect(panel.getByTestId('export-preview')).toContainText('"responseStatus": null');
       await panel.getByTestId('scan-export-md-btn').click();
       await expect(panel.getByTestId('export-preview')).toContainText('## Working Summary');
 
@@ -168,6 +171,80 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
     } finally {
       await context.close();
       await fixture.close();
+    }
+  });
+
+  test('Deep enforces the target policy before document and subresource redirects', async () => {
+    const startServer = async (handler: http.RequestListener) => {
+      const server = http.createServer(handler);
+      await new Promise<void>((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(0, '127.0.0.1', resolve);
+      });
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('Missing fixture server address');
+      return {
+        origin: `http://127.0.0.1:${address.port}`,
+        close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+      };
+    };
+
+    const requestsOutsideTarget: string[] = [];
+    const otherServer = await startServer((req, res) => {
+      requestsOutsideTarget.push(req.url ?? '');
+      res.end('Separate fixture origin');
+    });
+    const targetRequests: string[] = [];
+    const target = await startServer((req, res) => {
+      const requestPath = req.url ?? '/';
+      targetRequests.push(requestPath);
+      const redirects: Record<string, string> = {
+        '/public-redirect': `${otherServer.origin}/document`,
+        '/api/other-origin': `${otherServer.origin}/api`,
+        '/api/restricted-route': '/__fixture/restricted',
+        '/spa': '/about',
+      };
+      const destination = redirects[requestPath];
+      if (destination) {
+        res.writeHead(302, { Location: destination }).end();
+        return;
+      }
+      res.setHeader('Content-Type', 'text/html');
+      res.end(requestPath === '/' ? `<!doctype html>
+        <main data-testid="app-ready">
+          <a href="/public-redirect">External redirect</a>
+          <a href="/spa">Approved redirect</a>
+          <script>
+            fetch('/api/other-origin').catch(() => {});
+            fetch('/api/restricted-route').catch(() => {});
+            if (navigator.onLine) fetch('/api/online').catch(() => {});
+            navigator.serviceWorker.register('/fixture-worker.js').catch(() => {});
+          </script>
+        </main>` : '<main data-testid="app-ready">Approved page</main>');
+    });
+    try {
+      const run = await runDeepCrawl({
+        requestId: 'deep-network-policy',
+        mode: 'deep',
+        targetUrl: target.origin,
+        domainProfileId: 'generic',
+        targetProfileId: 'local-fixture-generic',
+        maxPages: 5,
+        checkInteractions: false,
+      }, { extraAllowedOrigins: [target.origin] });
+      expect(run.status).toBe('completed');
+      expect(run.pages.find((page) => page.displayUrl.endsWith('/public-redirect'))?.inspectionScope)
+        .toBe('restricted');
+      expect(run.pages.find((page) => page.displayUrl.endsWith('/about'))?.responseStatus).toBe(200);
+      expect(targetRequests).toEqual(expect.arrayContaining([
+        '/api/other-origin', '/api/restricted-route', '/api/online',
+      ]));
+      expect(targetRequests).not.toContain('/__fixture/restricted');
+      expect(targetRequests).not.toContain('/fixture-worker.js');
+      expect(requestsOutsideTarget).toEqual([]);
+    } finally {
+      await target.close();
+      await otherServer.close();
     }
   });
 
@@ -224,7 +301,8 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
         allOutcomes.some(
           (o) =>
             o.category === 'CONSOLE_ERROR' &&
-            /Simulated uncaught page exception/i.test(o.evidence.observed ?? '')
+            o.evidence.observed === 'Uncaught page exception' &&
+            o.evidence.errorClass === 'Error'
         )
       ).toBe(true);
       expect(
@@ -267,6 +345,9 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
         'alice@example.com',
         '4111222233334444',
         '987654321',
+        'Example Person',
+        'DEMO-42',
+        'Simulated uncaught page exception',
       ]) {
         expect(genericJson).not.toContain(secret);
         expect(genericMd).not.toContain(secret);
@@ -447,12 +528,12 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
   test('Companion HTTP security, deduplication, cancellation, and extension Deep integration + restart recovery', async () => {
     const fixture = await startScanFixtureServer({ port: 4174 });
     let companion = await startScanCompanionServer({
-      port: 4179,
-      pairingToken: DEFAULT_PAIRING_TOKEN,
+      port: 0,
       headless: true,
     });
 
-    const { context } = await launchExtensionContext();
+    const companionToken = companion.pairingToken;
+    const { context, extensionId } = await launchExtensionContext();
     try {
       // 1. Validate companion auth/host/origin security directly
       const unauthRes = await fetch(`${companion.baseUrl}/v1/health`);
@@ -461,7 +542,7 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
       const evilOriginRes = await fetch(`${companion.baseUrl}/v1/health`, {
         headers: {
           Origin: 'https://evil.example.com',
-          Authorization: `Bearer ${DEFAULT_PAIRING_TOKEN}`,
+          Authorization: `Bearer ${companionToken}`,
         },
       });
       expect(evilOriginRes.status).toBe(403);
@@ -476,7 +557,7 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
             method: 'GET',
             headers: {
               Host: 'evil.example.com',
-              Authorization: `Bearer ${DEFAULT_PAIRING_TOKEN}`,
+              Authorization: `Bearer ${companionToken}`,
             },
           },
           (res) => resolve(res.statusCode ?? 0)
@@ -491,7 +572,7 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${DEFAULT_PAIRING_TOKEN}`,
+          Authorization: `Bearer ${companionToken}`,
         },
         body: JSON.stringify({
           requestId: 'blocked-external-1',
@@ -508,17 +589,17 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
       const extraFixture = await startScanFixtureServer({ port: 0 });
       const readonlyCompanion = await startScanCompanionServer({
         port: 0,
-        pairingToken: DEFAULT_PAIRING_TOKEN,
         allowPublicReadonly: true,
         extraAllowedOrigins: [extraFixture.origin],
         headless: true,
       });
       try {
+        expect(readonlyCompanion.pairingToken).not.toBe(companionToken);
         const ssrfRes = await fetch(`${readonlyCompanion.baseUrl}/v1/scans`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${DEFAULT_PAIRING_TOKEN}`,
+            Authorization: `Bearer ${readonlyCompanion.pairingToken}`,
           },
           body: JSON.stringify({
             requestId: 'ssrf-block-1',
@@ -535,7 +616,7 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${DEFAULT_PAIRING_TOKEN}`,
+            Authorization: `Bearer ${readonlyCompanion.pairingToken}`,
           },
           body: JSON.stringify({
             requestId: 'readonly-seed-1',
@@ -566,7 +647,7 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${DEFAULT_PAIRING_TOKEN}`,
+          Authorization: `Bearer ${companionToken}`,
         },
         body: JSON.stringify(scanReqBody),
       });
@@ -577,7 +658,7 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${DEFAULT_PAIRING_TOKEN}`,
+          Authorization: `Bearer ${companionToken}`,
         },
         body: JSON.stringify(scanReqBody),
       });
@@ -590,7 +671,7 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
         `${companion.baseUrl}/v1/scans/${start1Json.runId}/cancel`,
         {
           method: 'POST',
-          headers: { Authorization: `Bearer ${DEFAULT_PAIRING_TOKEN}` },
+          headers: { Authorization: `Bearer ${companionToken}` },
         }
       );
       expect(cancel1.status).toBe(200);
@@ -601,7 +682,7 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
         `${companion.baseUrl}/v1/scans/${start1Json.runId}/cancel`,
         {
           method: 'POST',
-          headers: { Authorization: `Bearer ${DEFAULT_PAIRING_TOKEN}` },
+          headers: { Authorization: `Bearer ${companionToken}` },
         }
       );
       expect(cancel2.status).toBe(200);
@@ -618,10 +699,21 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
       const panel = await openSidePanelPopup(context, 420);
       await panel.getByTestId('tab-scan').click();
       await panel.getByTestId('scan-mode-deep').click();
+      await panel.getByTestId('companion-settings-toggle').click();
+      await panel.getByLabel('Loopback companion URL').fill(companion.baseUrl);
+      await panel.getByLabel('Pairing token').fill(companionToken);
+      await panel.getByTestId('save-companion-settings-btn').click();
       await expect(panel.getByTestId('companion-status-text')).toHaveText(
         /Companion ready/i,
         { timeout: 5000 }
       );
+      const otherExtension = await fetch(`${companion.baseUrl}/v1/health`, {
+        headers: {
+          Origin: `chrome-extension://${extensionId === 'a'.repeat(32) ? 'b'.repeat(32) : 'a'.repeat(32)}`,
+          Authorization: `Bearer ${companionToken}`,
+        },
+      });
+      expect(otherExtension.status).toBe(403);
       await panel.getByTestId('scan-target-url-input').fill(`${fixture.origin}/bench/page-1`);
       await panel.getByTestId('scan-target-profile-select').selectOption('local-fixture-generic');
       await panel.getByTestId('deep-page-limit-select').selectOption('5');
@@ -640,8 +732,9 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
       });
       await companion.close();
       companion = await startScanCompanionServer({
-        port: 4179,
-        pairingToken: DEFAULT_PAIRING_TOKEN,
+        port: companion.port,
+        pairingToken: companionToken,
+        allowedExtensionOrigin: `chrome-extension://${extensionId}`,
         headless: true,
       });
 

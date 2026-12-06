@@ -22,6 +22,14 @@ const LONG_HEX_OR_TOKEN_PATTERN = /^[A-Za-z0-9_-]{18,}$/;
 const LONG_HEX_PATTERN = /^[0-9a-f]{16,}$/i;
 const NUMERIC_ID_PATTERN = /^\d{5,}$/;
 const PREFIXED_ID_PATTERN = /^[a-z]{1,6}[-_]\d{4,}$/i;
+const BUILTIN_ERROR_CLASSES = new Set([
+  'Error', 'EvalError', 'RangeError', 'ReferenceError', 'SyntaxError', 'TypeError',
+  'URIError', 'AggregateError',
+]);
+
+export function sanitizeRuntimeErrorClass(name: string): string {
+  return BUILTIN_ERROR_CLASSES.has(name) ? name : 'Error';
+}
 
 function redactPathname(pathname: string): string {
   const segments = pathname.split('/');
@@ -227,6 +235,21 @@ export function sanitizeCheckEvidence(evidence: CheckEvidence): CheckEvidence {
 }
 
 export function sanitizeCheckOutcome(outcome: CheckOutcome): CheckOutcome {
+  let evidence = sanitizeCheckEvidence(outcome.evidence);
+  if (outcome.checkType === 'RuntimeTelemetry' && outcome.category === 'CONSOLE_ERROR') {
+    // Older scan records may contain page-provided exception or console messages.
+    const isException = outcome.id.includes(':pageerror:');
+    evidence = isException
+      ? {
+          expected: 'Zero uncaught page exceptions',
+          observed: 'Uncaught page exception',
+          errorClass: sanitizeRuntimeErrorClass(outcome.evidence.errorClass ?? ''),
+        }
+      : {
+          expected: 'No console error events',
+          observed: 'Browser reported a console error',
+        };
+  }
   return {
     id: outcome.id,
     ruleId: sanitizeEvidenceText(outcome.ruleId, 64),
@@ -239,7 +262,7 @@ export function sanitizeCheckOutcome(outcome: CheckOutcome): CheckOutcome {
     target: outcome.target.startsWith('http')
       ? sanitizeScanDisplayUrl(outcome.target)
       : sanitizeSelector(outcome.target),
-    evidence: sanitizeCheckEvidence(outcome.evidence),
+    evidence,
     occurrenceCount: Math.max(1, Math.trunc(outcome.occurrenceCount || 1)),
   };
 }
@@ -259,17 +282,31 @@ export function sanitizeCoverageEvent(event: CoverageEvent): CoverageEvent {
 }
 
 export function sanitizePageResult(page: PageResult): PageResult {
+  const isDomSnapshot = page.inspectionScope === 'dom_snapshot';
   return {
     pageId: page.pageId,
     displayUrl: sanitizeScanDisplayUrl(page.displayUrl),
     depth: Math.max(0, Math.trunc(page.depth || 0)),
     sourcePageId: page.sourcePageId,
-    responseStatus:
-      typeof page.responseStatus === 'number' ? Math.trunc(page.responseStatus) : page.responseStatus,
+    responseStatus: isDomSnapshot
+      ? null
+      : typeof page.responseStatus === 'number' ? Math.trunc(page.responseStatus) : page.responseStatus,
     inspectionScope: page.inspectionScope,
     durationMs: Math.max(0, Math.round(page.durationMs || 0)),
     startedAt: page.startedAt,
-    outcomes: page.outcomes.slice(0, 120).map(sanitizeCheckOutcome),
+    outcomes: page.outcomes.slice(0, 120).map((outcome) => {
+      if (isDomSnapshot && outcome.ruleId === 'soft-404-check') {
+        return sanitizeCheckOutcome({
+          ...outcome,
+          category: 'DOMAIN_RULE_VIOLATION',
+          evidence: {
+            expected: 'Rendered route content without not-found marker',
+            observed: 'Not-found marker detected. Document HTTP status unavailable',
+          },
+        });
+      }
+      return sanitizeCheckOutcome(outcome);
+    }),
     coverageEvents: page.coverageEvents.slice(0, 40).map(sanitizeCoverageEvent),
   };
 }

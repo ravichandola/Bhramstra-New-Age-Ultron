@@ -1,5 +1,6 @@
 import {
   SCAN_SCHEMA_VERSION,
+  type CheckEvidence,
   type CheckOutcome,
   type IssueSeverity,
   type ScanCompleteness,
@@ -141,6 +142,24 @@ function escapeMarkdownText(value: string): string {
     .trim();
 }
 
+function formatMarkdownEvidence(evidence: CheckEvidence): string {
+  const fields = [
+    evidence.expected && `Expected: ${evidence.expected}`,
+    evidence.observed && `Observed: ${evidence.observed}`,
+    evidence.statusCode !== undefined && `HTTP status: ${evidence.statusCode}`,
+    evidence.errorClass && `Error class: ${evidence.errorClass}`,
+    evidence.method && `Method: ${evidence.method}`,
+    evidence.detail && `Detail: ${evidence.detail}`,
+  ];
+  return fields.filter((field): field is string => Boolean(field)).map(escapeMarkdownText).join(' · ') || '—';
+}
+
+function formatReportTime(timestamp: number | null): string {
+  if (timestamp === null) return '—';
+  const date = new Date(timestamp);
+  return Number.isNaN(date.getTime()) ? '—' : date.toISOString();
+}
+
 export function buildScanReportMarkdown(report: ScanReport): string {
   const passRateLabel =
     report.summary.passRatePct === null ? 'Unavailable' : `${report.summary.passRatePct}%`;
@@ -148,16 +167,22 @@ export function buildScanReportMarkdown(report: ScanReport): string {
     `# Bhramastra Exploratory Scan Report`,
     '',
     `- **Run ID:** \`${escapeMarkdownText(report.run.runId)}\``,
+    `- **Schema version:** ${report.schemaVersion}`,
     `- **Mode:** ${report.run.mode}`,
+    ...(report.run.quickPreset ? [`- **Quick preset:** ${escapeMarkdownText(report.run.quickPreset)}`] : []),
     `- **Target:** \`${escapeMarkdownText(report.run.sanitizedTarget)}\``,
     `- **Domain Profile:** ${report.run.domainProfileId} (v${escapeMarkdownText(report.run.domainProfileVersion)})`,
     ...(report.run.targetProfileId
-      ? [`- **Target Profile:** ${escapeMarkdownText(report.run.targetProfileId)}`]
+      ? [`- **Target Profile:** ${escapeMarkdownText(report.run.targetProfileId)}${report.run.targetProfileVersion ? ` (v${escapeMarkdownText(report.run.targetProfileVersion)})` : ''}`]
       : []),
     `- **Status:** ${report.run.status} (${report.run.completeness})`,
     ...(report.run.terminalReason
       ? [`- **Terminal Reason:** ${escapeMarkdownText(report.run.terminalReason)}`]
       : []),
+    `- **Started:** ${formatReportTime(report.run.startedAt)}`,
+    `- **Finished:** ${formatReportTime(report.run.finishedAt)}`,
+    `- **Generated:** ${formatReportTime(report.generatedAt)}`,
+    `- **Duration:** ${report.run.durationMs} ms`,
     '',
     '## Working Summary',
     `| Metric | Value |`,
@@ -178,20 +203,13 @@ export function buildScanReportMarkdown(report: ScanReport): string {
   if (report.issues.length === 0) {
     lines.push('No issues detected.');
   } else {
-    lines.push('| Severity | Category | Page | Target | Expected vs Observed | Count |');
+    lines.push('| Severity | Category | Page | Target | Evidence | Count |');
     lines.push('| --- | --- | --- | --- | --- | --- |');
     for (const issue of report.issues) {
       const sev = (issue.severity ?? 'low').toUpperCase();
       const cat = issue.category ?? 'DOMAIN_RULE_VIOLATION';
-      const expected = issue.evidence.expected
-        ? `Expected: ${escapeMarkdownText(issue.evidence.expected)}`
-        : '';
-      const observed = issue.evidence.observed
-        ? `Observed: ${escapeMarkdownText(issue.evidence.observed)}`
-        : '';
-      const details = [expected, observed].filter(Boolean).join('; ') || '—';
       lines.push(
-        `| ${sev} | ${cat} | ${escapeMarkdownText(issue.pageUrl)} | ${escapeMarkdownText(issue.target)} | ${details} | ${issue.occurrenceCount} |`
+        `| ${sev} | ${cat} | ${escapeMarkdownText(issue.pageUrl)} | ${escapeMarkdownText(issue.target)} | ${formatMarkdownEvidence(issue.evidence)} | ${issue.occurrenceCount} |`
       );
     }
   }
@@ -207,6 +225,45 @@ export function buildScanReportMarkdown(report: ScanReport): string {
       lines.push(
         `| ${escapeMarkdownText(ev.code)} | ${ev.count} | ${escapeMarkdownText(ev.message)} |`
       );
+    }
+  }
+
+  lines.push('', '## Page Results');
+  if (report.pages.length === 0) {
+    lines.push('No page results recorded.');
+  }
+  for (const page of report.pages) {
+    lines.push(
+      '',
+      `### ${escapeMarkdownText(page.pageId)}`,
+      '',
+      `- **URL:** ${escapeMarkdownText(page.displayUrl)}`,
+      `- **Source page:** ${page.sourcePageId ? escapeMarkdownText(page.sourcePageId) : '—'}`,
+      `- **Depth:** ${page.depth}`,
+      `- **Inspection:** ${escapeMarkdownText(page.inspectionScope)}`,
+      `- **HTTP status:** ${page.responseStatus ?? 'Unavailable'}`,
+      `- **Started:** ${formatReportTime(page.startedAt)}`,
+      `- **Duration:** ${page.durationMs} ms`,
+      ''
+    );
+    if (page.outcomes.length === 0) {
+      lines.push('No checks completed.');
+    } else {
+      lines.push('| Rule | Check | Outcome | Category | Severity | Target | Evidence | Count |');
+      lines.push('| --- | --- | --- | --- | --- | --- | --- | --- |');
+      for (const outcome of page.outcomes) {
+        lines.push(
+          `| ${escapeMarkdownText(outcome.ruleId)} | ${outcome.checkType} | ${outcome.status} | ${outcome.category ?? '—'} | ${outcome.severity ?? '—'} | ${escapeMarkdownText(outcome.target)} | ${formatMarkdownEvidence(outcome.evidence)} | ${outcome.occurrenceCount} |`
+        );
+      }
+    }
+    if (page.coverageEvents.length > 0) {
+      lines.push('', '| Coverage reason | Target | Count | Details |', '| --- | --- | --- | --- |');
+      for (const event of page.coverageEvents) {
+        lines.push(
+          `| ${escapeMarkdownText(event.code)} | ${event.target ? escapeMarkdownText(event.target) : '—'} | ${event.count} | ${escapeMarkdownText(event.message)} |`
+        );
+      }
     }
   }
 

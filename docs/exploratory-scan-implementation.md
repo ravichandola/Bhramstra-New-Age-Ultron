@@ -1,147 +1,326 @@
-# Exploratory scan implementation plan
+# Exploratory Scan
 
-**Status** Proposed
+Exploratory Scan is Bhramastra’s on-demand QA audit for web applications. From the Chrome side panel, a tester can inspect the page already open in Chrome or launch a bounded crawl of an approved test target in a separate Playwright browser. Both modes produce a report with findings, evidence, and reasons for skipped or restricted checks.
 
-Add a Scan tab to Bhramastra’s existing Chrome side panel. **Quick** inspects the active page in Chrome. **Deep** opens a controlled target in a separate Playwright browser and inspects several pages. Both modes apply the same domain rules and produce the same report format.
+## Why it exists
 
-## User flow
+Manual exploratory testing is valuable for following user journeys, noticing unexpected behavior, and deciding what to investigate next. Many preliminary checks are repeatable. For example, a tester can verify that images load, inputs have labels, a catalog route renders, and a help dialog opens. Performing those checks on every build takes time and makes it harder to compare what was checked across runs.
 
-1. Open **Scan**. Bhramastra suggests the active tab’s URL.
-2. Choose **Generic**, **E-commerce**, or **Banking**.
-3. Choose Quick or Deep. Quick inspects the current page and can probe up to four approved links. Deep accepts an editable target URL and a limit of five or 15 pages, including the starting page.
-4. Click **Start Exploratory Scan**. The panel shows the current check and the number of pages attempted. **Cancel** stops the run and keeps completed results.
-5. Review **Working Summary**, **Issues Detected**, and any skipped or restricted checks. Download or copy the report as JSON or Markdown.
+Scan automates that first pass. It gives testers a way to spot common regressions early, gives developers a page or element to investigate, and gives release reviewers a record of what the run covered. Bhramastra’s recorder still captures the actions and checkpoints of a tester-led session. Scan evaluates the configured rules directly and saves a separate report.
 
-## Proposed architecture
+| Use case | What the team gets |
+| --- | --- |
+| Smoke test a changed page during development | A quick review of visible images, form labels, and applicable domain checks while staying in the active tab. |
+| Verify related routes after a deployment | A repeatable, bounded check of approved pages, document responses, and first-party runtime errors in a fresh browser context. |
+| Triage a regression | A finding with the route, rule, severity, affected element or endpoint, and the evidence the scan can safely include. |
+| Record release evidence | An export showing which checks passed, where failures occurred, and which checks were skipped or restricted. |
+| Check a fix | A repeat run using the same seed, domain profile, target profile, and budget so comparable findings can be reviewed. |
+
+## Choose a mode
+
+| | Quick audit | Deep scan |
+| --- | --- | --- |
+| Use it when | You want immediate feedback on the page open in Chrome. | You want to inspect related routes and capture navigation or runtime behavior. |
+| Browser | The active HTTP(S) tab in Chrome, with its current page and session state. | A fresh Playwright Chromium context on the same machine. It starts with its own state. |
+| Inputs | Domain profile, optional configured target, and a scope preset. | Seed URL, domain profile, configured target or approved read-only seed, and a page limit. |
+| Reach | One top-level page. An eligible target can add up to four anonymous link probes. | Five or 15 page attempts from the side panel, including the seed, within route, depth, and time limits. |
+| Observations | DOM state, image loading, labels, and applicable domain markers. Link probes report HTTP reachability. | Rendered pages, document status, redirects, first-party XHR and fetch failures, console error events, and uncaught exceptions during the observation window. |
+| UI actions | One eligible fixture check, if explicitly selected. | Declared fixture checks run serially for a matching target. The read-only seed profile disables these actions. |
+| Setup | Loaded Chrome extension with access to the active site. | For the panel, also requires Playwright Chromium and a paired local companion. The CLI can run directly. |
+| Timing | Five-second default run budget. | A 55-second default runner budget. The browser suite checks the 15-page reference fixture against a 60-second target. |
+
+The time budgets guide scheduling and timeouts. An operation already in flight or browser cleanup can affect the time at which the final status appears. Timings on the reference fixture apply to that fixture.
 
 ```mermaid
 flowchart LR
-  Panel["Scan tab"] --> Worker["Extension worker"]
-  Worker --> Quick["Quick audit in the active Chrome tab"]
-  Worker --> Deep["Local companion with Playwright"]
-  Quick --> Rules["Shared domain checks"]
-  Deep --> Rules
-  Rules --> Report["Scan report"]
-  Report --> Panel
-  Panel --> Export["JSON and Markdown"]
+  Tester["Tester"] --> Panel["Scan tab in the Chrome side panel"]
+  Panel <-->|"Start, status and cancel"| Worker["Extension worker"]
+  Worker <-->|"Top-frame snapshot"| Quick["Quick in the active Chrome tab"]
+  Worker <-->|"Loopback job API"| Companion["Local companion"]
+  Companion <-->|"Job execution and progress"| Deep["Deep in a fresh Playwright context"]
+  Quick -.-> Rules["Shared domain checks"]
+  Deep -.-> Rules
+  Worker <-->|"Persist and restore results"| Store["Sanitized run snapshots in IndexedDB"]
+  Panel --> Report["Working Summary, Issues and Coverage"]
+  Report --> Files["JSON, Markdown and HTML exports"]
 ```
 
-The recorder already provides the side panel, Chrome message routing, page access, locator helpers, local storage, and downloads. Give scans their own service, run state, and reports. Recording environments and page names label manual sessions. A scan should bind to an actual URL and a domain profile. [Current architecture](./architecture.md) · [Recorder data flow](./data-layer-and-collector.md)
+## Run your first scan
 
-| File or directory | Change |
-| --- | --- |
-| [App.tsx](../src/entrypoints/sidepanel/App.tsx), [TabBar.tsx](../src/features/header/TabBar.tsx), and [session.ts](../src/types/session.ts) | Add the Scan view and its tab ID. |
-| `src/features/scan/`, `src/store/useScanStore.ts`, and `src/services/scanService.ts` | Add the Scan form, progress, result view, and panel client. |
-| `src/scan/contracts.ts` | Define versioned scan requests, run state, results, and messages. Keep the types usable by Node and the extension. |
-| `src/scan/checks/` and `src/scan/profiles/` | Implement reusable checks, domain settings, and evidence redaction. |
-| [Background entrypoint](../src/entrypoints/background.ts), [content entrypoint](../src/entrypoints/content.ts), and `src/scan/quick.ts` | Start and cancel Quick runs, bind the active tab, and collect a page snapshot. |
-| [db.ts](../src/storage/db.ts) and `src/storage/scanStore.ts` | Add a `scanRuns` table through a Dexie upgrade. Keep scan retention independent of the recording reset. |
-| `src/scan/report.ts` | Build the report and serializers. Reuse the panel’s existing [download helper](../src/services/exportService.ts) and [preview component](../src/features/export/ExportPreview.tsx). |
-| `server/scan/` and `server/tsconfig.json` | Add the Node CLI and local companion. Declare Playwright as a direct runner dependency and keep Node modules out of the extension bundle. |
+### Set up the reference fixture
 
-## Quick audit
+Build and load Bhramastra in Chrome, then start the reference app from the repository root. [Extension installation](./testing-and-deployment.md#build-outputs-and-installation)
+
+```bash
+pnpm scan:fixture
+```
+
+Open `http://127.0.0.1:4174/` in Chrome. The fixture deliberately includes broken and delayed images, forms with different label states, and controlled examples of redirects and UI interactions. Those cases make it possible to verify both findings and coverage behavior.
+
+### Run a Quick audit
+
+1. Open Bhramastra and select **Scan → Quick audit**.
+2. Check **Active tab target**. Switch to the intended tab and use **Refresh** if needed.
+3. Choose **Generic**. For the first pass, leave **Quick scope** on **Current page only**.
+4. Click **Start Exploratory Scan**. Review **Issues Detected** for the fixture’s broken image and form-label finding. Check **Coverage & Restrictions** for pending or placeholder images.
+5. To try the other checks, select **QA Fixture · Generic** and **Page + up to 4 link checks**. When the fixture checkbox appears, you can opt in to its help-dialog check.
+6. Choose a format under **Export Report** to download the file and open a copyable preview.
+
+### Run a Deep scan from Chrome
+
+Install the Chromium build that matches the repository’s Playwright dependency, then start the companion in another terminal.
+
+```bash
+pnpm exec playwright install chromium
+pnpm scan:companion
+```
+
+1. Open **Scan → Deep scan → Settings**.
+2. Enter the loopback URL and pairing token printed by the companion. The default URL is `http://127.0.0.1:4179`. Click **Save & check companion** and confirm the panel says **Companion ready**.
+3. Set **Target seed URL** to `http://127.0.0.1:4174/`, or use **Use active tab** to fill it from Chrome.
+4. Select **Generic**, **QA Fixture · Generic**, and **5 pages** for the first run. Use **15 pages** to reach more of the fixture’s diagnostic routes.
+5. Start the scan. The progress card shows attempted pages and the current stage. Use **Cancel** if you want to stop further work and review the results available so far.
+
+The generated token lasts for the current companion process. Pair again after a restart when using a generated token. For a recurring local setup, set `BHRAMASTRA_COMPANION_TOKEN` to a private token and `BHRAMASTRA_EXTENSION_ORIGIN` to the intended `chrome-extension://<id>` origin. If the companion port is occupied, set `BHRAMASTRA_COMPANION_PORT` and use the URL it prints. Keep the token in the companion configuration and the extension settings.
+
+### Run the same Deep fixture from the CLI
+
+With Chromium installed and the fixture running, use the CLI to export both report formats.
+
+```bash
+pnpm scan:cli --url http://127.0.0.1:4174/ \
+  --domain generic --target local-fixture-generic --max-pages 5 \
+  --out-json reports/scan.json --out-md reports/scan.md
+```
+
+The CLI prints JSON and writes files when output paths are supplied. Use `--no-interactions` for a passive run on the configured fixture. A run can report failed checks and still exit successfully. A run whose execution status is `failed` exits with code 1. For automated triage, examine the JSON run status, coverage, and failed check counts.
+
+## How Quick works
 
 ```mermaid
 sequenceDiagram
   actor Tester
   participant Panel as Scan tab
   participant Worker as Extension worker
-  participant Page as Active page content script
-  participant DB as Local scan storage
+  participant Page as Active tab content script
+  participant Store as IndexedDB
 
-  Tester->>Panel: Start Quick scan
-  Panel->>Worker: Start request
-  Worker->>DB: Create run with a deadline
-  Worker-->>Panel: Return run ID
-  Worker->>Page: Request top-frame snapshot
-  Page-->>Worker: Return page observations
-  Worker->>Worker: Run domain checks and optional link probes
-  Worker->>DB: Save result
-  Panel->>Worker: Read run snapshot
-  Worker-->>Panel: Return results and coverage
+  Tester->>Panel: Start Quick audit
+  Panel->>Worker: Start request for the active tab
+  Worker->>Store: Create run with a deadline
+  Worker-->>Panel: Return run ID and initial snapshot
+  Worker->>Page: Request bounded top-frame observations
+  Page-->>Worker: Return scoped page snapshot
+  Worker->>Worker: Verify scope and evaluate domain rules
+  opt Tester enabled the declared fixture control
+    Worker->>Page: Run the one declared fixture action
+  end
+  opt Tester selected approved link probes
+    Worker->>Worker: Probe approved links with HEAD
+  end
+  Worker->>Store: Save sanitized results and coverage
+  Panel->>Worker: Poll run snapshot
+  Worker-->>Panel: Return saved progress or terminal report
 ```
 
-1. Resolve the active HTTP(S) tab. Bind the run to its tab ID, origin, and top document. Handle a closed tab, navigation, or lost permissions with a clear coverage reason and a partial result when available.
-2. Add a message such as `BHRAMASTRA_SCAN_SNAPSHOT`. Address the current document by ID or use `frameId: 0`, and verify scope before accepting the response. If the script is missing on a supported tab, inject the existing content bundle into the top frame and retry once. The recorder registers across frames, so explicitly scoping the request matters. [Content entrypoint](../src/entrypoints/content.ts) · [Chrome tabs API](https://developer.chrome.com/docs/extensions/reference/api/tabs#method-sendMessage)
-3. Collect a bounded set of link, image, form, and control observations. Mark an image as broken when a relevant source fails or finishes with no natural width. Give pending or lazy images a skipped reason when the scan window ends. Report iframe and shadow DOM coverage limits.
-4. If the user enables link probes on a configured target, check up to four approved same-origin public routes. Use anonymous `HEAD` requests with a deadline and manual redirect handling. A successful probe confirms HTTP reachability. Rendered route behavior is checked in Deep. Exclude credential-bearing URLs, downloads, and unknown or state-changing routes. [Chrome extension network requests](https://developer.chrome.com/docs/extensions/develop/concepts/network-requests)
-5. Make the default audit read-only. Add an optional control check only for a declared, disposable fixture route with an expected UI result, such as a dialog opening. Run it within the five-second Quick budget, and skip it if the same tab is currently bound to a recording.
+1. **Bind the page.** The worker resolves the active HTTP(S) tab and captures its tab ID, origin, and top document when Chrome supplies a document ID. It addresses the top frame, verifies the returned scope, and can inject the existing content script once if the receiver is missing. A navigation, closed tab, or missing permission can produce a coverage reason or stop the audit.
+2. **Inspect a bounded snapshot.** The snapshot contains observations about links, images, form controls, interactive elements, and configured markers. A relevant image that fails to load is a finding. A pending lazy image or a placeholder has a separate coverage outcome. The DOM audit reports the document HTTP status as unavailable.
+3. **Apply optional checks.** The worker probes up to four approved same-origin links with anonymous `HEAD` requests. It stops at redirects and auth gates and records those probes as restricted. A route that rejects `HEAD` is skipped. If the tester opts in to an eligible fixture action, the scanner checks one declared control and its expected UI effect. It skips that action when the tab is bound to an active or paused recording.
+4. **Save progress and results.** The worker saves the DOM result and then any completed link probes. The panel reads the latest run snapshot. A canceled or partial run can still contain findings.
 
-## Deep crawl
+[Quick runner](../src/scan/quick.ts) · [Content script](../src/entrypoints/content.ts) · [DOM snapshot collector](../src/scan/domSnapshotCollector.ts)
 
-Build the CLI first against a local fixture. Once the CLI works, expose its job interface through a companion that listens on a configured loopback address.
+## How Deep works
 
-1. Validate the seed and configured routes. Start a fresh Chromium context per run. Use test account state only when the target requires it. Keep that state local to the runner and out of scan messages and reports. [Playwright authentication](https://playwright.dev/docs/auth)
-2. Visit approved routes in breadth-first order. Deduplicate by normalized origin and route, keeping only profile-approved query keys that change page identity. Use a separate display URL without sensitive path or query values. Bound queue size, depth, page attempts, redirects, and per-page time.
-3. Wait for `domcontentloaded` and a bounded app-readiness signal. Use the HTTP response and configured page markers to distinguish a real page from a soft 404. Classify expected sign-in redirects as restricted. A verified redirect loop on an approved route can be reported as an issue.
-4. Register telemetry listeners before navigating. Collect uncaught page errors, error-level console events, HTTP status failures on observed first-party XHR or fetch calls, and transport failures. Use the response event for HTTP status errors and the request-failed event for transport errors. [Playwright Page API](https://playwright.dev/docs/api/class-page)
-5. Run fixture interactions one at a time. Only exercise an exact, approved control that is visible, enabled, uniquely identified, and still on the expected page. Wait for the declared effect, such as a route change or a visible dialog. Label a control `DEAD_BUTTON` only when the interaction completes and its expected effect fails to appear.
-6. Set a 60-second target for the 15-page reference fixture. On deadline or cancellation, stop remaining work, close the context, and return completed observations with a coverage reason.
+```mermaid
+flowchart TD
+  Start["Submit seed URL, profile and page limit"] --> Scope{"Seed matches the runner policy?"}
+  Scope -->|No| Reject["Show the target rejection"]
+  Scope -->|Yes| Browser["Create isolated Chromium context"]
+  Browser --> Seed["Add the seed at depth 0"]
+  Seed --> Visit["Visit next approved route and observe telemetry"]
+  Visit --> Evaluate["Evaluate rendered state, response and domain rules"]
+  Evaluate --> Record["Save observations and add eligible links to the queue"]
+  Record --> More{"More approved routes within budget?"}
+  More -->|Yes| Visit
+  More -->|No| Fixture{"Fixture actions configured and time available?"}
+  Fixture -->|Yes| Action["Verify declared UI effects serially"]
+  Fixture -->|No| Report["Finalize report and coverage"]
+  Action --> Report
+```
 
-### Companion job lifecycle
+1. **Validate the request.** The companion checks the submitted URL and target policy before starting Chromium. The seed must be allowed by the selected target or the companion’s approved read-only configuration. The seed is the first page attempt.
+2. **Discover and bound the crawl.** The crawler inspects the seed first and adds eligible discovered links to a breadth-first queue. It deduplicates routes using normalized URLs and profile-approved query keys for page identity. The report uses a separate sanitized display URL. The crawl bounds page attempts, queue size, depth, per-page work, and redirects. The side panel uses depth 3 by default.
+3. **Observe navigation and runtime behavior.** Deep subscribes to relevant Playwright events before navigating. It waits for `domcontentloaded` and a bounded app-readiness signal if configured. The document response and known page markers help distinguish HTTP errors from a soft 404. Expected login gates are reported as restricted. Deep records HTTP failures for observed first-party XHR and fetch responses separately from transport failures. Console and exception findings record the event category and a recognized error class where available.
+4. **Verify approved UI effects.** On a configured fixture, the runner can open a dialog or accordion, toggle a filter, or verify an expected test search state. It checks that a control is visible, enabled, uniquely identified, and still on the expected route. A declared interaction that runs without producing its expected effect can yield `DEAD_BUTTON`.
+5. **Finalize the run.** The runner returns completed observations, marks the terminal status, and closes the browser context. Limits or cancellation can leave part of the target uninspected.
+
+### Network and session boundaries
+
+Deep routes approved `GET` and `HEAD` requests through its policy checks. Document navigations use approved route patterns. Subresources and background HTTP requests are constrained by origin, method, and denied routes. Redirect destinations are evaluated before following them. Browser traffic outside that routing path is sent to a local proxy that rejects those requests. Service workers and WebSockets are blocked in the Deep context.
+
+The fresh context has its own cookies and storage. A test environment that requires authentication can use a local Playwright storage state file with the CLI’s `--storage-state` option. Keep this file out of the repository and reports. Use disposable, write-restricted fixtures for interaction checks. The runner’s browser policy complements the test environment’s server-side write restrictions.
+
+[Deep crawler](../server/scan/crawler.ts) · [Network policy](../server/scan/crawlNetwork.ts) · [CLI](../server/scan/cli.ts)
+
+## Domain profiles and target profiles
+
+A **domain profile** determines the reusable rules and restricted operations. A **target profile** describes the application under test, including allowed origins and routes, readiness and not-found markers, selectors, and the fixture actions and outcomes the runner can verify. Choosing E-commerce or Banking alone supplies the domain rules. Site-specific checks require a matching target profile with the necessary selectors and expectations.
+
+| Domain | What the built-in fixture demonstrates | Examples of restricted operations |
+| --- | --- | --- |
+| **Generic** | Image and link health, form labels, route errors, and known dialog or tab behavior. | Form submission, sign-out, account changes, and unknown controls. |
+| **E-commerce** | Category and product pages, required product image and price elements, valid zero prices, known and empty search results, filters, and a simulated cart. | Checkout or payment actions, order placement, and account or address deletion. |
+| **Banking** | Public and policy pages, field labels, an expected login gate, first-party API failures, and a configured rate disclosure accordion. | Transfers, bill payment, beneficiary changes, mandate approval, credential or PIN submission, and sign-out. |
+
+The repository includes target profiles for the local reference fixture. For a different application, use passive Quick inspection or configure Deep for an explicitly approved test origin. The companion operator can list approved test origins in `BHRAMASTRA_ALLOWED_ORIGIN`. Choose **Seed origin (read-only, no fixture actions)** for eligible routes without a matching target profile. Extending a fixture profile requires reviewed routes, selectors, and expected outcomes. The approved origin constrains where the scanner can operate. The target profile’s route and control rules constrain what it can test there.
+
+[Domain profiles](../src/scan/profiles/domains.ts) · [Target profiles](../src/scan/profiles/targets.ts)
+
+## Read and act on the report
+
+The three report sections answer different questions about the same run.
+
+```mermaid
+flowchart LR
+  Run["Scan results"] --> Summary["Working Summary<br/>How much did we check?"]
+  Run --> Issues["Issues Detected<br/>What failed and where?"]
+  Run --> Coverage["Coverage and Restrictions<br/>What limited the inspection?"]
+```
+
+### Working Summary
+
+Use this section to understand the run before reading individual findings. It combines page counts, check counts, and a badge for execution completeness.
+
+| Panel metric | How to read it |
+| --- | --- |
+| **Inspected pages · Attempted** | `Attempted` is how many page visits the runner started. `Inspected` counts results recorded as DOM snapshots or rendered pages. A visit that ends at an expected login gate can count as attempted while remaining restricted. In Quick, the active page is the one page attempt. |
+| **Reachable links · Probed** | Quick counts a link as reachable when the anonymous `HEAD` probe returns HTTP 2xx. `Probed` counts link attempts. Deep counts non-seed rendered results with HTTP 2xx, 3xx, or an unavailable status. Read the page’s outcomes to see how it behaved. |
+| **Checks passed · Failed** | These are rule outcomes, such as an image-load or form-label check. A single page can produce many outcomes. The totals count reported check entries, and each entry can have its own occurrence count. |
+| **Pass rate** | `PASS ÷ (PASS + FAIL) × 100`, rounded to a whole percent. Skipped and restricted checks are excluded from the calculation. The panel shows a dash when there are no evaluated checks. |
+| **Skipped · Restricted** | These are counts of check outcomes. Read **Coverage & Restrictions** for the reasons and for broader limits such as an iframe or a deadline. |
+| **Complete · Partial · Failed** | The badge describes execution. **Complete** means the run finished within its configured scope, even if a check failed. **Partial** covers a run still in progress or one limited by deadline, navigation, cancellation, or interruption. **Failed** indicates the run itself failed. |
+
+| Check outcome | Meaning |
+| --- | --- |
+| `PASS` | The inspected behavior matched the rule. |
+| `FAIL` | The observed behavior violated the rule and appears under **Issues Detected**. |
+| `SKIPPED` | The check could not be evaluated within the available scope, state, or time. |
+| `RESTRICTED` | An authorization boundary or policy limited the check. |
+
+### Issues Detected
+
+This section lists the failed check entries, with High severity first, followed by Medium and Low. Each issue identifies the affected page and the target, such as an image selector, endpoint, route, or control. **Expected** describes the rule, and **Observed** records what the scan saw where that evidence is available. A badge such as **×2** means the same finding was observed twice and grouped into one issue entry.
+
+| Issue category | Example |
+| --- | --- |
+| `HTTP_ERROR` | A route returns 500, a first-party request fails, or Deep detects a redirect loop. |
+| `CONSOLE_ERROR` | The browser reports an error-level console event or an uncaught page exception. |
+| `BROKEN_IMAGE` | A relevant image fails to load or arrives with zero natural width. |
+| `DEAD_BUTTON` | A declared action runs, but its expected UI result never appears within the observation window. |
+| `DOMAIN_RULE_VIOLATION` | A form input lacks an accessible label or a configured product price is invalid. |
+
+For a broken image, use the issue’s page and selector to locate the element. The scan can report an image load failure with zero natural width. The developer can then inspect the corresponding image response to diagnose the cause. If the panel shows **No issues detected in evaluated checks**, review the summary and coverage to see how much evidence the run collected.
+
+### Coverage & Restrictions
+
+This section explains why something could not be inspected or why policy stopped an action or request. Each row shows a reason code, a plain-language message, and a count. The report groups matching codes and messages across the run and adds their counts. A coverage entry can describe a check, an element, a request, or a run-level event, so the totals here can differ from the summary’s skipped and restricted check counts.
+
+| Coverage reason | Meaning | How to use it |
+| --- | --- | --- |
+| `lazy_image_pending` | The image was still pending when observation ended. | Check it after it comes into view or has had time to load. If it later finishes with a load failure, the image check can report a finding. |
+| `auth_redirect` | A known sign-in gate or expected access restriction limited inspection. | If authenticated behavior is in scope, verify it separately with an approved test session. |
+| `probe_head_fallback_disabled` | The server rejected the Quick `HEAD` probe. | Inspect the rendered route with Deep or manually if the page itself needs verification. |
+| `blocked_request` | The Deep target policy blocked a request or redirect outside its allowed scope. | Review whether that destination is an approved dependency before changing the test target configuration. |
+| `iframe_not_covered` or `shadow_dom_not_covered` | The scan observed content boundaries whose internals were outside the inspection. | Test those components separately if they matter to the user flow. |
+| `deadline_exceeded` | A time limit curtailed part of the run. | Use the completed results and rerun a narrower scope for the work that remains. |
+
+### Example from one Deep run
+
+Suppose Deep attempted five pages and inspected four. The fifth reached an expected sign-in gate. The report contains 18 passes, two failed check entries, one skipped check, and one restricted check.
+
+| Section | What it shows | What the tester learns |
+| --- | --- | --- |
+| **Working Summary** | **4 inspected out of 5 attempted**, with **90% pass rate** from 18 passes across 20 evaluated checks. | Four pages yielded inspectable results. Calculate the rate using the 18 passes and two failures. |
+| **Issues Detected** | A High `HTTP_ERROR` on a first-party API that returned 500 and a `BROKEN_IMAGE` on an inspected page. | These are two observed failures to reproduce using the affected pages, targets, and evidence. |
+| **Coverage & Restrictions** | `auth_redirect` for the fifth page and `lazy_image_pending` for an image still loading on an inspected page. | Authenticated behavior and the pending image’s eventual state still need coverage if they are in scope. |
+
+### Share the results
+
+Use **Export Report** to save the results with the seed, profile, and budget. JSON contains structured run, page, check, issue, and coverage records. Markdown presents page and check outcomes for tickets and reviews. HTML provides a standalone browser-readable summary.
+
+[Report model and serializers](../src/scan/report.ts) · [Scan report view](../src/features/scan/ScanReportView.tsx)
+
+## Progress, cancellation, and recovery
 
 ```mermaid
 stateDiagram-v2
   [*] --> Queued
   Queued --> Running
   Queued --> Cancelled
-  Running --> Completed: All planned work finishes
-  Running --> Partial: Deadline or coverage limit
-  Running --> Cancelled: User cancels
-  Running --> Interrupted: Worker or companion stops
-  Running --> Failed: Execution error prevents a useful result
+  Queued --> Failed
+  Running --> Completed: Work finishes within scope
+  Running --> Partial: Deadline or navigation limits coverage
+  Running --> Cancelled: Cancellation reaches the runner
+  Running --> Interrupted: Worker or companion loses the job
+  Running --> Failed: Execution prevents a useful result
 ```
+
+The panel polls while the Scan view is open. Selecting **Cancel** requests cancellation and keeps the panel polling while the run is settling. The completed results already available remain useful. In Deep, an in-flight operation can take time to settle. The panel uses the companion’s response to confirm the cancellation.
+
+The extension’s Dexie database saves sanitized snapshots with a run ID and increasing sequence number. Reopening the panel loads the latest available run and can resume viewing a Deep job that is still active on the same companion. The companion keeps jobs in memory. If it restarts and loses a job, the extension can show the locally saved results as **Interrupted**. Late snapshots cannot overwrite a terminal record. Clearing a manual recording leaves scan records in their separate table.
+
+[Panel state](../src/store/useScanStore.ts) · [Scan storage](../src/storage/scanStore.ts) · [Dexie schema](../src/storage/db.ts)
+
+## Coverage and privacy boundaries
+
+- Both modes inspect the top document. The report can flag iframe and shadow DOM coverage limits. Lazy content and delayed activity can fall outside the observation window.
+- Deep inspects routes discovered from the seed within the available scope. Routes that are unlinked, gated, outside the profile, or beyond the budget may remain unvisited.
+- Third-party runtime behavior and workflows requiring restricted actions are outside the supported observations. Use the coverage record when comparing runs or deciding which manual checks to perform.
+- Report URLs omit query strings, embedded credentials, and fragments. Known sensitive identifiers are redacted. Raw console and exception messages, cookies, request headers and bodies, test storage state, and the companion token are kept out of exported reports. Stored reports still identify the tested application and can include sanitized selectors and route information.
+- Scan results describe observed QA behavior within the chosen scope. Treat them as evidence for triage and regression review alongside the team’s existing manual, end-to-end, accessibility, and security checks.
+
+[Redaction](../src/scan/redact.ts) · [Shared scan contracts](../src/scan/contracts.ts)
+
+## Companion API and maintenance
+
+The side panel sends scan messages to the extension worker. The worker runs Quick locally and uses the paired loopback API for Deep. The companion validates the host, token, extension origin, and target request. It accepts one active Deep job and deduplicates repeated starts by caller and request ID.
 
 | API | Purpose |
 | --- | --- |
-| `GET /v1/health` | Return readiness and the supported protocol version. |
-| `POST /v1/scans` | Validate input, accept the job, and return a run ID. Deduplicate repeated starts by request ID. |
-| `GET /v1/scans/:id` | Return the latest snapshot, progress, and available results. |
-| `POST /v1/scans/:id/cancel` | Stop the job and preserve completed checks. Repeated cancellation is safe. |
+| `POST /v1/pair` | Authenticate the token and pair the requesting Chrome extension origin. |
+| `GET /v1/health` | Return readiness, protocol version, and allowed-origin information. |
+| `POST /v1/scans` | Validate and start a Deep job, then return the run ID and initial snapshot. |
+| `GET /v1/scans/:id` | Get the latest job snapshot, progress, and available results. |
+| `POST /v1/scans/:id/cancel` | Request cancellation and return the current terminal snapshot when available. A repeated cancel leaves the terminal result intact. |
 
-Use a local pairing token, validate the host and paired extension origin, and enforce target and budget limits in the runner. Keep the token in trusted extension contexts. Send short requests from the worker and poll while the panel is open. Save the run ID and last sanitized snapshot in Dexie so users can reopen the panel and resume viewing it. Increase the snapshot sequence on each write and ignore late updates after the run becomes terminal. A remote deployment needs authenticated access, isolated jobs, and a controlled network boundary. [Chrome worker lifecycle](https://developer.chrome.com/docs/extensions/develop/concepts/service-workers/lifecycle)
-
-## Domain rules
-
-A **domain profile** selects reusable checks and blocked actions. A **target profile** supplies approved origins and routes, page markers, known selectors, fixture inputs, and expected outcomes. Use a registry of checks for image load, form labels, price text, route health, and expected UI state. Add a profile to use existing checks in another domain. Add an evaluator when a domain needs a new kind of check.
-
-| Domain | Checks and fixture actions | Restricted operations |
-| --- | --- | --- |
-| Generic | Broken images and links, form labels, and declared tabs, accordions, or dialogs. | Form submission, sign-out, account changes, and unknown controls. |
-| E-commerce | Category and product pages, product images, invalid prices such as `NaN`, known search outcomes, and approved filters. Check cart behavior with a simulated or disposable fixture cart. | Payment submission, order placement, and account or address deletion. |
-| Banking | Public product pages, policy links, input labels and validation attributes, expected authorization behavior, and unexpected API errors. | Fund transfer, bill payment, beneficiary changes, mandate approval, credential or PIN submission, and sign-out. |
-
-Before a fixture interaction, resolve the control’s actual form association, effective input or button type, role, label, action attributes, and destination where present. A form-associated button without an explicit type can submit. Give restrictions priority over allow rules. Use staging fixtures with server-side write restrictions and limit browser access to approved destinations, including redirects and background requests. Browser interception is an additional control with redirect and service worker limits. [Playwright network routing](https://playwright.dev/docs/network) · [Playwright service workers](https://playwright.dev/docs/service-workers)
-
-## Report format
-
-| Record | Contents |
+| Component | Source |
 | --- | --- |
-| **Run** | ID, schema version, mode, sanitized target, profile version, progress, start and finish times, status, and terminal reason. |
-| **Page result** | Sanitized page URL, source page, depth, status, duration, and completed checks. |
-| **Check outcome** | Rule, status, severity for issues, affected element or endpoint, and sanitized evidence. |
-| **Summary** | Pages attempted and inspected, reachable links, passed and failed checks, and skipped or restricted counts. |
+| Configuration, progress, summary, and exports | [Scan UI](../src/features/scan) · [Panel service](../src/services/scanService.ts) |
+| Extension orchestration and top-frame inspection | [Extension worker](../src/scan/extensionWorker.ts) · [Quick runner](../src/scan/quick.ts) |
+| Shared checks, contracts, profiles, and reporting | [Scan modules](../src/scan) |
+| Chromium runner, job API, CLI, and reference fixture | [Server scan modules](../server/scan) |
+| IndexedDB persistence and schema upgrades | [Scan store](../src/storage/scanStore.ts) · [Database schema](../src/storage/db.ts) |
 
-Use `PASS`, `FAIL`, `SKIPPED`, and `RESTRICTED` for checks. A run can complete with failed checks. Use the failed run state when execution fails before it can provide a useful result. Count inspected pages and HTTP link probes separately.
+## Verify and troubleshoot
 
-| Issue category | Example |
+```bash
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm build:server
+pnpm test:e2e --workers=1
+```
+
+Install Playwright Chromium before running the browser suite. The tests cover Quick tab binding, DOM findings, link probes and exports, Deep route policy and telemetry, redaction, companion pairing, cancellation and restart recovery, and the 15-page fixture budget. The recording browser test exercises the existing manual workflow alongside the Scan suite.
+
+| If you see | Check |
 | --- | --- |
-| `HTTP_ERROR` | A required route returns 500 or times out. |
-| `CONSOLE_ERROR` | An uncaught JavaScript exception interrupts a page. |
-| `BROKEN_IMAGE` | A required product image fails to load. |
-| `DEAD_BUTTON` | A declared control runs, but the expected dialog stays closed. |
-| `DOMAIN_RULE_VIOLATION` | A product price shows an invalid value or a required input has no label. |
+| Unsupported active tab | Open a regular HTTP(S) page, check the extension’s site access, and refresh the active target in Scan. |
+| Quick link checks are unavailable | Select a configured target that permits the active page’s origin. |
+| Companion unavailable or pairing rejected | Confirm the companion is running and enter the URL and token for that process. Recheck the extension origin if it is pinned. |
+| Deep target rejected | Confirm that both the origin and seed route are approved for the selected profile. |
+| Fewer pages inspected than requested | Read the attempted count, terminal reason, and coverage entries. The budget is an upper limit, and the crawl may exhaust eligible links earlier. |
+| Expected control check is absent | Confirm the target profile declares the control on that route and that the run had time to reach the interaction stage. |
 
-Include High, Medium, or Low severity and enough evidence to locate each issue. A valid zero price, an expected empty search, and an expected authorization restriction each have their own outcomes. Redact sensitive data before persistence, progress messages, or export. Keep query values, credentials, cookies, headers, bodies, raw console output, and sensitive identifiers out of reports. Generate JSON and Markdown from the same report. If HTML is added later, use a static template and escape page-controlled content.
-
-## Delivery and verification
-
-| Phase | Deliverable | Acceptance |
-| --- | --- | --- |
-| 1. Quick MVP | Scan tab, active-tab snapshot, local results, and initial domain checks. | Detect a broken image and distinguish it from a loaded or lazy image. Report wrong-tab and navigation limits. Verify a declared fixture control after the passive scan works. |
-| 2. Deep CLI | Bounded crawl, telemetry, redirects, and controlled fixture actions. | Detect 404, 500, soft 404, an auth loop, page errors, and API transport failures. Show expected login redirects as restricted. Confirm that restricted controls caused zero writes in the fixture. |
-| 3. Integration | Local companion, progress, cancellation, reopen recovery, Quick link probes, and exports. | Restore the run after reopening the panel. Preserve partial results at the deadline. Confirm equivalent JSON and Markdown results. Measure the five-second Quick and 60-second Deep targets on reference fixtures. |
-
-Add unit tests for scope, rule outcomes, redaction, and the Dexie upgrade. Add an extension test for binding to the correct tab and showing the first result. Use a deterministic fixture for broken routes, delayed images, expected redirects, form labels, and responsive and unresponsive controls. Run the existing recording flow as a regression check. [Current browser test](../e2e/happy-path.spec.ts) · [Testing guide](./testing-and-deployment.md)
-
-Start with one complete path. On an active fixture page, detect one broken image, save the finding, and display it in the Scan tab. This verifies the integration before adding more domain rules or the runner.
+[Scan browser tests](../e2e/scan.spec.ts) · [Recording browser test](../e2e/happy-path.spec.ts) · [Testing and deployment](./testing-and-deployment.md)
