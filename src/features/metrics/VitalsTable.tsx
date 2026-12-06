@@ -1,8 +1,17 @@
 import { useMemo, useState } from 'react';
-import { formatVitalValue } from './metricsUtils';
+import { Activity, ArrowUpRight } from 'lucide-react';
+import { formatVitalValue, rateMetric } from './metricsUtils';
 import { RATING_BADGE_CLASS, RATING_LABEL } from './WebVitalsCards';
 import { isSpaNavigation } from './webVitalsThresholds';
-import type { MetricRating, PageVitalsRecord, StepVitalsRecord } from './webVitalsTypes';
+import type { CoreVitalName, MetricRating, PageVitalsRecord, StepVitalsRecord } from './webVitalsTypes';
+
+function MetricValue({ metric, value }: { metric: CoreVitalName; value?: number | null }) {
+  const rating = rateMetric(metric, value);
+  const color = rating === 'good' ? 'text-success' : rating === 'needs-improvement' ? 'text-warning' : rating === 'poor' ? 'text-danger' : 'text-muted';
+  return <span title={rating ? `${metric}: ${rating.replaceAll('-', ' ')}` : 'No applicable measurement recorded'} className={`whitespace-nowrap font-mono text-[11px] font-medium tabular-nums ${color}`}>
+    {formatVitalValue(metric, value)}
+  </span>;
+}
 
 export type VitalsRowRecord = StepVitalsRecord | PageVitalsRecord;
 
@@ -40,13 +49,16 @@ export function VitalsTable({ records, selectedKey, onSelect }: VitalsTableProps
       aria-labelledby="vitals-table-heading"
       className="theme-surface overflow-hidden rounded-[var(--radius-card)] border border-line bg-card"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3.5 py-2.5">
-        <h2
-          id="vitals-table-heading"
-          className="m-0 text-[11.5px] font-semibold uppercase tracking-wider text-muted"
-        >
-          Per-{records[0] && 'stepOrder' in records[0] ? 'Step' : 'Page'} Vitals
-        </h2>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-3.5 py-3.5">
+        <div className="flex items-center gap-2.5">
+          <span className="rounded-lg bg-accent/10 p-2 text-accent-text"><Activity size={16} aria-hidden="true" /></span>
+          <div>
+            <h2 id="vitals-table-heading" className="m-0 text-[13px] font-semibold tracking-tight text-text">
+              Per-{records[0] && 'stepOrder' in records[0] ? 'Step' : 'Page'} Vitals
+            </h2>
+            <p className="mb-0 mt-0.5 text-[10px] text-muted">{filtered.length} of {records.length} entries · Select to inspect</p>
+          </div>
+        </div>
 
         <div className="flex items-center gap-1.5">
           <select
@@ -54,7 +66,7 @@ export function VitalsTable({ records, selectedKey, onSelect }: VitalsTableProps
             data-testid="vitals-rating-filter"
             value={ratingFilter}
             onChange={(e) => setRatingFilter(e.target.value as 'all' | MetricRating)}
-            className="rounded-[var(--radius-btn)] border border-line bg-bg px-2 py-1 text-[11px] text-text"
+            className="min-w-0 rounded-[var(--radius-btn)] border border-line bg-bg px-2 py-1.5 text-[11px] font-medium text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
           >
             <option value="all">All ratings</option>
             <option value="good">Good</option>
@@ -67,7 +79,7 @@ export function VitalsTable({ records, selectedKey, onSelect }: VitalsTableProps
             data-testid="vitals-nav-filter"
             value={navFilter}
             onChange={(e) => setNavFilter(e.target.value as 'all' | 'hard' | 'spa')}
-            className="rounded-[var(--radius-btn)] border border-line bg-bg px-2 py-1 text-[11px] text-text"
+            className="min-w-0 rounded-[var(--radius-btn)] border border-line bg-bg px-2 py-1.5 text-[11px] font-medium text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
           >
             <option value="all">All navs</option>
             <option value="hard">Hard nav</option>
@@ -84,7 +96,7 @@ export function VitalsTable({ records, selectedKey, onSelect }: VitalsTableProps
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-[11.5px]" data-testid="vitals-breakdown-table">
             <thead>
-              <tr className="border-b border-line bg-bg/60 text-left text-[10.5px] uppercase tracking-wider text-muted">
+              <tr className="border-b border-line bg-accent/5 text-left text-[10px] uppercase tracking-[0.08em] text-muted">
                 <th className="px-2.5 py-2 font-semibold">Target</th>
                 <th className="px-2 py-2 font-semibold">Nav</th>
                 <th className="px-2 py-2 text-right font-semibold">LCP</th>
@@ -105,32 +117,30 @@ export function VitalsTable({ records, selectedKey, onSelect }: VitalsTableProps
                     key={key}
                     data-testid={`vitals-row-${key}`}
                     onClick={() => onSelect(rec)}
-                    className={`cursor-pointer transition-colors hover:bg-bg/80 ${
-                      selected ? 'bg-accent/10' : ''
+                    className={`cursor-pointer transition-colors hover:bg-accent/5 focus-within:bg-accent/5 motion-reduce:transition-none ${
+                      selected ? 'bg-accent/10 shadow-[inset_3px_0_0_var(--accent)]' : 'even:bg-bg/40'
                     }`}
                   >
-                    <td className="max-w-[130px] truncate px-2.5 py-2 font-medium text-text">
-                      {isStep
-                        ? `#${rec.stepOrder} ${rec.stepLabel ?? rec.pagePathname}`
-                        : rec.pathname || rec.pageUrl}
+                    <td className="max-w-[220px] px-3 py-3">
+                      <button type="button" aria-pressed={selected} onClick={(event) => { event.stopPropagation(); onSelect(rec); }}
+                        title={isStep ? `#${rec.stepOrder} ${rec.stepLabel ?? rec.pagePathname}` : rec.pathname || rec.pageUrl}
+                        className={`flex w-full min-w-0 items-center gap-2 text-left text-[12px] font-medium focus-visible:rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${selected ? 'text-accent-text' : 'text-text'}`}>
+                        <span className="truncate">{isStep ? `#${rec.stepOrder} ${rec.stepLabel ?? rec.pagePathname}` : rec.pathname || rec.pageUrl}</span>
+                        <ArrowUpRight size={12} aria-hidden="true" className="shrink-0 text-accent-text" />
+                      </button>
                     </td>
-                    <td className="px-2 py-2 font-mono text-[10.5px] text-muted">
-                      {isSpa ? 'spa' : rec.navigationType}
+                    <td className="px-2 py-3">
+                      <span className="inline-block whitespace-nowrap rounded-md border border-line bg-bg px-1.5 py-0.5 text-[10px] font-medium text-muted">{isSpa ? 'SPA' : rec.navigationType === 'navigate' ? 'Page load' : rec.navigationType}</span>
                     </td>
-                    <td className="px-2 py-2 text-right font-mono tabular-nums text-text">
-                      {isSpa ? 'N/A' : formatVitalValue('LCP', rec.lcp?.value)}
-                    </td>
-                    <td className="px-2 py-2 text-right font-mono tabular-nums text-text">
-                      {formatVitalValue('INP', rec.inp?.value)}
-                    </td>
-                    <td className="px-2 py-2 text-right font-mono tabular-nums text-text">
-                      {formatVitalValue('CLS', rec.cls?.value)}
-                    </td>
+                    <td className="px-2 py-3 text-right"><MetricValue metric="LCP" value={isSpa ? null : rec.lcp?.value} /></td>
+                    <td className="px-2 py-3 text-right"><MetricValue metric="INP" value={rec.inp?.value} /></td>
+                    <td className="px-2 py-3 text-right"><MetricValue metric="CLS" value={rec.cls?.value} /></td>
                     <td className="px-2 py-2 text-right">
                       {rec.overallRating ? (
                         <span
-                          className={`inline-block rounded-full border px-1.5 py-0 text-[10px] font-semibold ${RATING_BADGE_CLASS[rec.overallRating]}`}
+                          className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold ${RATING_BADGE_CLASS[rec.overallRating]}`}
                         >
+                          <span aria-hidden="true" className="h-1 w-1 rounded-full bg-current" />
                           {RATING_LABEL[rec.overallRating]}
                         </span>
                       ) : (

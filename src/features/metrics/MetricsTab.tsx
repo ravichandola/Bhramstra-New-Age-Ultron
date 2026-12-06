@@ -1,3 +1,4 @@
+import { confirmDeletion } from '../../shared/confirmDeletion';
 import { Activity, ArrowUpRight, BarChart3, Download, GitCompareArrows, ListFilter, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ScanRun } from '../../scan/contracts';
@@ -91,6 +92,7 @@ export function MetricsTab() {
   }, [activeScanRun?.runId, activeScanRun?.status, activeScanRun?.mode, session, deepHistoryLimit]);
 
   const handleClearDeepScans = async () => {
+    if (!confirmDeletion('scans')) return;
     userPickedSourceRef.current = false;
     await useScanStore.getState().clearAllScans();
     setDeepScanRuns([]);

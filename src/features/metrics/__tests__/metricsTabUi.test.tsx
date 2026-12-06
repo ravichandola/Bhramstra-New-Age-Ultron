@@ -206,6 +206,19 @@ describe('Phase 5, 6, 7, 8 UI: MetricsTab and ScanPageResults', () => {
     expect(within(compare).getByTestId('compare-status-new')).toHaveTextContent('new');
     expect(within(compare).getByTestId('compare-status-removed')).toHaveTextContent('removed');
     expect(within(compare).getAllByTestId('compare-trend-regressed').length).toBeGreaterThan(0);
+    const baselineSelector = within(compare).getByTestId('compare-baseline-select') as HTMLSelectElement;
+    const currentSelector = within(compare).getByTestId('compare-current-select') as HTMLSelectElement;
+    const baselineBeforeSwap = baselineSelector.value;
+    const currentBeforeSwap = currentSelector.value;
+    await user.click(within(compare).getByRole('button', { name: 'Swap runs' }));
+    expect(baselineSelector.value).toBe(currentBeforeSwap);
+    expect(currentSelector.value).toBe(baselineBeforeSwap);
+    await user.click(within(compare).getByRole('button', { name: 'Swap runs' }));
+    await user.click(within(compare).getByRole('button', { name: 'regressed' }));
+    expect(within(compare).queryByTestId('compare-status-new')).not.toBeInTheDocument();
+    expect(within(compare).getAllByTestId('compare-trend-regressed').length).toBeGreaterThan(0);
+    await user.click(within(compare).getByRole('button', { name: 'all' }));
+
 
     // Export triggers (Criterion 13)
     await user.click(screen.getByTestId('export-vitals-csv'));

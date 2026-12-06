@@ -436,7 +436,14 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
     });
 
     await user.click(screen.getByTestId('tab-scan'));
+    const confirmation = vi.spyOn(window, 'confirm').mockReturnValue(false);
     await user.click(screen.getByTestId('scan-clear-all-btn'));
+    expect(confirmation).toHaveBeenCalledWith(expect.stringContaining('open Metrics'));
+    expect(screen.getByTestId('scan-report-view')).toBeInTheDocument();
+    expect(await listScanRuns()).toHaveLength(1);
+    confirmation.mockReturnValue(true);
+    await user.click(screen.getByTestId('scan-clear-all-btn'));
+    confirmation.mockRestore();
 
     await waitFor(() => {
       expect(screen.queryByTestId('scan-report-view')).not.toBeInTheDocument();
@@ -560,7 +567,7 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
     expect(screen.queryByTestId('client-perf-panel')).not.toBeInTheDocument();
     await user.click(screen.getByTestId('view-page-perf-metrics'));
     await waitFor(() => {
-      expect(screen.getByTestId('client-perf-panel')).toBeInTheDocument();
+      expect(screen.getByTestId('drawer-client-perf-panel')).toBeInTheDocument();
       expect(screen.getByTestId('vitals-detail-drawer')).toBeInTheDocument();
     });
   });
