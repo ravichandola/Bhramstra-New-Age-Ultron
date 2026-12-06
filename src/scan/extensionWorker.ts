@@ -38,10 +38,12 @@ import {
   sanitizeCoverageEvent,
   sanitizeScanDisplayUrl,
 } from './redact';
+import { clearScanDatabase } from '../storage/db';
 import {
   claimScanRun,
   getScanRun,
   hydrateScanRunWithStaleCheck,
+  listScanRuns,
   putScanRunMonotonic,
   ScanClaimConflictError,
   updateScanRunMonotonic,
@@ -679,6 +681,21 @@ async function handleCancelScan(runId: string): Promise<ScanWorkerResponse> {
   };
 }
 
+async function handleClearAllScans(): Promise<ScanWorkerResponse> {
+  const runs = await listScanRuns().catch(() => []);
+  for (const run of runs) {
+    if (!isTerminalScanStatus(run.status)) {
+      if (run.mode === 'quick') {
+        cancelActiveQuickRun(run.runId);
+      } else if (run.deepRunner === 'browser') {
+        cancelBrowserDeepCrawl(run.runId);
+      }
+    }
+  }
+  await clearScanDatabase();
+  return { ok: true, run: null };
+}
+
 export async function dispatchScanPanelMessage(
   msg: ScanPanelToWorkerMessage
 ): Promise<ScanWorkerResponse> {
@@ -707,6 +724,8 @@ export async function dispatchScanPanelMessage(
       return handleGetScan(msg.runId, msg.windowId);
     case 'BHRAMASTRA_SCAN_CANCEL':
       return handleCancelScan(msg.runId);
+    case 'BHRAMASTRA_SCAN_CLEAR_ALL':
+      return handleClearAllScans();
   }
 }
 

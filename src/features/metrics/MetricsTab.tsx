@@ -1,4 +1,4 @@
-import { BarChart3, Download } from 'lucide-react';
+import { BarChart3, Download, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { ScanRun } from '../../scan/contracts';
 import { downloadFile } from '../../services/exportService';
@@ -62,13 +62,26 @@ export function MetricsTab() {
     let active = true;
     void listScanRuns('deep')
       .then((runs) => {
-        if (active) setDeepScanRuns(runs);
+        if (!active) return;
+        setDeepScanRuns(runs);
+        if (runs.length === 0 && activeScanRun?.mode !== 'deep') {
+          setSource('recording');
+          setSelectedRecord(null);
+        }
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, [activeScanRun?.runId, activeScanRun?.status]);
+  }, [activeScanRun?.runId, activeScanRun?.status, activeScanRun?.mode]);
+
+  const handleClearDeepScans = async () => {
+    await useScanStore.getState().clearAllScans();
+    setDeepScanRuns([]);
+    setSelectedRecord(null);
+    setSource('recording');
+    setExportStatus('');
+  };
 
   const effectiveDeepRuns = useMemo(() => {
     if (
@@ -340,6 +353,17 @@ export function MetricsTab() {
             <Download size={12} aria-hidden="true" />
             CSV
           </button>
+          {source === 'deep-scan' && effectiveDeepRuns.length > 0 && (
+            <button
+              type="button"
+              data-testid="metrics-clear-scans-btn"
+              onClick={() => void handleClearDeepScans()}
+              className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-line bg-bg px-2 py-1 text-[11px] font-medium text-muted hover:border-danger/50 hover:text-danger"
+            >
+              <Trash2 size={12} aria-hidden="true" />
+              Clear all
+            </button>
+          )}
         </div>
       </div>
 

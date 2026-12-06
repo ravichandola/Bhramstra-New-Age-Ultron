@@ -11,6 +11,7 @@ import {
 import type { ScanWorkerResponse } from '../scan/messages';
 import { getDomainProfile, getTargetProfile, matchTargetProfileForUrl } from '../scan/profiles';
 import { isSupportedHttpUrl, sanitizeScanDisplayUrl, sanitizeScanPath } from '../scan/redact';
+import { clearScanDatabase } from '../storage/db';
 import {
   claimScanRun,
   hydrateScanRunWithStaleCheck,
@@ -23,6 +24,7 @@ export interface ScanService {
   startScan(request: ScanRequest): Promise<{ runId: string; run: ScanRun | null }>;
   getScan(runId?: string): Promise<ScanRun | null>;
   cancelScan(runId: string): Promise<ScanRun | null>;
+  clearAllScans(): Promise<void>;
   checkCompanionHealth(): Promise<CompanionHealth>;
   saveCompanionSettings(settings: CompanionSettings): Promise<CompanionHealth>;
 }
@@ -119,6 +121,15 @@ export class LiveScanService implements ScanService {
       throw new Error(res?.error ?? 'Failed to cancel scan.');
     }
     return res.run ?? null;
+  }
+
+  async clearAllScans(): Promise<void> {
+    const res = (await chrome.runtime.sendMessage({
+      type: 'BHRAMASTRA_SCAN_CLEAR_ALL',
+    })) as ScanWorkerResponse | undefined;
+    if (!res?.ok) {
+      throw new Error(res?.error ?? 'Failed to clear scans.');
+    }
   }
 
   async checkCompanionHealth(): Promise<CompanionHealth> {
@@ -277,6 +288,10 @@ export class MockScanService implements ScanService {
       finishedAt: now,
       terminalReason: 'user_cancelled',
     }));
+  }
+
+  async clearAllScans(): Promise<void> {
+    await clearScanDatabase();
   }
 
   async checkCompanionHealth(): Promise<CompanionHealth> {

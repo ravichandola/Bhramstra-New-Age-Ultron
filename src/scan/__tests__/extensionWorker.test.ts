@@ -201,4 +201,22 @@ describe('scan worker caller and payload validation', () => {
     });
     await new Promise((r) => setTimeout(r, 20));
   });
+
+  it('validates and executes BHRAMASTRA_SCAN_CLEAR_ALL to wipe persisted scan runs', async () => {
+    expect(validateScanPanelMessage({ type: 'BHRAMASTRA_SCAN_CLEAR_ALL' })).toEqual({
+      type: 'BHRAMASTRA_SCAN_CLEAR_ALL',
+    });
+
+    const { listScanRuns } = await import('../../storage/scanStore');
+    const clearResponse = await new Promise<Record<string, unknown>>((resolve) => {
+      handleScanRuntimeMessage(
+        { type: 'BHRAMASTRA_SCAN_CLEAR_ALL' },
+        { tab: undefined } as chrome.runtime.MessageSender,
+        (res) => resolve(res as unknown as Record<string, unknown>)
+      );
+    });
+
+    expect(clearResponse).toMatchObject({ ok: true, run: null });
+    expect(await listScanRuns()).toEqual([]);
+  });
 });
