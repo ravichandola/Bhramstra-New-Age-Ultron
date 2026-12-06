@@ -15,11 +15,13 @@ import {
   saveLastTargetId,
   saveSavedPages,
 } from '../services/storageService';
+import type { StepVitalsRecord } from '../features/metrics/webVitalsTypes';
 import type {
   ActionItem,
   CheckpointItem,
   NewCheckpointInput,
   PickedElement,
+  RecordingRunSnapshot,
   RecordingSession,
   TabId,
   TargetApp,
@@ -43,6 +45,8 @@ interface SessionStoreState {
   session: RecordingSession | null;
   actions: ActionItem[];
   checkpoints: CheckpointItem[];
+  stepVitals: StepVitalsRecord[];
+  runHistory: RecordingRunSnapshot[];
   activeDurationMs: number;
   activeTab: TabId;
   hydrated: boolean;
@@ -51,6 +55,8 @@ interface SessionStoreState {
 
   setActiveTab: (tab: TabId) => void;
   hydrate: () => Promise<void>;
+  loadRunHistory: () => Promise<void>;
+  setVitalsSettleWindowMs: (ms: number) => Promise<void>;
   selectTarget: (targetId: string) => Promise<void>;
   addCustomEnvironment: (name: string) => Promise<TargetApp | null>;
   selectPage: (pageName: string | null) => Promise<void>;
@@ -86,9 +92,13 @@ function attachStreamIfRecording(
         update.gap && state.session
           ? { ...state.session, gaps: [...state.session.gaps, update.gap] }
           : state.session;
+      const nextStepVitals = update.stepVitals ?? state.stepVitals;
       return {
         actions: nextActions,
-        session: nextSession,
+        session: nextSession
+          ? { ...nextSession, stepVitals: nextStepVitals }
+          : nextSession,
+        stepVitals: nextStepVitals,
       };
     });
   });
@@ -119,6 +129,8 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
   session: null,
   actions: [],
   checkpoints: [],
+  stepVitals: [],
+  runHistory: [],
   activeDurationMs: 0,
   activeTab: 'overview',
   hydrated: false,
@@ -126,6 +138,23 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
   error: null,
 
   setActiveTab: (tab) => set({ activeTab: tab }),
+
+  loadRunHistory: async () => {
+    const history = activeService.getRunHistory
+      ? await activeService.getRunHistory().catch(() => [])
+      : [];
+    set({ runHistory: history });
+  },
+
+  setVitalsSettleWindowMs: async (ms: number) => {
+    const { session } = get();
+    if (!session || !activeService.updateVitalsSettleWindow) return;
+    const snapshot = await activeService.updateVitalsSettleWindow(session.id, ms);
+    set({
+      session: snapshot.session,
+      stepVitals: snapshot.stepVitals ?? snapshot.session?.stepVitals ?? [],
+    });
+  },
 
   hydrate: async () => {
     try {
@@ -136,6 +165,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
         savedPages,
         savedCurrentPage,
         snapshot,
+        runHistory,
       ] = await Promise.all([
         activeService.getTargets(),
         loadCustomEnvironments(),
@@ -143,6 +173,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
         loadSavedPages(),
         loadCurrentPage(),
         activeService.getCurrentSession(),
+        activeService.getRunHistory ? activeService.getRunHistory() : Promise.resolve([]),
       ]);
 
       const seenIds = new Set(baseTargets.map((t) => t.id));
@@ -179,6 +210,8 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
         session: snapshot.session,
         actions: snapshot.actions,
         checkpoints: snapshot.checkpoints,
+        stepVitals: snapshot.stepVitals ?? snapshot.session?.stepVitals ?? [],
+        runHistory,
         activeDurationMs: computeActiveDurationMs(snapshot.session),
         hydrated: true,
         error: null,
@@ -306,6 +339,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
         session: snapshot.session,
         actions: snapshot.actions,
         checkpoints: snapshot.checkpoints,
+        stepVitals: snapshot.stepVitals ?? snapshot.session?.stepVitals ?? [],
         activeDurationMs: computeActiveDurationMs(snapshot.session),
         isBusy: false,
       });
@@ -328,6 +362,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
       session: snapshot.session,
       actions: snapshot.actions,
       checkpoints: snapshot.checkpoints,
+      stepVitals: snapshot.stepVitals ?? snapshot.session?.stepVitals ?? [],
       activeDurationMs: computeActiveDurationMs(snapshot.session),
       isBusy: false,
     });
@@ -342,6 +377,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
       session: snapshot.session,
       actions: snapshot.actions,
       checkpoints: snapshot.checkpoints,
+      stepVitals: snapshot.stepVitals ?? snapshot.session?.stepVitals ?? [],
       activeDurationMs: computeActiveDurationMs(snapshot.session),
       isBusy: false,
     });
@@ -356,10 +392,15 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
     set({ isBusy: true });
     const snapshot = await activeService.stopSession(session.id);
     attachStreamIfRecording(snapshot.session, set);
+    const runHistory = activeService.getRunHistory
+      ? await activeService.getRunHistory().catch(() => get().runHistory)
+      : get().runHistory;
     set({
       session: snapshot.session,
       actions: snapshot.actions,
       checkpoints: snapshot.checkpoints,
+      stepVitals: snapshot.stepVitals ?? snapshot.session?.stepVitals ?? [],
+      runHistory,
       activeDurationMs: computeActiveDurationMs(snapshot.session),
       isBusy: false,
     });
@@ -375,6 +416,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
       session: null,
       actions: [],
       checkpoints: [],
+      stepVitals: [],
       activeDurationMs: 0,
       error: null,
     });
@@ -389,6 +431,9 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
     if (snapshot.session) {
       await saveLastTargetId(snapshot.session.targetId);
     }
+    const runHistory = activeService.getRunHistory
+      ? await activeService.getRunHistory().catch(() => [])
+      : [];
     set({
       selectedTargetId: snapshot.session?.targetId ?? selectedTargetId,
       pages: mergeUniquePages(pages, snapshot.session?.pages),
@@ -396,6 +441,8 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
       session: snapshot.session,
       actions: snapshot.actions,
       checkpoints: snapshot.checkpoints,
+      stepVitals: snapshot.stepVitals ?? snapshot.session?.stepVitals ?? [],
+      runHistory,
       activeDurationMs: computeActiveDurationMs(snapshot.session),
       error: null,
     });

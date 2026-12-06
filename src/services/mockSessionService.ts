@@ -1,4 +1,19 @@
-import { clearSessionDatabase, db } from '../storage/db';
+import {
+  clearSessionDatabase,
+  db,
+  listSessionRunSnapshots,
+  saveSessionRunSnapshot,
+} from '../storage/db';
+import { correlateStepsAndVitals } from '../collector/stepVitalsWindow';
+import { DEFAULT_VITALS_CONFIG } from '../features/metrics/webVitalsThresholds';
+import { rateMetric } from '../features/metrics/metricsUtils';
+import type {
+  CoreVitalName,
+  NavigationType,
+  StepVitalsRecord,
+  VitalSample,
+  VitalsEvent,
+} from '../features/metrics/webVitalsTypes';
 import type {
   ActionItem,
   ActionKind,
@@ -7,8 +22,10 @@ import type {
   MockStreamUpdate,
   NewCheckpointInput,
   PickedElement,
+  RecordingRunSnapshot,
   RecordingSession,
   SessionSnapshot,
+  StoredVitalsEvent,
   TargetApp,
 } from '../types/session';
 import type { SessionService } from './sessionService';
@@ -153,7 +170,12 @@ export class MockSessionService implements SessionService {
       db.actions.where('sessionId').equals(session.id).sortBy('step'),
       db.checkpoints.where('sessionId').equals(session.id).sortBy('createdAt'),
     ]);
-    return { session, actions, checkpoints };
+    return {
+      session,
+      actions,
+      checkpoints,
+      stepVitals: session.stepVitals ?? [],
+    };
   }
 
   async startSession(target: TargetApp, pageName?: string): Promise<SessionSnapshot> {
@@ -246,6 +268,20 @@ export class MockSessionService implements SessionService {
       return this.getCurrentSession();
     }
     const now = Date.now();
+    const [actions, checkpoints, storedEvents] = await Promise.all([
+      db.actions.where('sessionId').equals(sessionId).sortBy('step'),
+      db.checkpoints.where('sessionId').equals(sessionId).sortBy('createdAt'),
+      db.vitalsEvents.where('sessionId').equals(sessionId).sortBy('timestamp'),
+    ]);
+    const vitalsConfig = session.vitalsConfig ?? DEFAULT_VITALS_CONFIG;
+    const stepVitals =
+      storedEvents.length > 0
+        ? correlateStepsAndVitals(
+            actions,
+            storedEvents.map((e) => e.event),
+            vitalsConfig
+          )
+        : (session.stepVitals ?? []);
     const updated: RecordingSession = {
       ...session,
       status: 'stopped',
@@ -254,13 +290,70 @@ export class MockSessionService implements SessionService {
       segments: session.segments.map((seg) =>
         seg.endedAt === null ? { ...seg, endedAt: now } : seg
       ),
+      stepVitals,
+      vitalsConfig,
     };
     await db.sessions.put(updated);
+    await saveSessionRunSnapshot({
+      id: updated.id,
+      targetId: updated.targetId,
+      targetLabel: updated.targetLabel,
+      origin: updated.origin,
+      entryRoute: updated.entryRoute,
+      startedAt: updated.startedAt,
+      stoppedAt: updated.stoppedAt,
+      session: updated,
+      actions,
+      checkpoints,
+      stepVitals,
+    });
     return this.getCurrentSession();
   }
 
   async resetSession(): Promise<void> {
     await clearSessionDatabase();
+  }
+
+  async getRunHistory(): Promise<RecordingRunSnapshot[]> {
+    return listSessionRunSnapshots();
+  }
+
+  async getVitalsEvents(sessionId: string): Promise<VitalsEvent[]> {
+    const rows = await db.vitalsEvents.where('sessionId').equals(sessionId).sortBy('timestamp');
+    return rows.map((row) => row.event);
+  }
+
+  async updateVitalsSettleWindow(
+    sessionId: string,
+    settleWindowMs: number
+  ): Promise<SessionSnapshot> {
+    const clamped = Math.max(100, Math.min(5000, Math.round(settleWindowMs)));
+    const session = await db.sessions.get(sessionId);
+    if (!session) return this.getCurrentSession();
+
+    const [actions, storedEvents] = await Promise.all([
+      db.actions.where('sessionId').equals(sessionId).sortBy('step'),
+      db.vitalsEvents.where('sessionId').equals(sessionId).sortBy('timestamp'),
+    ]);
+    const nextConfig = {
+      ...(session.vitalsConfig ?? DEFAULT_VITALS_CONFIG),
+      settleWindowMs: clamped,
+    };
+    const stepVitals =
+      storedEvents.length > 0
+        ? correlateStepsAndVitals(
+            actions,
+            storedEvents.map((e) => e.event),
+            nextConfig
+          )
+        : (session.stepVitals ?? []).map((sv) => ({ ...sv, settleWindowMs: clamped }));
+
+    await db.sessions.put({
+      ...session,
+      vitalsConfig: nextConfig,
+      stepVitals,
+    });
+    return this.getCurrentSession();
   }
 
   async loadDemoSession(target: TargetApp = MOCK_TARGETS[0]!): Promise<SessionSnapshot> {
@@ -281,6 +374,149 @@ export class MockSessionService implements SessionService {
 
     const demoPages = ['Login page', 'Order page', 'Checkout page'];
 
+    const makeSample = (
+      name: CoreVitalName,
+      value: number,
+      navigationType: NavigationType,
+      timestamp: number,
+      targetSelector: string
+    ): VitalSample => ({
+      name,
+      value,
+      rating: rateMetric(name, value) ?? 'good',
+      navigationType,
+      timestamp,
+      attribution: { target: targetSelector },
+    });
+
+    const buildDemoActions = (runSessionId: string, baseStart: number): ActionItem[] =>
+      Array.from({ length: 14 }, (_, idx) => {
+        const tpl = STREAM_TEMPLATES[idx % STREAM_TEMPLATES.length]!;
+        const stepInCycle = idx % STREAM_TEMPLATES.length;
+        const pageName =
+          stepInCycle <= 2
+            ? 'Login page'
+            : stepInCycle <= 5
+              ? 'Order page'
+              : 'Checkout page';
+        return {
+          id: createId(),
+          sessionId: runSessionId,
+          step: idx + 1,
+          kind: tpl.kind,
+          elementType: tpl.elementType,
+          label: tpl.label,
+          pageName,
+          timestamp: baseStart + Math.round(((idx + 1) / 15) * durationMs),
+          selector: tpl.selector,
+          inputValue: tpl.inputValue,
+          durationMs: tpl.durationMs + idx * 4,
+          result: tpl.result,
+          verified: idx === 13 || Boolean(tpl.verified),
+        };
+      });
+
+    const buildDemoVitals = (
+      runActions: ActionItem[],
+      scale: number
+    ): { stepVitals: StepVitalsRecord[]; events: StoredVitalsEvent[] } => {
+      const events: StoredVitalsEvent[] = [];
+      const steps = runActions.map((action, idx) => {
+        const isHard = idx === 0 || action.kind === 'navigation';
+        const navType: NavigationType = isHard
+          ? idx === 0
+            ? 'navigate'
+            : idx % 2 === 0
+              ? 'navigate'
+              : 'spa-soft'
+          : 'spa-soft';
+        const isSpa = navType === 'spa-soft';
+        const path =
+          action.pageName === 'Login page'
+            ? '/login'
+            : action.pageName === 'Order page'
+              ? '/orders'
+              : '/checkout';
+        const pageUrl = `https://${target.origin}${path}`;
+
+        const lcp = !isSpa
+          ? makeSample('LCP', Math.round((1650 + idx * 140) * scale), navType, action.timestamp + 120, action.selector)
+          : null;
+        const fcp = !isSpa
+          ? makeSample('FCP', Math.round((950 + idx * 75) * scale), navType, action.timestamp + 80, action.selector)
+          : null;
+        const ttfb = !isSpa
+          ? makeSample('TTFB', Math.round((320 + idx * 30) * scale), navType, action.timestamp + 30, action.selector)
+          : null;
+        const inp = makeSample(
+          'INP',
+          Math.round((95 + (idx % 5) * 48) * scale),
+          navType,
+          action.timestamp + 150,
+          action.selector
+        );
+        const cls = makeSample(
+          'CLS',
+          Number(((0.02 + (idx % 4) * 0.03) * scale).toFixed(3)),
+          navType,
+          action.timestamp + 200,
+          action.selector
+        );
+
+        const samples = [lcp, fcp, ttfb, inp, cls].filter((s): s is VitalSample => Boolean(s));
+        for (const sample of samples) {
+          events.push({
+            id: createId(),
+            sessionId: action.sessionId,
+            timestamp: sample.timestamp,
+            event: {
+              sessionId: action.sessionId,
+              documentId: `doc-${isSpa ? 'spa' : idx}`,
+              url: pageUrl,
+              navigationType: navType,
+              metric: sample,
+              timestamp: sample.timestamp,
+            },
+          });
+        }
+
+        const worst = samples.reduce<VitalSample['rating'] | null>((acc, s) => {
+          if (!acc) return s.rating;
+          if (s.rating === 'poor' || acc === 'poor') return 'poor';
+          if (s.rating === 'needs-improvement' || acc === 'needs-improvement') {
+            return 'needs-improvement';
+          }
+          return 'good';
+        }, null);
+
+        return {
+          stepId: `demo-step-${action.step}`,
+          stepOrder: action.step,
+          stepLabel: action.label,
+          actionId: action.id,
+          pageUrl,
+          pagePathname: path,
+          navigationType: navType,
+          settleWindowMs: DEFAULT_VITALS_CONFIG.settleWindowMs,
+          lcp,
+          inp,
+          cls,
+          fcp,
+          ttfb,
+          longTasks:
+            idx % 3 === 0
+              ? { count: 1, totalDurationMs: Math.round(68 * scale), maxDurationMs: Math.round(68 * scale) }
+              : { count: 0, totalDurationMs: 0, maxDurationMs: 0 },
+          overallRating: worst,
+          capturedAt: action.timestamp,
+        };
+      });
+      return { stepVitals: steps, events };
+    };
+
+    const actions = buildDemoActions(sessionId, startedAt);
+    const { stepVitals, events } = buildDemoVitals(actions, 1);
+
     const session: RecordingSession = {
       id: sessionId,
       targetId: target.id,
@@ -295,33 +531,9 @@ export class MockSessionService implements SessionService {
       stoppedAt: now,
       segments: [{ id: createId(), startedAt, endedAt: now }],
       gaps,
+      stepVitals,
+      vitalsConfig: DEFAULT_VITALS_CONFIG,
     };
-
-    const actions: ActionItem[] = Array.from({ length: 14 }, (_, idx) => {
-      const tpl = STREAM_TEMPLATES[idx % STREAM_TEMPLATES.length]!;
-      const stepInCycle = idx % STREAM_TEMPLATES.length;
-      const pageName =
-        stepInCycle <= 2
-          ? 'Login page'
-          : stepInCycle <= 5
-            ? 'Order page'
-            : 'Checkout page';
-      return {
-        id: createId(),
-        sessionId,
-        step: idx + 1,
-        kind: tpl.kind,
-        elementType: tpl.elementType,
-        label: tpl.label,
-        pageName,
-        timestamp: startedAt + Math.round(((idx + 1) / 15) * durationMs),
-        selector: tpl.selector,
-        inputValue: tpl.inputValue,
-        durationMs: tpl.durationMs + idx * 4,
-        result: tpl.result,
-        verified: idx === 13 || Boolean(tpl.verified),
-      };
-    });
 
     const checkpoints: CheckpointItem[] = [
       {
@@ -348,13 +560,65 @@ export class MockSessionService implements SessionService {
       },
     ];
 
-    await db.transaction('rw', db.sessions, db.actions, db.checkpoints, async () => {
-      await db.sessions.put(session);
-      await db.actions.bulkPut(actions);
-      await db.checkpoints.bulkPut(checkpoints);
+    // Also seed a slightly faster baseline run in sessionRuns if none exists yet
+    const existingRuns = await listSessionRunSnapshots();
+    if (existingRuns.length === 0) {
+      const baseSessionId = createId();
+      const baseStart = startedAt - 3600_000;
+      const baseActions = buildDemoActions(baseSessionId, baseStart);
+      const baseDemo = buildDemoVitals(baseActions, 0.85);
+      const baseSession: RecordingSession = {
+        ...session,
+        id: baseSessionId,
+        startedAt: baseStart,
+        stoppedAt: baseStart + durationMs,
+        segments: [{ id: createId(), startedAt: baseStart, endedAt: baseStart + durationMs }],
+        stepVitals: baseDemo.stepVitals,
+      };
+      await saveSessionRunSnapshot({
+        id: baseSessionId,
+        targetId: baseSession.targetId,
+        targetLabel: baseSession.targetLabel,
+        origin: baseSession.origin,
+        entryRoute: baseSession.entryRoute,
+        startedAt: baseSession.startedAt,
+        stoppedAt: baseSession.stoppedAt,
+        session: baseSession,
+        actions: baseActions,
+        checkpoints: [],
+        stepVitals: baseDemo.stepVitals,
+      });
+    }
+
+    await saveSessionRunSnapshot({
+      id: session.id,
+      targetId: session.targetId,
+      targetLabel: session.targetLabel,
+      origin: session.origin,
+      entryRoute: session.entryRoute,
+      startedAt: session.startedAt,
+      stoppedAt: session.stoppedAt,
+      session,
+      actions,
+      checkpoints,
+      stepVitals,
     });
 
-    return { session, actions, checkpoints };
+    await db.transaction(
+      'rw',
+      db.sessions,
+      db.actions,
+      db.checkpoints,
+      db.vitalsEvents,
+      async () => {
+        await db.sessions.put(session);
+        await db.actions.bulkPut(actions);
+        await db.checkpoints.bulkPut(checkpoints);
+        await db.vitalsEvents.bulkPut(events);
+      }
+    );
+
+    return { session, actions, checkpoints, stepVitals };
   }
 
   async pickElement(target?: TargetApp): Promise<PickedElement> {

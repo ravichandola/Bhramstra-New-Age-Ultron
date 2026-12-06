@@ -23,6 +23,11 @@ import {
   matchTargetProfileForUrl,
 } from './profiles';
 import {
+  cancelBrowserDeepCrawl,
+  createInitialBrowserDeepRun,
+  runBrowserDeepCrawl,
+} from './browserDeepCrawl';
+import {
   createInitialQuickRun,
   cancelActiveQuickRun,
   resolveActiveTabForScan,
@@ -43,6 +48,69 @@ import {
 } from '../storage/scanStore';
 
 const COMPANION_SETTINGS_KEY = 'bhramastra:scanCompanionSettings';
+const NATIVE_HOST_NAME = 'com.bhramastra.companion';
+
+interface NativeEnsureResponse {
+  ok?: boolean;
+  baseUrl?: string;
+  pairingToken?: string;
+  port?: number;
+  reused?: boolean;
+  error?: string;
+}
+
+async function ensureCompanionViaNativeHost(): Promise<{
+  ok: boolean;
+  baseUrl?: string;
+  installCommand?: string;
+  error?: string;
+}> {
+  if (
+    typeof chrome === 'undefined' ||
+    !chrome.runtime?.id ||
+    typeof chrome.runtime.sendNativeMessage !== 'function'
+  ) {
+    return { ok: false, error: 'Native messaging is unavailable in this runtime.' };
+  }
+
+  const installCommand = `pnpm run companion:install-host -- ${chrome.runtime.id}`;
+  try {
+    const response = (await chrome.runtime.sendNativeMessage(NATIVE_HOST_NAME, {
+      action: 'ensure_running',
+      allowPublicReadonly: true,
+      extensionOrigin: `chrome-extension://${chrome.runtime.id}`,
+    })) as NativeEnsureResponse | undefined;
+
+    if (
+      response?.ok &&
+      typeof response.baseUrl === 'string' &&
+      typeof response.pairingToken === 'string' &&
+      response.pairingToken.trim().length > 0
+    ) {
+      await saveCompanionSettings({
+        baseUrl: response.baseUrl,
+        pairingToken: response.pairingToken,
+      });
+      return { ok: true, baseUrl: response.baseUrl };
+    }
+
+    return {
+      ok: false,
+      installCommand,
+      error: response?.error ?? 'Companion native launcher did not return connection details.',
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err ?? '');
+    const notInstalled = /not found|forbidden|specified native messaging host/i.test(msg);
+    return {
+      ok: false,
+      installCommand: notInstalled ? installCommand : undefined,
+      error: notInstalled
+        ? 'Companion auto-launcher not registered yet. Run the one-time setup command or start manually.'
+        : msg || 'Unable to launch local companion via native messaging.',
+    };
+  }
+}
 
 function createRunId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -177,12 +245,51 @@ async function fetchCompanionJson<T>(
 }
 
 async function handleCheckCompanionHealth(pair = false): Promise<ScanWorkerResponse> {
-  const res = await fetchCompanionJson<CompanionHealth>(
-    pair ? '/v1/pair' : '/v1/health',
-    { method: pair ? 'POST' : 'GET' },
-    1500
-  );
+  const settings = await loadCompanionSettings();
+  let activeBaseUrl = settings.baseUrl;
+  let autoStarted = false;
+  let installCommand: string | undefined;
+
+  let res = settings.pairingToken
+    ? await fetchCompanionJson<CompanionHealth>(
+        pair ? '/v1/pair' : '/v1/health',
+        { method: pair ? 'POST' : 'GET' },
+        1500
+      )
+    : { ok: false, status: 0, networkError: true as const, error: undefined };
+
+  if (!res.ok && !pair) {
+    const launched = await ensureCompanionViaNativeHost();
+    if (launched.ok) {
+      autoStarted = true;
+      activeBaseUrl = launched.baseUrl ?? activeBaseUrl;
+      res = await fetchCompanionJson<CompanionHealth>(
+        '/v1/pair',
+        { method: 'POST' },
+        2000
+      );
+    } else {
+      installCommand = launched.installCommand;
+      if (launched.error && !res.error) {
+        res = { ok: false, status: 0, error: launched.error };
+      }
+    }
+  }
+
   if (!res.ok || !res.data) {
+    if (!pair) {
+      return {
+        ok: true,
+        health: {
+          ok: true,
+          protocolVersion: 1,
+          status: 'ready',
+          baseUrl: 'browser-native',
+          installCommand,
+        },
+      };
+    }
+
     const error = res.status === 401
       ? 'Enter the current companion pairing token in Scan settings.'
       : res.error ?? 'Local Playwright companion is unavailable.';
@@ -192,6 +299,8 @@ async function handleCheckCompanionHealth(pair = false): Promise<ScanWorkerRespo
         ok: false,
         protocolVersion: 1,
         status: 'unavailable',
+        baseUrl: activeBaseUrl,
+        installCommand,
         error,
       },
     };
@@ -202,6 +311,8 @@ async function handleCheckCompanionHealth(pair = false): Promise<ScanWorkerRespo
       ok: true,
       protocolVersion: res.data.protocolVersion ?? 1,
       status: 'ready',
+      baseUrl: activeBaseUrl,
+      autoStarted,
       allowedOrigins: res.data.allowedOrigins,
       allowPublicReadonly: res.data.allowPublicReadonly,
     },
@@ -316,19 +427,69 @@ async function handleStartScan(request: ScanRequest): Promise<ScanWorkerResponse
     // Proceed to transactional claim below
   }
 
-  const companionRes = await fetchCompanionJson<{ runId: string; snapshot: ScanRun }>(
-    '/v1/scans',
-    {
-      method: 'POST',
-      body: JSON.stringify({
-        ...request,
-        targetProfileId: targetProfile?.id,
-        maxPages: budgets.maxPages,
-        maxDepth: budgets.maxDepth,
-      }),
-    },
-    3000
-  );
+  const scanPostBody = JSON.stringify({
+    ...request,
+    targetProfileId: targetProfile?.id,
+    maxPages: budgets.maxPages,
+    maxDepth: budgets.maxDepth,
+  });
+
+  const initialSettings = await loadCompanionSettings();
+  let companionRes = initialSettings.pairingToken
+    ? await fetchCompanionJson<{ runId: string; snapshot: ScanRun }>(
+        '/v1/scans',
+        { method: 'POST', body: scanPostBody },
+        1800
+      )
+    : { ok: false, status: 0, networkError: true as const, error: undefined };
+
+  if (
+    !companionRes.ok &&
+    (companionRes.networkError || companionRes.status === 0 || companionRes.status === 401)
+  ) {
+    const launched = await ensureCompanionViaNativeHost();
+    if (launched.ok) {
+      companionRes = await fetchCompanionJson<{ runId: string; snapshot: ScanRun }>(
+        '/v1/scans',
+        { method: 'POST', body: scanPostBody },
+        2500
+      );
+    }
+  }
+
+  // Automatic zero-setup fallback: run Deep Scan directly inside Chrome when
+  // no local Playwright companion / native host is running.
+  if (
+    !companionRes.ok &&
+    (companionRes.networkError || companionRes.status === 0 || companionRes.status === 401)
+  ) {
+    const runId = createRunId();
+    const browserRun = createInitialBrowserDeepRun(runId, request, now);
+    try {
+      const claimed = await claimScanRun(browserRun, now);
+      if (!claimed.deduplicated) {
+        void runBrowserDeepCrawl(claimed.run.runId, request);
+      }
+      return {
+        ok: true,
+        runId: claimed.run.runId,
+        run: claimed.run,
+      };
+    } catch (err) {
+      if (err instanceof ScanClaimConflictError) {
+        return {
+          ok: false,
+          code: 'scan_already_running',
+          error: err.message,
+          runId: err.activeRunId,
+        };
+      }
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to start browser Deep scan.',
+      };
+    }
+  }
 
   if (!companionRes.ok || !companionRes.data?.runId) {
     return {
@@ -336,7 +497,7 @@ async function handleStartScan(request: ScanRequest): Promise<ScanWorkerResponse
       code: companionRes.networkError ? 'runner_unavailable' : 'companion_rejected',
       error:
         companionRes.error ??
-        'Local Playwright companion is unavailable. Start the companion and try again.',
+        'Local Playwright companion rejected the Deep scan request.',
     };
   }
 
@@ -401,7 +562,11 @@ async function handleGetScan(runId?: string, windowId?: number): Promise<ScanWor
     return { ok: true, run: null };
   }
 
-  if (localRun.mode === 'deep' && !isTerminalScanStatus(localRun.status)) {
+  if (
+    localRun.mode === 'deep' &&
+    localRun.deepRunner !== 'browser' &&
+    !isTerminalScanStatus(localRun.status)
+  ) {
     const remote = await fetchCompanionJson<{ snapshot: ScanRun }>(
       `/v1/scans/${encodeURIComponent(localRun.runId)}`,
       { method: 'GET' },
@@ -461,8 +626,11 @@ async function handleCancelScan(runId: string): Promise<ScanWorkerResponse> {
     return { ok: true, runId: localRun.runId, run: localRun };
   }
 
-  if (localRun.mode === 'quick') {
-    const cancelledInMemory = cancelActiveQuickRun(runId);
+  if (localRun.mode === 'quick' || localRun.deepRunner === 'browser') {
+    const cancelledInMemory =
+      localRun.mode === 'quick'
+        ? cancelActiveQuickRun(runId)
+        : cancelBrowserDeepCrawl(runId);
     if (!cancelledInMemory) {
       const now = Date.now();
       const updated = await updateScanRunMonotonic(runId, (cur) => ({
@@ -479,7 +647,7 @@ async function handleCancelScan(runId: string): Promise<ScanWorkerResponse> {
           ...cur.coverageEvents,
           sanitizeCoverageEvent({
             code: 'user_cancelled',
-            message: 'Quick scan cancelled by user',
+            message: `${localRun.mode === 'quick' ? 'Quick' : 'Deep'} scan cancelled by user`,
             count: 1,
           }),
         ],

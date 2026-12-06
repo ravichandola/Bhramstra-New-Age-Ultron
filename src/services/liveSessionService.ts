@@ -1,3 +1,8 @@
+import { ExtensionCollectorInjector } from '../collector/extensionInjector';
+import { correlateStepsAndVitals } from '../collector/stepVitalsWindow';
+import { buildVitalsCollectorScript } from '../collector/vitalsCollector';
+import { DEFAULT_VITALS_CONFIG } from '../features/metrics/webVitalsThresholds';
+import type { VitalsEvent } from '../features/metrics/webVitalsTypes';
 import { formatNavigationRoute, getOrigin, isSupportedPageUrl } from '../shared/sanitize';
 import { clearSessionDatabase, db } from '../storage/db';
 import type {
@@ -9,6 +14,7 @@ import type {
   PickedElement,
   RecordingSession,
   SessionSnapshot,
+  StoredVitalsEvent,
   TargetApp,
 } from '../types/session';
 import { MockSessionService } from './mockSessionService';
@@ -42,7 +48,13 @@ interface PendingLiveGap {
   timestamp: number;
 }
 
-type PendingLiveEvent = PendingLiveAction | PendingLiveGap;
+interface PendingLiveVitals {
+  kind: 'vitals';
+  recordingId: string;
+  event: VitalsEvent;
+}
+
+type PendingLiveEvent = PendingLiveAction | PendingLiveGap | PendingLiveVitals;
 
 function createId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -123,6 +135,7 @@ export class LiveSessionService extends MockSessionService {
           .count();
         let nextGaps = [...session.gaps];
         let gapsChanged = false;
+        let vitalsChanged = false;
 
         for (const item of queue) {
           if (item.kind === 'action') {
@@ -148,6 +161,7 @@ export class LiveSessionService extends MockSessionService {
               result: item.payload.result,
             };
             await db.actions.put(action);
+            vitalsChanged = true;
             onUpdate?.({ action });
           } else if (item.kind === 'gap') {
             if (item.recordingId !== session.id) continue;
@@ -160,11 +174,36 @@ export class LiveSessionService extends MockSessionService {
             nextGaps = [...nextGaps, gap];
             gapsChanged = true;
             onUpdate?.({ gap });
+          } else if (item.kind === 'vitals') {
+            if (item.recordingId !== session.id) continue;
+            const stored: StoredVitalsEvent = {
+              id: createId(),
+              sessionId: session.id,
+              timestamp: item.event.timestamp,
+              event: item.event,
+            };
+            await db.vitalsEvents.put(stored);
+            vitalsChanged = true;
           }
         }
 
-        if (gapsChanged) {
-          await db.sessions.put({ ...session, gaps: nextGaps });
+        let updatedSession = gapsChanged ? { ...session, gaps: nextGaps } : session;
+        if (vitalsChanged) {
+          const [allActions, allVitals] = await Promise.all([
+            db.actions.where('sessionId').equals(session.id).sortBy('step'),
+            db.vitalsEvents.where('sessionId').equals(session.id).sortBy('timestamp'),
+          ]);
+          const stepVitals = correlateStepsAndVitals(
+            allActions,
+            allVitals.map((row) => row.event),
+            session.vitalsConfig ?? DEFAULT_VITALS_CONFIG
+          );
+          updatedSession = { ...updatedSession, stepVitals };
+          onUpdate?.({ stepVitals });
+        }
+
+        if (gapsChanged || vitalsChanged) {
+          await db.sessions.put(updatedSession);
         }
       })
       .catch(() => {});
@@ -213,8 +252,13 @@ export class LiveSessionService extends MockSessionService {
       stoppedAt: null,
       segments: [{ id: createId(), startedAt: now, endedAt: null }],
       gaps: [],
+      stepVitals: [],
+      vitalsConfig: DEFAULT_VITALS_CONFIG,
     };
     await db.sessions.put(session);
+
+    const injector = new ExtensionCollectorInjector({ tabId });
+    await injector.injectBeforeLoad(buildVitalsCollectorScript()).catch(() => {});
 
     await chrome.runtime.sendMessage({
       type: 'BHRAMASTRA_START_CAPTURE',
@@ -224,7 +268,7 @@ export class LiveSessionService extends MockSessionService {
       entryRoute: session.entryRoute,
     });
 
-    return { session, actions: [], checkpoints: [] };
+    return { session, actions: [], checkpoints: [], stepVitals: [] };
   }
 
   override async pauseSession(sessionId: string): Promise<SessionSnapshot> {

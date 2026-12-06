@@ -1,3 +1,5 @@
+import type { PageVitalsRecord } from '../features/metrics/webVitalsTypes';
+
 export const SCAN_SCHEMA_VERSION = 1;
 
 export type ScanMode = 'quick' | 'deep';
@@ -146,6 +148,7 @@ export interface PageResult {
   startedAt: number;
   outcomes: CheckOutcome[];
   coverageEvents: CoverageEvent[];
+  vitals?: PageVitalsRecord;
 }
 
 export interface ScanProgress {
@@ -163,6 +166,7 @@ export interface ScanRun {
   windowId?: number;
   tabId?: number;
   mode: ScanMode;
+  deepRunner?: 'playwright' | 'browser';
   quickPreset?: QuickPreset;
   sanitizedTarget: string;
   origin: string;
@@ -410,6 +414,9 @@ export interface CompanionHealth {
   ok: boolean;
   protocolVersion: number;
   status: 'ready' | 'unavailable';
+  baseUrl?: string;
+  autoStarted?: boolean;
+  installCommand?: string;
   allowedOrigins?: string[];
   allowPublicReadonly?: boolean;
   error?: string;

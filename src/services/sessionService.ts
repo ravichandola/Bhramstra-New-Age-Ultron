@@ -3,9 +3,11 @@ import type {
   MockStreamUpdate,
   NewCheckpointInput,
   PickedElement,
+  RecordingRunSnapshot,
   SessionSnapshot,
   TargetApp,
 } from '../types/session';
+import type { VitalsEvent } from '../features/metrics/webVitalsTypes';
 
 /**
  * Abstraction over the session recorder backend so the mock implementation
@@ -23,6 +25,9 @@ export interface SessionService {
   loadDemoSession(target?: TargetApp): Promise<SessionSnapshot>;
   pickElement(target?: TargetApp): Promise<PickedElement>;
   addCheckpoint(input: NewCheckpointInput): Promise<CheckpointItem>;
+  getRunHistory?(): Promise<RecordingRunSnapshot[]>;
+  getVitalsEvents?(sessionId: string): Promise<VitalsEvent[]>;
+  updateVitalsSettleWindow?(sessionId: string, settleWindowMs: number): Promise<SessionSnapshot>;
   subscribeActions(
     sessionId: string,
     onUpdate: (update: MockStreamUpdate) => void

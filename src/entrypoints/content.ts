@@ -16,6 +16,8 @@ import {
   type FixtureActionEvaluationArgs,
 } from '../scan/domSnapshotCollector';
 import { finalizeDomSnapshot } from '../scan/snapshot';
+import { VITALS_COLLECTOR_CHANNEL } from '../collector/vitalsCollector';
+import type { VitalsEvent } from '../features/metrics/webVitalsTypes';
 import type { ActionKind, CheckpointKind } from '../types/session';
 
 declare global {
@@ -50,6 +52,51 @@ export default defineContentScript({
     let activeRecordingId: string | null = null;
     let pickerMode = false;
     let paramCounter = 0;
+    const pendingVitalsBuffer: VitalsEvent[] = [];
+
+    let isTopFrameForVitals = true;
+    try {
+      isTopFrameForVitals = window.self === window.top;
+    } catch {
+      isTopFrameForVitals = false;
+    }
+
+    const forwardVitalsEvent = (recordingId: string, event: VitalsEvent): void => {
+      chrome.runtime
+        .sendMessage({
+          type: 'BHRAMASTRA_CONTENT_VITALS',
+          recordingId,
+          event,
+        })
+        .catch(() => {});
+    };
+
+    const flushPendingVitals = (recordingId: string | null): void => {
+      if (!recordingId || pendingVitalsBuffer.length === 0) return;
+      const queued = pendingVitalsBuffer.splice(0, pendingVitalsBuffer.length);
+      for (const ev of queued) {
+        forwardVitalsEvent(recordingId, ev);
+      }
+    };
+
+    if (isTopFrameForVitals) {
+      window.addEventListener('message', (event) => {
+        if (event.source !== window || !event.data || typeof event.data !== 'object') {
+          return;
+        }
+        const msg = event.data as { source?: string; payload?: VitalsEvent };
+        if (msg.source !== VITALS_COLLECTOR_CHANNEL || !msg.payload) return;
+
+        if (activeRecordingId) {
+          forwardVitalsEvent(activeRecordingId, msg.payload);
+        } else {
+          pendingVitalsBuffer.push(msg.payload);
+          if (pendingVitalsBuffer.length > 100) {
+            pendingVitalsBuffer.shift();
+          }
+        }
+      });
+    }
     let pendingInput: {
       element: HTMLInputElement | HTMLTextAreaElement;
       value: string;
@@ -503,7 +550,10 @@ export default defineContentScript({
     chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       if (msg?.type === 'BHRAMASTRA_SET_RECORDING') {
         activeRecordingId = typeof msg.recordingId === 'string' ? msg.recordingId : null;
-        if (!activeRecordingId) {
+        if (activeRecordingId) {
+          flushPendingVitals(activeRecordingId);
+        } else {
+          pendingVitalsBuffer.length = 0;
           pendingInput = null;
           pickerMode = false;
           if (hoverTimer !== null) {
@@ -661,6 +711,7 @@ export default defineContentScript({
           typeof (res as { recordingId?: unknown }).recordingId === 'string'
         ) {
           activeRecordingId = (res as { recordingId: string }).recordingId;
+          flushPendingVitals(activeRecordingId);
         }
       })
       .catch(() => {});

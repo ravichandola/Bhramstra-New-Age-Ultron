@@ -1,7 +1,21 @@
 import { ChevronDown } from 'lucide-react';
 import type { CheckOutcome, CheckStatus, ScanReportPage } from '../../scan/contracts';
 import { formatScanIssueForCopy, INSPECTION_LABELS, scanCheckLabel } from '../../scan/reportDetails';
+import { formatVitalValue } from '../metrics/metricsUtils';
+import type { MetricRating } from '../metrics/webVitalsTypes';
 import { CopyTextButton } from '../export/CopyTextButton';
+
+const VITALS_RATING_STYLE: Record<MetricRating, string> = {
+  good: 'border-success/40 bg-success/10 text-success',
+  'needs-improvement': 'border-warning/40 bg-warning/10 text-warning',
+  poor: 'border-danger/40 bg-danger/10 text-danger',
+};
+
+const VITALS_RATING_LABEL: Record<MetricRating, string> = {
+  good: 'Good',
+  'needs-improvement': 'Needs improvement',
+  poor: 'Poor',
+};
 
 const OUTCOME_ORDER: CheckStatus[] = ['FAIL', 'RESTRICTED', 'SKIPPED', 'PASS'];
 const OUTCOME_COLOR: Record<CheckStatus, string> = {
@@ -103,7 +117,27 @@ export function ScanPageResults({ pages }: { pages: ScanReportPage[] }) {
                       {page.checkCounts[status]} {status.toLowerCase()}
                     </span>
                   ))}
+                  {page.vitals?.overallRating && (
+                    <span
+                      data-testid="scan-page-vitals-rating"
+                      className={`rounded-full border px-1.5 py-0 text-[10px] font-semibold ${VITALS_RATING_STYLE[page.vitals.overallRating]}`}
+                    >
+                      Vitals: {VITALS_RATING_LABEL[page.vitals.overallRating]}
+                    </span>
+                  )}
                 </div>
+                {page.vitals && (
+                  <div
+                    data-testid="scan-page-vitals-strip"
+                    className="mt-1 flex flex-wrap gap-x-2.5 gap-y-0.5 font-mono text-[10.5px] text-muted"
+                  >
+                    <span>LCP {formatVitalValue('LCP', page.vitals.lcp?.value)}</span>
+                    <span>INP {formatVitalValue('INP', page.vitals.inp?.value)}</span>
+                    <span>CLS {formatVitalValue('CLS', page.vitals.cls?.value)}</span>
+                    <span>FCP {formatVitalValue('FCP', page.vitals.fcp?.value)}</span>
+                    <span>TTFB {formatVitalValue('TTFB', page.vitals.ttfb?.value)}</span>
+                  </div>
+                )}
               </div>
             </summary>
             <div className="flex flex-col gap-2 border-t border-line p-2.5">

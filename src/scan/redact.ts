@@ -1,3 +1,4 @@
+import type { PageVitalsRecord, VitalSample } from '../features/metrics/webVitalsTypes';
 import type {
   CheckEvidence,
   CheckOutcome,
@@ -281,6 +282,42 @@ export function sanitizeCoverageEvent(event: CoverageEvent): CoverageEvent {
   };
 }
 
+function sanitizeVitalSample(sample: VitalSample | null | undefined): VitalSample | null | undefined {
+  if (!sample) return sample;
+  return {
+    ...sample,
+    value: Number.isFinite(sample.value) ? sample.value : 0,
+    attribution: sample.attribution
+      ? {
+          ...sample.attribution,
+          target: sample.attribution.target
+            ? sanitizeSelector(sample.attribution.target)
+            : undefined,
+          largestShiftTarget: sample.attribution.largestShiftTarget
+            ? sanitizeSelector(sample.attribution.largestShiftTarget)
+            : undefined,
+          navigationEntryName: sample.attribution.navigationEntryName
+            ? sanitizeScanDisplayUrl(sample.attribution.navigationEntryName)
+            : undefined,
+        }
+      : undefined,
+  };
+}
+
+function sanitizePageVitals(vitals: PageVitalsRecord | undefined): PageVitalsRecord | undefined {
+  if (!vitals) return undefined;
+  return {
+    ...vitals,
+    pageUrl: sanitizeScanDisplayUrl(vitals.pageUrl),
+    pathname: sanitizeScanPath(vitals.pathname),
+    lcp: sanitizeVitalSample(vitals.lcp),
+    inp: sanitizeVitalSample(vitals.inp),
+    cls: sanitizeVitalSample(vitals.cls),
+    fcp: sanitizeVitalSample(vitals.fcp),
+    ttfb: sanitizeVitalSample(vitals.ttfb),
+  };
+}
+
 export function sanitizePageResult(page: PageResult): PageResult {
   const isDomSnapshot = page.inspectionScope === 'dom_snapshot';
   const outcomeLimit = 'Additional check outcomes exceeded the report limit';
@@ -334,6 +371,7 @@ export function sanitizePageResult(page: PageResult): PageResult {
       return sanitizeCheckOutcome(outcome);
     }),
     coverageEvents,
+    ...(page.vitals ? { vitals: sanitizePageVitals(page.vitals) } : {}),
   };
 }
 
@@ -354,6 +392,7 @@ export function sanitizeScanRun(run: ScanRun): ScanRun {
     windowId: run.windowId,
     tabId: run.tabId,
     mode: run.mode,
+    ...(run.deepRunner ? { deepRunner: run.deepRunner } : {}),
     quickPreset: run.quickPreset,
     sanitizedTarget: sanitizeScanDisplayUrl(run.sanitizedTarget),
     origin: safeOrigin,

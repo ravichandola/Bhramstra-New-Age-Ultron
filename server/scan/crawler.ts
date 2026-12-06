@@ -41,6 +41,13 @@ import {
   sanitizeScanRun,
 } from '../../src/scan/redact.ts';
 import { finalizeDomSnapshot } from '../../src/scan/snapshot.ts';
+import { PlaywrightCollectorInjector } from '../../src/collector/playwrightInjector.ts';
+import { buildPageVitalsFromSnapshot } from '../../src/collector/stepVitalsWindow.ts';
+import {
+  buildVitalsCollectorScript,
+  VITALS_COLLECTOR_SNAPSHOT_KEY,
+  type VitalsPageSnapshot,
+} from '../../src/collector/vitalsCollector.ts';
 import { installCrawlNetwork, startBlockedNetworkProxy } from './crawlNetwork.ts';
 
 export interface DeepCrawlOptions {
@@ -623,6 +630,9 @@ export async function runDeepCrawl(
       storageState: options.storageStatePath || undefined,
       serviceWorkers: 'block',
     });
+
+    const vitalsInjector = new PlaywrightCollectorInjector(context);
+    await vitalsInjector.injectBeforeLoad(buildVitalsCollectorScript());
 
     const { navigate } = await installCrawlNetwork(context, targetProfile, deadlineAt, (req, reason) => {
       scannerAbortedRequests.add(req);
@@ -1227,6 +1237,24 @@ export async function runDeepCrawl(
             },
             occurrenceCount: 1,
           });
+        }
+        const vitalsSnapshot = (await page
+          .evaluate((key: string) => {
+            const win = window as unknown as Record<string, unknown>;
+            const flusher = win.__bhramastraFlushVitals;
+            if (typeof flusher === 'function') {
+              return (flusher as () => unknown)();
+            }
+            return win[key] ?? null;
+          }, VITALS_COLLECTOR_SNAPSHOT_KEY)
+          .catch(() => null)) as VitalsPageSnapshot | null;
+        const pageVitals = buildPageVitalsFromSnapshot(
+          pageId,
+          finalDisplayUrl,
+          vitalsSnapshot
+        );
+        if (pageVitals) {
+          record.vitals = pageVitals;
         }
         record.inspectionScope = 'rendered_page';
       } catch {

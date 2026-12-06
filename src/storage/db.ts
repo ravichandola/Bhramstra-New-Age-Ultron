@@ -1,13 +1,21 @@
 import Dexie, { type EntityTable } from 'dexie';
 import type { ScanRun } from '../scan/contracts';
 import { sanitizeScanRun } from '../scan/redact';
-import type { ActionItem, CheckpointItem, RecordingSession } from '../types/session';
+import type {
+  ActionItem,
+  CheckpointItem,
+  RecordingRunSnapshot,
+  RecordingSession,
+  StoredVitalsEvent,
+} from '../types/session';
 
 class BhramastraDatabase extends Dexie {
   sessions!: EntityTable<RecordingSession, 'id'>;
   actions!: EntityTable<ActionItem, 'id'>;
   checkpoints!: EntityTable<CheckpointItem, 'id'>;
   scanRuns!: EntityTable<ScanRun, 'runId'>;
+  vitalsEvents!: EntityTable<StoredVitalsEvent, 'id'>;
+  sessionRuns!: EntityTable<RecordingRunSnapshot, 'id'>;
 
   constructor() {
     super('bhramastra_panel_db');
@@ -27,17 +35,52 @@ class BhramastraDatabase extends Dexie {
         context.value = sanitizeScanRun(run);
       })
     );
+    this.version(4).stores({
+      sessions: 'id, startedAt, status, targetId',
+      actions: 'id, sessionId, step, timestamp, kind',
+      checkpoints: 'id, sessionId, createdAt, status',
+      scanRuns: 'runId, requestId, windowId, mode, status, startedAt, updatedAt',
+      vitalsEvents: 'id, sessionId, timestamp',
+      sessionRuns: 'id, targetId, startedAt, stoppedAt',
+    });
   }
 }
 
 export const db = new BhramastraDatabase();
 
 export async function clearSessionDatabase(): Promise<void> {
-  await db.transaction('rw', db.sessions, db.actions, db.checkpoints, async () => {
-    await db.sessions.clear();
-    await db.actions.clear();
-    await db.checkpoints.clear();
-  });
+  await db.transaction(
+    'rw',
+    db.sessions,
+    db.actions,
+    db.checkpoints,
+    db.vitalsEvents,
+    async () => {
+      await db.sessions.clear();
+      await db.actions.clear();
+      await db.checkpoints.clear();
+      await db.vitalsEvents.clear();
+    }
+  );
+}
+
+export async function saveSessionRunSnapshot(
+  snapshot: RecordingRunSnapshot
+): Promise<void> {
+  await db.sessionRuns.put(snapshot);
+  const all = await db.sessionRuns.orderBy('startedAt').reverse().toArray();
+  if (all.length > 25) {
+    const staleIds = all.slice(25).map((r) => r.id);
+    await db.sessionRuns.bulkDelete(staleIds);
+  }
+}
+
+export async function listSessionRunSnapshots(): Promise<RecordingRunSnapshot[]> {
+  return db.sessionRuns.orderBy('startedAt').reverse().toArray();
+}
+
+export async function clearSessionRunsHistory(): Promise<void> {
+  await db.sessionRuns.clear();
 }
 
 export async function clearScanDatabase(): Promise<void> {
