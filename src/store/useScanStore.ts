@@ -235,7 +235,13 @@ export const useScanStore = create<ScanStoreState>((set, get) => ({
 
   checkCompanionHealth: async () => {
     const health = await activeScanService.checkCompanionHealth();
-    set({ companionHealth: health });
+    set((s) => ({
+      companionHealth: health,
+      companionSettings:
+        health.baseUrl && health.baseUrl.startsWith('http')
+          ? { ...s.companionSettings, baseUrl: health.baseUrl }
+          : s.companionSettings,
+    }));
   },
 
   saveCompanionSettings: async (settings) => {

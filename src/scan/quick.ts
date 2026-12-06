@@ -1,3 +1,5 @@
+import { buildPageVitalsFromSnapshot } from '../collector/stepVitalsWindow';
+import { capturePageVitalsInTab } from './browserDeepCrawl';
 import {
   clampScanBudgets,
   isTerminalScanStatus,
@@ -806,6 +808,13 @@ export async function runQuickScan(
       }
     }
 
+    const vitalsSnapshot = await capturePageVitalsInTab(tabId);
+    const pageVitals = buildPageVitalsFromSnapshot(
+      pageId,
+      snapshot.documentUrl,
+      vitalsSnapshot
+    );
+
     const primaryPage: PageResult = {
       ...attemptedPage,
       displayUrl: snapshot.documentUrl,
@@ -814,6 +823,7 @@ export async function runQuickScan(
       startedAt: pageStartedAt,
       outcomes: mergeDuplicateOutcomes(pageOutcomes),
       coverageEvents: pageCoverage,
+      ...(pageVitals ? { vitals: pageVitals } : {}),
     };
 
     const pages: PageResult[] = [primaryPage];

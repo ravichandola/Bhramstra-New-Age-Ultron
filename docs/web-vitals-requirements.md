@@ -118,10 +118,10 @@ export interface CollectorInjector {
 | Phase | Work | Target Files | Status |
 | :--- | :--- | :--- | :--- |
 | **1** | Types, thresholds, `rateMetric`, `p75`, summary aggregation, unit tests | `src/features/metrics/webVitalsTypes.ts`, `webVitalsThresholds.ts`, `metricsUtils.ts`, `__tests__/webVitals.test.ts` | **Implemented** |
-| **2** | Collector script (`web-vitals/attribution` + Long Tasks, bundled string) | `src/collector/vitalsCollector.ts` | Pending |
-| **3** | `CollectorInjector` adapters, message channel, 500ms settle windowing | `src/entrypoints/vitals.content.ts`, `background.ts`, `liveSessionService.ts`, `server/scan/crawler.ts` | Pending |
-| **4** | Storage persistence (Dexie v4 + `ScanRun` contracts, old sessions safe) | `src/storage/db.ts`, `src/types/session.ts`, `src/scan/contracts.ts` | Pending |
-| **5** | Metrics tab UI (p75 cards + sample count, per-step table, detail drawer, filters) | `src/features/metrics/MetricsTab.tsx` + components | Pending |
-| **6** | Deep Scan per-page capture + page list ratings UI | `server/scan/crawler.ts`, `src/features/scan/ScanPageResults.tsx` | Pending |
-| **7** | JSON & CSV export (raw, flat table, comparison) | `src/features/metrics/metricsExport.ts`, `src/services/exportService.ts` | Pending |
-| **8** | Run-to-run comparison logic & UI (step + Deep Scan URL matching) | `src/features/metrics/metricsCompare.ts` + compare view | Pending |
+| **2** | Collector script (`web-vitals/attribution` + Long Tasks, bundled string) | [`src/collector/vitalsCollector.ts`](../src/collector/vitalsCollector.ts) | **Implemented** |
+| **3** | `CollectorInjector` adapters, message channel, 500ms settle windowing | [`src/entrypoints/vitals.content.ts`](../src/entrypoints/vitals.content.ts), [`content.ts`](../src/entrypoints/content.ts), [`background.ts`](../src/entrypoints/background.ts), [`liveSessionService.ts`](../src/services/liveSessionService.ts), [`stepVitalsWindow.ts`](../src/collector/stepVitalsWindow.ts) | **Implemented** |
+| **4** | Storage persistence (Dexie v4 + `ScanRun` contracts, old sessions safe) | [`src/storage/db.ts`](../src/storage/db.ts), [`src/types/session.ts`](../src/types/session.ts), [`src/scan/contracts.ts`](../src/scan/contracts.ts), [`src/scan/redact.ts`](../src/scan/redact.ts) | **Implemented** |
+| **5** | Metrics tab UI (p75 cards + sample count, per-step table, detail drawer, filters) | [`src/features/metrics/MetricsTab.tsx`](../src/features/metrics/MetricsTab.tsx) + subcomponents | **Implemented** |
+| **6** | Deep Scan per-page capture + page list ratings UI | [`server/scan/crawler.ts`](../server/scan/crawler.ts), [`src/features/scan/ScanPageResults.tsx`](../src/features/scan/ScanPageResults.tsx) | **Implemented** |
+| **7** | JSON & CSV export (raw, flat table, comparison) | [`src/features/metrics/metricsExport.ts`](../src/features/metrics/metricsExport.ts) | **Implemented** |
+| **8** | Run-to-run comparison logic & UI (step + Deep Scan URL matching) | [`src/features/metrics/metricsCompare.ts`](../src/features/metrics/metricsCompare.ts), [`VitalsCompareSection.tsx`](../src/features/metrics/VitalsCompareSection.tsx) | **Implemented** |

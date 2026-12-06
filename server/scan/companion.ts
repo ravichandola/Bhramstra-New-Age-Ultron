@@ -478,10 +478,32 @@ export async function startScanCompanionServer(
     sendJson(res, 404, { error: 'Not found' });
   });
 
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(requestedPort, host, () => resolve());
-  });
+  async function listenWithFallback(portToTry: number): Promise<void> {
+    await new Promise<void>((resolve, reject) => {
+      const onError = (err: NodeJS.ErrnoException) => {
+        server.removeListener('listening', onListening);
+        reject(err);
+      };
+      const onListening = () => {
+        server.removeListener('error', onError);
+        resolve();
+      };
+      server.once('error', onError);
+      server.once('listening', onListening);
+      server.listen(portToTry, host);
+    });
+  }
+
+  try {
+    await listenWithFallback(requestedPort);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | undefined)?.code;
+    if (code === 'EADDRINUSE' && requestedPort !== 0) {
+      await listenWithFallback(0);
+    } else {
+      throw err;
+    }
+  }
 
   const addr = server.address();
   const port = typeof addr === 'object' && addr ? addr.port : requestedPort;
@@ -511,7 +533,7 @@ const isMainModule =
 
 if (isMainModule) {
   const argv = process.argv.slice(2);
-  const port = Number(process.env.BHRAMASTRA_COMPANION_PORT ?? 4179);
+  let port = Number(process.env.BHRAMASTRA_COMPANION_PORT ?? 4179);
   const envOrigins = (process.env.BHRAMASTRA_ALLOWED_ORIGIN ?? '')
     .split(',')
     .map((s) => s.trim())
@@ -521,11 +543,18 @@ if (isMainModule) {
     if (argv[i] === '--allowed-origin' && argv[i + 1]) {
       flagOrigins.push(argv[i + 1]!.trim());
       i += 1;
+    } else if (argv[i] === '--port' && argv[i + 1]) {
+      const parsedPort = Number(argv[i + 1]);
+      if (Number.isInteger(parsedPort) && parsedPort >= 0 && parsedPort <= 65535) {
+        port = parsedPort;
+      }
+      i += 1;
     }
   }
   const allowPublicReadonly =
     process.env.BHRAMASTRA_ALLOW_PUBLIC_READONLY === '1' ||
     argv.includes('--allow-public-readonly');
+  const jsonReady = argv.includes('--json-ready');
   const extOrigin = process.env.BHRAMASTRA_EXTENSION_ORIGIN || undefined;
   const handle = await startScanCompanionServer({
     port,
@@ -533,8 +562,20 @@ if (isMainModule) {
     allowPublicReadonly,
     allowedExtensionOrigin: extOrigin,
   });
-  console.log(`Bhramastra scan companion listening on ${handle.baseUrl}`);
-  if (!process.env.BHRAMASTRA_COMPANION_TOKEN?.trim()) {
-    console.log(`Pairing token for this session: ${handle.pairingToken}`);
+  if (jsonReady) {
+    console.log(
+      JSON.stringify({
+        ready: true,
+        pid: process.pid,
+        port: handle.port,
+        baseUrl: handle.baseUrl,
+        pairingToken: handle.pairingToken,
+      })
+    );
+  } else {
+    console.log(`Bhramastra scan companion listening on ${handle.baseUrl}`);
+    if (!process.env.BHRAMASTRA_COMPANION_TOKEN?.trim()) {
+      console.log(`Pairing token for this session: ${handle.pairingToken}`);
+    }
   }
 }

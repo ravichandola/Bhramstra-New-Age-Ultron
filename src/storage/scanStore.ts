@@ -1,4 +1,4 @@
-import { isTerminalScanStatus, type ScanRun } from '../scan/contracts';
+import { isTerminalScanStatus, type ScanMode, type ScanRun } from '../scan/contracts';
 import { sanitizeScanRun } from '../scan/redact';
 import { db } from './db';
 
@@ -112,6 +112,11 @@ export async function updateScanRunMonotonic(
 
 export async function getScanRun(runId: string): Promise<ScanRun | null> {
   return (await db.scanRuns.get(runId)) ?? null;
+}
+
+export async function listScanRuns(mode?: ScanMode): Promise<ScanRun[]> {
+  const all = await db.scanRuns.orderBy('startedAt').reverse().toArray();
+  return mode ? all.filter((run) => run.mode === mode) : all;
 }
 
 export async function getLatestScanRun(windowId?: number): Promise<ScanRun | null> {

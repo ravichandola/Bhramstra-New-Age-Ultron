@@ -5,6 +5,7 @@ import {
   getOrigin,
   isSupportedPageUrl,
 } from '../shared/sanitize';
+import type { VitalsEvent } from '../features/metrics/webVitalsTypes';
 import type { ActionKind } from '../types/session';
 
 const LIVE_CAPTURE_KEY = 'bhramastra:liveCapture';
@@ -37,7 +38,8 @@ export interface LiveCapturedActionPayload {
 
 export type PendingLiveEvent =
   | { kind: 'action'; payload: LiveCapturedActionPayload }
-  | { kind: 'gap'; recordingId: string; reason: string; route: string; timestamp: number };
+  | { kind: 'gap'; recordingId: string; reason: string; route: string; timestamp: number }
+  | { kind: 'vitals'; recordingId: string; event: VitalsEvent };
 
 let eventQueueLock: Promise<void> = Promise.resolve();
 let lastNavRecord: { tabId: number; route: string; at: number } | null = null;
@@ -248,6 +250,28 @@ export default defineBackground(() => {
               reason: String(message.reason ?? 'Unsupported interaction'),
               route: String(message.route ?? '/'),
               timestamp: Date.now(),
+            });
+          }
+          sendResponse({ ok: true });
+          return;
+        }
+
+        case 'BHRAMASTRA_CONTENT_VITALS': {
+          const binding = await getBinding();
+          const event = message.event as VitalsEvent | undefined;
+          const senderOrigin = sender.tab?.url ? getOrigin(sender.tab.url) : null;
+          if (
+            binding &&
+            binding.status === 'recording' &&
+            event &&
+            message.recordingId === binding.recordingId &&
+            isSessionTab(binding, sender.tab?.id) &&
+            (!senderOrigin || senderOrigin === binding.allowedOrigin)
+          ) {
+            await enqueuePendingEvent({
+              kind: 'vitals',
+              recordingId: binding.recordingId,
+              event,
             });
           }
           sendResponse({ ok: true });

@@ -1,3 +1,9 @@
+import type {
+  StepVitalsRecord,
+  VitalsCollectorConfig,
+  VitalsEvent,
+} from '../features/metrics/webVitalsTypes';
+
 export type ThemeMode = 'dark' | 'light' | 'reading' | 'matrix';
 
 export type TabId = 'overview' | 'actions' | 'metrics' | 'export' | 'scan';
@@ -40,6 +46,30 @@ export interface RecordingSession {
   stoppedAt: number | null;
   segments: SessionSegment[];
   gaps: CaptureGap[];
+  stepVitals?: StepVitalsRecord[];
+  vitalsEvents?: VitalsEvent[];
+  vitalsConfig?: VitalsCollectorConfig;
+}
+
+export interface StoredVitalsEvent {
+  id: string;
+  sessionId: string;
+  timestamp: number;
+  event: VitalsEvent;
+}
+
+export interface RecordingRunSnapshot {
+  id: string;
+  targetId: string;
+  targetLabel: string;
+  origin: string;
+  entryRoute: string;
+  startedAt: number;
+  stoppedAt: number | null;
+  session: RecordingSession;
+  actions: ActionItem[];
+  checkpoints: CheckpointItem[];
+  stepVitals: StepVitalsRecord[];
 }
 
 export type ActionKind = 'click' | 'input' | 'hover' | 'navigation' | 'checkpoint';
@@ -82,6 +112,7 @@ export interface SessionSnapshot {
   session: RecordingSession | null;
   actions: ActionItem[];
   checkpoints: CheckpointItem[];
+  stepVitals?: StepVitalsRecord[];
 }
 
 export interface PickedElement {
@@ -102,4 +133,5 @@ export interface NewCheckpointInput {
 export interface MockStreamUpdate {
   action?: ActionItem;
   gap?: CaptureGap;
+  stepVitals?: StepVitalsRecord[];
 }

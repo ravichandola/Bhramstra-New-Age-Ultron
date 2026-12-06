@@ -110,4 +110,95 @@ describe('scan worker caller and payload validation', () => {
       })
     );
   });
+
+  it('automatically uses browser-native Deep Scan when no Playwright companion is running', async () => {
+    vi.stubGlobal('chrome', {
+      runtime: {
+        id: 'test-ext-id',
+        getURL: (p: string) => `chrome-extension://test-ext-id/${p}`,
+      },
+      storage: {
+        local: {
+          setAccessLevel: vi.fn().mockResolvedValue(undefined),
+          get: vi.fn().mockResolvedValue({}),
+          set: vi.fn().mockResolvedValue(undefined),
+        },
+      },
+      windows: {
+        create: vi.fn().mockResolvedValue({ id: 99, tabs: [{ id: 101 }] }),
+        remove: vi.fn().mockResolvedValue(undefined),
+      },
+      tabs: {
+        onUpdated: { addListener: vi.fn(), removeListener: vi.fn() },
+        update: vi.fn().mockResolvedValue(undefined),
+        get: vi.fn().mockResolvedValue({ id: 101, url: 'https://example.com/' }),
+        remove: vi.fn().mockResolvedValue(undefined),
+      },
+      scripting: {
+        executeScript: vi.fn().mockResolvedValue([{ result: null }]),
+      },
+    });
+
+    const healthResponse = await new Promise<Record<string, unknown>>((resolve) => {
+      handleScanRuntimeMessage(
+        { type: 'BHRAMASTRA_SCAN_COMPANION_HEALTH' },
+        {
+          id: 'test-ext-id',
+          url: 'chrome-extension://test-ext-id/sidepanel.html',
+        } as chrome.runtime.MessageSender,
+        (res) => resolve(res as unknown as Record<string, unknown>)
+      );
+    });
+
+    expect(healthResponse).toMatchObject({
+      ok: true,
+      health: {
+        ok: true,
+        status: 'ready',
+        baseUrl: 'browser-native',
+      },
+    });
+
+    const startResponse = await new Promise<Record<string, unknown>>((resolve) => {
+      handleScanRuntimeMessage(
+        {
+          type: 'BHRAMASTRA_SCAN_START',
+          payload: {
+            requestId: 'req-deep-auto-1',
+            mode: 'deep',
+            targetUrl: 'https://example.com/',
+            domainProfileId: 'generic',
+            maxPages: 5,
+            maxDepth: 1,
+          },
+        },
+        {
+          id: 'test-ext-id',
+          url: 'chrome-extension://test-ext-id/sidepanel.html',
+        } as chrome.runtime.MessageSender,
+        (res) => resolve(res as unknown as Record<string, unknown>)
+      );
+    });
+
+    expect(startResponse).toMatchObject({
+      ok: true,
+      run: {
+        mode: 'deep',
+        deepRunner: 'browser',
+      },
+    });
+
+    const runId = (startResponse.run as { runId: string }).runId;
+    await new Promise<void>((resolve) => {
+      handleScanRuntimeMessage(
+        { type: 'BHRAMASTRA_SCAN_CANCEL', runId },
+        {
+          id: 'test-ext-id',
+          url: 'chrome-extension://test-ext-id/sidepanel.html',
+        } as chrome.runtime.MessageSender,
+        () => resolve()
+      );
+    });
+    await new Promise((r) => setTimeout(r, 20));
+  });
 });

@@ -1,5 +1,6 @@
 import { RefreshCw, Settings2, ShieldAlert } from 'lucide-react';
 import { useState } from 'react';
+import { CopyTextButton } from '../export/CopyTextButton';
 import {
   type ActiveTabInfo,
   type CompanionHealth,
@@ -354,34 +355,54 @@ export function ScanConfigForm({
             </select>
           </div>
 
-          <div className="flex items-center justify-between gap-2 rounded-[var(--radius-btn)] border border-line bg-bg px-3 py-2 text-[12px]">
-            <div className="flex min-w-0 items-center gap-1.5">
-              {companionHealth?.ok ? (
-                <span className="h-2 w-2 shrink-0 rounded-full bg-success" aria-hidden="true" />
-              ) : (
-                <ShieldAlert size={14} className="shrink-0 text-warning" aria-hidden="true" />
-              )}
-              <span
-                data-testid="companion-status-text"
-                className="text-muted"
+          <div className="flex flex-col gap-2 rounded-[var(--radius-btn)] border border-line bg-bg px-3 py-2 text-[12px]">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-1.5">
+                {companionHealth?.ok ? (
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-success" aria-hidden="true" />
+                ) : (
+                  <ShieldAlert size={14} className="shrink-0 text-warning" aria-hidden="true" />
+                )}
+                <span
+                  data-testid="companion-status-text"
+                  className="text-muted [overflow-wrap:anywhere]"
+                >
+                  {companionHealth?.ok
+                    ? companionHealth.baseUrl === 'browser-native'
+                      ? 'Deep Scan ready (Browser-native)'
+                      : `Playwright companion ready${companionHealth.baseUrl ? ` (${companionHealth.baseUrl})` : ''}`
+                    : companionHealth?.error ?? 'Deep Scan ready (Browser-native)'}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                aria-expanded={showCompanionSettings}
+                aria-controls="companion-settings-panel"
+                data-testid="companion-settings-toggle"
+                onClick={() => setShowCompanionSettings((v) => !v)}
+                className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-[var(--radius-btn)] px-2 text-[11.5px] font-medium text-accent-text hover:bg-card"
               >
-                {companionHealth?.ok
-                  ? 'Companion ready'
-                  : companionHealth?.error ?? 'Start the companion with pnpm scan:companion.'}
-              </span>
+                <Settings2 size={13} aria-hidden="true" />
+                <span>Settings</span>
+              </button>
             </div>
 
-            <button
-              type="button"
-              aria-expanded={showCompanionSettings}
-              aria-controls="companion-settings-panel"
-              data-testid="companion-settings-toggle"
-              onClick={() => setShowCompanionSettings((v) => !v)}
-              className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-[var(--radius-btn)] px-2 text-[11.5px] font-medium text-accent-text hover:bg-card"
-            >
-              <Settings2 size={13} aria-hidden="true" />
-              <span>Settings</span>
-            </button>
+            {!companionHealth?.ok && companionHealth?.installCommand && (
+              <div
+                data-testid="companion-install-hint"
+                className="flex items-center justify-between gap-2 rounded-[var(--radius-btn)] border border-line bg-card px-2.5 py-1.5 text-[11px]"
+              >
+                <code className="min-w-0 break-all font-mono text-text">
+                  {companionHealth.installCommand}
+                </code>
+                <CopyTextButton
+                  text={companionHealth.installCommand}
+                  label="Copy install command"
+                  testId="copy-companion-install-cmd"
+                />
+              </div>
+            )}
           </div>
 
           {showCompanionSettings && (
