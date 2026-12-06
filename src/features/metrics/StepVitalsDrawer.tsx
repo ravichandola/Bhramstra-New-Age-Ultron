@@ -1,4 +1,5 @@
 import { X } from 'lucide-react';
+import { ClientPerfPanel } from './ClientPerfPanel';
 import { formatVitalValue } from './metricsUtils';
 import { RATING_BADGE_CLASS, RATING_LABEL } from './WebVitalsCards';
 import { CORE_VITAL_NAMES, isVitalApplicableForNavigation } from './webVitalsThresholds';
@@ -117,16 +118,28 @@ export function StepVitalsDrawer({ record, onClose }: StepVitalsDrawerProps) {
       </div>
 
       <div className="rounded-[var(--radius-btn)] border border-line bg-bg px-2.5 py-2 text-[11px]">
-        <span className="font-semibold text-text">Long Tasks: </span>
+        <span className="font-semibold text-text">Long Tasks &amp; TBT: </span>
         {record.longTasks && record.longTasks.count > 0 ? (
           <span className="font-mono text-text">
             {record.longTasks.count} tasks · total {record.longTasks.totalDurationMs} ms · max{' '}
             {record.longTasks.maxDurationMs} ms
+            {record.clientPerf?.cpuRendering?.tbtMs !== undefined &&
+              ` · TBT ${record.clientPerf.cpuRendering.tbtMs} ms`}
           </span>
         ) : (
-          <span className="text-muted">None observed</span>
+          <span className="text-muted">
+            None observed
+            {record.clientPerf?.cpuRendering?.tbtMs !== undefined &&
+              ` · TBT ${record.clientPerf.cpuRendering.tbtMs} ms`}
+          </span>
         )}
       </div>
+
+      {record.clientPerf && (
+        <div data-testid="drawer-client-perf">
+          <ClientPerfPanel records={[record]} selectedPerf={record.clientPerf} />
+        </div>
+      )}
     </section>
   );
 }

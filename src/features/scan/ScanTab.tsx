@@ -1,3 +1,4 @@
+import { Trash2 } from 'lucide-react';
 import { useEffect } from 'react';
 import { isTerminalScanStatus } from '../../scan/contracts';
 import { useScanStore } from '../../store/useScanStore';
@@ -36,6 +37,7 @@ export function ScanTab() {
   const setDeepMaxPages = useScanStore((s) => s.setDeepMaxPages);
   const startScan = useScanStore((s) => s.startScan);
   const cancelScan = useScanStore((s) => s.cancelScan);
+  const clearAllScans = useScanStore((s) => s.clearAllScans);
   const cleanupPolling = useScanStore((s) => s.cleanupPolling);
 
   useEffect(() => {
@@ -49,13 +51,26 @@ export function ScanTab() {
 
   return (
     <div className="flex flex-col gap-4" data-testid="scan-tab-view">
-      <div>
-        <h1 className="m-0 text-[18px] font-bold tracking-tight text-text">
-          Exploratory Scan
-        </h1>
-        <p className="mt-0.5 text-[12.5px] text-muted">
-          Domain-aware Quick active-tab audit and Deep Playwright crawl.
-        </p>
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h1 className="m-0 text-[18px] font-bold tracking-tight text-text">
+            Exploratory Scan
+          </h1>
+          <p className="mt-0.5 text-[12.5px] text-muted">
+            Domain-aware Quick active-tab audit and Deep Playwright crawl.
+          </p>
+        </div>
+        <button
+          type="button"
+          data-testid="scan-clear-all-btn"
+          disabled={isStarting || isRunning}
+          onClick={() => void clearAllScans()}
+          title="Clear all saved scans and Deep Scan metrics history"
+          className="theme-surface inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-[var(--radius-btn)] border border-line bg-bg px-2.5 text-[11.5px] font-semibold text-muted hover:border-danger/50 hover:text-danger disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          <Trash2 size={13} aria-hidden="true" />
+          Clear all
+        </button>
       </div>
 
       {/* Centralized polite live region for meaningful scan progress announcements */}

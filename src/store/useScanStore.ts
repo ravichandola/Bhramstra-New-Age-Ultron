@@ -85,6 +85,7 @@ export interface ScanStoreState {
   setDeepMaxPages: (pages: DeepPageBudget) => void;
   startScan: () => Promise<void>;
   cancelScan: () => Promise<void>;
+  clearAllScans: () => Promise<void>;
   refreshRun: (runId?: string) => Promise<void>;
   clearError: () => void;
   cleanupPolling: () => void;
@@ -429,6 +430,25 @@ export const useScanStore = create<ScanStoreState>((set, get) => ({
       if (current?.runId !== targetId || isTerminalScanStatus(current.status)) return;
       set({
         error: err instanceof Error ? err.message : 'Lost connection while polling scan.',
+      });
+    }
+  },
+
+  clearAllScans: async () => {
+    stopPollTimer();
+    try {
+      await activeScanService.clearAllScans();
+      set({
+        activeRun: null,
+        report: null,
+        isStarting: false,
+        isCancelling: false,
+        error: null,
+        liveAnnouncement: 'Cleared all scans and scan metrics history.',
+      });
+    } catch (err) {
+      set({
+        error: err instanceof Error ? err.message : 'Failed to clear scans.',
       });
     }
   },

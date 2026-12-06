@@ -237,6 +237,46 @@ describe('Phase 5, 6, 7, 8 UI: MetricsTab and ScanPageResults', () => {
           lcp: { name: 'LCP', value: 2900, rating: 'needs-improvement', navigationType: 'navigate', timestamp: 1000 },
           inp: { name: 'INP', value: 110, rating: 'good', navigationType: 'navigate', timestamp: 1000 },
           cls: { name: 'CLS', value: 0.03, rating: 'good', navigationType: 'navigate', timestamp: 1000 },
+          longTasks: { count: 1, totalDurationMs: 74, maxDurationMs: 74 },
+          clientPerf: {
+            source: 'cdp',
+            navigation: {
+              redirectMs: 0,
+              dnsLookupMs: 12,
+              tcpConnectMs: 18,
+              tlsHandshakeMs: 24,
+              ttfbMs: 300,
+              responseDownloadMs: 45,
+              domInteractiveMs: 850,
+              domContentLoadedMs: 920,
+              loadEventMs: 1450,
+            },
+            network: {
+              totalRequests: 14,
+              cachedRequests: 2,
+              transferBytes: 128000,
+              decodedBodyBytes: 310000,
+            },
+            dom: { domNodes: 420, jsEventListeners: 36 },
+            cpuRendering: {
+              tbtMs: 24,
+              fpMs: 780,
+              layoutCount: 8,
+              layoutDurationMs: 15.2,
+              recalcStyleCount: 14,
+              recalcStyleDurationMs: 9.4,
+              scriptDurationMs: 120.5,
+              v8CompileDurationMs: 18.3,
+              taskDurationMs: 195.2,
+            },
+            memory: { jsHeapUsedBytes: 12 * 1024 * 1024, jsHeapTotalBytes: 24 * 1024 * 1024 },
+            coverage: {
+              unusedJsBytes: 40960,
+              totalJsBytes: 102400,
+              unusedCssBytes: 8192,
+              totalCssBytes: 16384,
+            },
+          },
           overallRating: 'needs-improvement',
           capturedAt: 1000,
         },
@@ -246,5 +286,106 @@ describe('Phase 5, 6, 7, 8 UI: MetricsTab and ScanPageResults', () => {
     render(<ScanPageResults pages={pages} />);
     expect(screen.getByTestId('scan-page-vitals-rating')).toHaveTextContent('Needs improvement');
     expect(screen.getByTestId('scan-page-vitals-strip')).toHaveTextContent('LCP 2900 ms');
+    expect(screen.getByTestId('scan-page-vitals-strip')).toHaveTextContent('TBT 24 ms');
+    expect(screen.getByTestId('scan-page-vitals-strip')).toHaveTextContent('Nodes 420');
+  });
+
+  it('renders ClientPerfPanel breakdown cards for Navigation, Network, CPU/TBT, DOM, Memory, and Coverage', async () => {
+    const user = userEvent.setup();
+    useScanStore.setState({
+      activeRun: {
+        schemaVersion: 1,
+        runId: 'deep-client-perf-1',
+        requestId: 'req-1',
+        mode: 'deep',
+        sanitizedTarget: 'https://example.com/',
+        origin: 'https://example.com',
+        domainProfileId: 'generic',
+        domainProfileVersion: '1.0.0',
+        status: 'completed',
+        sequence: 2,
+        startedAt: 1000,
+        updatedAt: 2000,
+        deadlineAt: 50000,
+        finishedAt: 2000,
+        progress: { attemptedPages: 1, maxPages: 1, probedLinks: 0, maxLinkProbes: 0, currentCheck: 'Done' },
+        pages: [
+          {
+            pageId: 'page-1',
+            displayUrl: 'https://example.com/',
+            depth: 0,
+            responseStatus: 200,
+            inspectionScope: 'rendered_page',
+            durationMs: 400,
+            startedAt: 1000,
+            outcomes: [],
+            coverageEvents: [],
+            vitals: {
+              pageId: 'page-1',
+              pageUrl: 'https://example.com/',
+              pathname: '/',
+              navigationType: 'navigate',
+              lcp: { name: 'LCP', value: 1800, rating: 'good', navigationType: 'navigate', timestamp: 1000 },
+              cls: { name: 'CLS', value: 0, rating: 'good', navigationType: 'navigate', timestamp: 1000 },
+              overallRating: 'good',
+              capturedAt: 1000,
+              clientPerf: {
+                source: 'cdp',
+                navigation: {
+                  redirectMs: 0,
+                  dnsLookupMs: 10,
+                  tcpConnectMs: 15,
+                  tlsHandshakeMs: 20,
+                  ttfbMs: 220,
+                  responseDownloadMs: 35,
+                  domInteractiveMs: 620,
+                  domContentLoadedMs: 680,
+                  loadEventMs: 1120,
+                },
+                network: {
+                  totalRequests: 12,
+                  cachedRequests: 3,
+                  transferBytes: 98304,
+                  decodedBodyBytes: 204800,
+                },
+                dom: { domNodes: 310, jsEventListeners: 28 },
+                cpuRendering: {
+                  tbtMs: 45,
+                  fpMs: 540,
+                  layoutCount: 6,
+                  layoutDurationMs: 12.4,
+                  recalcStyleCount: 11,
+                  recalcStyleDurationMs: 7.2,
+                  scriptDurationMs: 85.4,
+                  v8CompileDurationMs: 14.1,
+                  taskDurationMs: 140.8,
+                },
+                memory: { jsHeapUsedBytes: 10 * 1024 * 1024, jsHeapTotalBytes: 20 * 1024 * 1024 },
+                coverage: {
+                  unusedJsBytes: 25600,
+                  totalJsBytes: 51200,
+                  unusedCssBytes: 4096,
+                  totalCssBytes: 8192,
+                },
+              },
+            },
+          },
+        ],
+        coverageEvents: [],
+      },
+    });
+
+    render(<MetricsTab />);
+    await user.click(screen.getByTestId('metrics-source-deepscan'));
+
+    const panel = screen.getByTestId('client-perf-panel');
+    expect(panel).toBeInTheDocument();
+    expect(screen.getByTestId('client-perf-source')).toHaveTextContent('CDP + Browser');
+    expect(screen.getByTestId('perf-nav-card')).toHaveTextContent('540 ms');
+    expect(screen.getByTestId('perf-network-card')).toHaveTextContent('12');
+    expect(screen.getByTestId('perf-cpu-card')).toHaveTextContent('45 ms');
+    expect(screen.getByTestId('perf-dom-card')).toHaveTextContent('310');
+    expect(screen.getByTestId('perf-memory-card')).toHaveTextContent('10.0 MB');
+    expect(screen.getByTestId('perf-coverage-card')).toHaveTextContent('50%');
   });
 });

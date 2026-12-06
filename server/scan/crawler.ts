@@ -48,6 +48,7 @@ import {
   VITALS_COLLECTOR_SNAPSHOT_KEY,
   type VitalsPageSnapshot,
 } from '../../src/collector/vitalsCollector.ts';
+import { attachCdpTelemetry, type CdpTelemetrySession } from './cdpTelemetry.ts';
 import { installCrawlNetwork, startBlockedNetworkProxy } from './crawlNetwork.ts';
 
 export interface DeepCrawlOptions {
@@ -689,6 +690,7 @@ export async function runDeepCrawl(
       emitProgress(`Inspecting ${entryPath}`);
 
       let openedPage: Page | undefined;
+      let cdpTelemetry: CdpTelemetrySession | undefined;
       let observedRequestCount = 0;
       let docResponseStatus: number | null = null;
       let initialNavComplete = false;
@@ -698,6 +700,7 @@ export async function runDeepCrawl(
         const page = await context!.newPage();
         openedPage = page;
         pageRecords.set(page, record);
+        cdpTelemetry = await attachCdpTelemetry(page).catch(() => undefined);
 
         // Register Playwright listeners BEFORE calling page.goto
         page.on('pageerror', (err) => {
@@ -1248,10 +1251,14 @@ export async function runDeepCrawl(
             return win[key] ?? null;
           }, VITALS_COLLECTOR_SNAPSHOT_KEY)
           .catch(() => null)) as VitalsPageSnapshot | null;
+        const cdpCollected = cdpTelemetry
+          ? await cdpTelemetry.collect().catch(() => undefined)
+          : undefined;
         const pageVitals = buildPageVitalsFromSnapshot(
           pageId,
           finalDisplayUrl,
-          vitalsSnapshot
+          vitalsSnapshot,
+          cdpCollected
         );
         if (pageVitals) {
           record.vitals = pageVitals;
@@ -1279,6 +1286,7 @@ export async function runDeepCrawl(
         record.responseStatus = docResponseStatus;
         record.durationMs = Math.max(0, Date.now() - pageStartedAt);
         record.outcomes = mergeDuplicateOutcomes(pageOutcomes);
+        await cdpTelemetry?.dispose().catch(() => {});
         await openedPage?.close().catch(() => {});
       }
     };

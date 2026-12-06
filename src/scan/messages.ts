@@ -13,6 +13,7 @@ export type ScanPanelToWorkerMessage =
   | { type: 'BHRAMASTRA_SCAN_START'; payload: ScanRequest }
   | { type: 'BHRAMASTRA_SCAN_GET'; runId?: string; windowId?: number }
   | { type: 'BHRAMASTRA_SCAN_CANCEL'; runId: string }
+  | { type: 'BHRAMASTRA_SCAN_CLEAR_ALL' }
   | { type: 'BHRAMASTRA_SCAN_GET_ACTIVE_TAB'; windowId?: number }
   | { type: 'BHRAMASTRA_SCAN_COMPANION_HEALTH' }
   | { type: 'BHRAMASTRA_SCAN_SAVE_COMPANION_SETTINGS'; settings: CompanionSettings };
@@ -90,6 +91,8 @@ export function validateScanPanelMessage(
       const runId = typeof raw.runId === 'string' ? raw.runId.trim() : '';
       return runId ? { type: 'BHRAMASTRA_SCAN_CANCEL', runId } : null;
     }
+    case 'BHRAMASTRA_SCAN_CLEAR_ALL':
+      return { type: 'BHRAMASTRA_SCAN_CLEAR_ALL' };
     case 'BHRAMASTRA_SCAN_GET_ACTIVE_TAB': {
       const windowId =
         typeof raw.windowId === 'number' && Number.isInteger(raw.windowId)

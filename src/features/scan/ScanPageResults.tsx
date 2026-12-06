@@ -1,6 +1,7 @@
 import { ChevronDown } from 'lucide-react';
 import type { CheckOutcome, CheckStatus, ScanReportPage } from '../../scan/contracts';
 import { formatScanIssueForCopy, INSPECTION_LABELS, scanCheckLabel } from '../../scan/reportDetails';
+import { ClientPerfPanel } from '../metrics/ClientPerfPanel';
 import { formatVitalValue } from '../metrics/metricsUtils';
 import type { MetricRating } from '../metrics/webVitalsTypes';
 import { CopyTextButton } from '../export/CopyTextButton';
@@ -136,6 +137,12 @@ export function ScanPageResults({ pages }: { pages: ScanReportPage[] }) {
                     <span>CLS {formatVitalValue('CLS', page.vitals.cls?.value)}</span>
                     <span>FCP {formatVitalValue('FCP', page.vitals.fcp?.value)}</span>
                     <span>TTFB {formatVitalValue('TTFB', page.vitals.ttfb?.value)}</span>
+                    {page.vitals.clientPerf?.cpuRendering && (
+                      <span>TBT {page.vitals.clientPerf.cpuRendering.tbtMs} ms</span>
+                    )}
+                    {page.vitals.clientPerf?.dom && (
+                      <span>Nodes {page.vitals.clientPerf.dom.domNodes}</span>
+                    )}
                   </div>
                 )}
               </div>
@@ -149,6 +156,12 @@ export function ScanPageResults({ pages }: { pages: ScanReportPage[] }) {
               )}
               {page.coverageEvents.length > 0 && (
                 <a className="self-start text-[11px] text-accent-text underline" href="#scan-coverage-heading">Review coverage details</a>
+              )}
+              {page.vitals?.clientPerf && (
+                <ClientPerfPanel
+                  records={[page.vitals]}
+                  selectedPerf={page.vitals.clientPerf}
+                />
               )}
               {outcomes.length > 0 ? (
                 <ul className="m-0 flex list-none flex-col gap-1.5 p-0">

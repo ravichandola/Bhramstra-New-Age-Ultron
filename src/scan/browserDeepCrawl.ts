@@ -6,6 +6,7 @@ import {
   type VitalsPageSnapshot,
 } from '../collector/vitalsCollector';
 import { updateScanRunMonotonic } from '../storage/scanStore';
+import { attachBrowserCdpSession, type BrowserCdpSession } from './browserCdpTelemetry';
 import { evaluateDomSnapshotChecks, mergeDuplicateOutcomes } from './checks/evaluators';
 import {
   clampScanBudgets,
@@ -112,6 +113,7 @@ async function waitForTabLoad(
       if (done) return;
       done = true;
       clearTimeout(timer);
+      clearInterval(pollTimer);
       chrome.tabs.onUpdated.removeListener(onUpdated);
       signal.removeEventListener('abort', onAbort);
       resolve(outcome);
@@ -120,18 +122,39 @@ async function waitForTabLoad(
     const onAbort = () => finish('cancelled');
     const onUpdated = (
       updatedTabId: number,
-      changeInfo: chrome.tabs.TabChangeInfo
+      changeInfo: chrome.tabs.TabChangeInfo,
+      tab: chrome.tabs.Tab
     ) => {
       if (updatedTabId !== tabId) return;
       if (changeInfo.status === 'loading') {
         sawLoading = true;
       }
-      if (changeInfo.status === 'complete' && sawLoading) {
+      if (
+        changeInfo.status === 'complete' &&
+        (sawLoading || (tab.url && tab.url !== 'about:blank'))
+      ) {
         finish('loaded');
       }
     };
 
     const timer = setTimeout(() => finish('timeout'), Math.max(400, timeoutMs));
+    const pollTimer = setInterval(() => {
+      void chrome.tabs
+        .get(tabId)
+        .then((tab) => {
+          if (
+            !done &&
+            tab.status === 'complete' &&
+            tab.url &&
+            tab.url !== 'about:blank' &&
+            sawLoading
+          ) {
+            finish('loaded');
+          }
+        })
+        .catch(() => {});
+    }, 150);
+
     chrome.tabs.onUpdated.addListener(onUpdated);
     signal.addEventListener('abort', onAbort, { once: true });
 
@@ -258,6 +281,7 @@ export async function runBrowserDeepCrawl(
   let attemptedPages = 0;
   let crawlerWindowId: number | undefined;
   let crawlerTabId: number | undefined;
+  let browserCdp: BrowserCdpSession | undefined;
 
   const persistProgress = async (currentCheck: string) => {
     await updateScanRunMonotonic(runId, (cur) => ({
@@ -278,12 +302,14 @@ export async function runBrowserDeepCrawl(
 
   try {
     if (chrome.windows?.create) {
+      // Unfocused normal window allows Chromium to paint FCP & LCP (unlike minimized/hidden tabs)
       const win = await chrome.windows
         .create({
           url: 'about:blank',
           focused: false,
-          state: 'minimized',
           type: 'normal',
+          width: 1280,
+          height: 800,
         })
         .catch(() => undefined);
       crawlerWindowId = win?.id;
@@ -300,6 +326,8 @@ export async function runBrowserDeepCrawl(
     if (typeof crawlerTabId !== 'number') {
       throw new Error('Unable to open background crawler tab in Chrome.');
     }
+
+    browserCdp = await attachBrowserCdpSession(crawlerTabId).catch(() => undefined);
 
     while (queue.length > 0 && attemptedPages < budgets.maxPages) {
       if (cancelled || Date.now() >= deadlineAt) break;
@@ -327,6 +355,8 @@ export async function runBrowserDeepCrawl(
       };
       recordedPages.push(record);
       await persistProgress(`Crawling ${entryPath}`);
+
+      await browserCdp?.prepareForNavigation().catch(() => {});
 
       const loadOutcome = await waitForTabLoad(
         crawlerTabId,
@@ -417,10 +447,12 @@ export async function runBrowserDeepCrawl(
       }
 
       const vitalsSnapshot = await capturePageVitalsInTab(crawlerTabId);
+      const cdpCollected = await browserCdp?.collect().catch(() => undefined);
       const pageVitals = buildPageVitalsFromSnapshot(
         pageId,
         finalDisplayUrl,
-        vitalsSnapshot
+        vitalsSnapshot,
+        cdpCollected
       );
       if (pageVitals) {
         record.vitals = pageVitals;
@@ -548,6 +580,7 @@ export async function runBrowserDeepCrawl(
     }));
   } finally {
     activeBrowserDeepRuns.delete(runId);
+    await browserCdp?.dispose().catch(() => {});
     if (typeof chrome !== 'undefined') {
       if (typeof crawlerWindowId === 'number' && chrome.windows?.remove) {
         await chrome.windows.remove(crawlerWindowId).catch(() => {});

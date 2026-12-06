@@ -199,6 +199,7 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
         ? cancelledSnapshot.promise
         : Promise.resolve(useScanStore.getState().activeRun)),
       cancelScan: cancelSpy,
+      clearAllScans: vi.fn().mockResolvedValue(undefined),
       checkCompanionHealth: vi.fn().mockResolvedValue({
         ok: false,
         protocolVersion: 1,
@@ -309,6 +310,7 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
       ),
       getScan: vi.fn().mockResolvedValue(null),
       cancelScan: vi.fn().mockResolvedValue(null),
+      clearAllScans: vi.fn().mockResolvedValue(undefined),
       checkCompanionHealth: vi.fn().mockResolvedValue({
         ok: false,
         protocolVersion: 1,
@@ -359,5 +361,93 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
     await user.click(screen.getByRole('button', { name: /Use read-only/i }));
     expect(screen.getByTestId('scan-target-profile-select')).toHaveValue('');
     expect(screen.queryByTestId('target-mismatch-hint')).not.toBeInTheDocument();
+  });
+
+  it('clears all scan reports and Deep Scan metrics history via Clear all', async () => {
+    const user = userEvent.setup();
+    const deepRun: ScanRun = {
+      schemaVersion: SCAN_SCHEMA_VERSION,
+      runId: 'run-clear-1',
+      requestId: 'req-clear-1',
+      windowId: 1,
+      mode: 'deep',
+      deepRunner: 'browser',
+      sanitizedTarget: 'http://127.0.0.1:4174/',
+      origin: 'http://127.0.0.1:4174',
+      domainProfileId: 'generic',
+      domainProfileVersion: '1.0.0',
+      status: 'completed',
+      sequence: 2,
+      startedAt: Date.now() - 1000,
+      updatedAt: Date.now(),
+      deadlineAt: Date.now() + 60_000,
+      finishedAt: Date.now(),
+      progress: {
+        attemptedPages: 1,
+        maxPages: 5,
+        probedLinks: 0,
+        maxLinkProbes: 0,
+        currentCheck: 'Deep scan complete',
+      },
+      pages: [
+        {
+          pageId: 'page-1',
+          displayUrl: 'http://127.0.0.1:4174/',
+          kind: 'page',
+          depth: 0,
+          responseStatus: null,
+          inspectionScope: 'dom_snapshot',
+          durationMs: 120,
+          startedAt: Date.now() - 500,
+          outcomes: [],
+          coverageEvents: [],
+          vitals: {
+            pageId: 'page-1',
+            pageUrl: 'http://127.0.0.1:4174/',
+            pathname: '/',
+            navigationType: 'navigate',
+            lcp: {
+              name: 'LCP',
+              value: 140,
+              rating: 'good',
+              navigationType: 'navigate',
+              timestamp: Date.now(),
+            },
+            overallRating: 'good',
+            capturedAt: Date.now(),
+          },
+        },
+      ],
+      coverageEvents: [],
+    };
+
+    const { claimScanRun, listScanRuns } = await import('../../../storage/scanStore');
+    await claimScanRun(deepRun);
+
+    render(<App />);
+    await user.click(screen.getByTestId('tab-scan'));
+    await waitFor(() => {
+      expect(screen.getByTestId('scan-report-view')).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByTestId('tab-metrics'));
+    await waitFor(() => {
+      expect(screen.getByTestId('metrics-source-deepscan')).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByTestId('tab-scan'));
+    await user.click(screen.getByTestId('scan-clear-all-btn'));
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('scan-report-view')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('scan-progress-card')).not.toBeInTheDocument();
+    });
+    expect(await listScanRuns()).toEqual([]);
+
+    await user.click(screen.getByTestId('tab-metrics'));
+    await waitFor(() => {
+      expect(screen.getByTestId('metrics-empty')).toBeInTheDocument();
+      expect(screen.queryByTestId('metrics-source-deepscan')).not.toBeInTheDocument();
+    });
   });
 });

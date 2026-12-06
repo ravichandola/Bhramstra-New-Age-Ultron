@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { CircleDot, Download, ScanLine } from 'lucide-react';
+import { BarChart3, CircleDot, Download, ScanLine } from 'lucide-react';
 import { ActionsTab } from '../../features/actions/ActionsTab';
 import { ExportTab } from '../../features/export/ExportTab';
 import { PanelHeader } from '../../features/header/PanelHeader';
@@ -11,26 +11,32 @@ import { useThemeStore } from '../../features/theme/useThemeStore';
 import { useSessionStore } from '../../store/useSessionStore';
 import type { TabId } from '../../types/session';
 
-type RecordTab = Exclude<TabId, 'scan' | 'export'>;
+type RecordTab = Exclude<TabId, 'scan' | 'metrics' | 'export'>;
 
 const WORKSPACES = [
   { id: 'record', label: 'Record', icon: CircleDot },
   { id: 'scan', label: 'Scan', icon: ScanLine },
+  { id: 'metrics', label: 'Metrics', icon: BarChart3 },
   { id: 'export', label: 'Export', icon: Download },
 ] as const;
 
 const RECORD_TABS = [
   { id: 'overview', label: 'Overview' },
   { id: 'actions', label: 'Actions' },
-  { id: 'metrics', label: 'Metrics' },
 ] as const;
 
 export function App() {
   const activeTab = useSessionStore((state) => state.activeTab);
   const setActiveTab = useSessionStore((state) => state.setActiveTab);
   const lastRecordTab = useRef<RecordTab>('overview');
-  const recordTab = activeTab === 'scan' || activeTab === 'export' ? undefined : activeTab;
-  const workspace = activeTab === 'scan' || activeTab === 'export' ? activeTab : 'record';
+  const recordTab =
+    activeTab === 'scan' || activeTab === 'metrics' || activeTab === 'export'
+      ? undefined
+      : activeTab;
+  const workspace =
+    activeTab === 'scan' || activeTab === 'metrics' || activeTab === 'export'
+      ? activeTab
+      : 'record';
   const sessionStatus = useSessionStore((state) => state.session?.status);
   const error = useSessionStore((state) => state.error);
   const hydrate = useSessionStore((state) => state.hydrate);

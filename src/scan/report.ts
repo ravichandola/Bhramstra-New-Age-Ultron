@@ -235,6 +235,83 @@ function pageCheckSummary(page: ScanReport['pages'][number]): string {
   return `${counts.PASS} pass · ${counts.FAIL} fail · ${counts.SKIPPED} skipped · ${counts.RESTRICTED} restricted`;
 }
 
+function formatPageVitalsMarkdown(page: ScanReport['pages'][number]): string[] {
+  const v = page.vitals;
+  if (!v) return [];
+  const cp = v.clientPerf;
+  const rows: [string, string][] = [
+    ['Overall rating', v.overallRating ?? 'N/A'],
+    ['LCP / FCP / TTFB', `${v.lcp ? `${v.lcp.value} ms` : 'N/A'} / ${v.fcp ? `${v.fcp.value} ms` : 'N/A'} / ${v.ttfb ? `${v.ttfb.value} ms` : 'N/A'}`],
+    ['INP / CLS', `${v.inp ? `${v.inp.value} ms` : 'N/A'} / ${v.cls ? `${v.cls.value}` : 'N/A'}`],
+  ];
+  if (cp?.cpuRendering) {
+    rows.push([
+      'TBT / FP / Shifts',
+      `${cp.cpuRendering.tbtMs} ms / ${cp.cpuRendering.fpMs !== undefined ? `${cp.cpuRendering.fpMs} ms` : 'N/A'} / ${cp.cpuRendering.layoutShiftCount ?? 'N/A'}`,
+    ]);
+    if (cp.cpuRendering.layoutCount !== undefined || cp.cpuRendering.scriptDurationMs !== undefined) {
+      rows.push([
+        'Layouts / Style Recalc',
+        `${cp.cpuRendering.layoutCount ?? 'N/A'} (${cp.cpuRendering.layoutDurationMs ?? 'N/A'} ms) / ${cp.cpuRendering.recalcStyleCount ?? 'N/A'} (${cp.cpuRendering.recalcStyleDurationMs ?? 'N/A'} ms)`,
+      ]);
+      rows.push([
+        'Script / V8 Compile / Tasks',
+        `${cp.cpuRendering.scriptDurationMs ?? 'N/A'} ms / ${cp.cpuRendering.v8CompileDurationMs ?? 'N/A'} ms / ${cp.cpuRendering.taskDurationMs ?? 'N/A'} ms`,
+      ]);
+    }
+  }
+  if (cp?.navigation) {
+    rows.push([
+      'DCL / Load / Interactive',
+      `${cp.navigation.domContentLoadedMs} ms / ${cp.navigation.loadEventMs} ms / ${cp.navigation.domInteractiveMs} ms`,
+    ]);
+  }
+  if (cp?.network) {
+    rows.push([
+      'Requests / Cached / Transfer',
+      `${cp.network.totalRequests} / ${cp.network.cachedRequests} / ${(cp.network.transferBytes / 1024).toFixed(1)} KB`,
+    ]);
+  }
+  if (cp?.dom) {
+    rows.push([
+      'DOM Nodes / Docs / Frames / Listeners / LayoutObj',
+      `${cp.dom.domNodes} / ${cp.dom.documents ?? 'N/A'} / ${cp.dom.frames ?? 'N/A'} / ${cp.dom.jsEventListeners ?? 'N/A'} / ${cp.dom.layoutObjects ?? 'N/A'}`,
+    ]);
+  }
+  if (cp?.memory) {
+    rows.push([
+      'JS Heap Used / Total',
+      `${(cp.memory.jsHeapUsedBytes / (1024 * 1024)).toFixed(2)} MB / ${(cp.memory.jsHeapTotalBytes / (1024 * 1024)).toFixed(2)} MB`,
+    ]);
+  }
+  if (cp?.coverage) {
+    rows.push([
+      'Unused JS / Unused CSS',
+      `${cp.coverage.unusedJsBytes} B of ${cp.coverage.totalJsBytes} B / ${cp.coverage.unusedCssBytes} B of ${cp.coverage.totalCssBytes} B`,
+    ]);
+  }
+  return [
+    '',
+    '| Performance Metric | Value |',
+    '| --- | --- |',
+    ...rows.map(([k, val]) => `| ${k} | ${escapeMarkdownText(val)} |`),
+    '',
+  ];
+}
+
+function formatPageVitalsHtml(page: ScanReport['pages'][number]): string {
+  const md = formatPageVitalsMarkdown(page);
+  if (md.length === 0) return '';
+  const dataRows = md
+    .filter((line) => line.startsWith('| ') && !line.startsWith('| Performance Metric') && !line.startsWith('| ---'))
+    .map((line) => {
+      const cols = line.slice(2, -2).split(' | ');
+      return `<tr><th scope="row">${escapeHtml(cols[0] ?? '')}</th><td>${escapeHtml(cols[1] ?? '')}</td></tr>`;
+    })
+    .join('');
+  return `<table><thead><tr><th>Performance Metric</th><th>Value</th></tr></thead><tbody>${dataRows}</tbody></table>`;
+}
+
 export function buildScanReportMarkdown(report: ScanReport): string {
   const pageSummary = summarizeScanPageAttempts(report.pages);
   const lines: string[] = [
@@ -336,6 +413,7 @@ export function buildScanReportMarkdown(report: ScanReport): string {
       `- **Started:** ${formatReportTime(page.startedAt)}`,
       `- **Duration:** ${page.durationMs} ms`,
       `- **Checks:** ${pageCheckSummary(page)}`,
+      ...formatPageVitalsMarkdown(page),
       ''
     );
     if (page.outcomes.length === 0) {
@@ -433,6 +511,7 @@ export function buildScanReportHtml(report: ScanReport): string {
           ${page.requestedUrl && page.requestedUrl !== page.displayUrl ? `<p>Requested URL: <code>${escapeHtml(page.requestedUrl)}</code></p>` : ''}
           ${page.sourcePageUrl ? `<p>Discovered from: <code>${escapeHtml(page.sourcePageUrl)}</code></p>` : ''}
           <p>Depth: ${page.depth} · Duration: ${page.durationMs} ms</p>
+          ${formatPageVitalsHtml(page)}
           ${outcomes ? `<table><thead><tr><th>Check</th><th>Outcome</th><th>Target</th><th>Evidence</th><th>Count</th></tr></thead><tbody>${outcomes}</tbody></table>` : '<p>No check results recorded for this attempt.</p>'}
           </details>`;
       }).join('');

@@ -315,6 +315,7 @@ function sanitizePageVitals(vitals: PageVitalsRecord | undefined): PageVitalsRec
     cls: sanitizeVitalSample(vitals.cls),
     fcp: sanitizeVitalSample(vitals.fcp),
     ttfb: sanitizeVitalSample(vitals.ttfb),
+    ...(vitals.clientPerf ? { clientPerf: vitals.clientPerf } : {}),
   };
 }
 

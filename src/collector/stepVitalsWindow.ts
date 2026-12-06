@@ -4,6 +4,8 @@ import {
   isSpaNavigation,
 } from '../features/metrics/webVitalsThresholds';
 import type {
+  ClientPerfTelemetry,
+  CpuRenderingSummary,
   LongTaskSummary,
   NavigationType,
   PageVitalsRecord,
@@ -175,28 +177,41 @@ export function correlateStepsAndVitals(
   });
 }
 
+export interface CdpPerfInput {
+  source?: 'cdp';
+  dom?: ClientPerfTelemetry['dom'];
+  cpuRendering?: Partial<CpuRenderingSummary>;
+  memory?: ClientPerfTelemetry['memory'];
+  coverage?: ClientPerfTelemetry['coverage'];
+}
+
 /**
- * Converts a Playwright Deep Scan page vitals snapshot into a sanitized PageVitalsRecord.
+ * Converts a Deep Scan page vitals snapshot (plus optional CDP metrics) into a sanitized PageVitalsRecord.
  */
 export function buildPageVitalsFromSnapshot(
   pageId: string,
   displayUrl: string,
-  snapshot: VitalsPageSnapshot | null | undefined
+  snapshot: VitalsPageSnapshot | null | undefined,
+  cdpPerf?: CdpPerfInput
 ): PageVitalsRecord | undefined {
-  if (!snapshot) return undefined;
+  if (!snapshot && !cdpPerf) return undefined;
 
   const navigationType: NavigationType =
-    snapshot.navigationType === 'spa-soft' ? 'navigate' : snapshot.navigationType || 'navigate';
+    snapshot?.navigationType === 'spa-soft'
+      ? 'navigate'
+      : snapshot?.navigationType || 'navigate';
 
   const normalize = (sample?: VitalSample): VitalSample | null =>
     sample ? normalizeSample(sample, navigationType) : null;
 
-  const lcp = normalize(snapshot.metrics.LCP);
-  const inp = normalize(snapshot.metrics.INP);
-  const cls = normalize(snapshot.metrics.CLS);
-  const fcp = normalize(snapshot.metrics.FCP);
-  const ttfb = normalize(snapshot.metrics.TTFB);
-  const longTasks = summarizeLongTasks(snapshot.longTasks.map((t) => t.durationMs));
+  const lcp = normalize(snapshot?.metrics.LCP);
+  const inp = normalize(snapshot?.metrics.INP);
+  const cls = normalize(snapshot?.metrics.CLS);
+  const fcp = normalize(snapshot?.metrics.FCP);
+  const ttfb = normalize(snapshot?.metrics.TTFB);
+  const longTasks = snapshot
+    ? summarizeLongTasks(snapshot.longTasks.map((t) => t.durationMs))
+    : undefined;
 
   const overallRating = aggregateWorstRating([
     lcp?.rating,
@@ -205,6 +220,38 @@ export function buildPageVitalsFromSnapshot(
     fcp?.rating,
     ttfb?.rating,
   ]);
+
+  const browserPerf = snapshot?.clientPerf;
+  const mergedPerf: ClientPerfTelemetry | undefined =
+    browserPerf || cdpPerf
+      ? {
+          source: cdpPerf ? 'cdp' : browserPerf?.source ?? 'browser',
+          navigation: browserPerf?.navigation,
+          network: browserPerf?.network,
+          dom:
+            browserPerf?.dom || cdpPerf?.dom
+              ? {
+                  domNodes:
+                    cdpPerf?.dom?.domNodes ?? browserPerf?.dom?.domNodes ?? 0,
+                  ...browserPerf?.dom,
+                  ...cdpPerf?.dom,
+                }
+              : undefined,
+          cpuRendering:
+            browserPerf?.cpuRendering || cdpPerf?.cpuRendering
+              ? {
+                  tbtMs:
+                    cdpPerf?.cpuRendering?.tbtMs ??
+                    browserPerf?.cpuRendering?.tbtMs ??
+                    0,
+                  ...browserPerf?.cpuRendering,
+                  ...cdpPerf?.cpuRendering,
+                }
+              : undefined,
+          memory: cdpPerf?.memory ?? browserPerf?.memory,
+          coverage: cdpPerf?.coverage ?? browserPerf?.coverage,
+        }
+      : undefined;
 
   return {
     pageId,
@@ -217,7 +264,8 @@ export function buildPageVitalsFromSnapshot(
     fcp,
     ttfb,
     longTasks,
+    ...(mergedPerf ? { clientPerf: mergedPerf } : {}),
     overallRating,
-    capturedAt: snapshot.capturedAt || Date.now(),
+    capturedAt: snapshot?.capturedAt || Date.now(),
   };
 }
