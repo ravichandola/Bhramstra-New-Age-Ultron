@@ -72,7 +72,7 @@ export interface LoginBrowserLike {
   newContext(): Promise<LoginContextLike>;
   close(): Promise<void>;
 }
-export type LoginLauncher = (opts: { headless: boolean }) => Promise<LoginBrowserLike>;
+export type LoginLauncher = (opts: { headless: boolean; /** Auth profile name; names the kept browser profile. */ profile?: string }) => Promise<LoginBrowserLike>;
 
 interface LoginSession {
   id: string;
@@ -103,7 +103,7 @@ export class LoginOnceManager {
 
   async start(profile: string, url: string): Promise<string> {
     if (this.sessions.size > 0) throw new Error('A login window is already open.');
-    const browser = await this.launch({ headless: this.headless });
+    const browser = await this.launch({ headless: this.headless, profile });
     const context = await browser.newContext();
     const id = crypto.randomUUID();
     const session: LoginSession = {

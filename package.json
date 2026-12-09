@@ -16,6 +16,7 @@
     "scan:fixture": "pnpm run build:server && node dist-server/fixtureServer.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
+    "record:browser": "node scripts/record-browser.mjs",
     "test:e2e": "playwright test"
   },
   "dependencies": {

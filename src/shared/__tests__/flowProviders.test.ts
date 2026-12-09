@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { flowKindOf } from '../flowProviders';
+import { flowKindOf, isBotGuardedHost } from '../flowProviders';
 import { buildPlaywrightSpec, signInBlocks } from '../../services/exportService';
 
 describe('flowKindOf', () => {
@@ -49,5 +49,14 @@ describe('sign-in blocks', () => {
   it('a payment page is never skipped', () => {
     const pay = [step(1, { externalOrigin: 'https://checkout.stripe.com' }), step(2, { pageOrigin: 'https://checkout.stripe.com', pageFlow: 'payment' })];
     expect(signInBlocks(pay).size).toBe(0);
+  });
+});
+
+describe('isBotGuardedHost', () => {
+  it('covers Google and YouTube hosts in any country', () => {
+    for (const h of ['www.google.com', 'google.co.in', 'www.google.com.au', 'accounts.google.com', 'www.youtube.com', 'm.youtube.com']) expect(isBotGuardedHost(h)).toBe(true);
+  });
+  it('leaves ordinary and look-alike hosts alone', () => {
+    for (const h of ['example.com', 'notgoogle.com', 'google.evil.com', 'myyoutube.com', 'localhost']) expect(isBotGuardedHost(h)).toBe(false);
   });
 });

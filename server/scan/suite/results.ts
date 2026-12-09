@@ -17,6 +17,14 @@ export interface RawAttempt {
 export const SESSION_EXPIRED_NOTE = 'SESSION_EXPIRED: the app asked for a sign-in in the middle of the run, so the saved login ran out or was ended. Log in again, then re-run. ';
 const expiredNote = (attempt: RawAttempt): string => (attempt.annotations?.some((a) => a.type === 'session-expired') ? SESSION_EXPIRED_NOTE : '');
 
+/**
+ * Google, and other sites with their own bot detection, answer an automated browser with a captcha page. That is not a
+ * bug in the app under test and no wait or selector fixes it, so the failure says so instead of "navigation timed out".
+ */
+export const BOT_CHECK_NOTE = 'BOT_CHECK: the site showed its own captcha or "unusual traffic" page to the automated browser, so this run could not continue. Test your own app or a test environment; sites like Google block automated searches. ';
+const BOT_CHECK_PAGE = /google\.[a-z.]+\/sorry\/|\/recaptcha\/|\bcaptcha-delivery\b|\/cdn-cgi\/challenge-platform\//i;
+const botCheckNote = (error: string): string => (BOT_CHECK_PAGE.test(error) ? BOT_CHECK_NOTE : '');
+
 const ANSI = /\u001b\[[0-9;]*m/g;
 export const MAX_ERROR_CHARS = 2000;
 
@@ -121,7 +129,7 @@ export function aggregateAttempts(
     attempts: attempts.length,
     durationMs: attempts.reduce((sum, a) => sum + (a.durationMs || 0), 0),
     ...(failedStep ? { failedStep } : {}),
-    ...(failed?.error ? { error: cleanError(expiredNote(failed) + failed.error) } : {}),
+    ...(failed?.error ? { error: cleanError(expiredNote(failed) + botCheckNote(failed.error) + failed.error) } : {}),
     artifacts: artifactsOf(attempts, runDir),
     ...(coverage ? { coverage } : {}),
     ...(steps.length > 0 ? { steps } : {}),
