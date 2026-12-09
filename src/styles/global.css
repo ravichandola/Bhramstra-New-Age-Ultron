@@ -176,7 +176,7 @@ body {
 
 /* Primary button: gradient, glow, tactile press */
 .btn-primary {
-  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 70%, #ff7ad9));
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 70%, #fbbf24));
   color: var(--accent-ink);
   box-shadow: var(--shadow-glow);
   transition: transform 150ms ease, filter 150ms ease, box-shadow 150ms ease;
