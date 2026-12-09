@@ -32,7 +32,7 @@ document.querySelector('[data-testid=row]').oncontextmenu=(e)=>{e.preventDefault
 document.querySelector('[data-testid=file]').onchange=(e)=>{document.querySelector('[data-testid=fname]').textContent=e.target.files[0].name};
 </script>`;
 const NEXT = `<!doctype html><title>next</title><h1 data-testid="next">Next page</h1>`;
-const POPUP = `<!doctype html><title>popup</title><h1 data-testid="popup">Popup page</h1>`;
+const POPUP = `<!doctype html><title>popup</title><h1 data-testid="popup">Popup page</h1><button data-testid="popup-btn">Popup button</button>`;
 
 let server: Server;
 let baseUrl = '';
@@ -129,4 +129,26 @@ test('exported spec replays dblclick, right-click, upload, click-navigation and 
   const result = await runExported(withChecks, 'interactions', { UPLOAD_1: fixture });
   expect(result.output).toBe('');
   expect(result.passed).toBe(true);
+});
+
+test('exported spec returns to the original tab after working in a popup', async () => {
+  const at = (step: number, t: number, over: Record<string, unknown>): any => ({
+    id: `a${step}`, sessionId: 's', step, kind: 'click', label: `Click ${step}`, timestamp: t, selector: '#x', durationMs: 0, result: 'Clicked', ...over,
+  });
+  const loc = (value: string) => plan([{ kind: 'testId', value }]);
+  const actions = [
+    at(1, 1000, { sourceTabId: 10, locator: loc('docs'), result: 'Clicked link "Docs" (opens in new tab)' }),
+    at(2, 1100, { kind: 'navigation', label: 'Navigate to /popup', result: 'Route changed → /popup' }),
+    at(3, 2000, { sourceTabId: 20, locator: loc('popup-btn'), label: 'Click popup button' }),
+    // Recorded back in the ORIGINAL tab: replaying this inside the popup would fail.
+    at(4, 3000, { sourceTabId: 10, locator: loc('row'), label: 'Double-click on "Row" element', result: 'Double-clicked' }),
+  ];
+  const spec = buildPlaywrightSpec({ ...session, origin: baseUrl, entryRoute: '/interactions' }, actions, []);
+  const result = await runExported(spec, 'tabs');
+  expect(result.output).toBe('');
+  expect(result.passed).toBe(true);
+  // Prove the switch matters: without it the dblclick targets the popup and fails.
+  const broken = spec.replace('    page = pages[0];\n    await page.bringToFront();\n', '');
+  expect(broken).not.toBe(spec);
+  expect((await runExported(broken, 'tabs-broken')).passed).toBe(false);
 });

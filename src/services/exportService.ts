@@ -266,6 +266,15 @@ export function buildPlaywrightSpec(
   let inputCounter = 0;
   let uploadCounter = 0;
   const steps = collapseDoubleClicks(actions);
+  // Multi-tab journeys: map each recorded browser tab to an entry in `pages` so a step
+  // recorded in the original tab doesn't replay inside a popup (and vice versa).
+  const opensTab = (a: ActionItem) => /\(opens in new tab\)$/.test(a.result);
+  const usesPopups = steps.some(opensTab);
+  if (usesPopups) lines.push('  const pages = [page];');
+  const tabToPage = new Map<number, number>();
+  const pendingPopups: number[] = [];
+  let currentPage = 0;
+  let pageCount = 1;
   for (const [index, action] of steps.entries()) {
     const baseLabel = action.pageName
       ? `[${action.pageName}] Step ${action.step}: ${action.label}`
@@ -276,6 +285,20 @@ export function buildPlaywrightSpec(
     const resolved = action.locator ? renderLocator(action.locator) : null;
     const loc = resolved?.expression ?? toPlaywrightLocator(action.selector, action.frameSelector);
     for (const warning of warnings) lines.push(`    // WARNING: ${warning.replace(/\s+/g, ' ')}`);
+    if (usesPopups && typeof action.sourceTabId === 'number') {
+      let target = tabToPage.get(action.sourceTabId);
+      if (target === undefined) {
+        // First step seen from this tab: the newest popup (or the original tab, if none yet).
+        target = pendingPopups.length > 0 ? pendingPopups[pendingPopups.length - 1] : tabToPage.size === 0 ? 0 : undefined;
+        pendingPopups.length = 0;
+        if (target !== undefined) tabToPage.set(action.sourceTabId, target);
+      }
+      if (target !== undefined && target !== currentPage) {
+        lines.push(`    page = pages[${target}];`);
+        lines.push(`    await page.bringToFront();`);
+        currentPage = target;
+      }
+    }
     if (action.kind === 'hover') {
       lines.push(`    await ${loc}.hover();`);
     } else if (action.kind === 'click') {
@@ -293,7 +316,11 @@ export function buildPlaywrightSpec(
         // The click opens a new tab: follow it so later steps run in the right page.
         lines.push(`    const [popup] = await Promise.all([page.context().waitForEvent('page'), ${loc}.click()]);`);
         lines.push(`    await popup.waitForLoadState();`);
+        lines.push(`    pages.push(popup);`);
         lines.push(`    page = popup;`);
+        currentPage = pageCount;
+        pendingPopups.push(pageCount);
+        pageCount += 1;
       } else {
         lines.push(`    await ${loc}.click();`);
       }

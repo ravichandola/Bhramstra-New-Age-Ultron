@@ -53,4 +53,32 @@ describe('interaction export', () => {
     expect(out).toContain('test.use({ storageState: process.env.AUTH_STATE_PATH })');
     expect(out).toContain('//   PARAM_1: value for "Type in "Email" field"');
   });
+
+  it('switches back to the original tab when a step was recorded there (real recorded flow)', () => {
+    const tab = (id: number) => ({ sourceTabId: id });
+    const popup = { result: 'Clicked link "Docs" (opens in new tab)' };
+    const out = buildPlaywrightSpec(session, [
+      act(1, 1000, tab(10)),
+      act(2, 2000, { ...tab(10), ...popup }),
+      nav(3, 2100, '/popup.html'),
+      act(4, 3000, tab(20)),
+      act(5, 4000, { ...tab(10), ...popup }),
+      nav(6, 4100, '/popup.html'),
+      act(7, 5000, tab(30)),
+      act(8, 6000, tab(10)),
+    ], []);
+    const stepStart = (n: number) => out.indexOf(`test.step("Step ${n}:`);
+    const section = (n: number) => out.slice(stepStart(n), stepStart(n + 1) === -1 ? undefined : stepStart(n + 1));
+    expect(out).toContain('const pages = [page];');
+    expect(section(4)).not.toContain('page = pages[');
+    expect(section(5)).toContain('page = pages[0];');
+    expect(section(7)).not.toContain('page = pages[');
+    expect(section(8)).toContain('page = pages[0];');
+    expect(section(5)).toContain('pages.push(popup)');
+  });
+
+  it('adds no tab switching for single-tab recordings', () => {
+    const out = buildPlaywrightSpec(session, [act(1, 1000, { sourceTabId: 10 }), act(2, 2000, { sourceTabId: 10 })], []);
+    expect(out).not.toContain('pages');
+  });
 });
