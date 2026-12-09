@@ -2,7 +2,7 @@ import { renderLocator } from '../locators/playwright';
 import { computeCoverage } from '../regression/coverage';
 import { PII_LABEL, redactSensitiveText, redactTypedValue, SENSITIVE_LABEL } from '../regression/redact';
 import { clampDetail, MAX_STEP_DETAILS, STEP_DETAILS_ANNOTATION, type StepDetail } from '../regression/stepDetail';
-import { dynamicDataHelperLines, signupValues, valueExpression, type DynamicData } from './dynamicData';
+import { captureLines, dynamicDataHelperLines, findCaptures, signupValues, valueExpression, type DynamicData } from './dynamicData';
 import { brandFooter, brandHeader, escapeHtml, htmlDocument } from '../exporters/brandHtml';
 import type {
   ActionItem,
@@ -593,6 +593,7 @@ export function buildPlaywrightSpec(
     recordedAt: session.startedAt || actions[0]?.timestamp || 0,
     unique: signup.inline,
     uniqueVariables: signup.variables,
+    captured: new Map(),
     used: { date: false, unique: false },
   };
   let promptCounter = 0;
@@ -643,6 +644,10 @@ export function buildPlaywrightSpec(
   let inputCounter = 0;
   let uploadCounter = 0;
   const steps = collapseDoubleClicks(actions);
+  const captures = findCaptures(steps);
+  if (captures.size > 0) {
+    lines.push('  // Values the app generates on each run (order numbers, ids), read from the page when they appear.', '  const captured: Record<string, string> = {};');
+  }
   // Multi-tab journeys: map each recorded browser tab to an entry in `pages` so a step
   // recorded in the original tab doesn't replay inside a popup (and vice versa).
   const opensTab = (a: ActionItem) => /\(opens in new tab\)$/.test(a.result);
@@ -793,6 +798,8 @@ export function buildPlaywrightSpec(
       }
     }
     lines.push(...dialogLines.after);
+    for (const c of captures.get(action.id) ?? []) data.captured?.set(c.value, `captured.${c.name}`);
+    lines.push(...captureLines(captures.get(action.id) ?? [], '    '));
     lines.push(`  });`);
   }
 

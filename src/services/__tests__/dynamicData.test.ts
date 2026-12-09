@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findRelativeDates, signupValues, valueExpression, type DynamicData } from '../dynamicData';
+import { findCaptures, findRelativeDates, signupValues, valueExpression, type DynamicData } from '../dynamicData';
 import { buildPlaywrightSpec, navigationRoute } from '../exportService';
 
 const RECORDED = new Date(2026, 11, 10, 15, 0).getTime(); // 10 Dec 2026, local time
@@ -56,5 +56,42 @@ describe('sign-up identities', () => {
     expect(out).toContain('.fill(unique("ravi01"));');
     expect(out).toContain('toHaveText(`Welcome ${unique("ravi01")}`)');
     expect(out.indexOf('const unique =')).toBeLessThan(out.indexOf('const TEST_DATA'));
+  });
+});
+
+describe('values the app generated', () => {
+  const step = (id: string, over: any): any => ({ id, kind: 'click', label: 'Click', selector: '#x', timestamp: 1, step: 1, ...over });
+  const typed = (id: string, field: string, value: string): any => step(id, { kind: 'input', label: `Enter "${value}" in "${field}" field`, inputValue: value });
+
+  it('reads an order number from the message the earlier step showed', () => {
+    const steps = [step('a', { outcome: { appeared: [{ role: 'alert', text: 'Order #48213 confirmed' }], disappeared: [] } }), typed('b', 'Order ID', '48213')];
+    const found = findCaptures(steps).get('a');
+    expect(found).toEqual([{ name: 'orderId', value: '48213', pattern: 'Order\\s+#\\s*(\\d+)', from: 'page' }]);
+    expect(new RegExp(found![0]!.pattern).exec('Thanks! Order  #99001 confirmed')?.[1]).toBe('99001');
+  });
+
+  it('reads an id from the address the step went to', () => {
+    const steps = [step('a', { outcome: { urlChangedTo: '/tickets/TK-7781/edit', appeared: [], disappeared: [] } }), typed('b', 'Ticket', 'TK-7781')];
+    const [c] = findCaptures(steps).get('a')!;
+    expect(c).toMatchObject({ from: 'url', value: 'TK-7781' });
+    expect(new RegExp(c!.pattern).exec('http://x.test/tickets/TK-9000/edit')?.[1]).toBe('TK-9000');
+  });
+
+  it('ignores values the user typed first, words without digits and dates', () => {
+    const shown = { outcome: { appeared: [{ role: 'alert', text: 'Saved PROMO2024 for 2026-12-11 Pune' }], disappeared: [] } };
+    expect(findCaptures([typed('t', 'Code', 'PROMO2024'), step('a', shown), typed('b', 'Code', 'PROMO2024')]).size).toBe(0);
+    expect(findCaptures([step('a', shown), typed('b', 'City', 'Pune')]).size).toBe(0);
+    expect(findCaptures([step('a', shown), typed('b', 'Date', '2026-12-11')]).size).toBe(0);
+  });
+
+  it('fills from the captured value and checks text with it', () => {
+    const session: any = { id: 's', origin: 'x.test', targetLabel: 'T', entryRoute: '/' };
+    const out = buildPlaywrightSpec(session, [
+      step('a', { step: 1, outcome: { appeared: [{ role: 'alert', text: 'Order #48213 confirmed' }], disappeared: [] } }),
+      { ...typed('b', 'Order ID', '48213'), step: 2 },
+    ], []);
+    expect(out).toContain('const captured: Record<string, string> = {};');
+    expect(out).toContain("captured.orderId = (await page.locator('body').innerText()).match(/Order\\s+#\\s*(\\d+)/)![1]!;");
+    expect(out).toContain('.fill(captured.orderId);');
   });
 });

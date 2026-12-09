@@ -83,6 +83,15 @@ document.querySelector('[data-testid=book]').onclick=()=>{
   document.querySelector('[data-testid=out]').textContent = d > today ? 'Booked for ' + v + ' by ' + document.querySelector('[data-testid=ship]').value.trim() : 'Pick a future date';
 };
 </script>`,
+  // Every order gets a new number; tracking needs this run's number.
+  '/shop': `<!doctype html><title>shop</title>
+<button data-testid="place">Place order</button><div data-testid="msg"></div>
+<input data-testid="track"><button data-testid="find">Track</button><p data-testid="status">-</p>
+<script>
+let id = '';
+document.querySelector('[data-testid=place]').onclick=()=>{ setTimeout(()=>{ id = String(10000 + Math.floor(Math.random() * 89999)); document.querySelector('[data-testid=msg]').textContent = 'Order #' + id + ' confirmed'; }, 300); };
+document.querySelector('[data-testid=find]').onclick=()=>{ const v = document.querySelector('[data-testid=track]').value; document.querySelector('[data-testid=status]').textContent = v === id ? 'Order ' + v + ': packed' : 'No order ' + v; };
+</script>`,
 };
 
 const registered = new Set<string>();
@@ -265,4 +274,17 @@ test('sign-up data is unique per run, and dates recorded days ago still mean "to
   const gone = await runExported(buildPlaywrightSpec(session('/booking', { startedAt: recordedAt }), booking, [booked]), 'booking-gone');
   expect(gone.passed).toBe(false);
   expect(gone.output).toContain('Dropdown option "Drone" is not in the list. Options now: Standard | Express delivery');
+});
+
+test('an order number the app generates is read from the page, not replayed from the recording', async () => {
+  const packed = textCheck('c1', 5000, 'Order 48213: packed', 'status');
+  const actions = [
+    at(1, 1000, { locator: loc('place'), outcome: { appeared: [{ role: 'alert', text: 'Order #48213 confirmed' }], disappeared: [] } }),
+    at(2, 2000, { kind: 'input', locator: loc('track'), label: 'Enter "48213" in "Order number" field', inputValue: '48213' }),
+    at(3, 3000, { locator: loc('find') }),
+    cpAction(4, packed),
+  ];
+  const result = await runExported(buildPlaywrightSpec(session('/shop'), actions, [packed]), 'captured');
+  expect(result.output).toBe('');
+  expect(result.passed).toBe(true);
 });
