@@ -1,4 +1,5 @@
 import { CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../shared/checkpointKinds';
+import { readableRoute, readableRoutesIn } from '../shared/sanitize';
 import type { ActionItem, ActionOutcome, CheckpointItem, RecordingSession } from '../types/session';
 import type { TestCase, TestCaseStep } from './types';
 
@@ -44,7 +45,7 @@ export function expectationFromOutcome(raw: ActionOutcome): Expectation | null {
 
   if (alert) return { ...base, expected: `Message ${quote(alert.text)} is shown`, assertion: 'text_contains', target: alert.selector, assertValue: alert.text, ...fragileOf(alert) };
   if (dialog) return { ...base, expected: `Dialog ${quote(dialog.text)} opens`, assertion: 'visible', target: dialog.selector, ...fragileOf(dialog) };
-  if (outcome.urlChangedTo) return { ...base, expected: `URL matches ${outcome.urlChangedTo}`, assertion: 'url_matches', assertValue: outcome.urlChangedTo };
+  if (outcome.urlChangedTo) return { ...base, expected: `URL matches ${readableRoute(outcome.urlChangedTo)}`, assertion: 'url_matches', assertValue: outcome.urlChangedTo };
   if (rows) return { ...base, expected: `${quote(rows.text)} shows ${rows.to} ${rows.to === 1 ? 'item' : 'items'}`, assertion: 'count', target: rows.selector, assertValue: String(rows.to), ...fragileOf(rows) };
   if (heading) return { ...base, expected: `Heading ${quote(heading.text)} is shown`, assertion: 'text_contains', target: heading.selector, assertValue: heading.text, ...fragileOf(heading) };
   if (closed) return { ...base, expected: `Dialog ${quote(closed.text)} closes`, assertion: 'hidden', target: closed.selector, ...fragileOf(closed) };
@@ -60,7 +61,7 @@ function expectedFromAction(action: ActionItem): Expectation {
       return { ...fallback, expected: `Browser leaves the app for ${action.externalOrigin}`, assertion: null };
     }
     return route
-      ? { ...fallback, expected: `URL matches ${route}`, assertion: 'url_matches', assertValue: route, validation: 'observed' }
+      ? { ...fallback, expected: `URL matches ${readableRoute(route)}`, assertion: 'url_matches', assertValue: route, validation: 'observed' }
       : { ...fallback, expected: `Page opens: ${action.label}`, assertion: null };
   }
   // Inside an iframe the URL/title are the frame's, not the page's, so they are not a useful check.
@@ -85,7 +86,7 @@ const HAS_VERB = /^(click|double-click|right-click|press|check|uncheck|select|to
 
 /** Recorded labels often already start with a verb ("Click on ..."); only add one when it is missing. */
 function describeAction(action: ActionItem): string {
-  const text = action.aiLabel || action.label;
+  const text = readableRoutesIn(action.aiLabel || action.label);
   if (action.kind === 'navigation' || HAS_VERB.test(text)) return text;
   switch (action.kind) {
     case 'input': return `Enter value in ${text}`;
@@ -154,9 +155,9 @@ export function generateTestCase(
   return {
     id: session.id,
     sessionId: session.id,
-    title: `${label}: ${session.entryRoute} journey`,
+    title: `${label}: ${readableRoute(session.entryRoute, 40)} journey`,
     objective: `Confirm the recorded ${label} journey behaves as observed.`,
-    preconditions: `App is reachable at ${session.baseUrl ?? session.origin}; start from ${session.entryRoute}.`,
+    preconditions: `App is reachable at ${session.baseUrl ?? session.origin}; start from ${readableRoute(session.entryRoute)}.`,
     steps,
     status: 'draft',
     generatedAt: now,

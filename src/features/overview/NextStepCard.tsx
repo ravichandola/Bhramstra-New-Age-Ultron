@@ -1,4 +1,4 @@
-import { ArrowRight, CheckCircle2, Download, ListChecks } from 'lucide-react';
+import { ArrowRight, CheckCircle2, ClipboardCheck, ListChecks } from 'lucide-react';
 import { useSessionStore } from '../../store/useSessionStore';
 
 /** Shown after Stop: tells the user exactly what to do next. */
@@ -18,26 +18,26 @@ export function NextStepCard({ actionCount, checkpointCount }: { actionCount: nu
           </h2>
           <p className="m-0 mt-0.5 text-[12.5px] text-muted">
             {actionCount} {actionCount === 1 ? 'step' : 'steps'} and {checkpointCount}{' '}
-            {checkpointCount === 1 ? 'check' : 'checks'} captured. What would you like to do next?
+            {checkpointCount === 1 ? 'check' : 'checks'} captured. Next: check the test case we wrote from them.
           </p>
         </div>
       </div>
       <div className="grid grid-cols-2 gap-2.5">
         <button
           type="button"
-          data-testid="next-review-btn"
+          data-testid="next-steps-btn"
           onClick={() => setActiveTab('actions')}
           className="btn-ghost inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-btn)] border border-line bg-bg px-3 text-[13px] font-semibold text-text hover:border-accent"
         >
-          <ListChecks size={15} aria-hidden="true" /> Review steps
+          <ListChecks size={15} aria-hidden="true" /> See steps
         </button>
         <button
           type="button"
-          data-testid="next-export-btn"
-          onClick={() => setActiveTab('export')}
+          data-testid="next-review-btn"
+          onClick={() => setActiveTab('review')}
           className="btn-primary inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-btn)] px-3 text-[13px] font-semibold"
         >
-          <Download size={15} aria-hidden="true" /> Export <ArrowRight size={14} aria-hidden="true" />
+          <ClipboardCheck size={15} aria-hidden="true" /> Review test case <ArrowRight size={14} aria-hidden="true" />
         </button>
       </div>
     </section>

@@ -71,3 +71,29 @@ export function sanitizeDiagnosticText(text: string): string {
     }
   });
 }
+
+const OPAQUE_VALUE = /^[A-Za-z0-9_%.-]{20,}$/;
+
+/**
+ * A route as a person wants to read it in a title or a step: the path, plus a few short query values. Long,
+ * opaque values (search session ids, signatures, tokens) are dropped and replaced by "…". This is for display
+ * only; the full route stays in the assertion value, so the replay still checks the real URL.
+ */
+export function readableRoute(route: string, max = 56): string {
+  const at = route.indexOf('?');
+  if (at === -1) return route.length > max ? `${route.slice(0, max - 1)}…` : route;
+  const path = route.slice(0, at);
+  const kept: string[] = [];
+  let dropped = false;
+  new URLSearchParams(route.slice(at + 1)).forEach((value, key) => {
+    if (kept.length >= 2 || value.length > 24 || OPAQUE_VALUE.test(value)) dropped = true;
+    else kept.push(`${key}=${value}`);
+  });
+  const text = `${path}${kept.length ? `?${kept.join('&')}` : ''}${dropped ? '…' : ''}`;
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+/** Replaces every long route inside a sentence ("Navigate to /search?q=…&sxsrf=…") with its readable form. */
+export function readableRoutesIn(text: string): string {
+  return text.replace(/\/[^\s"')]*\?[^\s"')]*/g, (route) => readableRoute(route));
+}

@@ -1,3 +1,4 @@
+import { PAGE_SUBTITLE, PAGE_TITLE } from '../ui/EmptyState';
 import * as Collapsible from '@radix-ui/react-collapsible';
 import { ChevronDown, FileCode2, ScanSearch, ShieldAlert, Trash2, type LucideIcon } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -225,8 +226,8 @@ export function ExportTab() {
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <div>
-        <h1 className="m-0 text-[20px] font-bold tracking-tight text-text">Export</h1>
-        <p className="mt-1 text-[13px] text-muted">
+        <h1 className={PAGE_TITLE}>Export</h1>
+        <p className={PAGE_SUBTITLE}>
           Choose what you want to take with you. Tap a card to see formats and download.
         </p>
       </div>
