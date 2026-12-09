@@ -1,11 +1,17 @@
 import type { BrowserContext, Page } from 'playwright';
-import { evaluateFaultRun, type FaultException } from '../../src/scan/checks/faultEvaluator.ts';
-import type { CheckOutcome, CoverageEvent, FaultKind } from '../../src/scan/contracts.ts';
+import type { FaultException } from '../../src/scan/checks/faultEvaluator.ts';
+import type { FaultKind } from '../../src/scan/contracts.ts';
+import {
+  endpointKey,
+  runFaultLoop,
+  type FaultBaseline,
+  type FaultLoad,
+  type FaultPassResult,
+} from '../../src/scan/faultLoop.ts';
 import type { DomainProfile } from '../../src/scan/profiles/index.ts';
 import {
   parseFirstStackFrame,
   sanitizeRuntimeErrorClass,
-  sanitizeScanPath,
   sanitizeSourceLocation,
 } from '../../src/scan/redact.ts';
 import { collectResilienceProbe, type ResilienceProbe } from '../../src/scan/resilienceProbe.ts';
@@ -13,20 +19,7 @@ import type { installCrawlNetwork } from './crawlNetwork.ts';
 
 type Navigate = Awaited<ReturnType<typeof installCrawlNetwork>>['navigate'];
 
-export const MAX_FAULT_ENDPOINTS_PER_PAGE = 3;
-export const MAX_FAULT_LOADS = 18;
-/** Time a faulted load needs at minimum; below this the pass stops instead of starting a load. */
-const MIN_LOAD_BUDGET_MS = 2500;
-
-/** `origin + pathname`: the identity of an API call for matching, ignoring its query string. */
-export function endpointKey(rawUrl: string): string | null {
-  try {
-    const u = new URL(rawUrl);
-    return `${u.origin}${u.pathname}`;
-  } catch {
-    return null;
-  }
-}
+export { endpointKey };
 
 /** Same exception identity the runtime findings use, so baseline and faulted visits compare. */
 export function describeException(
@@ -62,35 +55,14 @@ export interface FaultPassOptions {
   onProgress: (message: string) => void;
 }
 
-export interface FaultPassResult {
-  outcomesByPage: Map<string, CheckOutcome[]>;
-  coverageByPage: Map<string, CoverageEvent[]>;
-  runCoverage: CoverageEvent[];
-  loads: number;
-}
-
-function pickEndpoints(urls: string[]): string[] {
-  const seen = new Set<string>();
-  const picked: string[] = [];
-  for (const url of urls) {
-    const key = endpointKey(url);
-    if (!key) continue;
-    // Dedupe on the redacted path so /api/items/1 and /api/items/2 count as one endpoint.
-    const identity = sanitizeScanPath(new URL(url).pathname);
-    if (seen.has(identity)) continue;
-    seen.add(identity);
-    picked.push(key);
-    if (picked.length >= MAX_FAULT_ENDPOINTS_PER_PAGE) break;
-  }
-  return picked;
-}
+export type { FaultPassResult };
 
 async function loadWithFault(
   opts: FaultPassOptions,
   candidate: FaultCandidate,
   key: string,
   kind: FaultKind
-): Promise<{ faulted: ResilienceProbe | null; newExceptions: FaultException[] }> {
+): Promise<FaultLoad> {
   const page = await opts.context.newPage();
   opts.onPageOpened(page, candidate.pageId);
   const seen: Array<FaultException & { key: string }> = [];
@@ -150,55 +122,16 @@ async function loadWithFault(
   }
 }
 
-/**
- * Reloads each candidate page once per (endpoint, fault) with that one API failing, and judges the
- * result against the page's baseline visit. Serial, bounded by endpoint, load and time caps.
- */
-export async function runFaultPass(opts: FaultPassOptions): Promise<FaultPassResult> {
-  const result: FaultPassResult = {
-    outcomesByPage: new Map(),
-    coverageByPage: new Map(),
-    runCoverage: [],
-    loads: 0,
-  };
-  let stoppedForBudget = false;
-
-  outer: for (const candidate of opts.candidates) {
-    for (const key of pickEndpoints(candidate.endpointUrls)) {
-      for (const kind of opts.faults) {
-        if (opts.isCancelled()) break outer;
-        if (result.loads >= MAX_FAULT_LOADS || Date.now() + MIN_LOAD_BUDGET_MS >= opts.deadlineAt) {
-          stoppedForBudget = true;
-          break outer;
-        }
-        const endpoint = `GET ${sanitizeScanPath(new URL(key).pathname)}`;
-        opts.onProgress(`Simulating failure of ${endpoint}`);
-        result.loads += 1;
-        const { faulted, newExceptions } = await loadWithFault(opts, candidate, key, kind);
-        const evaluated = evaluateFaultRun({
-          pageId: candidate.pageId,
-          pageUrl: candidate.navigateUrl,
-          failSeverity: opts.domainProfile.severityDefaults.FAULT_HANDLING,
-          run: { kind, endpoint, baseline: candidate.baseline, faulted, newExceptions },
-        });
-        const outcomes = result.outcomesByPage.get(candidate.pageId) ?? [];
-        outcomes.push(...evaluated.outcomes);
-        result.outcomesByPage.set(candidate.pageId, outcomes);
-        if (evaluated.coverageEvents.length > 0) {
-          const events = result.coverageByPage.get(candidate.pageId) ?? [];
-          events.push(...evaluated.coverageEvents);
-          result.coverageByPage.set(candidate.pageId, events);
-        }
-      }
-    }
-  }
-
-  if (stoppedForBudget) {
-    result.runCoverage.push({
-      code: 'resilience_skipped',
-      message: `Failure simulation stopped at ${result.loads} page loads because the time or load budget ran out`,
-      count: 1,
-    });
-  }
-  return result;
+/** Runs the failure pass in the companion's Chromium; see `runFaultLoop` for the rules. */
+export function runFaultPass(opts: FaultPassOptions): Promise<FaultPassResult> {
+  return runFaultLoop({
+    candidates: opts.candidates,
+    faults: opts.faults,
+    domainProfile: opts.domainProfile,
+    deadlineAt: opts.deadlineAt,
+    isCancelled: opts.isCancelled,
+    onProgress: opts.onProgress,
+    baselineFor: async (candidate): Promise<FaultBaseline> => candidate,
+    loadFaulted: (candidate, _baseline, key, kind) => loadWithFault(opts, candidate, key, kind),
+  });
 }

@@ -81,7 +81,7 @@ const COVERAGE_LABELS: Record<CoverageReasonCode, string> = {
   cdp_unavailable: 'Browser diagnostics unavailable',
   cdp_domain_unsupported: 'Some browser diagnostics unsupported here',
   resilience_skipped: 'Failure simulation did not cover everything',
-  resilience_unavailable: 'Failure simulation needs the local companion',
+  resilience_unavailable: 'Failure simulation unavailable in this browser',
   throttling_skipped: 'Slow-network test did not cover everything',
   throttling_unavailable: 'Slow-network test unavailable in this browser',
   offline_skipped: 'Connection-loss test did not cover everything',

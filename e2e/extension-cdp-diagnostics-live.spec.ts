@@ -11,7 +11,7 @@ async function runLiveDeepScan(
   seedPath: string,
   uncheck: string[] = [],
   check: string[] = []
-): Promise<{ issues: string; report: string }> {
+): Promise<{ issues: string; report: string; counters: ReturnType<Awaited<ReturnType<typeof startScanFixtureServer>>['getCounters']> }> {
   const fixture = await startScanFixtureServer({ port: 0 });
   const context = await chromium.launchPersistentContext('', {
     headless: false,
@@ -38,6 +38,7 @@ async function runLiveDeepScan(
     return {
       issues: (await panel.getByTestId('scan-issues-section').textContent()) ?? '',
       report: (await panel.getByTestId('scan-report-view').textContent()) ?? '',
+      counters: fixture.getCounters(),
     };
   } finally {
     await context.close();
@@ -74,13 +75,24 @@ test.describe.serial('in-browser (chrome.debugger) Deep scan diagnostics', () =>
     expect(issues).not.toContain('Security response headers');
   });
 
-  test('says failure simulation needs the companion instead of silently skipping it', async () => {
-    test.setTimeout(90_000);
-    const { report } = await runLiveDeepScan('/fragile', [], ['scan-resilience-checkbox']);
-    expect(report).toContain('Failure simulation needs the local companion');
-    // Nothing was simulated, so no failure-simulation verdicts may appear.
-    expect(report).not.toContain('When GET /api/products');
+  test('simulates API failures in the browser: fragile page fails, resilient page passes, nothing faulted reaches the server', async () => {
+    test.setTimeout(150_000);
+    const fragile = await runLiveDeepScan('/fragile', [], ['scan-resilience-checkbox']);
+    console.log('LIVE FAULT fragile', fragile.report.match(/When GET \/api\/products.{0,140}/)?.[0]);
+    expect(fragile.report).toContain('Uncaught error when an API fails');
+    expect(fragile.report).toContain('When GET /api/products returns HTTP 500: possible problem');
+    expect(fragile.report).toContain('returns an empty response');
+    expect(fragile.report).not.toContain('Failure simulation unavailable');
+    // Only the crawl visit and the baseline visit reached the API; every faulted request was answered in the browser.
+    expect(fragile.counters.productsApiHits).toBe(2);
+
+    const resilient = await runLiveDeepScan('/resilient', [], ['scan-resilience-checkbox']);
+    expect(resilient.report).toContain('Handling of a failing API');
+    expect(resilient.report).not.toContain('Uncaught error when an API fails');
+    expect(resilient.report).not.toContain('Content lost when an API fails');
+    expect(resilient.counters.productsApiHits).toBe(2);
   });
+
 
   test('runs the slow-connection test in the browser and flags a heavy page', async () => {
     test.setTimeout(120_000);

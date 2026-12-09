@@ -214,7 +214,7 @@ After the normal crawl, Deep reloads each page once per first-party GET API call
 
 Failures are simulated inside the browser, so nothing faulted reaches the site and Deep stays read-only. Findings name the API path, for example `When GET /api/products returns HTTP 500: possible problem, uncaught TypeError at /assets/app.js:12:5`; page text is never reported. Treat every FAIL as a possible problem worth checking by hand, not a confirmed bug: the rules are heuristics and cannot tell whether the failing call matters to real users. At most 3 APIs per page and 18 page loads per run are tried, and the report says when the budget cut the pass short.
 
-This needs the local companion; the in-browser scan reports that it skipped it. Failures behind a POST (checkout, for example) cannot be tested, because Deep never sends writes. See the [design notes](./fault-injection-design.md) for the rules and their limits.
+It works in both runtimes: the in-browser scan injects the faults through CDP `Fetch`, answering each matching request itself so nothing faulted reaches the server. Failures behind a POST (checkout, for example) cannot be tested, because Deep never sends writes. See the [design notes](./fault-injection-design.md) for the rules and their limits.
 
 ## Slow-connection test (Deep, opt-in)
 

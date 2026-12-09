@@ -15,7 +15,7 @@ The scan is read-only and stays that way: failures are simulated inside the brow
 | On by default? | No. Opt-in (`ScanRequest.resilience`), because it adds page loads and deliberately breaks pages. Absent or an empty `faults` list means off. |
 | Time budget | A Deep scan gets +30 s (`RESILIENCE_EXTRA_DEADLINE_MS`) only when it is on. The pass also stops at the load cap or deadline and says so under Coverage. |
 | Expectations per site | Heuristics only for now. Target profiles may declare "this API failing must show `[data-testid=...]`" later. |
-| Runtimes | Playwright companion only. The in-browser runtime reports `resilience_unavailable` rather than skipping silently. |
+| Runtimes | Both. The companion answers faults with `context.route`; the in-browser scan uses CDP `Fetch` (XHR/Fetch, request stage) and answers every matching GET itself, so a faulted request never reaches the server. `resilience_unavailable` is reported only if the debugger transport is missing. |
 
 ## How it works
 
