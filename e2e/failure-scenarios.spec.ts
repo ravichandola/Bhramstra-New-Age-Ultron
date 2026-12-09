@@ -62,13 +62,47 @@ document.querySelector('[data-testid=search]').addEventListener('keydown', (e) =
   if (e.key === 'Enter') document.querySelector('[data-testid=pick]').textContent = items[i]?.textContent ?? 'none';
 });
 </script>`,
+  // Rejects a username that registered before, like a real app.
+  '/signup': `<!doctype html><title>signup</title>
+<input data-testid="email" type="email"><input data-testid="user"><button data-testid="create">Create account</button><p data-testid="out">-</p>
+<script>
+document.querySelector('[data-testid=create]').onclick=async()=>{
+  const body = JSON.stringify({ email: document.querySelector('[data-testid=email]').value, user: document.querySelector('[data-testid=user]').value });
+  const r = await fetch('/api/register', { method: 'POST', body });
+  document.querySelector('[data-testid=out]').textContent = r.ok ? 'Welcome ' + JSON.parse(body).user : 'already exists';
+};
+</script>`,
+  // Only future dates can be booked; the shipping list was reworded since the recording.
+  '/booking': `<!doctype html><title>booking</title>
+<input data-testid="day" type="date"><select data-testid="ship"><option>Standard</option><option>  Express  delivery </option></select>
+<button data-testid="book">Book</button><p data-testid="out">-</p>
+<script>
+document.querySelector('[data-testid=book]').onclick=()=>{
+  const v = document.querySelector('[data-testid=day]').value; const today = new Date(); today.setHours(0,0,0,0);
+  const d = new Date(v + 'T00:00:00');
+  document.querySelector('[data-testid=out]').textContent = d > today ? 'Booked for ' + v + ' by ' + document.querySelector('[data-testid=ship]').value.trim() : 'Pick a future date';
+};
+</script>`,
 };
 
+const registered = new Set<string>();
 let server: Server;
 let baseUrl = '';
 test.beforeAll(async () => {
   server = createServer((req, res) => {
     const path = (req.url ?? '/').split('?')[0] ?? '/';
+    if (path === '/api/register') {
+      let body = '';
+      req.on('data', (c) => { body += c; });
+      req.on('end', () => {
+        const { email, user } = JSON.parse(body) as { email: string; user: string };
+        const taken = registered.has(email) || registered.has(user);
+        registered.add(email).add(user);
+        res.statusCode = taken ? 409 : 200;
+        res.end(taken ? 'exists' : 'ok');
+      });
+      return;
+    }
     if (path === '/file.csv') {
       res.setHeader('content-type', 'text/csv');
       res.end('id,total\n1,5\n');
@@ -191,4 +225,44 @@ test('drag and drop, a Cmd/Ctrl shortcut and arrow-key selection replay', async 
   const result = await runExported(buildPlaywrightSpec(session('/board'), actions, checks), 'drag-keys');
   expect(result.output).toBe('');
   expect(result.passed).toBe(true);
+});
+
+test('sign-up data is unique per run, and dates recorded days ago still mean "tomorrow"', async () => {
+  const fill = (step: number, t: number, testId: string, field: string, value: string, over: Record<string, unknown> = {}) =>
+    at(step, t, { kind: 'input', locator: loc(testId), label: `Enter "${value}" in "${field}" field`, inputValue: value, ...over });
+  const welcome = textCheck('c1', 3500, 'Welcome ravi01', 'out');
+  const signup = [
+    fill(1, 1000, 'email', 'Email', 'ravi@example.com', { elementType: 'email' }),
+    fill(2, 1500, 'user', 'Username', 'ravi01'),
+    at(3, 2000, { locator: loc('create'), label: 'Click on "Create account" button' }),
+    cpAction(4, welcome),
+  ];
+  const spec = buildPlaywrightSpec(session('/signup'), signup, [welcome]);
+  for (const attempt of ['first', 'second']) {
+    const result = await runExported(spec, `signup-${attempt}`);
+    expect(result.output).toBe('');
+    expect(result.passed).toBe(true);
+  }
+  // Proof: with the recorded values typed as-is, the second run meets "already exists".
+  expect((await runExported(spec, 'signup-literal-1', { UNIQUE_DATA: '0' })).passed).toBe(true);
+  expect((await runExported(spec, 'signup-literal-2', { UNIQUE_DATA: '0' })).passed).toBe(false);
+  // Recorded three days ago: "tomorrow" then is in the past now. The recorded option was "Express delivery".
+  const recordedAt = Date.now() - 3 * 86_400_000;
+  const tomorrowThen = new Date(recordedAt + 86_400_000);
+  const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const booked = textCheck('c2', 9000, `Booked for ${iso(tomorrowThen)} by Express delivery`, 'out');
+  const booking = [
+    fill(1, recordedAt, 'day', 'Day', iso(tomorrowThen)),
+    fill(2, recordedAt + 1, 'ship', 'Ship', 'Express delivery', { elementType: 'dropdown' }),
+    at(3, recordedAt + 2, { locator: loc('book') }),
+    cpAction(4, booked),
+  ];
+  const bookingResult = await runExported(buildPlaywrightSpec(session('/booking', { startedAt: recordedAt }), booking, [booked]), 'booking');
+  expect(bookingResult.output).toBe('');
+  expect(bookingResult.passed).toBe(true);
+  // An option that is gone names the options that are there.
+  booking[1] = fill(2, recordedAt + 1, 'ship', 'Ship', 'Drone', { elementType: 'dropdown' });
+  const gone = await runExported(buildPlaywrightSpec(session('/booking', { startedAt: recordedAt }), booking, [booked]), 'booking-gone');
+  expect(gone.passed).toBe(false);
+  expect(gone.output).toContain('Dropdown option "Drone" is not in the list. Options now: Standard | Express delivery');
 });

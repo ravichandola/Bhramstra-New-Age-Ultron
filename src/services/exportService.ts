@@ -2,11 +2,13 @@ import { renderLocator } from '../locators/playwright';
 import { computeCoverage } from '../regression/coverage';
 import { PII_LABEL, redactSensitiveText, redactTypedValue, SENSITIVE_LABEL } from '../regression/redact';
 import { clampDetail, MAX_STEP_DETAILS, STEP_DETAILS_ANNOTATION, type StepDetail } from '../regression/stepDetail';
+import { dynamicDataHelperLines, signupValues, valueExpression, type DynamicData } from './dynamicData';
 import { brandFooter, brandHeader, escapeHtml, htmlDocument } from '../exporters/brandHtml';
 import type {
   ActionItem,
   CheckpointItem,
   RecordingSession,
+  TestVariable,
 } from '../types/session';
 
 export interface ExportPayload {
@@ -192,13 +194,21 @@ export function buildTestStepsMarkdown(
 }
 
 /** `const TEST_DATA`: personal data keeps a recorded default; secrets have none and must come from the environment. */
-function testDataLines(session: Pick<RecordingSession, 'testData'>): string[] {
+function testDataLines(session: Pick<RecordingSession, 'testData'>, data?: DynamicData): string[] {
   const variables = session.testData ?? [];
   if (variables.length === 0) return [];
+  const recorded = (v: TestVariable) => {
+    if (v.secret) return '""';
+    if (data?.uniqueVariables.has(v.name)) {
+      data.used.unique = true;
+      return `unique(${JSON.stringify(v.defaultValue)})`;
+    }
+    return JSON.stringify(v.defaultValue);
+  };
   return [
     '// Test data. Override any value with its environment variable; secrets are never stored in this file.',
     'const TEST_DATA = {',
-    ...variables.map((v) => `  ${v.name}: process.env.${v.envName} ?? ${JSON.stringify(v.secret ? '' : v.defaultValue)},`),
+    ...variables.map((v) => `  ${v.name}: process.env.${v.envName} ?? ${recorded(v)},`),
     '};',
     '',
   ];
@@ -250,7 +260,7 @@ function locatorWarnings(action: Pick<ActionItem, 'locator' | 'kind' | 'external
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-function checkpointLines(cp: CheckpointItem, indent: string): string[] {
+function checkpointLines(cp: CheckpointItem, indent: string, data?: DynamicData): string[] {
   const lines: string[] = [];
   if (cp.status === 'fail') {
     lines.push(`${indent}// NOTE: this checkpoint FAILED when recorded (${cp.actualValue.replace(/\s+/g, ' ')}).`);
@@ -268,9 +278,9 @@ function checkpointLines(cp: CheckpointItem, indent: string): string[] {
   if (cp.kind === 'text_equals') {
     // Matches the live check: exact text, or contains when the sample was truncated at 120 chars.
     const method = cp.expectedValue.length >= 120 ? 'toContainText' : 'toHaveText';
-    lines.push(`${indent}await expect(${loc}).${method}(${JSON.stringify(cp.expectedValue)});`);
+    lines.push(`${indent}await expect(${loc}).${method}(${valueExpression(cp.expectedValue, data)});`);
   } else if (cp.kind === 'text_contains') {
-    lines.push(`${indent}await expect(${loc}).toContainText(${JSON.stringify(cp.expectedValue)});`);
+    lines.push(`${indent}await expect(${loc}).toContainText(${valueExpression(cp.expectedValue, data)});`);
   } else if (cp.kind === 'visible') {
     lines.push(`${indent}await expect(${loc}).toBeVisible();`);
   } else if (cp.kind === 'hidden') {
@@ -445,6 +455,23 @@ const consentHandlerLines = (): string[] => [
   '',
 ];
 
+/**
+ * Choose a recorded option by its text. Spacing and case may differ; an option that is gone fails with the
+ * options that are there, instead of a bare timeout.
+ */
+const selectRecordedLines = (): string[] => [
+  '// A recorded dropdown option that is gone or renamed fails with the options that are there.',
+  'const selectRecorded = async (select: Locator, label: string) => {',
+  '  await select.waitFor();',
+  "  const options = (await select.locator('option').allTextContents()).map((t) => t.replace(/\\s+/g, ' ').trim());",
+  "  const wanted = label.replace(/\\s+/g, ' ').trim();",
+  '  const match = options.find((o) => o === wanted) ?? options.find((o) => o.toLowerCase() === wanted.toLowerCase());',
+  '  if (match === undefined) throw new Error(`Dropdown option "${label}" is not in the list. Options now: ${options.slice(0, 25).join(\' | \')}`);',
+  '  await select.selectOption({ label: match });',
+  '};',
+  '',
+];
+
 const SAFETY_STEP_TITLE = 'Safety checks: no page error, no 5xx, no console error';
 
 /** The value a step used, in words a report can show. Never a secret: hidden fields and secrets say so. */
@@ -559,6 +586,15 @@ export function buildPlaywrightSpec(
   const stepDetails: StepDetail[] = [];
   const STEP_DETAILS_AT = '  // @@step-details@@';
   const hasDialogs = actions.some((a) => (a.dialogs?.length ?? 0) > 0);
+  const hasDropdowns = actions.some((a) => a.kind === 'input' && a.elementType === 'dropdown' && !!a.inputValue);
+  const DATA_HELPERS_AT = '// @@data-helpers@@';
+  const signup = signupValues(session, actions, navigationRoute);
+  const data: DynamicData = {
+    recordedAt: session.startedAt || actions[0]?.timestamp || 0,
+    unique: signup.inline,
+    uniqueVariables: signup.variables,
+    used: { date: false, unique: false },
+  };
   let promptCounter = 0;
   const promptInputs = {
     next: () => {
@@ -569,8 +605,8 @@ export function buildPlaywrightSpec(
 
   const lines: string[] = [
     regression
-      ? `import { test, expect, type Dialog, type Page } from '@playwright/test';\nimport { writeFileSync } from 'node:fs';`
-      : `import { test, expect${hasDialogs ? ', type Dialog' : ''} } from '@playwright/test';`,
+      ? `import { test, expect, type Dialog, ${hasDropdowns ? 'type Locator, ' : ''}type Page } from '@playwright/test';\nimport { writeFileSync } from 'node:fs';`
+      : `import { test, expect${hasDialogs ? ', type Dialog' : ''}${hasDropdowns ? ', type Locator' : ''} } from '@playwright/test';`,
     '',
     `const BASE_URL = process.env.BASE_URL ?? ${JSON.stringify(baseOrigin)};`,
     '',
@@ -580,7 +616,9 @@ export function buildPlaywrightSpec(
     `if (process.env.AUTH_STATE_PATH) test.use({ storageState: process.env.AUTH_STATE_PATH });`,
     '',
     ...permissionLines(actions),
-    ...testDataLines(session),
+    DATA_HELPERS_AT,
+    ...(hasDropdowns ? selectRecordedLines() : []),
+    ...testDataLines(session, data),
     ...(regression ? evidenceHooks(actions) : []),
     ...gapWarningLines(session, ''),
     ...(session.aiSummary ? [`// ${session.aiSummary.summary.replace(/\s+/g, ' ')}`] : []),
@@ -717,11 +755,11 @@ export function buildPlaywrightSpec(
         runtimeInputs.push(`${name}: path(s) of the file(s) to upload, comma-separated (recorded: ${(action.inputValue ?? '').replace(/\s+/g, ' ')})`);
         lines.push(`    await ${loc}.setInputFiles((process.env.${name} ?? '').split(',').filter(Boolean));`);
       } else if (action.elementType === 'dropdown' && action.inputValue) {
-        lines.push(`    await ${loc}.selectOption({ label: ${JSON.stringify(action.inputValue)} });`);
+        lines.push(`    await selectRecorded(${loc}, ${valueExpression(action.inputValue, data)});`);
       } else if (action.dataRef) {
         lines.push(`    await ${loc}.fill(TEST_DATA.${action.dataRef});`);
       } else if (action.inputValue) {
-        lines.push(`    await ${loc}.fill(${JSON.stringify(action.inputValue)});`);
+        lines.push(`    await ${loc}.fill(${valueExpression(action.inputValue, data)});`);
       } else {
         inputCounter += 1;
         runtimeInputs.push(`PARAM_${inputCounter}: value for "${action.label.replace(/\s+/g, ' ')}"`);
@@ -751,7 +789,7 @@ export function buildPlaywrightSpec(
       );
       if (cp) {
         unplaced.splice(unplaced.indexOf(cp), 1);
-        lines.push(...checkpointLines(cp, '    '));
+        lines.push(...checkpointLines(cp, '    ', data));
       }
     }
     lines.push(...dialogLines.after);
@@ -765,7 +803,7 @@ export function buildPlaywrightSpec(
       stepDetails.push({ title, type: 'check', action: 'Check the page', verify: redactSensitiveText(title) });
     }
     lines.push(`  await test.step(${JSON.stringify(`Checkpoint: ${cp.kind} ${cp.expectedValue}`)}, async () => {`);
-    lines.push(...checkpointLines(cp, '    '));
+    lines.push(...checkpointLines(cp, '    ', data));
     lines.push(`  });`);
   }
 
@@ -785,6 +823,8 @@ export function buildPlaywrightSpec(
     const details = stepDetails.slice(0, MAX_STEP_DETAILS).map(clampDetail);
     if (at !== -1) lines[at] = `  test.info().annotations.push({ type: ${JSON.stringify(STEP_DETAILS_ANNOTATION)}, description: ${JSON.stringify(JSON.stringify(details))} });`;
   }
+  const helpersAt = lines.indexOf(DATA_HELPERS_AT);
+  if (helpersAt !== -1) lines.splice(helpersAt, 1, ...dynamicDataHelperLines(data.used));
   for (let n = 1; n <= promptCounter; n += 1) runtimeInputs.push(`PROMPT_${n}: text to type into a prompt dialog (looked secret, not stored in this file)`);
   if (runtimeInputs.length > 0) {
     const at = lines.indexOf('// Logged-in app? Save a session once, then pass it in:');
