@@ -91,3 +91,33 @@ describe('export', () => {
     expect(buildTestCaseMarkdown(tc)).toMatch(/Authorized by Ben/);
   });
 });
+
+describe('iframe and fragile selectors', () => {
+  const frameAction = act({
+    id: 'f1', frameSelector: 'iframe#pay',
+    outcome: { urlChangedTo: '/inner', appeared: [{ role: 'alert', text: 'Paid', selector: 'div:nth-of-type(2)', fragile: true }], disappeared: [] },
+  });
+
+  it('keeps the frame and fragile flag, and ignores the frame URL', () => {
+    const t = generateTestCase(session, [frameAction], []);
+    expect(t.steps[0]).toMatchObject({ assertion: 'text_contains', frameSelector: 'iframe#pay', fragile: true });
+    const urlOnly = generateTestCase(session, [act({ id: 'f2', frameSelector: 'iframe#pay', outcome: { urlChangedTo: '/inner', appeared: [], disappeared: [] } })], []);
+    expect(urlOnly.steps[0]).toMatchObject({ assertion: null, validation: 'inferred' });
+  });
+
+  it('exports the assertion inside the frame and warns about the fragile selector', () => {
+    const tc = { ...generateTestCase(session, [frameAction], []), status: 'approved' as const, reviewer: 'Ben', submittedBy: 'Asha', decidedAt: 0 };
+    const spec = buildTestCasePlaywright(tc, session, [frameAction], []);
+    expect(spec).toMatch(/frameLocator\("iframe#pay"\)/);
+    expect(spec).toMatch(/position-based selector/);
+  });
+
+  it('editing the target clears the fragile warning', async () => {
+    const store = useTestCaseStore;
+    await store.getState().reset();
+    await store.getState().generate({ ...session, id: 's9' }, [{ ...frameAction, sessionId: 's9' }], []);
+    const id = store.getState().testCase!.steps[0]!.id;
+    await store.getState().updateStep(id, { target: '[data-testid="paid"]' });
+    expect(store.getState().testCase!.steps[0]).toMatchObject({ target: '[data-testid="paid"]', fragile: false });
+  });
+});

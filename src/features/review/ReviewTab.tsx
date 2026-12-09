@@ -108,6 +108,24 @@ function StepCard({ step, locked }: { step: TestCaseStep; locked: boolean }) {
           </label>
         )}
       </div>
+      {step.assertion && step.assertion !== 'url_matches' && (
+        <label className="flex flex-col gap-1 text-[11px] font-semibold text-muted">
+          Element the check looks at{step.frameSelector ? ' (inside an iframe)' : ''}
+          <input
+            className={`${input} font-mono text-[11.5px]`}
+            value={step.target}
+            disabled={locked || !step.included}
+            data-testid={`tc-target-${step.step}`}
+            onChange={(e) => void updateStep(step.id, { target: e.target.value })}
+          />
+          {step.fragile && (
+            <span data-testid={`tc-fragile-${step.step}`} className="flex items-start gap-1 font-normal text-accent-text">
+              <AlertTriangle size={12} className="mt-0.5 shrink-0" aria-hidden="true" />
+              Position-based selector. It may break when the layout changes. Prefer a data-testid, then paste it here.
+            </span>
+          )}
+        </label>
+      )}
       <p className="m-0 text-[11.5px] text-muted [overflow-wrap:anywhere]">
         Seen while recording: <span className="text-text">{step.observed}</span>
       </p>

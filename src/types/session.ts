@@ -92,6 +92,8 @@ export interface OutcomeSignal {
   selector?: string;
   /** rows only: how many items the table or list holds. `selector` then matches the items. */
   count?: number;
+  /** The selector is position-based (nth-of-type) because the element has no test id, stable id or label. */
+  fragile?: boolean;
 }
 
 /** A table or list that grew or shrank. `selector` matches its rows/items. */
@@ -100,6 +102,7 @@ export interface CountChange {
   selector: string;
   from: number;
   to: number;
+  fragile?: boolean;
 }
 
 /** What changed on the page shortly after an action, measured live while recording. */
@@ -162,6 +165,8 @@ export interface CheckpointItem {
   locator?: LocatorPlan;
   sourceTabId?: number;
   sourceFrameId?: number;
+  /** Iframe the element lives in, so the replayed assertion looks inside it. */
+  frameSelector?: string;
   expectedValue: string;
   actualValue: string;
   status: CheckpointStatus;

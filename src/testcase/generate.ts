@@ -7,6 +7,7 @@ const ROUTE_RE = /→\s*(\S+)/;
 interface Expectation extends Pick<TestCaseStep, 'expected' | 'assertion' | 'observed' | 'validation'> {
   target?: string;
   assertValue?: string;
+  fragile?: boolean;
 }
 
 const quote = (text: string) => `"${text}"`;
@@ -18,6 +19,7 @@ const quote = (text: string) => `"${text}"`;
 export function expectationFromOutcome(outcome: ActionOutcome): Expectation | null {
   const dialog = outcome.appeared.find((s) => s.role === 'dialog');
   const alert = outcome.appeared.find((s) => s.role === 'alert');
+  const fragileOf = (s?: { fragile?: boolean }) => (s?.fragile ? { fragile: true } : {});
   const heading = outcome.appeared.find((s) => s.role === 'heading');
   const closed = outcome.disappeared.find((s) => s.role === 'dialog');
   const rows = outcome.countChanged?.[0];
@@ -29,12 +31,12 @@ export function expectationFromOutcome(outcome: ActionOutcome): Expectation | nu
   ].filter(Boolean).join('; ');
   const base = { observed: seen || 'Page title changed', validation: 'observed' as const };
 
-  if (alert) return { ...base, expected: `Message ${quote(alert.text)} is shown`, assertion: 'text_contains', target: alert.selector, assertValue: alert.text };
-  if (dialog) return { ...base, expected: `Dialog ${quote(dialog.text)} opens`, assertion: 'visible', target: dialog.selector };
+  if (alert) return { ...base, expected: `Message ${quote(alert.text)} is shown`, assertion: 'text_contains', target: alert.selector, assertValue: alert.text, ...fragileOf(alert) };
+  if (dialog) return { ...base, expected: `Dialog ${quote(dialog.text)} opens`, assertion: 'visible', target: dialog.selector, ...fragileOf(dialog) };
   if (outcome.urlChangedTo) return { ...base, expected: `URL matches ${outcome.urlChangedTo}`, assertion: 'url_matches', assertValue: outcome.urlChangedTo };
-  if (rows) return { ...base, expected: `${quote(rows.text)} shows ${rows.to} ${rows.to === 1 ? 'item' : 'items'}`, assertion: 'count', target: rows.selector, assertValue: String(rows.to) };
-  if (heading) return { ...base, expected: `Heading ${quote(heading.text)} is shown`, assertion: 'text_contains', target: heading.selector, assertValue: heading.text };
-  if (closed) return { ...base, expected: `Dialog ${quote(closed.text)} closes`, assertion: 'hidden', target: closed.selector };
+  if (rows) return { ...base, expected: `${quote(rows.text)} shows ${rows.to} ${rows.to === 1 ? 'item' : 'items'}`, assertion: 'count', target: rows.selector, assertValue: String(rows.to), ...fragileOf(rows) };
+  if (heading) return { ...base, expected: `Heading ${quote(heading.text)} is shown`, assertion: 'text_contains', target: heading.selector, assertValue: heading.text, ...fragileOf(heading) };
+  if (closed) return { ...base, expected: `Dialog ${quote(closed.text)} closes`, assertion: 'hidden', target: closed.selector, ...fragileOf(closed) };
   if (outcome.titleChangedTo) return { ...base, expected: `Page title becomes ${quote(outcome.titleChangedTo)}`, assertion: null };
   return null;
 }
@@ -50,7 +52,11 @@ function expectedFromAction(action: ActionItem): Expectation {
       ? { ...fallback, expected: `URL matches ${route}`, assertion: 'url_matches', assertValue: route, validation: 'observed' }
       : { ...fallback, expected: `Page opens: ${action.label}`, assertion: null };
   }
-  const fromPage = action.outcome ? expectationFromOutcome(action.outcome) : null;
+  // Inside an iframe the URL/title are the frame's, not the page's, so they are not a useful check.
+  const outcome = action.outcome && action.frameSelector
+    ? { ...action.outcome, urlChangedTo: undefined, titleChangedTo: undefined }
+    : action.outcome;
+  const fromPage = outcome ? expectationFromOutcome(outcome) : null;
   if (fromPage) return fromPage;
   // Nothing visible changed after the action, so there is nothing solid to assert. Say so
   // instead of inventing a check; the reviewer decides what "success" means here.
@@ -103,6 +109,7 @@ export function generateTestCase(
         assertion: cp.kind,
         assertValue: kindNeedsValue(cp.kind) ? cp.expectedValue : '',
         target: cp.selector,
+        ...(cp.frameSelector ? { frameSelector: cp.frameSelector } : {}),
         observed: cp.actualValue,
         validation: cp.status === 'pass' ? 'passed' : 'failed',
         included: true,
@@ -120,6 +127,8 @@ export function generateTestCase(
       assertion: exp.assertion,
       assertValue: exp.assertValue ?? '',
       target: exp.target ?? action.selector,
+      ...(exp.fragile ? { fragile: true } : {}),
+      ...(action.frameSelector ? { frameSelector: action.frameSelector } : {}),
       observed: exp.observed,
       validation: exp.validation,
       included: true,

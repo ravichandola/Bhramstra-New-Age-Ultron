@@ -258,7 +258,7 @@ function checkpointLines(cp: CheckpointItem, indent: string): string[] {
   for (const warning of locatorWarnings({ locator: cp.locator, kind: 'checkpoint' })) {
     lines.push(`${indent}// WARNING: ${warning.replace(/\s+/g, ' ')}`);
   }
-  const loc = resolved?.expression ?? toPlaywrightLocator(cp.selector);
+  const loc = resolved?.expression ?? toPlaywrightLocator(cp.selector, cp.frameSelector);
   if (cp.kind === 'text_equals') {
     // Matches the live check: exact text, or contains when the sample was truncated at 120 chars.
     const method = cp.expectedValue.length >= 120 ? 'toContainText' : 'toHaveText';

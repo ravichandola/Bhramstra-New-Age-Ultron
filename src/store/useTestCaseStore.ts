@@ -70,7 +70,7 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
       await commit({
         ...tc,
         steps: tc.steps.map((s) =>
-          s.id === stepId ? { ...s, ...patch, ...(textChanged ? { edited: true } : {}) } : s
+          s.id === stepId ? { ...s, ...patch, ...(textChanged ? { edited: true } : {}), ...('target' in patch ? { fragile: false } : {}) } : s
         ),
       });
     },

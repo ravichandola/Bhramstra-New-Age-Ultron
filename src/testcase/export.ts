@@ -52,12 +52,14 @@ export function buildTestCasePlaywright(
   const outActions: ActionItem[] = [];
   const outChecks: CheckpointItem[] = [];
   const manual: TestCaseStep[] = [];
+  const fragile: TestCaseStep[] = [];
   let step = 0;
 
   for (const s of tc.steps.filter((x) => x.included)) {
     const action = s.actionId ? byId.get(s.actionId) : undefined;
     const automated = !!s.assertion && (!kindNeedsValue(s.assertion) || !!s.assertValue.trim());
     if (!automated) manual.push(s);
+    if (automated && s.fragile) fragile.push(s);
 
     if (action?.kind === 'checkpoint') {
       const cp = checkpoints.find((c) => c.createdAt === action.timestamp && c.selector === action.selector);
@@ -94,6 +96,7 @@ export function buildTestCasePlaywright(
         kind: s.assertion,
         pageName: action.pageName,
         selector,
+        ...(s.frameSelector ? { frameSelector: s.frameSelector } : {}),
         expectedValue: s.assertValue,
         actualValue: s.assertValue,
         status: 'pass',
@@ -108,6 +111,13 @@ export function buildTestCasePlaywright(
     '// Expected results were captured from the behavior seen while recording; they were reviewed by a person.',
     ...(manual.length
       ? ['// No automated check for these steps; verify by hand:', ...manual.map((m) => `//   Step ${m.step}: ${oneLine(m.expected)}`)]
+      : []),
+    ...(fragile.length
+      ? [
+          '// These checks use a position-based selector (the element has no test id, stable id or label).',
+          '// Add a data-testid in the app, then update the selector, or they may break on layout changes:',
+          ...fragile.map((f) => `//   Step ${f.step}: ${f.target}`),
+        ]
       : []),
     '',
   ];

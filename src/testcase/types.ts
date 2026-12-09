@@ -23,6 +23,10 @@ export interface TestCaseStep {
   /** Text, path or number the assertion compares against. Empty for visible/hidden/enabled. */
   assertValue: string;
   target: string;
+  /** The target selector is position-based and may break when the layout changes. */
+  fragile?: boolean;
+  /** Iframe the target lives in. */
+  frameSelector?: string;
   /** What was actually seen while recording. Read-only evidence. */
   observed: string;
   validation: StepValidation;

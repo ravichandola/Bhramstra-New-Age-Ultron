@@ -265,9 +265,30 @@ export default defineContentScript({
      * later step's effects are never blamed on an earlier one.
      */
     function observeOutcome(recordingId: string, actionId: string, baseline: PageSnapshot): void {
-      const quiet = waitForQuiet(document, { quietMs: OUTCOME_QUIET_MS, minMs: OUTCOME_MIN_MS, maxMs: OUTCOME_MAX_MS });
-      pendingOutcomes.set(actionId, { recordingId, baseline, cancel: quiet.cancel });
-      void quiet.done.then(() => finalizeOutcome(actionId));
+      const started = Date.now();
+      let cancelled = false;
+      let current: { cancel: () => void } | null = null;
+      pendingOutcomes.set(actionId, {
+        recordingId,
+        baseline,
+        cancel: () => {
+          cancelled = true;
+          current?.cancel();
+        },
+      });
+      // Close once the page is quiet AND something changed. A slow API call leaves the page quiet
+      // for a while with nothing to see, so an empty diff keeps waiting, up to the cap.
+      const step = (): void => {
+        const quiet = waitForQuiet(document, { quietMs: OUTCOME_QUIET_MS, minMs: OUTCOME_MIN_MS, maxMs: OUTCOME_MAX_MS });
+        current = quiet;
+        void quiet.done.then(() => {
+          if (cancelled || !pendingOutcomes.has(actionId)) return;
+          const changed = diffSnapshots(baseline, takeSnapshot()) !== null;
+          if (changed || Date.now() - started >= OUTCOME_MAX_MS) void finalizeOutcome(actionId);
+          else step();
+        });
+      };
+      step();
     }
 
     /** Origin of the off-app page a link click leads to, or undefined for same-origin / non-http links. */
