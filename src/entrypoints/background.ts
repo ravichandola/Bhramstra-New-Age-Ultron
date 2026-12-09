@@ -103,18 +103,19 @@ async function ensureContentScriptAndState(
   }
 
   if (!recordingId || !chrome.scripting?.executeScript) return;
-  try {
-    await chrome.scripting.executeScript({
-      target: { tabId, allFrames: true },
-      files: ['content-scripts/content.js'],
-    });
-    await chrome.tabs.sendMessage(tabId, {
-      type: 'BHRAMASTRA_SET_RECORDING',
-      recordingId,
-    });
-  } catch {
-    // Tab may not allow scripting (e.g. restricted page)
-  }
+  // One frame the browser refuses (ads, embeds, error pages) rejects an allFrames call for every frame, which left
+  // busy sites like YouTube with no recorder at all. So the top frame goes first and alone, then the rest.
+  const inject = (target: chrome.scripting.InjectionTarget) =>
+    chrome.scripting
+      .executeScript({ target, files: ['content-scripts/content.js'] })
+      .then(() => true)
+      .catch(() => false);
+  const topOk = await inject({ tabId });
+  await inject({ tabId, allFrames: true });
+  if (!topOk) return; // Restricted page: nothing can record here.
+  await chrome.tabs
+    .sendMessage(tabId, { type: 'BHRAMASTRA_SET_RECORDING', recordingId })
+    .catch(() => {});
 }
 
 export default defineBackground(() => {

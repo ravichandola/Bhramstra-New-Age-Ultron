@@ -194,6 +194,11 @@ export function AgentTesterPanel() {
           <p data-testid="agent-handoff" className="mt-1.5 text-text">
             {s.recordedActions > 0 ? `Recorded ${s.recordedActions} actions. A draft test case is waiting in Review.` : 'No actions were recorded, so there is no test case to review.'}
           </p>
+          {s.result.steps.length > 2 && s.recordedActions < Math.ceil(s.result.steps.length / 3) && (
+            <p role="alert" data-testid="agent-capture-warning" className="mt-1.5 text-warning">
+              The agent took {s.result.steps.length} steps but the recorder only caught {s.recordedActions}, so the test case is incomplete. Reload the page and run again.
+            </p>
+          )}
           <div className="mt-2.5 grid grid-cols-2 gap-2">
             {s.recordedActions > 0 && (
               <button type="button" onClick={() => useSessionStore.getState().setActiveTab('review')} data-testid="agent-open-review" className={ghostBtn}>Open draft test case</button>
