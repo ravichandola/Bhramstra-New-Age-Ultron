@@ -77,6 +77,8 @@ export interface ObservedElement {
   options?: string[];
   /** Why the agent must ask before using this control. */
   risky?: string;
+  /** The readable title of the card, row or section the control sits in (e.g. a video title), when it adds meaning. */
+  context?: string;
 }
 
 export interface PageObservation {
@@ -87,6 +89,8 @@ export interface PageObservation {
   /** Visible alerts, errors and status messages. */
   messages: string[];
   textExcerpt: string;
+  /** Text a person reads on screen, clickable or not: titles, captions, labels, prices. Top of the page first. */
+  content: string[];
   /** More controls exist than were listed. */
   truncated: boolean;
 }

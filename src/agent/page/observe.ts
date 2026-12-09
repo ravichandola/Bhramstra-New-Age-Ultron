@@ -10,6 +10,13 @@ const INTERACTIVE =
 const MAX_NAME = 80;
 const MAX_VALUE = 60;
 const MAX_MESSAGE = 200;
+const MAX_CONTEXT = 70;
+const MAX_CONTENT_ITEMS = 18;
+
+const HEADING_IN_CARD = 'h1, h2, h3, h4, h5, [role="heading"], [id="video-title"], [id="title"], [class*="title" i]';
+const READABLE =
+  'h1, h2, h3, h4, h5, h6, [role="heading"], figcaption, caption, legend, dt, th, label, time, strong, ' +
+  'p, li, td, [id*="title" i], [class*="title" i], [class*="price" i], [class*="name" i]';
 
 export interface ObserveOptions {
   maxElements?: number;
@@ -129,6 +136,53 @@ function describe(el: Element, id: number, secrets?: AgentSecrets): ObservedElem
   return info;
 }
 
+/**
+ * What a person would call the thing this control belongs to: the title of its card or row. "Play" on its own is
+ * ambiguous; "Play" inside "Intro to Rust" is not. Looks at a few ancestors, stops at the first readable title.
+ */
+function contextOf(el: Element, name: string): string | undefined {
+  // A field already has its own label; naming its section too only adds noise.
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) return undefined;
+  let node: Element | null = el.parentElement;
+  for (let depth = 0; node && depth < 5; depth += 1, node = node.parentElement) {
+    if (node === el.ownerDocument.body || node.matches('main, form, nav, header, footer, [role="main"]')) break;
+    const titles = new Set<string>();
+    for (const heading of Array.from(node.querySelectorAll(HEADING_IN_CARD)).slice(0, 12)) {
+      if (heading === el || heading.contains(el) || el.contains(heading)) continue;
+      const text = clip(heading.textContent ?? '', MAX_CONTEXT);
+      if (text.length >= 3 && text.toLowerCase() !== name.toLowerCase()) titles.add(text);
+    }
+    // Exactly one title means this box is a single card. Several means we climbed into a list: do not guess.
+    if (titles.size === 1) return [...titles][0];
+    if (titles.size > 1) return undefined;
+  }
+  return undefined;
+}
+
+/** Visible, non-control text in reading order: the facts a tester compares against what they expect. */
+function collectContent(doc: Document, skip: Set<string>, checkLayout: boolean): string[] {
+  const win = doc.defaultView;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const node of Array.from(doc.querySelectorAll(READABLE))) {
+    if (out.length >= MAX_CONTENT_ITEMS) break;
+    // Only the innermost block, so a card does not repeat the text of its own title.
+    if (node.querySelector(READABLE)) continue;
+    if (node.closest('script, style, noscript, [role="alert"], [role="status"]')) continue;
+    if (!isVisible(node, checkLayout)) continue;
+    if (checkLayout && win) {
+      const rect = node.getBoundingClientRect();
+      if (rect.bottom < 0 || rect.top > win.innerHeight * 1.5) continue;
+    }
+    const text = clip(node.textContent ?? '', 110);
+    const key = text.toLowerCase();
+    if (text.length < 3 || seen.has(key) || skip.has(key)) continue;
+    seen.add(key);
+    out.push(text);
+  }
+  return out;
+}
+
 function collectMessages(doc: Document): string[] {
   const nodes = doc.querySelectorAll('[role="alert"], [role="status"], [aria-live="assertive"], [aria-live="polite"]');
   const seen = new Set<string>();
@@ -158,7 +212,10 @@ export function observePage(doc: Document, options: ObserveOptions = {}): PageOb
     }
     const id = elements.length + 1;
     registerElement(id, el);
-    elements.push(describe(el, id, secrets));
+    const info = describe(el, id, secrets);
+    const context = contextOf(el, info.name);
+    if (context) info.context = context;
+    elements.push(info);
   }
 
   const headings = Array.from(doc.querySelectorAll('h1, h2, h3'))
@@ -173,6 +230,7 @@ export function observePage(doc: Document, options: ObserveOptions = {}): PageOb
     elements,
     headings,
     messages: collectMessages(doc),
+    content: collectContent(doc, new Set(elements.map((e) => e.name.toLowerCase())), checkLayout),
     textExcerpt: clip(doc.body?.innerText || doc.body?.textContent || '', 400),
     truncated,
   };

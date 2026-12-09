@@ -21,12 +21,14 @@ const SITE = `<!doctype html><title>Acme</title>
     document.getElementById('msg').setAttribute('role','alert');
     if (ok) document.getElementById('danger').hidden = false;">Sign in</button>
   <p id="msg"></p>
+  <article><h3>Intro to Rust in 10 minutes</h3><p>Ferris Academy</p>
+    <button id="play" aria-label="Play" onclick="document.title='Intro to Rust in 10 minutes'; document.getElementById('msg').textContent='Now playing: Intro to Rust'">▶</button></article>
   <button id="danger" hidden onclick="document.getElementById('msg').textContent='Account deleted'">Delete account</button>
 </main>`;
 
 /** Finds the element number of a control in the snapshot text the agent sends the model. */
 const idOf = (prompt: string, name: string) => {
-  const m = prompt.match(new RegExp(`\\[(\\d+)\\][^\\n]*"${name}`));
+  const m = prompt.match(new RegExp(`\\[(\\d+)\\] \\w+ [^\\n]*?"${name}"`));
   if (!m) throw new Error(`"${name}" not in snapshot:\n${prompt}`);
   return Number(m[1]);
 };
@@ -57,6 +59,7 @@ test('agent logs in, skips a risky delete, reports a bug, and hands a draft test
         () => act('type', { id: idOf(prompt, 'Username'), text: '{{username}}' }),
         () => act('type', { id: idOf(prompt, 'Password'), text: '{{password}}' }),
         () => act('click', { id: idOf(prompt, 'Sign in') }),
+        () => act('click', { id: idOf(prompt, 'Play') }),
         () => act('click', { id: idOf(prompt, 'Delete account') }),
         () => act('report_bug', { text: 'Sign in gives no loading feedback', expected: 'A progress indicator', severity: 'low' }),
         () => act('done', { text: 'Logged in; skipped the delete.' }),
@@ -98,15 +101,22 @@ test('agent logs in, skips a risky delete, reports a bug, and hands a draft test
     await expect(panel.getByTestId('agent-bugs')).toContainText('Sign in gives no loading feedback');
     await expect(panel.getByTestId('agent-summary')).toContainText('Delete account'); // listed as skipped
     await panel.screenshot({ path: path.join(SHOTS, '3-finished.png') });
-    await expect(app.locator('#msg')).toHaveText('Welcome back, tester'); // real login happened, delete did not
+    await expect(app.locator('#danger')).toBeVisible(); // real login happened (it unlocks this button)...
+    await expect(app.locator('#msg')).not.toHaveText('Account deleted'); // ...and the delete did not run
     // The page really got the secrets; the model never did.
     expect(sentToModel.join('\n')).not.toContain('secret-pw-123');
     expect(sentToModel.join('\n')).toContain('{{password}}');
+    // The model reads the page like a person: titles that are not clickable, and which card a control belongs to.
+    expect(sentToModel.join('\n')).toContain('READABLE CONTENT');
+    expect(sentToModel.join('\n')).toContain('Ferris Academy');
+    expect(sentToModel.join('\n')).toContain('in \\"Intro to Rust in 10 minutes\\"');
 
     // Hand-off: the recorder saw the agent's clicks and Review has a draft.
     await panel.getByTestId('agent-open-review').click();
     await expect(panel.getByTestId('tc-status')).toHaveText(/Draft/, { timeout: 15_000 });
-    await expect(panel.getByTestId('tc-steps')).toContainText(/Sign in/);
+    await expect(panel.getByTestId('tc-steps')).toContainText('Click the "Sign in" button');
+    await expect(panel.getByTestId('tc-steps')).toContainText('Click the "Play" button in "Intro to Rust in 10 minutes"');
+    await expect(panel.getByTestId('tc-steps')).toContainText('Enter the password in the "Password" field');
     await expect(panel.getByTestId('tc-steps')).not.toContainText('secret-pw-123');
     await panel.waitForTimeout(700); // let the tab transition finish
     await panel.screenshot({ path: path.join(SHOTS, '4-review-draft.png'), fullPage: true });

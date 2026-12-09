@@ -34,7 +34,7 @@ describe('AgentTesterPanel', () => {
   it('lists the live log, bugs and the test-case handoff', () => {
     act(() => useAgentStore.setState({
       phase: 'finished',
-      steps: [{ n: 1, url: 'https://x.test', label: 'click [3] "Sign in"', action: {} as never, result: { ok: true, status: 'done', message: 'Clicked.' } }],
+      steps: [{ n: 1, url: 'https://x.test', label: 'click [3] "Sign in"', action: {} as never, result: { ok: true, status: 'done', message: 'Clicked.' }, describe: null, seen: [], targetName: null }],
       bugs: [{ id: 'b1', title: 'No error on empty submit', expected: 'A required message', severity: 'high', url: 'https://x.test', step: 1, thought: '', evidence: ['nothing shown'] }],
       recordedActions: 5,
       result: { status: 'completed', summary: 'Done.', steps: [], bugs: [], skipped: ['Pay now'], pagesVisited: ['https://x.test'], approxTokens: 1200 },

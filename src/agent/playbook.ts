@@ -27,6 +27,8 @@ Rules:
 - Stay on this site. Controls marked RISKY (delete, pay, send, log out...) need the user's permission; you may still choose them and the user will be asked, but prefer testing everything else first.
 - Do not repeat a step that did not change anything. Try something different.
 - Never report a bug you are not sure about. A bug needs something you actually saw: a wrong message, an error, a broken control, a page that did not react.
+- Read the page like a person. Titles, headings, captions, prices and labels (READABLE CONTENT, and the "in ..." part of a control) tell you what each thing is. Pick controls by what they mean, not just their label: "Play" inside "Intro to Rust" is the Intro to Rust video.
+- After a step, compare what you now read with what you expected. If you opened an item, its title on the new page should match the one you clicked; if they differ, that is a finding.
 - Fill the "thought" field with one short sentence: why this step and what you expect to see.`;
 
 const JUNIOR = `${CORE}
@@ -68,6 +70,7 @@ export function formatElement(el: ObservedElement): string {
   if (el.options?.length) bits.push(`options=${quote(el.options.join(' | '))}`);
   if (el.href) bits.push(`-> ${el.href}`);
   if (el.invalid) bits.push(`INVALID: ${quote(el.invalid)}`);
+  if (el.context) bits.push(`in ${quote(el.context)}`);
   if (el.risky) bits.push(`RISKY (${el.risky})`);
   return bits.join(' ');
 }
@@ -108,6 +111,7 @@ export function stepPrompt(input: StepPromptInput): string {
   lines.push(`PAGE: ${o.title || '(untitled)'} - ${o.url}`);
   if (o.headings.length) lines.push(`HEADINGS: ${o.headings.join(' | ')}`);
   if (o.messages.length) lines.push(`MESSAGES ON SCREEN: ${o.messages.map(quote).join(' | ')}`);
+  if (o.content.length) lines.push(`READABLE CONTENT (what a person reads here, clickable or not): ${o.content.map(quote).join(' | ')}`);
   lines.push('CONTROLS:');
   lines.push(...(o.elements.length ? o.elements.map((e) => `  ${formatElement(e)}`) : ['  (none visible)']));
   if (o.truncated) lines.push('  (more controls exist; scroll to see them)');

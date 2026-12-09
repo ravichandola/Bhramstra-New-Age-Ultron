@@ -12,6 +12,7 @@ import {
 } from '../agent/runner';
 import { createTabBridge, ensureAgentScript } from '../agent/tabBridge';
 import type { AgentSecrets } from '../agent/types';
+import { useTestCaseStore } from './useTestCaseStore';
 import { useSessionStore } from './useSessionStore';
 
 export type AgentPhase = 'idle' | 'running' | 'finished';
@@ -104,6 +105,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     controller = new AbortController();
     const session = useSessionStore.getState();
     let recording = false;
+    let runFacts: { steps: RunResult['steps']; goal?: string; summary: string } | null = null;
     try {
       const provider = await resolveProvider(level, chromeKeyStore);
       const isWeb = (t?: chrome.tabs.Tab) => Boolean(t?.id && t.url && /^https?:/.test(t.url));
@@ -148,6 +150,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
         { level, goal: goal.trim() || undefined, secrets, scopeOrigin: new URL(tab.url).origin, signal: controller.signal }
       );
       set({ result, phase: 'finished' });
+      runFacts = { steps: result.steps, goal: goal.trim() || undefined, summary: result.summary };
     } catch (e) {
       set({ phase: 'idle', error: message(e, 'The AI tester could not start.') });
     } finally {
@@ -157,7 +160,11 @@ export const useAgentStore = create<AgentState>((set, get) => ({
         await useSessionStore.getState().stopRecording().catch(() => undefined);
         // stopRecording jumps to Review. Stay here so the tester sees the log and bugs; the summary links to the draft.
         useSessionStore.getState().setActiveTab('scan');
-        set({ recordedActions: useSessionStore.getState().actions.length });
+        const after = useSessionStore.getState();
+        set({ recordedActions: after.actions.length });
+        if (runFacts && after.session) {
+          await useTestCaseStore.getState().applyAgentRun(after.session.id, runFacts.steps, runFacts).catch(() => undefined);
+        }
       }
       set({ password: '' });
     }

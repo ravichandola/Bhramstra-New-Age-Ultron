@@ -2,6 +2,7 @@ import type { AiProvider } from '../ai/types';
 import { AgentLlmError } from './llm/errors';
 import type { TesterLevel } from './llm/connection';
 import { type StepLogLine, stepPrompt, systemPrompt } from './playbook';
+import { humanStep, whatChanged } from './humanize';
 import { isInScope } from './safety';
 import { validateAction } from './validateAction';
 import {
@@ -49,6 +50,12 @@ export interface StepRecord {
   /** Human-readable form, e.g. `click [3] "Log in"`. */
   label: string;
   result: ActionResult;
+  /** The step as a person would write it in a test case, e.g. `Click the "Play" button in "Intro to Rust"`. Null for non-page steps. */
+  describe: string | null;
+  /** What visibly changed after the step, e.g. `Message "Saved" is shown`. Filled in once the next page look is done. */
+  seen: string[];
+  /** The control's own words, used to pair this step with the recorded action. */
+  targetName: string | null;
 }
 
 export type RunStatus = 'completed' | 'stopped' | 'budget' | 'stuck' | 'error';
@@ -151,6 +158,8 @@ export async function runAgent(deps: RunDeps, config: RunConfig): Promise<RunRes
   let invalidInARow = 0;
   let nudge: string | undefined;
   let summary = '';
+  /** The last page step and the page as it looked when taken, so the next look can say what changed. */
+  const prev: { step: StepRecord | null; obs: PageObservation | null } = { step: null, obs: null };
 
   const finish = (status: RunStatus, text: string): RunResult => {
     const result: RunResult = {
@@ -249,7 +258,19 @@ export async function runAgent(deps: RunDeps, config: RunConfig): Promise<RunRes
   };
 
   const record = (action: AgentAction, obs: PageObservation, result: ActionResult, label?: string) => {
-    const step: StepRecord = { n: steps.length + 1, url: obs.url, action, label: label ?? labelFor(action, obs), result };
+    const el = action.id !== null ? obs.elements.find((e) => e.id === action.id) : undefined;
+    const step: StepRecord = {
+      n: steps.length + 1,
+      url: obs.url,
+      action,
+      label: label ?? labelFor(action, obs),
+      result,
+      describe: result.ok ? humanStep(action, el, config.secrets) : null,
+      seen: [],
+      targetName: el?.name || null,
+    };
+    prev.obs = obs;
+    prev.step = step.describe ? step : null;
     steps.push(step);
     emit({ type: 'step', step });
     return step;
@@ -303,6 +324,10 @@ export async function runAgent(deps: RunDeps, config: RunConfig): Promise<RunRes
       if (now() > deadline) return finish('budget', summary || `Reached the time limit of ${config.maxMinutes ?? 15} minutes.`);
 
       const obs = await observe();
+      if (prev.step && prev.obs) {
+        prev.step.seen = whatChanged(prev.obs, obs);
+        prev.step = null;
+      }
       const key = pageKey(obs.url);
       if (key !== currentPage) {
         currentPage = key;

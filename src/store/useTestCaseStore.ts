@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { db } from '../storage/db';
+import { type AgentStepFacts, enrichTestCase } from '../testcase/agentEnrich';
 import { GENERATOR_VERSION, generateTestCase, submitBlocker } from '../testcase/generate';
 import type { TestCase, TestCaseStep } from '../testcase/types';
 import type { ActionItem, CheckpointItem, RecordingSession } from '../types/session';
@@ -21,6 +22,8 @@ interface TestCaseState {
   refreshStale: (session: RecordingSession, actions: ActionItem[], checkpoints: CheckpointItem[]) => Promise<void>;
   /** Throw away a draft's edits and build it again from the recording. */
   regenerate: (id: string, session: RecordingSession, actions: ActionItem[], checkpoints: CheckpointItem[]) => Promise<void>;
+  /** Rewrite a fresh draft's steps in the AI tester's own words. Does not mark them as edited by a person. */
+  applyAgentRun: (id: string, steps: readonly AgentStepFacts[], meta: { goal?: string; summary?: string }) => Promise<void>;
   remove: (id: string) => Promise<void>;
   /** Drop the draft of a recording that was discarded. */
   discardDraftFor: (sessionId: string) => Promise<void>;
@@ -88,6 +91,11 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
     regenerate: async (id, session, actions, checkpoints) => {
       if (!editable(id)) return;
       await commit(generateTestCase(session, actions, checkpoints));
+    },
+
+    applyAgentRun: async (id, steps, meta) => {
+      const tc = find(id);
+      if (tc && tc.status === 'draft') await commit(enrichTestCase(tc, steps, meta));
     },
 
     remove: async (id) => {

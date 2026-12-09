@@ -32,6 +32,7 @@ const obs = (url: string, elements: ObservedElement[], extra: Partial<PageObserv
   headings: [],
   messages: [],
   textExcerpt: '',
+  content: [],
   truncated: false,
   ...extra,
 });
