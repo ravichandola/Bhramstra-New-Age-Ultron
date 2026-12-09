@@ -143,3 +143,49 @@ describe('executed steps', () => {
   });
 });
 
+describe('steps joined with the spec plan', () => {
+  const plan = JSON.stringify([
+    { title: 'Step 1: Open', type: 'action', action: 'Open the page' },
+    { title: 'Step 2: Enter the email', type: 'action', action: 'Enter the email', data: 'a@b.test', expected: 'It is accepted' },
+    { title: 'Step 3: Check', type: 'check', action: 'Check the page', verify: 'Text equals: Hi', expected: 'A greeting' },
+    { title: 'Step 4: Pay', type: 'action', action: 'Click Pay' },
+    { title: 'Safety checks', type: 'safety', action: 'Watch the page', expected: 'No page error' },
+  ]);
+  const annotations = [{ type: 'steps', description: plan }];
+
+  it('adds what each step did and expected, and marks the steps after a failure as not run', () => {
+    const r = aggregateAttempts(entry, [attempt({
+      status: 'failed', error: 'boom', annotations,
+      steps: [{ title: 'Step 1: Open', failed: false, durationMs: 5 }, { title: 'Step 2: Enter the email', failed: false, durationMs: 9 }, { title: 'Step 3: Check', failed: true, durationMs: 700 }],
+    })], runDir);
+    expect(r.steps?.map((s) => [s.type, s.status])).toEqual([['action', 'passed'], ['action', 'passed'], ['check', 'failed'], ['action', 'not-run'], ['safety', 'not-run']]);
+    expect(r.steps![1]).toEqual({ title: 'Step 2: Enter the email', status: 'passed', durationMs: 9, type: 'action', action: 'Enter the email', data: 'a@b.test', expected: 'It is accepted' });
+    expect(r.steps![2]).toMatchObject({ verify: 'Text equals: Hi', expected: 'A greeting', durationMs: 700 });
+    expect(r.steps![3]).not.toHaveProperty('durationMs');
+    expect(r.failedStep).toBe('Step 3: Check');
+  });
+
+  it('a passing run has every planned step passed', () => {
+    const ran = ['Step 1: Open', 'Step 2: Enter the email', 'Step 3: Check', 'Step 4: Pay', 'Safety checks'].map((title) => ({ title, failed: false, durationMs: 1 }));
+    const r = aggregateAttempts(entry, [attempt({ annotations, steps: ran })], runDir);
+    expect(r.steps?.every((s) => s.status === 'passed')).toBe(true);
+    expect(r.steps).toHaveLength(5);
+  });
+
+  it('keeps a step the plan does not know, and works without a plan like before', () => {
+    const r = aggregateAttempts(entry, [attempt({ annotations, steps: [{ title: 'Step 1: Open', failed: false }, { title: 'Extra', failed: false }] })], runDir);
+    expect(r.steps?.at(-1)).toEqual({ title: 'Extra', status: 'passed' });
+    const old = aggregateAttempts(entry, [attempt({ steps: [{ title: 'Step 1', failed: false }] })], runDir);
+    expect(old.steps).toEqual([{ title: 'Step 1', status: 'passed' }]);
+  });
+
+  it('uses the plan of the first failed attempt', () => {
+    const r = aggregateAttempts(entry, [
+      attempt({ retry: 0, status: 'failed', error: 'x', annotations, steps: [{ title: 'Step 1: Open', failed: true }] }),
+      attempt({ retry: 1, status: 'passed', annotations, steps: [{ title: 'Step 1: Open', failed: false }] }),
+    ], runDir);
+    expect(r.status).toBe('flaky');
+    expect(r.steps![0]!.status).toBe('failed');
+  });
+});
+

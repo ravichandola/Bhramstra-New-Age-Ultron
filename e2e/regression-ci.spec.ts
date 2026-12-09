@@ -5,7 +5,7 @@ import { promisify } from 'node:util';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { buildCiProject } from '../src/regression/ciExport';
-import { newSuite, syncSuiteItems } from '../src/regression/suite';
+import { addItems, newSuite, syncSuiteItems } from '../src/regression/suite';
 import { authorizedTestCase } from '../server/scan/suite/__tests__/fixtures';
 
 // Phase 7: the exported CI project runs unmodified with `npx playwright test`.
@@ -34,7 +34,8 @@ test.afterAll(() => {
 
 test('the exported project runs with plain playwright test and writes the JUnit report', async () => {
   const cases = [authorizedTestCase('one', appUrl, { title: 'First journey' }), authorizedTestCase('two', appUrl, { title: 'Second journey' })];
-  const suite = syncSuiteItems(newSuite(), cases);
+  // A suite holds the test cases a person chose; none are added by themselves.
+  const suite = syncSuiteItems(addItems(newSuite(), cases.map((c) => c.id)), cases);
   const { files } = buildCiProject(suite, cases);
   for (const f of files) {
     const target = join(dir, f.path);

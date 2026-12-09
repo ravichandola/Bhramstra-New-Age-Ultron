@@ -42,11 +42,23 @@ export interface StepCoverage {
   asserted: number;
 }
 
-/** One step the test actually ran, in order. Steps after a failure never ran and are not listed. */
+/**
+ * One step of a test in the report, in order. `not-run` is a planned step that never started because an earlier
+ * one failed. The detail fields come from the spec's own plan (see stepDetail.ts) and are absent for old runs.
+ */
 export interface ExecutedStep {
   title: string;
-  status: 'passed' | 'failed';
+  status: 'passed' | 'failed' | 'not-run';
   durationMs?: number;
+  type?: 'action' | 'check' | 'safety';
+  /** What is done, in plain words. */
+  action?: string;
+  /** The value typed or chosen; hidden for secrets. */
+  data?: string;
+  /** What should happen, as the reviewer wrote it. */
+  expected?: string;
+  /** For a check: what is compared. Its status says whether it held. */
+  verify?: string;
 }
 
 export interface RegressionResult {
@@ -59,7 +71,7 @@ export interface RegressionResult {
   error?: string;
   artifacts: ArtifactRef[];
   coverage?: StepCoverage;
-  /** The steps that ran, from the attempt that decided the result (the first failed one for a failed test). */
+  /** The steps of the attempt that decided the result (the first failed one for a failed test), with what each one did and expected. */
   steps?: ExecutedStep[];
 }
 

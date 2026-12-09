@@ -62,6 +62,9 @@ interface NativeEnsureResponse {
   pairingToken?: string;
   port?: number;
   reused?: boolean;
+  /** An older companion was replaced (refresh_if_stale and ensure_running). */
+  restarted?: boolean;
+  previousBaseUrl?: string;
   error?: string;
 }
 
@@ -115,6 +118,35 @@ async function ensureCompanionViaNativeHost(): Promise<{
         ? 'Companion auto-launcher not registered yet. Run the one-time setup command or start manually.'
         : msg || 'Unable to launch local companion via native messaging.',
     };
+  }
+}
+
+const STALE_CHECK_EVERY_MS = 30_000;
+let lastStaleCheckAt = 0;
+
+/**
+ * A rebuilt companion file does not replace the companion that is already running, so after a rebuild the
+ * panel would keep talking to the old code. Ask the native host to replace a running companion that is older
+ * than the file on disk (it leaves a busy one alone and starts nothing when none runs). The saved address is
+ * updated only when it pointed at the companion that was replaced, so a companion started by hand is untouched.
+ */
+async function refreshStaleCompanion(): Promise<void> {
+  lastStaleCheckAt = Date.now();
+  if (typeof chrome === 'undefined' || !chrome.runtime?.id || typeof chrome.runtime.sendNativeMessage !== 'function') return;
+  try {
+    const response = (await chrome.runtime.sendNativeMessage(NATIVE_HOST_NAME, {
+      action: 'refresh_if_stale',
+      allowPublicReadonly: true,
+      extensionOrigin: `chrome-extension://${chrome.runtime.id}`,
+    })) as NativeEnsureResponse | undefined;
+    if (response?.ok && response.restarted && typeof response.baseUrl === 'string' && typeof response.pairingToken === 'string' && response.pairingToken.trim()) {
+      const current = await loadCompanionSettings();
+      if (!response.previousBaseUrl || current.baseUrl === response.previousBaseUrl) {
+        await saveCompanionSettings({ baseUrl: response.baseUrl, pairingToken: response.pairingToken });
+      }
+    }
+  } catch {
+    // No native host installed, or an older one that does not know this request: nothing to refresh.
   }
 }
 
@@ -747,7 +779,13 @@ async function companionWithLaunch<T>(
   call: () => ReturnType<typeof fetchCompanionJson<T>>,
   unavailableMessage: string
 ): Promise<{ res: Awaited<ReturnType<typeof fetchCompanionJson<T>>>; failure?: ScanWorkerResponse }> {
+  if (Date.now() - lastStaleCheckAt > STALE_CHECK_EVERY_MS) await refreshStaleCompanion();
   let res = await call();
+  // 404: the running companion does not know this route, so it is older than this extension.
+  if (!res.ok && res.status === 404) {
+    await refreshStaleCompanion();
+    res = await call();
+  }
   if (!res.ok && (res.networkError || res.status === 0 || res.status === 401)) {
     const launched = await ensureCompanionViaNativeHost();
     if (launched.ok) res = await call();
@@ -761,11 +799,17 @@ async function companionWithLaunch<T>(
   return { res };
 }
 
-const failureOf = (res: { status: number; error?: string }, fallback: string): ScanWorkerResponse => ({
-  ok: false,
-  code: res.status === 403 ? 'origin_not_allowed' : res.status === 409 ? 'run_in_progress' : 'companion_unavailable',
-  error: res.error ?? fallback,
-});
+export const OUTDATED_COMPANION_MESSAGE =
+  'The local companion is older than this extension and could not be replaced automatically. Run pnpm run build:server, stop the old companion, and try again.';
+
+const failureOf = (res: { status: number; error?: string }, fallback: string): ScanWorkerResponse =>
+  res.status === 404
+    ? { ok: false, code: 'companion_outdated', error: OUTDATED_COMPANION_MESSAGE }
+    : {
+        ok: false,
+        code: res.status === 403 ? 'origin_not_allowed' : res.status === 409 ? 'run_in_progress' : 'companion_unavailable',
+        error: res.error ?? fallback,
+      };
 
 async function handleSuiteStart(payload: unknown): Promise<ScanWorkerResponse> {
   const body = JSON.stringify(payload);
@@ -820,6 +864,7 @@ async function handleAllowedOrigins(
   if (failure) return failure;
   if (res.ok && res.data) return { ok: true, allowedOrigins: res.data.origins };
   // A refusal here is about this request, not the address being tested.
+  if (res.status === 404) return failureOf(res, 'Could not change the allowed addresses.');
   return { ok: false, code: res.status === 0 || res.networkError ? 'companion_unavailable' : 'allow_failed', error: res.error ?? 'Could not change the allowed addresses.' };
 }
 

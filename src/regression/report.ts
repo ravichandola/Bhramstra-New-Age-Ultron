@@ -41,9 +41,23 @@ export function primaryScreenshot(result: Pick<RegressionResult, 'artifacts'>): 
   return [...result.artifacts].filter((a) => a.kind === 'screenshot').sort((a, b) => a.attempt - b.attempt || a.path.localeCompare(b.path))[0];
 }
 
-/** One line per executed step, for plain-text outputs. */
+/** What a step's result means in words: a check says whether it held, an action whether it was done. */
+export function stepResultText(step: ExecutedStep): string {
+  if (step.status === 'not-run') return 'Not run';
+  if (step.type === 'check') return step.status === 'passed' ? 'Verified' : 'Not met';
+  if (step.type === 'safety') return step.status === 'passed' ? 'No problem found' : 'Problems found';
+  return step.status === 'passed' ? 'Done' : 'Failed';
+}
+
+/** One line per step, for plain-text outputs: result, what it did, the data, what was expected. */
 export function stepLines(steps: readonly ExecutedStep[] | undefined): string[] {
-  return (steps ?? []).map((s) => `${s.status === 'failed' ? 'FAILED' : 'passed'}: ${s.title}${s.durationMs !== undefined ? ` (${fmtMs(s.durationMs)})` : ''}`);
+  return (steps ?? []).map((s) => {
+    const parts = [`${stepResultText(s)}: ${s.action ?? s.title}`];
+    if (s.data) parts.push(`data: ${s.data}`);
+    if (s.verify) parts.push(`checks: ${s.verify}`);
+    if (s.expected) parts.push(`expected: ${s.expected}`);
+    return `${parts.join(' | ')}${s.durationMs !== undefined ? ` (${fmtMs(s.durationMs)})` : ''}`;
+  });
 }
 
 // ---- JSON ------------------------------------------------------------------------------------------------
@@ -129,16 +143,20 @@ function list(title: string, items: string[] | undefined): string {
   return `<dt>${escapeHtml(title)}</dt><dd><ul>${items.map((i) => `<li><code>${escapeHtml(i)}</code></li>`).join('')}</ul></dd>`;
 }
 
-/** The steps a test ran, in order, with how long each took and which one failed. */
+/** Every step of a test in order: what was done, the data used, what was expected and what the result was. */
 function stepsBlock(r: RegressionResult, open = false): string {
   if (!r.steps?.length) return '';
-  const items = r.steps
-    .map(
-      (s, i) =>
-        `<li data-step="${i + 1}" class="${s.status === 'failed' ? 'step-failed' : 'step-passed'}"><span class="chip ${s.status === 'failed' ? 'c-fail' : 'c-pass'}">${s.status}</span> ${escapeHtml(s.title)}${s.durationMs !== undefined ? ` <span class="note">${fmtMs(s.durationMs)}</span>` : ''}</li>`
-    )
+  const rows = r.steps
+    .map((s, i) => {
+      const tone = s.status === 'failed' ? 'c-fail' : s.status === 'passed' ? 'c-pass' : 'c-skipped';
+      const what = escapeHtml(s.action ?? s.title);
+      const checks = s.verify ? `<div class="note">Checks: ${escapeHtml(s.verify)}</div>` : '';
+      const expected = s.expected ?? (s.type === 'check' ? s.verify : undefined);
+      return `<tr data-step="${i + 1}" class="${s.status === 'failed' ? 'step-failed' : s.status === 'not-run' ? 'step-not-run' : 'step-passed'}"><td>${i + 1}</td><td>${what}${checks}</td><td>${s.data ? `<code>${escapeHtml(s.data)}</code>` : '—'}</td><td>${expected ? escapeHtml(expected) : '—'}</td><td><span class="chip ${tone}">${escapeHtml(stepResultText(s))}</span>${s.durationMs !== undefined ? ` <span class="note">${fmtMs(s.durationMs)}</span>` : ''}</td></tr>`;
+    })
     .join('');
-  return `<details${open ? ' open' : ''} data-testid="steps-${escapeHtml(r.testCaseId)}"><summary>Steps that ran (${r.steps.length})</summary><ol style="margin:8px 0 0 20px">${items}</ol>${r.status === 'failed' ? '<p class="note">Steps after the failed one did not run.</p>' : ''}</details>`;
+  const notRun = r.steps.filter((s) => s.status === 'not-run').length;
+  return `<details${open ? ' open' : ''} data-testid="steps-${escapeHtml(r.testCaseId)}"><summary>Steps (${r.steps.length})</summary><table style="margin-top:8px"><thead><tr><th>#</th><th>Step</th><th>Data used</th><th>Expected</th><th>Result</th></tr></thead><tbody>${rows}</tbody></table>${notRun > 0 ? `<p class="note">${notRun} ${notRun === 1 ? 'step' : 'steps'} did not run because an earlier step failed.</p>` : ''}</details>`;
 }
 
 function failureCard(r: RegressionResult, input: ReportInput, embedded: Set<string>): string {

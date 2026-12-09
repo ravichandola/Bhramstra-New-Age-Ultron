@@ -1,8 +1,11 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { fileBuildId } from './buildId.ts';
+import { type CompanionHealth, type CompanionState, type EnsureDeps, ensureRunning, refreshIfStale } from './nativeHostCore.ts';
 
 export const NATIVE_HOST_NAME = 'com.bhramastra.companion';
 
@@ -10,14 +13,6 @@ interface NativeRequest {
   action?: string;
   allowPublicReadonly?: boolean;
   extensionOrigin?: string;
-}
-
-interface CompanionState {
-  pid: number;
-  port: number;
-  baseUrl: string;
-  pairingToken: string;
-  startedAt: number;
 }
 
 const STATE_DIR = path.join(os.homedir(), '.bhramastra');
@@ -105,11 +100,12 @@ async function saveStoredState(state: CompanionState): Promise<void> {
   });
 }
 
-async function isCompanionHealthy(
+/** The companion's health, or null when it does not answer. */
+async function companionHealth(
   baseUrl: string,
   pairingToken: string,
   extensionOrigin?: string
-): Promise<boolean> {
+): Promise<CompanionHealth | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 1200);
   try {
@@ -124,12 +120,51 @@ async function isCompanionHealthy(
       headers,
       signal: controller.signal,
     });
-    return res.ok;
+    if (!res.ok) return null;
+    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    return {
+      ...(typeof body.buildId === 'string' ? { buildId: body.buildId } : {}),
+      ...(typeof body.pid === 'number' ? { pid: body.pid } : {}),
+      ...(typeof body.busy === 'boolean' ? { busy: body.busy } : {}),
+    };
   } catch {
-    return false;
+    return null;
   } finally {
     clearTimeout(timer);
   }
+}
+
+const execFileAsync = promisify(execFile);
+
+/** Is this process one of our companions? Checked before stopping it, so a reused process id is never killed. */
+async function isCompanionProcess(pid: number): Promise<boolean> {
+  if (process.platform === 'win32') return false;
+  try {
+    const { stdout } = await execFileAsync('ps', ['-p', String(pid), '-o', 'command=']);
+    return /companion\.mjs/.test(stdout);
+  } catch {
+    return false;
+  }
+}
+
+/** Stop a companion this host started earlier, and wait briefly for it to go. */
+async function stopCompanion(pid: number): Promise<boolean> {
+  if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid) return false;
+  if (!(await isCompanionProcess(pid))) return false;
+  try {
+    process.kill(pid, 'SIGTERM');
+  } catch {
+    return false;
+  }
+  for (let i = 0; i < 20; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    try {
+      process.kill(pid, 0);
+    } catch {
+      return true;
+    }
+  }
+  return true;
 }
 
 async function spawnCompanionOnFreePort(
@@ -218,44 +253,21 @@ async function spawnCompanionOnFreePort(
 
 async function main(): Promise<void> {
   const req = await readNativeMessage();
-  if (!req || req.action !== 'ensure_running') {
+  if (!req || (req.action !== 'ensure_running' && req.action !== 'refresh_if_stale')) {
     writeNativeMessage({ ok: false, error: 'Unsupported native host action.' });
     return;
   }
 
-  const existing = await readStoredState();
-  if (
-    existing &&
-    (await isCompanionHealthy(existing.baseUrl, existing.pairingToken, req.extensionOrigin))
-  ) {
-    writeNativeMessage({
-      ok: true,
-      pid: existing.pid,
-      baseUrl: existing.baseUrl,
-      port: existing.port,
-      pairingToken: existing.pairingToken,
-      reused: true,
-    });
-    return;
-  }
-
-  try {
-    const started = await spawnCompanionOnFreePort(req.allowPublicReadonly !== false);
-    await saveStoredState(started);
-    writeNativeMessage({
-      ok: true,
-      pid: started.pid,
-      baseUrl: started.baseUrl,
-      port: started.port,
-      pairingToken: started.pairingToken,
-      reused: false,
-    });
-  } catch (err) {
-    writeNativeMessage({
-      ok: false,
-      error: err instanceof Error ? err.message : 'Unable to start companion server.',
-    });
-  }
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  const deps: EnsureDeps = {
+    readState: readStoredState,
+    health: (state: CompanionState) => companionHealth(state.baseUrl, state.pairingToken, req.extensionOrigin),
+    expectedBuildId: fileBuildId(path.join(currentDir, 'companion.mjs')),
+    stop: stopCompanion,
+    start: () => spawnCompanionOnFreePort(req.allowPublicReadonly !== false),
+    saveState: saveStoredState,
+  };
+  writeNativeMessage(req.action === 'refresh_if_stale' ? await refreshIfStale(deps) : await ensureRunning(deps));
 }
 
 void main();
