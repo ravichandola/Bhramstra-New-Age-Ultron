@@ -1,5 +1,5 @@
-import { confirmDeletion } from '../../shared/confirmDeletion';
-import { Activity, ArrowUpRight, BarChart3, Download, GitCompareArrows, ListFilter, Trash2 } from 'lucide-react';
+import { confirmAndDelete } from '../../shared/confirm';
+import { Activity, BarChart3, Download, GitCompareArrows, ListFilter, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ScanRun } from '../../scan/contracts';
 import { downloadFile } from '../../services/exportService';
@@ -8,7 +8,6 @@ import { listScanRunsPage, MAX_SCAN_RUNS_PER_MODE } from '../../storage/scanStor
 import { formatDurationMmSs } from '../../store/timer';
 import { useScanStore } from '../../store/useScanStore';
 import { useSessionStore } from '../../store/useSessionStore';
-import { ReportsExportSection } from '../export/ExportTab';
 import { ActivityChart } from './ActivityChart';
 import { BreakdownTable } from './BreakdownTable';
 import { ClientPerfPanel } from './ClientPerfPanel';
@@ -92,15 +91,25 @@ export function MetricsTab() {
   }, [activeScanRun?.runId, activeScanRun?.status, activeScanRun?.mode, session, deepHistoryLimit]);
 
   const handleClearDeepScans = async () => {
-    if (!confirmDeletion('scans')) return;
-    userPickedSourceRef.current = false;
-    await useScanStore.getState().clearAllScans();
-    setDeepScanRuns([]);
-    setTotalDeepRuns(0);
-    setDeepHistoryLimit(INITIAL_DEEP_HISTORY_LIMIT);
-    setSelectedRecord(null);
-    setSource('recording');
-    setExportStatus('');
+    await confirmAndDelete(
+      {
+        title: 'Delete all Deep Scan history?',
+        description: 'Saved scans, reports and Deep Scan measurements are removed.',
+        details: [`${totalDeepRuns} saved Deep Scan ${totalDeepRuns === 1 ? 'run' : 'runs'}`],
+        confirmLabel: 'Delete scans',
+      },
+      async () => {
+        userPickedSourceRef.current = false;
+        await useScanStore.getState().clearAllScans();
+        setDeepScanRuns([]);
+        setTotalDeepRuns(0);
+        setDeepHistoryLimit(INITIAL_DEEP_HISTORY_LIMIT);
+        setSelectedRecord(null);
+        setSource('recording');
+        setExportStatus('');
+      },
+      'Deep Scan history deleted'
+    );
   };
 
   const effectiveDeepRuns = useMemo(() => {
@@ -280,11 +289,17 @@ export function MetricsTab() {
             No session metrics yet
           </p>
           <p className="m-0 text-[12.5px] text-muted">
-            Start a recording session to view coverage, pass rate, and Core Web Vitals.
+            Record a session to see coverage, pass rate, and Core Web Vitals here.
           </p>
+          <button
+            type="button"
+            onClick={() => useSessionStore.getState().setActiveTab('overview')}
+            className="btn-primary mt-2 inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--radius-btn)] px-4 text-[13px] font-semibold"
+          >
+            Go to Record
+          </button>
         </div>
 
-        <ReportsExportSection />
       </div>
     );
   }
@@ -361,66 +376,6 @@ export function MetricsTab() {
         )}
       </div>
 
-      {/* Vitals toolbar: settle window & JSON/CSV export */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-btn)] border border-line bg-card px-3 py-2">
-        {source === 'recording' ? (
-          <label className="flex items-center gap-1.5 text-[11px] text-muted">
-            Settle window
-            <select
-              data-testid="vitals-settle-select"
-              value={settleMs}
-              onChange={(e) => void setVitalsSettleWindowMs(Number(e.target.value))}
-              className="rounded-[var(--radius-btn)] border border-line bg-bg px-1.5 py-0.5 font-mono text-[11px] text-text"
-            >
-              <option value={300}>300 ms</option>
-              <option value={500}>500 ms</option>
-              <option value={800}>800 ms</option>
-              <option value={1000}>1000 ms</option>
-            </select>
-          </label>
-        ) : (
-          <span className="text-[11px] text-muted">Per-page hard navigation vitals</span>
-        )}
-
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            data-testid="export-vitals-json"
-            onClick={() => void handleExportVitals('json')}
-            className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-line bg-bg px-2 py-1 text-[11px] font-medium text-text hover:border-accent"
-          >
-            <Download size={12} aria-hidden="true" />
-            JSON
-          </button>
-          <button
-            type="button"
-            data-testid="export-vitals-csv"
-            onClick={() => void handleExportVitals('csv')}
-            className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-line bg-bg px-2 py-1 text-[11px] font-medium text-text hover:border-accent"
-          >
-            <Download size={12} aria-hidden="true" />
-            CSV
-          </button>
-          {source === 'deep-scan' && effectiveDeepRuns.length > 0 && (
-            <button
-              type="button"
-              data-testid="metrics-clear-scans-btn"
-              onClick={() => void handleClearDeepScans()}
-              className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-line bg-bg px-2 py-1 text-[11px] font-medium text-muted hover:border-danger/50 hover:text-danger"
-            >
-              <Trash2 size={12} aria-hidden="true" />
-              Clear all
-            </button>
-          )}
-        </div>
-      </div>
-
-      {exportStatus && (
-        <p role="status" data-testid="vitals-export-status" className="m-0 text-[11px] text-success">
-          {exportStatus}
-        </p>
-      )}
-
       {source === 'deep-scan' && activeDeepRun && currentPageVitals.length === 0 && (
         <div
           data-testid="deepscan-vitals-notice"
@@ -430,40 +385,59 @@ export function MetricsTab() {
         </div>
       )}
 
-      <section className="relative overflow-hidden rounded-[var(--radius-card)] border border-accent/30 bg-accent/10 p-4">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <p className="m-0 text-[10px] font-semibold uppercase tracking-[0.16em] text-accent-text">Performance dashboard</p>
-            <h2 className="mb-1 mt-2 text-[22px] font-bold tracking-tight text-text">
-              {activeSummary.overallRating === 'good' ? 'Looking good' : activeSummary.overallRating ? 'Room to improve' : 'Waiting for measurements'}
-            </h2>
-            <p className="m-0 text-[12px] text-muted">Explore measurements, inspect a {source === 'recording' ? 'step' : 'page'}, or compare runs.</p>
-          </div>
-          <Activity size={30} className="shrink-0 text-accent-text" aria-hidden="true" />
-        </div>
-        <div className="mt-4 flex flex-wrap gap-2 text-[11px]">
-          <span className="rounded-full border border-line bg-bg px-2.5 py-1">{activeRecords.length} {source === 'recording' ? 'steps' : 'pages'} with telemetry</span>
-          <span className="rounded-full border border-line bg-bg px-2.5 py-1">{activeCompareRuns.length} runs available</span>
-        </div>
-        <button type="button" onClick={() => setView('explore')} className="mt-3 inline-flex items-center gap-1 text-[12px] font-semibold text-accent-text hover:underline focus-visible:outline focus-visible:outline-accent">
-          Explore {source === 'recording' ? 'steps' : 'pages'} <ArrowUpRight size={14} aria-hidden="true" />
-        </button>
-      </section>
-
-      <div role="group" aria-label="Metrics view" className="grid grid-cols-2 gap-2">
+      <div
+        role="group"
+        aria-label="Metrics view"
+        className="surface grid gap-1 p-1"
+        style={{ gridTemplateColumns: `repeat(${source === 'recording' ? 4 : 3}, minmax(0, 1fr))` }}
+      >
         {([
-          { id: 'performance', label: 'Performance', icon: Activity, hint: 'Vitals & browser health' },
-          { id: 'explore', label: source === 'recording' ? 'Step explorer' : 'Page explorer', icon: ListFilter, hint: 'Filter & inspect measurements' },
-          { id: 'compare', label: 'Compare runs', icon: GitCompareArrows, hint: 'Find improvements & regressions' },
-          ...(source === 'recording' ? [{ id: 'activity', label: 'Session activity', icon: BarChart3, hint: 'Actions & checkpoints' }] : []),
-        ] as const).map(({ id, label, icon: Icon, hint }) => (
-          <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id as typeof view)} className={`min-w-0 rounded-[var(--radius-btn)] border p-3 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${view === id ? 'border-accent bg-accent text-accent-ink' : 'border-line bg-card text-text hover:border-accent'}`}>
-            <Icon size={17} aria-hidden="true" className="mb-2" />
-            <span className="block text-[12px] font-semibold">{label}</span>
-            <span className={`mt-1 block text-[10px] ${view === id ? 'text-accent-ink' : 'text-muted'}`}>{hint}</span>
+          { id: 'performance', label: 'Health', icon: Activity },
+          { id: 'explore', label: 'Details', icon: ListFilter },
+          { id: 'compare', label: 'Compare', icon: GitCompareArrows },
+          ...(source === 'recording' ? [{ id: 'activity', label: 'Activity', icon: BarChart3 }] : []),
+        ] as const).map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={view === id}
+            onClick={() => setView(id as typeof view)}
+            className={`btn-ghost flex min-h-[40px] min-w-0 items-center justify-center gap-1.5 rounded-[var(--radius-btn)] px-1 text-[12px] font-semibold ${
+              view === id ? 'bg-accent text-accent-ink shadow-glow' : 'text-muted hover:bg-bg hover:text-text'
+            }`}
+          >
+            <Icon size={14} aria-hidden="true" className="shrink-0" />
+            <span className="truncate">{label}</span>
           </button>
         ))}
       </div>
+
+      {view === 'performance' && (
+        <div
+          data-testid="metrics-verdict"
+          className={`animate-fade-up flex items-start gap-3 rounded-[var(--radius-card)] border p-3.5 ${
+            activeSummary.overallRating === 'good'
+              ? 'border-success/40 bg-success/10'
+              : activeSummary.overallRating
+                ? 'border-warning/40 bg-warning/10'
+                : 'border-line bg-card'
+          }`}
+        >
+          <Activity size={20} className="mt-0.5 shrink-0 text-accent-text" aria-hidden="true" />
+          <div className="min-w-0">
+            <p className="m-0 text-[14px] font-bold text-text">
+              {activeSummary.overallRating === 'good'
+                ? 'Looking good'
+                : activeSummary.overallRating
+                  ? 'Room to improve'
+                  : 'Waiting for measurements'}
+            </p>
+            <p className="m-0 mt-0.5 text-[12px] text-muted">
+              Based on {activeRecords.length} {source === 'recording' ? 'steps' : 'pages'} across {activeCompareRuns.length} {activeCompareRuns.length === 1 ? 'run' : 'runs'}. Green is good, amber needs attention.
+            </p>
+          </div>
+        </div>
+      )}
 
       {view === 'performance' && <>
       <WebVitalsCards summary={activeSummary} />
@@ -523,7 +497,7 @@ export function MetricsTab() {
           data-testid="metrics-retention-notice"
           className="m-0 rounded-[var(--radius-btn)] border border-line bg-card px-3 py-2 text-[11px] text-muted"
         >
-          History keeps the latest {MAX_SCAN_RUNS_PER_MODE} Deep Scan runs. Older runs rotate automatically—export JSON/CSV or Scan Reports below to archive.
+          History keeps the latest {MAX_SCAN_RUNS_PER_MODE} Deep Scan runs. Older runs rotate automatically—export JSON/CSV above or Scan Reports from the Export tab to archive.
         </p>
       )}
 
@@ -571,7 +545,87 @@ export function MetricsTab() {
         </>
       )}
 
-      <ReportsExportSection />
+
+      <section aria-labelledby="metrics-data-heading" className="flex flex-col gap-2">
+        <h2 id="metrics-data-heading" className="m-0 text-[12px] font-semibold uppercase tracking-wider text-muted">
+          Settings &amp; download
+        </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-btn)] border border-line bg-card px-3 py-2">
+        {source === 'recording' ? (
+          <label className="flex items-center gap-1.5 text-[11px] text-muted">
+            Wait after each action
+            <select
+              data-testid="vitals-settle-select"
+              value={settleMs}
+              onChange={(e) => void setVitalsSettleWindowMs(Number(e.target.value))}
+              className="rounded-[var(--radius-btn)] border border-line bg-bg px-1.5 py-0.5 font-mono text-[11px] text-text"
+            >
+              <option value={300}>300 ms</option>
+              <option value={500}>500 ms</option>
+              <option value={800}>800 ms</option>
+              <option value={1000}>1000 ms</option>
+            </select>
+          </label>
+        ) : (
+          <span className="text-[11px] text-muted">Per-page hard navigation vitals</span>
+        )}
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            data-testid="export-vitals-json"
+            onClick={() => void handleExportVitals('json')}
+            className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-line bg-bg px-2 py-1 text-[11px] font-medium text-text hover:border-accent"
+          >
+            <Download size={12} aria-hidden="true" />
+            JSON
+          </button>
+          <button
+            type="button"
+            data-testid="export-vitals-csv"
+            onClick={() => void handleExportVitals('csv')}
+            className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-line bg-bg px-2 py-1 text-[11px] font-medium text-text hover:border-accent"
+          >
+            <Download size={12} aria-hidden="true" />
+            CSV
+          </button>
+          {source === 'recording' && runHistory.length > 0 && (
+            <button
+              type="button"
+              data-testid="metrics-clear-history-btn"
+              onClick={() => void confirmAndDelete({
+                title: 'Delete recording history?',
+                description: 'Past recordings used for the Compare view are removed. Your current session stays.',
+                details: [`${runHistory.length} saved ${runHistory.length === 1 ? 'recording' : 'recordings'}`],
+                confirmLabel: 'Delete history',
+              }, () => useSessionStore.getState().clearRunHistory(), 'Recording history deleted')}
+              className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-line bg-bg px-2 py-1 text-[11px] font-medium text-muted hover:border-danger/50 hover:text-danger"
+            >
+              <Trash2 size={12} aria-hidden="true" />
+              Clear history
+            </button>
+          )}
+          {source === 'deep-scan' && effectiveDeepRuns.length > 0 && (
+            <button
+              type="button"
+              data-testid="metrics-clear-scans-btn"
+              onClick={() => void handleClearDeepScans()}
+              className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-line bg-bg px-2 py-1 text-[11px] font-medium text-muted hover:border-danger/50 hover:text-danger"
+            >
+              <Trash2 size={12} aria-hidden="true" />
+              Clear all
+            </button>
+          )}
+        </div>
+      </div>
+
+      {exportStatus && (
+        <p role="status" data-testid="vitals-export-status" className="m-0 text-[11px] text-success">
+          {exportStatus}
+        </p>
+      )}
+
+      </section>
     </div>
   );
 }

@@ -21,6 +21,65 @@ export function ScanReportView({ report }: ScanReportViewProps) {
 
   return (
     <div className="flex min-w-0 flex-col gap-4 [overflow-wrap:anywhere]" data-testid="scan-report-view">
+      <section
+        data-testid="scan-verdict"
+        className={`animate-pop flex items-center gap-3 rounded-[var(--radius-card)] border p-4 ${
+          report.issues.length === 0 ? 'border-success/40 bg-success/10' : 'border-warning/40 bg-warning/10'
+        }`}
+      >
+        <span className={`font-mono text-[28px] font-bold leading-none ${report.issues.length === 0 ? 'text-success' : 'text-warning'}`}>
+          {report.issues.length}
+        </span>
+        <div className="min-w-0">
+          <p className="m-0 text-[14px] font-bold text-text">
+            {report.issues.length === 0 ? 'No problems found' : report.issues.length === 1 ? 'Problem found' : 'Problems found'}
+          </p>
+          <p className="m-0 text-[12px] text-muted">
+            {counts.Inspected} {counts.Inspected === 1 ? 'page' : 'pages'} checked · pass rate {passRateText}. Details below; download from the Export tab.
+          </p>
+        </div>
+      </section>
+
+      {/* Issues Detected */}
+      <section
+        aria-labelledby="issues-detected-heading"
+        data-testid="scan-issues-section"
+        className="theme-surface flex flex-col gap-2.5 rounded-[var(--radius-card)] border border-line bg-card p-3.5"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h2
+            id="issues-detected-heading"
+            className="m-0 text-[13px] font-semibold uppercase tracking-wider text-muted"
+          >
+            Issues Detected
+          </h2>
+          <span className="font-mono text-[12px] font-semibold text-text">
+            {report.issues.length}
+          </span>
+        </div>
+
+        {report.issues.length === 0 ? (
+          <div
+            data-testid="scan-no-issues"
+            className="flex items-center gap-2 rounded-[var(--radius-btn)] border border-line bg-bg px-3 py-2.5 text-[12.5px] text-success"
+          >
+            <CheckCircle2 size={15} aria-hidden="true" />
+            <span>{report.summary.passedChecks > 0
+              ? 'No issues detected in evaluated checks.'
+              : 'No evaluated checks are available for this run.'}</span>
+          </div>
+        ) : (
+          <ul
+            data-testid="scan-issues-list"
+            className="m-0 flex list-none flex-col gap-2 p-0"
+          >
+            {report.issues.map((issue) => (
+              <ScanCheckResult key={issue.id} outcome={issue} issue />
+            ))}
+          </ul>
+        )}
+      </section>
+
       {/* Working Summary */}
       <section
         aria-labelledby="working-summary-heading"
@@ -32,7 +91,7 @@ export function ScanReportView({ report }: ScanReportViewProps) {
             id="working-summary-heading"
             className="m-0 text-[13px] font-semibold uppercase tracking-wider text-muted"
           >
-            Working Summary
+            Run summary
           </h2>
           <span
             data-testid="scan-completeness-badge"
@@ -146,46 +205,6 @@ export function ScanReportView({ report }: ScanReportViewProps) {
       </section>
 
       <ScanPageResults key={report.run.runId} pages={report.pages} />
-
-      {/* Issues Detected */}
-      <section
-        aria-labelledby="issues-detected-heading"
-        data-testid="scan-issues-section"
-        className="theme-surface flex flex-col gap-2.5 rounded-[var(--radius-card)] border border-line bg-card p-3.5"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <h2
-            id="issues-detected-heading"
-            className="m-0 text-[13px] font-semibold uppercase tracking-wider text-muted"
-          >
-            Issues Detected
-          </h2>
-          <span className="font-mono text-[12px] font-semibold text-text">
-            {report.issues.length}
-          </span>
-        </div>
-
-        {report.issues.length === 0 ? (
-          <div
-            data-testid="scan-no-issues"
-            className="flex items-center gap-2 rounded-[var(--radius-btn)] border border-line bg-bg px-3 py-2.5 text-[12.5px] text-success"
-          >
-            <CheckCircle2 size={15} aria-hidden="true" />
-            <span>{report.summary.passedChecks > 0
-              ? 'No issues detected in evaluated checks.'
-              : 'No evaluated checks are available for this run.'}</span>
-          </div>
-        ) : (
-          <ul
-            data-testid="scan-issues-list"
-            className="m-0 flex list-none flex-col gap-2 p-0"
-          >
-            {report.issues.map((issue) => (
-              <ScanCheckResult key={issue.id} outcome={issue} issue />
-            ))}
-          </ul>
-        )}
-      </section>
 
       {/* Coverage & Restrictions */}
       <section

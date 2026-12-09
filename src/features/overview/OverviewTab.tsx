@@ -8,6 +8,8 @@ import { CheckpointSection } from './CheckpointSection';
 import { EnvironmentSelector } from './EnvironmentSelector';
 import { PageSelector } from './PageSelector';
 import { SessionDetailsCard } from './SessionDetailsCard';
+import { JourneyStepper, type JourneyStage } from './JourneyStepper';
+import { NextStepCard } from './NextStepCard';
 
 export function OverviewTab() {
   const targets = useSessionStore((state) => state.targets);
@@ -37,22 +39,30 @@ export function OverviewTab() {
   const isRecording = session?.status === 'recording';
   const isPaused = session?.status === 'paused';
   const isLive = isRecording || isPaused;
+  const hasFinished = session?.status === 'stopped' && (actions.length > 0 || checkpoints.length > 0);
+  const stage: JourneyStage = isLive ? 'record' : hasFinished ? 'review' : 'setup';
 
   if (isLive && session) {
     return (
       <div className="flex flex-col gap-4">
+        <JourneyStepper stage={stage} />
         <div className="flex items-start justify-between gap-2">
-          <div>
+          <div className="min-w-0">
             <h1 className="m-0 text-[18px] font-bold tracking-tight text-text">
-              Session overview
+              {isRecording ? 'Recording…' : 'Paused'}
             </h1>
-            <p className="mt-0.5 text-[12.5px] text-muted">
+            <p className="mt-0.5 truncate text-[12.5px] text-muted">
+              {isRecording
+                ? 'Use your app as normal — every click and input is captured.'
+                : 'Nothing is captured while paused.'}
+            </p>
+            <p className="mt-0.5 truncate text-[11.5px] text-muted">
               {session.targetLabel} · {session.origin}
             </p>
           </div>
           <div
             data-testid="live-timer"
-            className="rounded-[var(--radius-btn)] border border-line bg-card px-3 py-1.5 font-mono text-[15px] font-semibold tabular-nums text-text"
+            className="surface px-3 py-1.5 font-mono text-[16px] font-semibold tabular-nums text-text"
           >
             {formatDurationMmSs(activeDurationMs)}
           </div>
@@ -65,7 +75,7 @@ export function OverviewTab() {
               disabled={isBusy}
               data-testid="pause-btn"
               onClick={() => void pauseRecording()}
-              className="theme-surface inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-btn)] border border-line bg-card px-4 text-[13px] font-semibold text-text hover:border-accent disabled:opacity-50"
+              className="btn-ghost inline-flex min-h-[48px] items-center justify-center gap-2 rounded-[var(--radius-btn)] border border-line bg-card px-4 text-[13px] font-semibold text-text hover:border-accent disabled:opacity-50"
             >
               <Pause size={15} aria-hidden="true" />
               <span>Pause</span>
@@ -76,7 +86,7 @@ export function OverviewTab() {
               disabled={isBusy}
               data-testid="resume-btn"
               onClick={() => void resumeRecording()}
-              className="theme-surface inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-btn)] bg-accent px-4 text-[13px] font-semibold text-accent-ink hover:opacity-95 disabled:opacity-50"
+              className="btn-primary inline-flex min-h-[48px] items-center justify-center gap-2 rounded-[var(--radius-btn)] px-4 text-[13px] font-semibold disabled:opacity-50"
             >
               <Play size={15} aria-hidden="true" />
               <span>Resume</span>
@@ -88,7 +98,7 @@ export function OverviewTab() {
             disabled={isBusy}
             data-testid="stop-btn"
             onClick={() => void stopRecording()}
-            className="theme-surface inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-btn)] border border-danger/40 bg-danger/10 px-4 text-[13px] font-semibold text-danger hover:bg-danger/20 disabled:opacity-50"
+            className="btn-ghost inline-flex min-h-[48px] items-center justify-center gap-2 rounded-[var(--radius-btn)] border border-danger/40 bg-danger/10 px-4 text-[13px] font-semibold text-danger hover:bg-danger/20 disabled:opacity-50"
           >
             <Square size={14} aria-hidden="true" />
             <span>Stop</span>
@@ -113,39 +123,52 @@ export function OverviewTab() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="m-0 text-[18px] font-bold tracking-tight text-text">
-          Session overview
-        </h1>
-        <p className="mt-1 text-[13px] text-muted">
-          Environment, recording controls, and session details.
-        </p>
-      </div>
+      <JourneyStepper stage={stage} />
+      {hasFinished && session ? (
+        <NextStepCard actionCount={actions.length} checkpointCount={checkpoints.length} />
+      ) : (
+        <div>
+          <h1 className="m-0 text-[20px] font-bold tracking-tight text-text">
+            Ready to test?
+          </h1>
+          <p className="mt-1 text-[13px] text-muted">
+            Pick what you are testing, press Start, then use your app normally. We write down every step for you.
+          </p>
+        </div>
+      )}
 
-      <EnvironmentSelector
-        environments={targets}
-        selectedEnvironmentId={selectedTargetId}
-        onSelect={(id) => void selectTarget(id)}
-        onAddEnvironment={addCustomEnvironment}
-      />
-
-      <PageSelector
-        pages={pages}
-        selectedPageName={currentPageName}
-        onSelect={(name) => void selectPage(name)}
-        onAddPage={addPage}
-      />
+      <section aria-label="Setup" className="surface flex flex-col gap-3.5 p-4">
+        <EnvironmentSelector
+          environments={targets}
+          selectedEnvironmentId={selectedTargetId}
+          onSelect={(id) => void selectTarget(id)}
+          onAddEnvironment={addCustomEnvironment}
+        />
+        <PageSelector
+          pages={pages}
+          selectedPageName={currentPageName}
+          onSelect={(name) => void selectPage(name)}
+          onAddPage={addPage}
+        />
+      </section>
 
       <button
         type="button"
         disabled={!selectedTarget || isBusy}
         data-testid="start-recording-btn"
         onClick={() => void startRecording()}
-        className="theme-surface inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[var(--radius-btn)] bg-accent px-4 text-[14px] font-semibold text-accent-ink hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-45"
+        className="btn-primary inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-[var(--radius-btn)] px-4 text-[15px] font-semibold disabled:cursor-not-allowed disabled:opacity-45"
       >
         <Circle size={14} strokeWidth={2.5} aria-hidden="true" />
-        <span>Start recording</span>
+        <span>{hasFinished ? 'Record a new session' : 'Start recording'}</span>
       </button>
+      <p className="m-0 -mt-2 text-center text-[11.5px] text-muted">
+        {!selectedTarget
+          ? 'Choose an environment above to begin.'
+          : hasFinished
+            ? 'Starting again replaces the saved session — export it first if you need it.'
+            : 'The page you are on right now will be recorded.'}
+      </p>
 
       <SessionDetailsCard
         origin={session?.origin ?? selectedTarget?.origin ?? null}

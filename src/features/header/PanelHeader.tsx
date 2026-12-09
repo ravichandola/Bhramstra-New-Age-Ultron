@@ -3,7 +3,9 @@ import { ThemeToggleButton } from '../theme/ThemeToggleButton';
 import { BrandLogo } from './BrandLogo';
 import { HeaderMenu } from './HeaderMenu';
 
-export function PanelHeader({ inRecord }: { inRecord: boolean }) {
+export function PanelHeader() {
+  const activeTab = useSessionStore((state) => state.activeTab);
+  const inRecord = activeTab === 'overview' || activeTab === 'actions';
   const status = useSessionStore((state) => state.session?.status ?? 'idle');
 
   const isRecording = status === 'recording';
@@ -12,10 +14,10 @@ export function PanelHeader({ inRecord }: { inRecord: boolean }) {
     ? 'Recording'
     : isPaused
       ? 'Paused'
-      : 'Idle';
+      : 'Ready';
 
   return (
-    <header className="theme-surface flex shrink-0 items-center justify-between gap-2 border-b border-line bg-bg px-3 py-2">
+    <header className="theme-surface flex shrink-0 items-center justify-between gap-2 border-b border-line bg-gradient-to-b from-accent/10 to-transparent px-3 py-2">
       <div className="flex min-w-0 items-center gap-2">
         <BrandLogo />
         <span className="truncate text-[14px] font-semibold tracking-tight text-text">
@@ -30,7 +32,7 @@ export function PanelHeader({ inRecord }: { inRecord: boolean }) {
           aria-live="polite"
           className={`theme-surface inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
             isRecording
-              ? 'border-danger/40 bg-danger/15 text-danger'
+              ? 'border-danger/40 bg-danger/15 text-danger shadow-[0_0_12px_-2px_var(--danger)]'
               : isPaused
                 ? 'border-warning/40 bg-warning/15 text-warning'
                 : 'border-line bg-card text-muted'
@@ -46,7 +48,7 @@ export function PanelHeader({ inRecord }: { inRecord: boolean }) {
         </span>}
 
         <ThemeToggleButton />
-        {inRecord && <HeaderMenu />}
+        <HeaderMenu />
       </div>
     </header>
   );

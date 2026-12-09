@@ -1,6 +1,7 @@
 import { CHECKPOINT_KIND_LABELS } from '../shared/checkpointKinds';
 import {
   clearSessionDatabase,
+  clearSessionRunsHistory,
   db,
   listSessionRunSnapshots,
   saveSessionRunSnapshot,
@@ -313,6 +314,69 @@ export class MockSessionService implements SessionService {
 
   async resetSession(): Promise<void> {
     await clearSessionDatabase();
+  }
+
+  /** Remove one captured step (and its linked checkpoint) and renumber the rest. */
+  async deleteAction(actionId: string): Promise<SessionSnapshot> {
+    const target = await db.actions.get(actionId);
+    if (!target) return this.getCurrentSession();
+    await db.transaction('rw', db.sessions, db.actions, db.checkpoints, async () => {
+      await db.actions.delete(actionId);
+      if (target.kind === 'checkpoint') {
+        const linked = await db.checkpoints
+          .where('sessionId')
+          .equals(target.sessionId)
+          .filter((cp) => cp.createdAt === target.timestamp)
+          .primaryKeys();
+        await db.checkpoints.bulkDelete(linked);
+      }
+      await this.renumberSteps(target.sessionId, [actionId]);
+    });
+    return this.getCurrentSession();
+  }
+
+  /** Remove one checkpoint and the step it created. */
+  async deleteCheckpoint(checkpointId: string): Promise<SessionSnapshot> {
+    const target = await db.checkpoints.get(checkpointId);
+    if (!target) return this.getCurrentSession();
+    await db.transaction('rw', db.sessions, db.actions, db.checkpoints, async () => {
+      await db.checkpoints.delete(checkpointId);
+      const linked = await db.actions
+        .where('sessionId')
+        .equals(target.sessionId)
+        .filter((a) => a.kind === 'checkpoint' && a.timestamp === target.createdAt)
+        .primaryKeys();
+      await db.actions.bulkDelete(linked);
+      await this.renumberSteps(target.sessionId, linked);
+    });
+    return this.getCurrentSession();
+  }
+
+  private async renumberSteps(sessionId: string, removedActionIds: string[]): Promise<void> {
+    const remaining = await db.actions.where('sessionId').equals(sessionId).sortBy('step');
+    const stepByAction = new Map<string, number>();
+    await Promise.all(
+      remaining.map((action, index) => {
+        stepByAction.set(action.id, index + 1);
+        return action.step === index + 1 ? undefined : db.actions.update(action.id, { step: index + 1 });
+      })
+    );
+    const session = await db.sessions.get(sessionId);
+    if (session?.stepVitals) {
+      const removed = new Set(removedActionIds);
+      const stepVitals = session.stepVitals
+        .filter((record) => !(record.actionId && removed.has(record.actionId)))
+        .map((record) =>
+          record.actionId && stepByAction.has(record.actionId)
+            ? { ...record, stepOrder: stepByAction.get(record.actionId)! }
+            : record
+        );
+      await db.sessions.update(sessionId, { stepVitals });
+    }
+  }
+
+  async clearRunHistory(): Promise<void> {
+    await clearSessionRunsHistory();
   }
 
   async getRunHistory(): Promise<RecordingRunSnapshot[]> {

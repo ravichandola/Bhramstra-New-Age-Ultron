@@ -79,25 +79,14 @@ test.describe('Bhramastra Chrome Side Panel Happy Path', () => {
       const themeBtn = panel.getByTestId('theme-toggle');
       const brandLogo = panel.getByTestId('brand-logo');
       const verifyToolNavigation = async () => {
-        const record = panel.getByTestId('tab-record');
-        const overview = panel.getByTestId('tab-overview');
+        const record = panel.getByTestId('tab-overview');
+        const overview = record;
         await expect(record).toHaveAttribute('aria-selected', 'true');
-        await expect(overview).toHaveAttribute('aria-selected', 'true');
-        await expect.poll(() => record.evaluate((button) => {
-          const current = getComputedStyle(button).backgroundColor;
-          const accent = document.createElement('span');
-          accent.style.backgroundColor = 'var(--accent)';
-          document.body.appendChild(accent);
-          const expected = getComputedStyle(accent).backgroundColor;
-          accent.remove();
-          return current === expected;
-        })).toBe(true);
-        await expect(overview).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
         await panel.getByTestId('tab-scan').click();
-        await expect(panel.getByRole('tablist', { name: 'Recording views' })).toHaveCount(0);
         await assertNoHorizontalOverflow(panel);
         await panel.getByTestId('tab-metrics').click();
-        await expect(panel.getByRole('tablist', { name: 'Recording views' })).toHaveCount(0);
+        await assertNoHorizontalOverflow(panel);
+        await panel.getByTestId('tab-export').click();
         await assertNoHorizontalOverflow(panel);
         await record.click();
         await expect(overview).toBeVisible();
@@ -147,7 +136,7 @@ test.describe('Bhramastra Chrome Side Panel Happy Path', () => {
       await expect(panel.locator('html')).toHaveAttribute('data-theme', 'dark');
 
       // 2. Idle state: Start disabled until environment selected
-      await expect(panel.getByTestId('status-pill')).toHaveText('Idle');
+      await expect(panel.getByTestId('status-pill')).toHaveText('Ready');
       await expect(panel.getByTestId('start-recording-btn')).toBeDisabled();
       await expect(panel.getByTestId('detail-duration')).toHaveText('00:00');
 
@@ -211,16 +200,16 @@ test.describe('Bhramastra Chrome Side Panel Happy Path', () => {
 
       // 7. Metrics & Export (Playwright + JSON + CSV)
       await panel.getByTestId('tab-metrics').click();
-      // The Metrics tab opens on the performance dashboard; recording stats live in "Session activity".
-      await panel.getByRole('button', { name: /Session activity/ }).click();
+      // The Metrics tab opens on the performance dashboard; recording stats live in "Activity".
+      await panel.getByRole('button', { name: 'Activity', exact: true }).click();
       await expect(panel.getByTestId('metric-coverage')).toBeVisible();
       await expect(panel.getByTestId('metric-pass-rate')).toHaveText(/100%/);
       await expect(panel.getByText('Activity over time')).toBeVisible();
       await expect(panel.getByText('Breakdown')).toBeVisible();
       await assertNoHorizontalOverflow(panel);
 
-      await expect(panel.getByRole('tablist', { name: 'Recording views' })).toHaveCount(0);
       await expect(panel.getByTestId('status-pill')).toHaveText('Recording');
+      await panel.getByTestId('tab-export').click();
       await expect(panel.getByTestId('export-download-btn')).toHaveCount(0);
       await panel.getByTestId('export-functional-toggle').click();
       await expect(panel.getByTestId('export-summary')).toBeVisible();
@@ -235,11 +224,9 @@ test.describe('Bhramastra Chrome Side Panel Happy Path', () => {
       await expect(panel.getByTestId('export-status')).toContainText('.csv');
 
       // 9. Stop recording back to idle/stopped controls (Record restores Actions tab)
-      await panel.getByTestId('tab-record').click();
-      await expect(panel.getByTestId('tab-actions')).toHaveAttribute('aria-selected', 'true');
       await panel.getByTestId('tab-overview').click();
       await panel.getByTestId('stop-btn').click();
-      await expect(panel.getByTestId('status-pill')).toHaveText('Idle');
+      await expect(panel.getByTestId('status-pill')).toHaveText('Ready');
       await expect(panel.getByTestId('start-recording-btn')).toBeVisible();
       await expect(panel.getByTestId('detail-collector')).toHaveText('Stopped');
     } finally {

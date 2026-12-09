@@ -124,6 +124,10 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
       await expect(panel.getByTestId('quick-active-tab-url')).toHaveText(
         `${fixture.origin}/`
       );
+      {
+        const advanced = panel.getByTestId('scan-advanced-toggle');
+        if ((await advanced.getAttribute('aria-expanded')) === 'false') await advanced.click();
+      }
       await expect(panel.getByTestId('scan-domain-select')).toHaveValue('generic');
       await expect(panel.getByTestId('quick-fixture-checkbox')).toBeVisible();
 
@@ -226,8 +230,8 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
       expect(counters.bannedRouteHits).toBe(0);
       expect(counters.aboutGetCount).toBe(0);
 
-      // Use the Exports & Reports section inside Metrics to download the selected format.
-      await panel.getByTestId('tab-metrics').click();
+      // Use the Export tab to download the selected format.
+      await panel.getByTestId('tab-export').click();
       await expect(panel.getByTestId('export-download-btn')).toHaveCount(0);
       await panel.getByTestId('export-scan-toggle').click();
       await expect(panel.getByTestId('export-functional-toggle')).toHaveAttribute('aria-expanded', 'false');
@@ -823,6 +827,10 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
       });
       expect(otherExtension.status).toBe(403);
       await panel.getByTestId('scan-target-url-input').fill(`${fixture.origin}/bench/page-1`);
+      {
+        const advanced = panel.getByTestId('scan-advanced-toggle');
+        if ((await advanced.getAttribute('aria-expanded')) === 'false') await advanced.click();
+      }
       await panel.getByTestId('scan-target-profile-select').selectOption('local-fixture-generic');
       await panel.getByTestId('deep-page-limit-select').selectOption('5');
       await panel.getByTestId('start-scan-btn').click();

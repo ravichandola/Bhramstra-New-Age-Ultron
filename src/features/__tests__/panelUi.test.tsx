@@ -46,37 +46,44 @@ describe('Bhramastra Side Panel UI', () => {
     // Metrics empty + export collapsibles state
     await user.click(screen.getByTestId('tab-metrics'));
     expect(screen.getByTestId('metrics-empty')).toBeInTheDocument();
-    expect(screen.queryByRole('tablist', { name: 'Recording views' })).not.toBeInTheDocument();
     expect(screen.queryByTestId('export-download-btn')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('tab-export'));
     await user.click(screen.getByTestId('export-functional-toggle'));
     expect(screen.getByTestId('export-empty-notice')).toBeInTheDocument();
     expect(screen.queryByTestId('export-download-btn')).not.toBeInTheDocument();
   });
 
-  it('navigates between tools and restores the previous recording view', async () => {
+  it('navigates between tools with the keyboard and keeps one flat navigation', async () => {
     const user = userEvent.setup();
     render(<App />);
     const record = screen.getByRole('tab', { name: 'Record' });
-    const actions = screen.getByRole('tab', { name: 'Actions' });
     expect(record).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('tablist', { name: 'Recording views' })).toBeVisible();
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'Record', 'Steps', 'Scan', 'Metrics', 'Export',
+    ]);
 
-    await user.click(actions);
     await user.click(record);
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: 'Steps' })).toHaveFocus();
+    expect(screen.getByTestId('actions-empty')).toBeVisible();
+
     await user.keyboard('{ArrowRight}');
     expect(screen.getByRole('tab', { name: 'Scan' })).toHaveFocus();
     expect(await screen.findByTestId('scan-tab-view')).toBeVisible();
-    expect(screen.queryByRole('tablist', { name: 'Recording views' })).not.toBeInTheDocument();
     expect(screen.queryByTestId('status-pill')).not.toBeInTheDocument();
 
     await user.keyboard('{ArrowRight}');
     expect(screen.getByRole('tab', { name: 'Metrics' })).toHaveFocus();
     expect(screen.getByTestId('metrics-empty')).toBeVisible();
+
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: 'Export' })).toHaveFocus();
     expect(screen.getByTestId('export-functional-toggle')).toBeVisible();
     expect(screen.getByTestId('export-scan-toggle')).toBeVisible();
+
     await user.keyboard('{Home}');
     expect(record).toHaveFocus();
-    expect(screen.getByRole('tab', { name: 'Actions' })).toHaveAttribute('aria-selected', 'true');
+    expect(record).toHaveAttribute('aria-selected', 'true');
   });
 
   it('supports filtering, sorting, row expansion, and >200 item virtualization in Actions tab', async () => {
@@ -134,12 +141,13 @@ describe('Bhramastra Side Panel UI', () => {
     });
 
     await user.click(screen.getByTestId('tab-metrics'));
-    await user.click(screen.getByRole('button', { name: /Session activity/ }));
+    await user.click(screen.getByRole('button', { name: 'Activity' }));
     expect(screen.getByTestId('metric-coverage')).toBeInTheDocument();
     expect(screen.getByTestId('metric-pass-rate')).toHaveTextContent('100%');
     expect(screen.getByText('Activity over time')).toBeInTheDocument();
     expect(screen.getByText('Breakdown')).toBeInTheDocument();
 
+    await user.click(screen.getByTestId('tab-export'));
     await user.click(screen.getByTestId('export-functional-toggle'));
     expect(screen.getByTestId('export-summary')).toBeInTheDocument();
     expect(screen.getByTestId('export-download-btn')).toBeEnabled();
@@ -238,8 +246,8 @@ describe('Bhramastra Side Panel UI', () => {
     await user.click(screen.getByTestId('action-row-1'));
     expect(screen.getByTestId('action-details-1')).toHaveTextContent('Order page');
 
-    // Verify Playwright export includes page tags inside Metrics
-    await user.click(screen.getByTestId('tab-metrics'));
+    // Verify Playwright export includes page tags in the Export tab
+    await user.click(screen.getByTestId('tab-export'));
     await user.click(screen.getByTestId('export-functional-toggle'));
     await user.click(screen.getByTestId('export-download-btn'));
     expect(screen.getByTestId('export-preview')).toHaveTextContent('[Order page]');

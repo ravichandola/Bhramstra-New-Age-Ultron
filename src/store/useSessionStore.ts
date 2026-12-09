@@ -66,6 +66,14 @@ interface SessionStoreState {
   resumeRecording: () => Promise<void>;
   stopRecording: () => Promise<void>;
   resetSession: () => Promise<void>;
+  deleteAction: (actionId: string) => Promise<void>;
+  deleteCheckpoint: (checkpointId: string) => Promise<void>;
+  clearRunHistory: () => Promise<void>;
+  deleteEnvironment: (environmentId: string) => Promise<void>;
+  deletePage: (pageName: string) => Promise<void>;
+  /** Ids of environments the user added (the only ones that can be removed). */
+  customTargetIds: string[];
+  resetAfterWipe: () => Promise<void>;
   loadDemoSession: () => Promise<void>;
   pickElement: () => Promise<PickedElement>;
   addCheckpoint: (input: Omit<NewCheckpointInput, 'sessionId'>) => Promise<void>;
@@ -136,6 +144,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
   checkpoints: [],
   stepVitals: [],
   runHistory: [],
+  customTargetIds: [],
   activeDurationMs: 0,
   activeTab: 'overview',
   hydrated: false,
@@ -217,6 +226,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
         checkpoints: snapshot.checkpoints,
         stepVitals: snapshot.stepVitals ?? snapshot.session?.stepVitals ?? [],
         runHistory,
+        customTargetIds: targets.filter((t) => !baseTargets.some((b) => b.id === t.id)).map((t) => t.id),
         activeDurationMs: computeActiveDurationMs(snapshot.session),
         hydrated: true,
         error: null,
@@ -271,6 +281,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
     const nextTargets = [...targets, newEnv];
     set({
       targets: nextTargets,
+      customTargetIds: [...get().customTargetIds, newEnv.id],
       selectedTargetId: newEnv.id,
       error: null,
     });
@@ -422,6 +433,77 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
       actions: [],
       checkpoints: [],
       stepVitals: [],
+      activeDurationMs: 0,
+      error: null,
+    });
+  },
+
+  deleteAction: async (actionId) => {
+    if (!activeService.deleteAction) return;
+    const snapshot = await activeService.deleteAction(actionId);
+    set({
+      session: snapshot.session,
+      actions: snapshot.actions,
+      checkpoints: snapshot.checkpoints,
+      stepVitals: snapshot.stepVitals ?? snapshot.session?.stepVitals ?? [],
+    });
+  },
+
+  deleteCheckpoint: async (checkpointId) => {
+    if (!activeService.deleteCheckpoint) return;
+    const snapshot = await activeService.deleteCheckpoint(checkpointId);
+    set({
+      session: snapshot.session,
+      actions: snapshot.actions,
+      checkpoints: snapshot.checkpoints,
+      stepVitals: snapshot.stepVitals ?? snapshot.session?.stepVitals ?? [],
+    });
+  },
+
+  clearRunHistory: async () => {
+    await activeService.clearRunHistory?.();
+    set({ runHistory: [] });
+  },
+
+  deleteEnvironment: async (environmentId) => {
+    const { targets, customTargetIds, selectedTargetId } = get();
+    if (!customTargetIds.includes(environmentId)) return;
+    const nextTargets = targets.filter((t) => t.id !== environmentId);
+    set({
+      targets: nextTargets,
+      customTargetIds: customTargetIds.filter((id) => id !== environmentId),
+      selectedTargetId: selectedTargetId === environmentId ? null : selectedTargetId,
+    });
+    const custom = await loadCustomEnvironments();
+    await saveCustomEnvironments(custom.filter((env) => env.id !== environmentId));
+    if (selectedTargetId === environmentId) await saveLastTargetId(null);
+  },
+
+  deletePage: async (pageName) => {
+    const { pages, currentPageName } = get();
+    const nextPages = pages.filter((p) => p !== pageName);
+    set({ pages: nextPages, currentPageName: currentPageName === pageName ? null : currentPageName });
+    await saveSavedPages(nextPages);
+    if (currentPageName === pageName) await get().selectPage(null);
+  },
+
+  resetAfterWipe: async () => {
+    if (unsubscribeStream) {
+      unsubscribeStream();
+      unsubscribeStream = null;
+    }
+    const baseTargets = await activeService.getTargets();
+    set({
+      targets: baseTargets,
+      customTargetIds: [],
+      selectedTargetId: null,
+      pages: [],
+      currentPageName: null,
+      session: null,
+      actions: [],
+      checkpoints: [],
+      stepVitals: [],
+      runHistory: [],
       activeDurationMs: 0,
       error: null,
     });

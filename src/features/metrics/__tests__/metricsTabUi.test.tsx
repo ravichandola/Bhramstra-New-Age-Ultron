@@ -182,7 +182,7 @@ describe('Phase 5, 6, 7, 8 UI: MetricsTab and ScanPageResults', () => {
     expect(screen.getByTestId('vital-samples-INP')).toHaveTextContent('3 samples');
 
     expect(screen.queryByTestId('vitals-row-c1')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Step explorer/ }));
+    await user.click(screen.getByRole('button', { name: 'Details' }));
     // Per-step table + filters
     expect(screen.getByTestId('vitals-row-c1')).toBeInTheDocument();
     expect(screen.getByTestId('vitals-row-c2')).toBeInTheDocument();
@@ -200,7 +200,7 @@ describe('Phase 5, 6, 7, 8 UI: MetricsTab and ScanPageResults', () => {
     expect(drawer).toHaveTextContent('74 ms');
 
     // Run-to-run comparison shows delta table, regression, new/removed, and noise note (Criteria 11 & 12)
-    await user.click(screen.getByRole('button', { name: /Compare runs/ }));
+    await user.click(screen.getByRole('button', { name: 'Compare' }));
     const compare = screen.getByTestId('vitals-compare-section');
     expect(compare).toHaveTextContent('noise possible');
     expect(within(compare).getByTestId('compare-status-new')).toHaveTextContent('new');
@@ -534,11 +534,11 @@ describe('Phase 5, 6, 7, 8 UI: MetricsTab and ScanPageResults', () => {
 
     render(<MetricsTab />);
 
-    await screen.findByRole('button', { name: /Compare runs/ });
-    await user.click(screen.getByRole('button', { name: /Compare runs/ }));
+    await screen.findByRole('button', { name: 'Compare' });
+    await user.click(screen.getByRole('button', { name: 'Compare' }));
     const loadOlderBtn = await screen.findByTestId('metrics-load-older-runs');
     expect(loadOlderBtn).toHaveTextContent('Load older runs (2 more)');
-    await user.click(screen.getByRole('button', { name: /Compare runs/ }));
+    await user.click(screen.getByRole('button', { name: 'Compare' }));
     expect(screen.getByTestId('compare-baseline-select').querySelectorAll('option')).toHaveLength(3);
 
     await user.click(loadOlderBtn);
