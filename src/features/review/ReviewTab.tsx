@@ -12,7 +12,6 @@ import type { TestCase, TestCaseStatus, TestCaseStep } from '../../testcase/type
 import type { ActionItem, CheckpointItem, CheckpointKind, RecordingSession } from '../../types/session';
 import { ReportDownload } from '../export/ReportDownload';
 import { lowCoverage, testCaseCoverage } from '../../regression/coverage';
-import { RegressionPanel } from '../regression/RegressionPanel';
 
 const field =
   'w-full min-w-0 rounded-[var(--radius-btn)] border border-line bg-bg px-3 py-2 text-[13px] text-text outline-none transition-colors placeholder:text-muted focus:border-accent disabled:opacity-70';
@@ -364,6 +363,9 @@ function TestCaseCard({ testCase, defaultOpen }: { testCase: TestCase; defaultOp
 export function ReviewTab() {
   const testCases = useTestCaseStore((s) => s.testCases);
   const setActiveTab = useSessionStore((s) => s.setActiveTab);
+  // Review is where a test case waits to be authorized. Once authorized it moves to the Test repository.
+  const pending = testCases.filter((t) => t.status !== 'approved');
+  const authorized = testCases.length - pending.length;
 
   if (testCases.length === 0) {
     return (
@@ -382,12 +384,24 @@ export function ReviewTab() {
         <h1 className="m-0 flex items-center gap-2 text-[15px] font-bold text-text">
           <ClipboardList size={17} className="text-accent-text" aria-hidden="true" /> Test cases
         </h1>
-        <span className="rounded-full border border-line bg-card px-2.5 py-0.5 font-mono text-[12px] text-muted">{testCases.length}</span>
+        <span className="rounded-full border border-line bg-card px-2.5 py-0.5 font-mono text-[12px] text-muted">{pending.length}</span>
       </header>
-      <RegressionPanel />
-      {testCases.map((tc, index) => (
+      {pending.length === 0 && (
+        <section data-testid="tc-all-authorized" className="surface flex flex-col items-center gap-2 p-6 text-center">
+          <span className="flex size-11 items-center justify-center rounded-full bg-success/15 text-success"><CheckCircle2 size={22} aria-hidden="true" /></span>
+          <h2 className="m-0 text-[15px] font-bold text-text">Nothing waiting for review</h2>
+          <p className="m-0 max-w-[32ch] text-[12.5px] text-muted">Every test case is authorized. Group them into suites in the Test repository.</p>
+        </section>
+      )}
+      {pending.map((tc, index) => (
         <TestCaseCard key={tc.id} testCase={tc} defaultOpen={index === 0} />
       ))}
+      {authorized > 0 && (
+        <p data-testid="tc-authorized-note" className="m-0 flex flex-wrap items-center justify-between gap-2 px-1 text-[12px] text-muted">
+          {authorized} authorized {authorized === 1 ? 'test case is' : 'test cases are'} in the Test repository.
+          <button type="button" className="text-accent-text underline" data-testid="tc-open-repository" onClick={() => setActiveTab('repository')}>Open Test repository</button>
+        </p>
+      )}
     </section>
   );
 }

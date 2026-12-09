@@ -5,7 +5,7 @@ import type { TestCase } from '../../testcase/types';
 import type { ActionItem, RecordingSession } from '../../types/session';
 import type { RunSnapshot } from '../protocol';
 import { buildSuiteRequest, diffRuns, failedTestCaseIds, toRegressionRun } from '../runModel';
-import { newSuite, patchItem, syncSuiteItems } from '../suite';
+import { addItems, newSuite, patchItem, syncSuiteItems } from '../suite';
 import type { RegressionResult } from '../types';
 
 const session = { id: 's', targetId: 't', targetLabel: 'Shop', origin: 'x', entryRoute: '/', status: 'stopped', collector: 'Stopped', startedAt: 0, stoppedAt: 1, segments: [], gaps: [] } as RecordingSession;
@@ -17,7 +17,7 @@ const res = (id: string, status: RegressionResult['status']): RegressionResult =
 
 describe('buildSuiteRequest', () => {
   const cases = [tc('a'), tc('b'), tc('c', { status: 'submitted' })];
-  const suite = syncSuiteItems({ ...newSuite(1), baseUrl: 'https://staging.example.com' }, cases);
+  const suite = syncSuiteItems(addItems({ ...newSuite(1), baseUrl: 'https://staging.example.com' }, cases.map((c) => c.id)), cases);
 
   it('lists enabled, authorized test cases in order with the suite address', () => {
     const r = buildSuiteRequest(patchItem(suite, 'b', { enabled: false }), cases, { headed: true });

@@ -51,6 +51,8 @@ async function setup() {
   useRegressionStore.getState().reset();
   useTestCaseStore.setState({ testCases: [authorized('a', 'Login journey'), authorized('b', 'Checkout journey'), authorized('old', 'Legacy', { recording: undefined })] });
   await useSuiteStore.getState().load();
+  // A person chooses what is in a suite: these two are, the legacy one without a recording is not.
+  await useSuiteStore.getState().addCases(['a', 'b']);
   await useSuiteStore.getState().sync(useTestCaseStore.getState().testCases);
 }
 

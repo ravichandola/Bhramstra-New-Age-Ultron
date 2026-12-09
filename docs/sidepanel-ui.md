@@ -101,6 +101,20 @@ A test case shows one name: the **authorized tester** who signed it off. Exports
 
 **Fresh browser** (on by default) opens the test window in Incognito, so there is no cache, no cookies and no saved logins, and nothing is left behind. It needs "Allow in Incognito" turned on for Bhramastra at `chrome://extensions`. Switching it off uses your normal profile, which can hide or cause bugs through old sessions and cached files.
 
+## Review only authorizes
+
+Review lists the test cases that are waiting for authorization: drafts, test cases in review and rejected ones. A test case stays there, like a request, until a test engineer authorizes it. Once authorized it leaves Review and appears in the **Test repository**. Review ends with a line that says how many are authorized and opens the repository.
+
+## Test repository
+
+The **Repository** tab sits next to Review. It has two tabs at the top.
+
+**Manual suite.** Make a named suite, then club authorized test cases into it with **Add test cases** (tick several, press Add). Reorder with the arrows, take one out with the cross, rename or delete the suite (deleting asks first and never deletes the test cases). **Start manual run** lists every test case in order with its steps and expected results. Mark each one **Pass**, **Fail**, **Blocked** or **Skip** and add a note. **Finish run** saves it under **Past runs** with a verdict: any fail fails the run; blocked, skipped or not-run tests make it incomplete. A run in progress is saved, so closing the panel does not lose it, and the suite cannot be reshaped until it is finished or discarded. Tester name is free text and optional. The newest 20 finished runs of each suite are kept.
+
+**Automation suite.** Several suites are possible, each with its own test cases, address, login and runs. Only authorized test cases that have a stored recording can join; ones without a recording are listed with the reason. A suite never fills itself: authorizing a test case does not add it anywhere. The run, report downloads, login, Allow this address and the CI project all work per suite, as described in [regression-suite-plan.md](regression-suite-plan.md). The newest 10 runs of each suite are kept.
+
+A test case can be in any number of manual and automation suites. If it is deleted or no longer authorized, it drops out of all of them.
+
 ## AI Tester: browser diagnostics
 
 The Chrome debugger is attached to the test window while it is still blank, then the page is opened, so the very first request is seen. Chrome shows its "started debugging this browser" bar in that window; leave it.

@@ -1,21 +1,48 @@
 import { create } from 'zustand';
-import { moveItem, newSuite, normalizeBaseUrl, patchItem, syncSuiteItems } from '../regression/suite';
+import { addItems, cleanSuiteName, createSuite, moveItem, newSuite, normalizeBaseUrl, patchItem, removeItem, syncSuiteItems } from '../regression/suite';
 import type { RegressionRun, Suite, SuiteItem } from '../regression/types';
 import { db } from '../storage/db';
 import type { TestCase } from '../testcase/types';
 
-/** The newest runs kept in storage, per the plan's retention of the last 10. */
+/** The newest runs kept in storage for each suite, per the plan's retention of the last 10. */
 export const MAX_STORED_RUNS = 10;
 
+const ACTIVE_KEY = 'bhramastra.activeSuite';
+const readActive = (): string | null => {
+  try {
+    return localStorage.getItem(ACTIVE_KEY);
+  } catch {
+    return null;
+  }
+};
+const writeActive = (id: string) => {
+  try {
+    localStorage.setItem(ACTIVE_KEY, id);
+  } catch {
+    // Not remembered: the first suite opens next time.
+  }
+};
+
 interface SuiteState {
+  /** Every automation suite, oldest first. */
+  suites: Suite[];
+  /** The suite shown and run now. */
   suite: Suite | null;
   runs: RegressionRun[];
   /** The last problem (for example an invalid base URL), shown next to the field. */
   error: string | null;
   /** Load (or create) the suite and its saved runs. */
   load: () => Promise<void>;
-  /** Add newly authorized test cases and drop deleted or no longer authorized ones. */
+  /** Drop test cases that were deleted or are no longer authorized from every suite. Nothing is added by itself. */
   sync: (testCases: readonly TestCase[]) => Promise<void>;
+  /** Make a new empty suite and open it. Returns its id, or null when the name is empty. */
+  create: (name: string) => Promise<string | null>;
+  select: (id: string) => void;
+  rename: (name: string) => Promise<void>;
+  /** Delete a suite and its saved runs. The last suite cannot be deleted. */
+  removeSuite: (id: string) => Promise<void>;
+  addCases: (testCaseIds: readonly string[]) => Promise<void>;
+  removeCase: (testCaseId: string) => Promise<void>;
   setBaseUrl: (raw: string) => Promise<boolean>;
   setAuthProfile: (profile: string | undefined) => Promise<void>;
   setLogin: (login: Suite['login']) => Promise<void>;
@@ -29,26 +56,95 @@ const newestFirst = (runs: RegressionRun[]) => [...runs].sort((a, b) => b.starte
 
 export const useSuiteStore = create<SuiteState>((set, get) => {
   const commit = async (suite: Suite) => {
-    set({ suite, error: null });
+    set((state) => ({ suite: state.suite?.id === suite.id ? suite : state.suite, suites: state.suites.map((x) => (x.id === suite.id ? suite : x)), error: null }));
     await db.suites.put(suite);
   };
 
   return {
+    suites: [],
     suite: null,
     runs: [],
     error: null,
 
     load: async () => {
-      const [suites, runs] = await Promise.all([db.suites.toArray(), db.regressionRuns.toArray()]);
-      const suite = suites[0] ?? newSuite();
-      if (!suites[0]) await db.suites.put(suite);
-      set({ suite, runs: newestFirst(runs), error: null });
+      const [stored, runs] = await Promise.all([db.suites.toArray(), db.regressionRuns.toArray()]);
+      const suites = [...stored].sort((a, b) => a.createdAt - b.createdAt);
+      if (suites.length === 0) {
+        const first = newSuite();
+        await db.suites.put(first);
+        suites.push(first);
+      }
+      const wanted = readActive();
+      const suite = suites.find((x) => x.id === wanted) ?? suites[0]!;
+      set({ suites, suite, runs: newestFirst(runs), error: null });
     },
 
     sync: async (testCases) => {
-      const current = get().suite ?? (await db.suites.toArray())[0] ?? newSuite();
-      const next = syncSuiteItems(current, testCases);
-      if (next !== current || !get().suite) await commit(next);
+      const { suites } = get();
+      if (suites.length === 0) {
+        await get().load();
+      }
+      for (const current of get().suites) {
+        const next = syncSuiteItems(current, testCases);
+        if (next !== current) await commit(next);
+      }
+    },
+
+    create: async (name) => {
+      const cleaned = cleanSuiteName(name);
+      if (!cleaned) {
+        set({ error: 'Give the suite a name.' });
+        return null;
+      }
+      const suite = createSuite(cleaned);
+      await db.suites.put(suite);
+      writeActive(suite.id);
+      set((state) => ({ suites: [...state.suites, suite], suite, error: null }));
+      return suite.id;
+    },
+
+    select: (id) => {
+      const suite = get().suites.find((x) => x.id === id);
+      if (!suite) return;
+      writeActive(id);
+      set({ suite, error: null });
+    },
+
+    rename: async (name) => {
+      const suite = get().suite;
+      const cleaned = cleanSuiteName(name);
+      if (!suite) return;
+      if (!cleaned) {
+        set({ error: 'Give the suite a name.' });
+        return;
+      }
+      await commit({ ...suite, name: cleaned });
+    },
+
+    removeSuite: async (id) => {
+      const { suites, runs } = get();
+      if (suites.length <= 1 || !suites.some((x) => x.id === id)) return;
+      const rest = suites.filter((x) => x.id !== id);
+      const staleRuns = runs.filter((r) => r.suiteId === id).map((r) => r.id);
+      await db.suites.delete(id);
+      if (staleRuns.length) await db.regressionRuns.bulkDelete(staleRuns);
+      const suite = get().suite?.id === id ? rest[0]! : get().suite;
+      if (suite) writeActive(suite.id);
+      set({ suites: rest, suite, runs: runs.filter((r) => r.suiteId !== id), error: null });
+    },
+
+    addCases: async (testCaseIds) => {
+      const suite = get().suite;
+      if (!suite) return;
+      const next = addItems(suite, testCaseIds);
+      if (next !== suite) await commit(next);
+    },
+
+    removeCase: async (testCaseId) => {
+      const suite = get().suite;
+      if (!suite) return;
+      const next = removeItem(suite, testCaseId);
+      if (next !== suite) await commit(next);
     },
 
     setBaseUrl: async (raw) => {
@@ -88,11 +184,20 @@ export const useSuiteStore = create<SuiteState>((set, get) => {
     saveRun: async (run) => {
       await db.regressionRuns.put(run);
       const all = newestFirst(await db.regressionRuns.toArray());
-      const stale = all.slice(MAX_STORED_RUNS).map((r) => r.id);
+      // The newest runs of each suite are kept, so a busy suite does not push out another suite's history.
+      const seen = new Map<string, number>();
+      const keep: RegressionRun[] = [];
+      const stale: string[] = [];
+      for (const r of all) {
+        const n = (seen.get(r.suiteId) ?? 0) + 1;
+        seen.set(r.suiteId, n);
+        if (n <= MAX_STORED_RUNS) keep.push(r);
+        else stale.push(r.id);
+      }
       if (stale.length) await db.regressionRuns.bulkDelete(stale);
-      set({ runs: all.slice(0, MAX_STORED_RUNS) });
+      set({ runs: keep });
     },
 
-    reset: () => set({ suite: null, runs: [], error: null }),
+    reset: () => set({ suites: [], suite: null, runs: [], error: null }),
   };
 });

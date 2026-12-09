@@ -5,8 +5,18 @@ import type { ResultStatus, RunSummary, Suite, SuiteItem } from './types';
 export const DEFAULT_SUITE_ID = 'default-suite';
 export const DEFAULT_SUITE_NAME = 'Regression suite';
 
-export function newSuite(now = Date.now()): Suite {
-  return { id: DEFAULT_SUITE_ID, name: DEFAULT_SUITE_NAME, baseUrl: '', items: [], createdAt: now };
+export function newSuite(now = Date.now(), name = DEFAULT_SUITE_NAME, id = DEFAULT_SUITE_ID): Suite {
+  return { id, name, baseUrl: '', items: [], createdAt: now };
+}
+
+/** A new, empty automation suite. The id is short and safe to use in a file name and in the companion. */
+export function createSuite(name: string, now = Date.now(), randomId: () => string = () => Math.random().toString(36).slice(2, 10)): Suite {
+  return newSuite(now, cleanSuiteName(name) || 'Untitled suite', `suite-${randomId()}`);
+}
+
+/** A suite name as stored: trimmed, one line, at most 60 characters. */
+export function cleanSuiteName(raw: string): string {
+  return raw.replace(/\s+/g, ' ').trim().slice(0, 60);
 }
 
 /** A test case can join a suite only when a person authorized it and its recording was kept. */
@@ -15,22 +25,29 @@ export function isRunnable(tc: TestCase): boolean {
 }
 
 /**
- * Keep a suite in step with the test cases: authorized ones are added (at the end), ones that were
- * deleted or are no longer authorized are dropped, and the order and enabled flags of the rest are kept.
+ * Keep a suite in step with the test cases: ones that were deleted or are no longer authorized (or lost
+ * their recording) are dropped, and the order and flags of the rest are kept. Nothing is added here:
+ * a person chooses which authorized test cases belong to a suite.
  */
 export function syncSuiteItems(suite: Suite, testCases: readonly TestCase[]): Suite {
   const valid = new Set(testCases.filter(isRunnable).map((t) => t.id));
   const kept = suite.items.filter((i) => valid.has(i.testCaseId));
-  const have = new Set(kept.map((i) => i.testCaseId));
-  const added: SuiteItem[] = testCases
-    .filter((t) => valid.has(t.id) && !have.has(t.id))
-    .sort((a, b) => (a.decidedAt ?? a.generatedAt) - (b.decidedAt ?? b.generatedAt))
-    .map((t) => ({ testCaseId: t.id, order: 0, mode: 'isolated' as const, enabled: true }));
-  const items = [...kept, ...added].map((item, order) => ({ ...item, order }));
-  const same =
-    items.length === suite.items.length &&
-    items.every((it, i) => suite.items[i]?.testCaseId === it.testCaseId && suite.items[i]?.order === it.order);
-  return same ? suite : { ...suite, items };
+  if (kept.length === suite.items.length) return suite;
+  return { ...suite, items: kept.map((item, order) => ({ ...item, order })) };
+}
+
+/** Add test cases at the end of a suite. Ones already in it are left where they are. */
+export function addItems(suite: Suite, testCaseIds: readonly string[]): Suite {
+  const have = new Set(suite.items.map((i) => i.testCaseId));
+  const fresh = [...new Set(testCaseIds)].filter((id) => !have.has(id));
+  if (fresh.length === 0) return suite;
+  const items = [...suite.items, ...fresh.map((testCaseId) => ({ testCaseId, order: 0, mode: 'isolated' as const, enabled: true }))];
+  return { ...suite, items: items.map((item, order) => ({ ...item, order })) };
+}
+
+export function removeItem(suite: Suite, testCaseId: string): Suite {
+  if (!suite.items.some((i) => i.testCaseId === testCaseId)) return suite;
+  return { ...suite, items: suite.items.filter((i) => i.testCaseId !== testCaseId).map((item, order) => ({ ...item, order })) };
 }
 
 export function enabledItems(suite: Suite): SuiteItem[] {

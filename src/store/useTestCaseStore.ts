@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { db } from '../storage/db';
+import { useManualStore } from './useManualStore';
 import { useSuiteStore } from './useSuiteStore';
 import { type AgentStepFacts, enrichTestCase } from '../testcase/agentEnrich';
 import { GENERATOR_VERSION, generateTestCase, submitBlocker } from '../testcase/generate';
@@ -57,6 +58,12 @@ const newestFirst = (list: TestCase[]) => [...list].sort((a, b) => b.generatedAt
 const untouched = (tc: TestCase) =>
   tc.status === 'draft' && !tc.authorChecked && tc.steps.every((s) => !s.edited && s.included);
 
+/** Drop test cases that were deleted or are no longer authorized from every automation and manual suite. */
+const syncSuites = async (testCases: readonly TestCase[]) => {
+  await useSuiteStore.getState().sync(testCases);
+  await useManualStore.getState().sync(testCases);
+};
+
 export const useTestCaseStore = create<TestCaseState>((set, get) => {
   const find = (id: string) => get().testCases.find((t) => t.id === id);
 
@@ -87,8 +94,8 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
 
     loadAll: async () => {
       set({ testCases: newestFirst(await db.testCases.toArray()), error: null });
-      await useSuiteStore.getState().load();
-      await useSuiteStore.getState().sync(get().testCases);
+      await Promise.all([useSuiteStore.getState().load(), useManualStore.getState().load()]);
+      await syncSuites(get().testCases);
     },
 
     generate: async (session, actions, checkpoints) => {
@@ -115,7 +122,7 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
     remove: async (id) => {
       set((state) => ({ testCases: state.testCases.filter((t) => t.id !== id), error: null }));
       await db.testCases.delete(id);
-      await useSuiteStore.getState().sync(get().testCases);
+      await syncSuites(get().testCases);
     },
 
     discardDraftFor: async (sessionId) => {
@@ -217,7 +224,7 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
         decidedAt: Date.now(),
         reviewComment: comment.trim() || undefined,
       });
-      await useSuiteStore.getState().sync(get().testCases);
+      await syncSuites(get().testCases);
       return true;
     },
 
@@ -230,6 +237,7 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
     reset: () => {
       set({ testCases: [], error: null });
       useSuiteStore.getState().reset();
+      useManualStore.getState().reset();
     },
   };
 });

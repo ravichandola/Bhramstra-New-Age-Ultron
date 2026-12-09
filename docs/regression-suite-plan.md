@@ -117,7 +117,7 @@ Visual baselines (`toHaveScreenshot`) are out of scope for the first version bec
 
 ## Panel
 
-A **Regression** section (Review tab or its own tab): suite list, **Run suite (N)**, per-row status (queued, running, passed, failed, flaky), Stop, Re-run failed, Show browser toggle, base URL field, Log in once, and a clear message when the companion is not running (reuse auto-launch).
+A **Regression** section (now in the Repository tab, under Automation suite; see [sidepanel-ui.md](sidepanel-ui.md)): suite list, **Run suite (N)**, per-row status (queued, running, passed, failed, flaky), Stop, Re-run failed, Show browser toggle, base URL field, Log in once, and a clear message when the companion is not running (reuse auto-launch).
 
 ## Phases
 

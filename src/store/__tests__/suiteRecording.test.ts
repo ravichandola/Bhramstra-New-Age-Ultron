@@ -44,6 +44,10 @@ describe('authorizing copies the recording into the test case', () => {
     const stored = await db.testCases.get('run1');
     expect(stored?.recording?.actions).toHaveLength(1);
     expect(stored?.recording?.session.id).toBe('run1');
+    // Authorizing does not put a test case in a suite; a person chooses it, and it stays runnable.
+    await useSuiteStore.getState().load();
+    expect(useSuiteStore.getState().suite?.items ?? []).toHaveLength(0);
+    await useSuiteStore.getState().addCases(['run1']);
     expect(useSuiteStore.getState().suite?.items.map((i) => i.testCaseId)).toEqual(['run1']);
     expect((await db.suites.toArray())[0]?.items).toHaveLength(1);
   });
@@ -66,6 +70,8 @@ describe('authorizing copies the recording into the test case', () => {
     await saveSessionRunSnapshot(mkRun('run7'));
     await submitFor('run7');
     await useTestCaseStore.getState().decide('run7', 'Rita', 'approved', '');
+    await useSuiteStore.getState().load();
+    await useSuiteStore.getState().addCases(['run7']);
     expect(useSuiteStore.getState().suite?.items).toHaveLength(1);
     await useTestCaseStore.getState().remove('run7');
     expect(useSuiteStore.getState().suite?.items).toHaveLength(0);

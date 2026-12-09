@@ -1,6 +1,7 @@
 import Dexie, { type EntityTable } from 'dexie';
 import type { ScanRun } from '../scan/contracts';
 import { sanitizeScanRun } from '../scan/redact';
+import type { ManualRun, ManualSuite } from '../manual/types';
 import type { RegressionRun, Suite } from '../regression/types';
 import { snapshotRecording } from '../testcase/recording';
 import type { TestCase } from '../testcase/types';
@@ -22,6 +23,8 @@ class BhramastraDatabase extends Dexie {
   testCases!: EntityTable<TestCase, 'id'>;
   suites!: EntityTable<Suite, 'id'>;
   regressionRuns!: EntityTable<RegressionRun, 'id'>;
+  manualSuites!: EntityTable<ManualSuite, 'id'>;
+  manualRuns!: EntityTable<ManualRun, 'id'>;
 
   constructor() {
     super('bhramastra_panel_db');
@@ -81,6 +84,20 @@ class BhramastraDatabase extends Dexie {
           if (run) await cases.put({ ...tc, recording: snapshotRecording(run.session, run.actions, run.checkpoints) });
         }
       });
+    // Manual suites and their runs. Nothing to migrate: the tables start empty.
+    this.version(7).stores({
+      sessions: 'id, startedAt, status, targetId',
+      actions: 'id, sessionId, step, timestamp, kind',
+      checkpoints: 'id, sessionId, createdAt, status',
+      scanRuns: 'runId, requestId, windowId, mode, status, startedAt, updatedAt',
+      vitalsEvents: 'id, sessionId, timestamp',
+      sessionRuns: 'id, targetId, startedAt, stoppedAt',
+      testCases: 'id, sessionId, status, generatedAt',
+      suites: 'id, createdAt',
+      regressionRuns: 'id, suiteId, startedAt',
+      manualSuites: 'id, createdAt',
+      manualRuns: 'id, suiteId, startedAt',
+    });
   }
 }
 
@@ -129,7 +146,7 @@ export async function clearScanDatabase(): Promise<void> {
 export async function clearAllDatabases(): Promise<void> {
   await db.transaction(
     'rw',
-    [db.sessions, db.actions, db.checkpoints, db.vitalsEvents, db.sessionRuns, db.scanRuns, db.testCases, db.suites, db.regressionRuns],
+    [db.sessions, db.actions, db.checkpoints, db.vitalsEvents, db.sessionRuns, db.scanRuns, db.testCases, db.suites, db.regressionRuns, db.manualSuites, db.manualRuns],
     async () => {
       await Promise.all([
         db.sessions.clear(),
@@ -141,6 +158,8 @@ export async function clearAllDatabases(): Promise<void> {
         db.testCases.clear(),
         db.suites.clear(),
         db.regressionRuns.clear(),
+        db.manualSuites.clear(),
+        db.manualRuns.clear(),
       ]);
     }
   );
