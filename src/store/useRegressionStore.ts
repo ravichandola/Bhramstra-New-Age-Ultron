@@ -3,6 +3,7 @@ import type { RunSnapshot } from '../regression/protocol';
 import { profileForOrigin, suiteOrigin } from '../regression/auth';
 import { buildSuiteRequest, failedTestCaseIds, toRegressionRun } from '../regression/runModel';
 import type { RegressionResult, ResultStatus } from '../regression/types';
+import type { AllowedOriginEntry } from '../scan/messages';
 import { chromeRegressionClient, RegressionError, type RegressionClient } from '../services/regressionService';
 import { useSuiteStore } from './useSuiteStore';
 import { useTestCaseStore } from './useTestCaseStore';
@@ -28,6 +29,16 @@ interface RegressionState {
   /** idle, or the window is open and waiting for the person to sign in and press Done. */
   loginPhase: 'idle' | 'opening' | 'waiting' | 'saving';
   loginId: string | null;
+  /** Addresses the companion may test besides local ones, as the companion last reported them. */
+  allowed: AllowedOriginEntry[];
+  /** An allow or remove is in progress, or it failed. */
+  allowBusy: boolean;
+  allowError: string | null;
+  /** The panel does not start the companion just to list: a missing companion leaves the list empty. */
+  loadAllowed: () => Promise<void>;
+  /** Allow one address. Clears a "not allowed" error, so the person can press Run suite again. */
+  allowOrigin: (origin: string) => Promise<boolean>;
+  removeAllowed: (origin: string) => Promise<void>;
   setCredentials: (c: Partial<{ username: string; password: string }>) => void;
   /** Mark the suite as needing a login (creates the profile name from its address) or clear it. */
   setNeedsLogin: (needs: boolean) => Promise<void>;
@@ -109,11 +120,45 @@ export const useRegressionStore = create<RegressionState>((set, get) => {
     headed: false,
     error: null,
     credentials: { username: '', password: '' },
+    allowed: [],
+    allowBusy: false,
+    allowError: null,
     savedLogin: null,
     loginPhase: 'idle',
     loginId: null,
 
     setHeaded: (headed) => set({ headed }),
+
+    loadAllowed: async () => {
+      try {
+        set({ allowed: await client.allowedOrigins() });
+      } catch {
+        // Companion not running: nothing is allowed beyond local addresses until it starts.
+      }
+    },
+
+    allowOrigin: async (origin) => {
+      if (get().allowBusy) return false;
+      set({ allowBusy: true, allowError: null });
+      try {
+        const allowed = await client.allowOrigin(origin);
+        set((state) => ({ allowed, allowBusy: false, error: state.error?.code === 'origin_not_allowed' ? null : state.error }));
+        return true;
+      } catch (e) {
+        set({ allowBusy: false, allowError: messageOf(e) });
+        return false;
+      }
+    },
+
+    removeAllowed: async (origin) => {
+      if (get().allowBusy) return;
+      set({ allowBusy: true, allowError: null });
+      try {
+        set({ allowed: await client.removeOrigin(origin), allowBusy: false });
+      } catch (e) {
+        set({ allowBusy: false, allowError: messageOf(e) });
+      }
+    },
     setCredentials: (c) => set((state) => ({ credentials: { ...state.credentials, ...c } })),
 
     setNeedsLogin: async (needs) => {
@@ -248,7 +293,7 @@ export const useRegressionStore = create<RegressionState>((set, get) => {
 
     reset: () => {
       clearTimer();
-      set({ phase: 'idle', runId: null, statuses: {}, results: {}, error: null, credentials: { username: '', password: '' }, savedLogin: null, loginPhase: 'idle', loginId: null });
+      set({ phase: 'idle', runId: null, statuses: {}, results: {}, error: null, allowed: [], allowBusy: false, allowError: null, credentials: { username: '', password: '' }, savedLogin: null, loginPhase: 'idle', loginId: null });
     },
   };
 });

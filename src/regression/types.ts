@@ -42,6 +42,13 @@ export interface StepCoverage {
   asserted: number;
 }
 
+/** One step the test actually ran, in order. Steps after a failure never ran and are not listed. */
+export interface ExecutedStep {
+  title: string;
+  status: 'passed' | 'failed';
+  durationMs?: number;
+}
+
 export interface RegressionResult {
   testCaseId: string;
   title: string;
@@ -52,6 +59,8 @@ export interface RegressionResult {
   error?: string;
   artifacts: ArtifactRef[];
   coverage?: StepCoverage;
+  /** The steps that ran, from the attempt that decided the result (the first failed one for a failed test). */
+  steps?: ExecutedStep[];
 }
 
 export interface RunSummary {

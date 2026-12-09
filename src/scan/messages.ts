@@ -36,6 +36,7 @@ export type ScanPanelToWorkerMessage =
   | { type: 'BHRAMASTRA_SCAN_RUN_GET'; runId: string }
   | { type: 'BHRAMASTRA_SCAN_RUN_STOP'; runId: string }
   | { type: 'BHRAMASTRA_SCAN_RUNS_PURGE' }
+  | { type: 'BHRAMASTRA_SCAN_ALLOWED_ORIGINS'; action: 'list' | 'add' | 'remove'; origin?: string }
   | { type: 'BHRAMASTRA_SCAN_RUN_FILE'; runId: string; file: 'report.html' | 'report.json' | 'report.xml' | 'bundle.zip' | 'artifact'; path?: string }
   | {
       type: 'BHRAMASTRA_SCAN_AUTH';
@@ -81,7 +82,15 @@ export interface ScanWorkerResponse {
   /** Regression: saved-login state or a login window. */
   /** Regression: a report or artifact fetched through the companion, as base64. */
   file?: { base64: string; contentType: string };
+  /** Regression: the addresses the companion may test besides local ones. */
+  allowedOrigins?: AllowedOriginEntry[];
   auth?: { exists?: boolean; savedAt?: number; loginId?: string; profile?: string; saved?: boolean };
+}
+
+/** An address the companion may test. `startup` ones come from the installer and cannot be removed in the panel. */
+export interface AllowedOriginEntry {
+  origin: string;
+  source: 'startup' | 'saved';
 }
 
 export function isScanMessageType(type: unknown): boolean {
@@ -188,6 +197,13 @@ export function validateScanPanelMessage(
         loginPath: str(raw.loginPath, 300),
         loginId: str(raw.loginId, 64),
       };
+    }
+    case 'BHRAMASTRA_SCAN_ALLOWED_ORIGINS': {
+      const action = raw.action;
+      if (action !== 'list' && action !== 'add' && action !== 'remove') return null;
+      if (action === 'list') return { type: 'BHRAMASTRA_SCAN_ALLOWED_ORIGINS', action };
+      if (typeof raw.origin !== 'string' || raw.origin.length === 0 || raw.origin.length > 300) return null;
+      return { type: 'BHRAMASTRA_SCAN_ALLOWED_ORIGINS', action, origin: raw.origin };
     }
     case 'BHRAMASTRA_SCAN_RUNS_PURGE':
       return { type: 'BHRAMASTRA_SCAN_RUNS_PURGE' };

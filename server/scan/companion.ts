@@ -31,6 +31,8 @@ import { isLocalDevOrigin, replayOrigin, runReplay, validateReplayRequest } from
 import { AuthStore, LoginOnceManager, type LoginLauncher } from './suite/auth.ts';
 import { SuiteRunManager, type SuiteRunner } from './suite/runManager.ts';
 import { handleSuiteRoute } from './suite/routes.ts';
+import { AllowedOriginStore } from './allowedOrigins.ts';
+import { handleAllowedOriginsRoute } from './allowedOriginsRoutes.ts';
 
 export interface CompanionServerOptions {
   host?: string;
@@ -38,6 +40,8 @@ export interface CompanionServerOptions {
   pairingToken?: string;
   allowedExtensionOrigin?: string;
   extraAllowedOrigins?: string[];
+  /** Where addresses allowed from the panel are kept. Default `~/.bhramastra/allowed-origins.json`. */
+  allowedOriginsFile?: string;
   allowPublicReadonly?: boolean;
   storageStatePath?: string;
   headless?: boolean;
@@ -123,14 +127,13 @@ export async function startScanCompanionServer(
   if (pairedExtensionOrigin && !EXTENSION_ORIGIN.test(pairedExtensionOrigin)) {
     throw new Error('The configured extension origin must be chrome-extension://<extension-id>.');
   }
-  const extraAllowedOrigins = options.extraAllowedOrigins ?? [];
+  const startupOrigins = [...(options.extraAllowedOrigins ?? [])];
+  const allowedOriginStore = new AllowedOriginStore(options.allowedOriginsFile);
+  /** Startup origins plus the ones allowed from the panel. Changed in place, so every check sees the new list. */
+  const extraAllowedOrigins = Array.from(new Set([...startupOrigins, ...allowedOriginStore.list()]));
   const allowPublicReadonly = Boolean(options.allowPublicReadonly);
-  const configuredAllowedOrigins = Array.from(
-    new Set([
-      ...BUILTIN_TARGET_PROFILES.flatMap((t) => t.allowedOrigins),
-      ...extraAllowedOrigins,
-    ])
-  );
+  const configuredAllowedOrigins = (): string[] =>
+    Array.from(new Set([...BUILTIN_TARGET_PROFILES.flatMap((t) => t.allowedOrigins), ...extraAllowedOrigins]));
 
   let replayActive = false;
   const authStore = new AuthStore(options.authDir);
@@ -142,7 +145,7 @@ export async function startScanCompanionServer(
   const loginOnce = new LoginOnceManager(authStore, options.loginLauncher ?? defaultLauncher, options.loginHeadless ?? false);
   /** One policy for every test run: local development addresses, or an origin listed with BHRAMASTRA_ALLOWED_ORIGIN. */
   const originError = (origin: string): string | null =>
-    isLocalDevOrigin(origin) || configuredAllowedOrigins.includes(origin)
+    isLocalDevOrigin(origin) || configuredAllowedOrigins().includes(origin)
       ? null
       : `Origin ${origin} is not a local development address, so it must be allowed explicitly. Launch companion with BHRAMASTRA_ALLOWED_ORIGIN=${origin}.`;
   const jobs = new Map<string, CompanionJob>();
@@ -220,7 +223,7 @@ export async function startScanCompanionServer(
         ok: true,
         protocolVersion: 1,
         status: 'ready',
-        allowedOrigins: configuredAllowedOrigins,
+        allowedOrigins: configuredAllowedOrigins(),
         allowPublicReadonly,
       });
       return;
@@ -269,6 +272,20 @@ export async function startScanCompanionServer(
         replayActive = false;
       }
       return;
+    }
+
+    if (pathname.startsWith('/v1/allowed-origins')) {
+      const handled = await handleAllowedOriginsRoute({
+        req,
+        res,
+        method,
+        pathname,
+        store: allowedOriginStore,
+        startupOrigins,
+        fromExtension: originHeader !== undefined || declaredOrigin !== undefined,
+        liveOrigins: extraAllowedOrigins,
+      });
+      if (handled) return;
     }
 
     if (pathname === '/v1/suites' || pathname.startsWith('/v1/runs/') || pathname.startsWith('/v1/auth/')) {

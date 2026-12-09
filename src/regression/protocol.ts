@@ -74,3 +74,18 @@ export interface RunSnapshot {
   /** Present once the run is over. */
   finished?: { outcome: 'completed' | 'stopped' | 'error'; summary: RunSummary; durationMs: number; errorMessage?: string };
 }
+
+/**
+ * The address a "not allowed" answer from the companion is about, or null. The companion words it as
+ * "Origin https://x.test is not a local development address ..."; only a bare http(s) origin is returned.
+ */
+export function blockedOriginOf(message: string): string | null {
+  const match = /Origin (https?:\/\/[^\s/]+) is not a local development address/.exec(message);
+  if (!match?.[1]) return null;
+  try {
+    const url = new URL(match[1]);
+    return url.origin === match[1] ? url.origin : null;
+  } catch {
+    return null;
+  }
+}

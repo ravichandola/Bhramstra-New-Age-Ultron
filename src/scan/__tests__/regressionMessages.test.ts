@@ -28,4 +28,14 @@ describe('regression panel messages', () => {
     expect(validateScanPanelMessage({ type: 'BHRAMASTRA_SCAN_RUN_FILE', runId, file: 'artifact', path: '../x' })).toBeNull();
     expect(validateScanPanelMessage({ type: 'BHRAMASTRA_SCAN_RUN_FILE', runId, file: 'secrets.json' })).toBeNull();
   });
+
+  it('accepts list, add and remove of allowed addresses, and needs an address for add and remove', () => {
+    expect(validateScanPanelMessage({ type: 'BHRAMASTRA_SCAN_ALLOWED_ORIGINS', action: 'list' })).toEqual({ type: 'BHRAMASTRA_SCAN_ALLOWED_ORIGINS', action: 'list' });
+    expect(validateScanPanelMessage({ type: 'BHRAMASTRA_SCAN_ALLOWED_ORIGINS', action: 'add', origin: 'https://a.test' })).toEqual({ type: 'BHRAMASTRA_SCAN_ALLOWED_ORIGINS', action: 'add', origin: 'https://a.test' });
+    expect(validateScanPanelMessage({ type: 'BHRAMASTRA_SCAN_ALLOWED_ORIGINS', action: 'remove', origin: 'https://a.test' })).toMatchObject({ action: 'remove' });
+    expect(validateScanPanelMessage({ type: 'BHRAMASTRA_SCAN_ALLOWED_ORIGINS', action: 'add' })).toBeNull();
+    expect(validateScanPanelMessage({ type: 'BHRAMASTRA_SCAN_ALLOWED_ORIGINS', action: 'add', origin: '' })).toBeNull();
+    expect(validateScanPanelMessage({ type: 'BHRAMASTRA_SCAN_ALLOWED_ORIGINS', action: 'add', origin: 'x'.repeat(301) })).toBeNull();
+    expect(validateScanPanelMessage({ type: 'BHRAMASTRA_SCAN_ALLOWED_ORIGINS', action: 'wipe' })).toBeNull();
+  });
 });

@@ -10,6 +10,8 @@ import type { ResultStatus } from '../../regression/types';
 import { type RowStatus, useRegressionStore } from '../../store/useRegressionStore';
 import { useSuiteStore } from '../../store/useSuiteStore';
 import { useTestCaseStore } from '../../store/useTestCaseStore';
+import { AllowedOriginsList, BlockedOriginNotice } from './AllowedOrigins';
+import { blockedOriginOf } from '../../regression/protocol';
 
 const field =
   'w-full min-w-0 rounded-[var(--radius-btn)] border border-line bg-bg px-3 py-2 text-[13px] text-text outline-none transition-colors placeholder:text-muted focus:border-accent disabled:opacity-70';
@@ -88,6 +90,7 @@ export function RegressionPanel() {
   const finishLogin = useRegressionStore((s) => s.finishLogin);
   const forgetLogin = useRegressionStore((s) => s.forgetLogin);
   const fetchRunFile = useRegressionStore((s) => s.fetchRunFile);
+  const loadAllowed = useRegressionStore((s) => s.loadAllowed);
   const runId = useRegressionStore((s) => s.runId);
   const setLogin = useSuiteStore((s) => s.setLogin);
   const needsLogin = !!suite?.authProfile;
@@ -97,6 +100,9 @@ export function RegressionPanel() {
     void sync(testCases);
   }, [testCases, sync]);
   useEffect(() => setAddress(suite?.baseUrl ?? ''), [suite?.baseUrl]);
+  useEffect(() => {
+    void loadAllowed();
+  }, [loadAllowed]);
   useEffect(() => {
     if (suite?.authProfile) void refreshLogin();
   }, [suite?.authProfile, refreshLogin]);
@@ -133,9 +139,14 @@ export function RegressionPanel() {
 
       {error && (
         <div role="alert" data-testid="reg-error" className="rounded-[var(--radius-btn)] border border-danger/40 bg-danger/10 px-3 py-2 text-[12.5px] text-danger">
-          {describeError(error.message, error.code)}
+          {error.code === 'origin_not_allowed' && blockedOriginOf(error.message) ? (
+            <BlockedOriginNotice message={error.message} />
+          ) : (
+            describeError(error.message, error.code)
+          )}
         </div>
       )}
+      <AllowedOriginsList />
 
       <label className="flex flex-col gap-1 text-[12px] font-medium text-muted">
         Address to test

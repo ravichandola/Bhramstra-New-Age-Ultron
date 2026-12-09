@@ -102,3 +102,44 @@ describe('buildJUnit', () => {
     expect(xmlText).toContain('name="Regression &quot;suite&quot;"');
   });
 });
+
+describe('executed steps in the reports', () => {
+  const withSteps = res('s1', 'failed', {
+    failedStep: 'Step 2: click "Pay" <b>',
+    error: 'boom',
+    steps: [
+      { title: 'Step 1: open the cart', status: 'passed', durationMs: 40 },
+      { title: 'Step 2: click "Pay" <b>', status: 'failed', durationMs: 5000 },
+    ],
+  });
+  const passing = res('s2', 'passed', { steps: [{ title: 'Step 1: open', status: 'passed' }] });
+  const input = { run: run([withSteps, passing, res('s3', 'skipped')]), suiteName: 'S' };
+
+  it('lists every executed step in the HTML, once in the failure and once under All tests', () => {
+    const html = buildRunHtml(input);
+    expect(html).toContain('Steps that ran (2)');
+    expect(html).toContain('Steps that ran (1)');
+    expect(html).toContain('Step 1: open the cart');
+    expect(html).toContain('Steps after the failed one did not run.');
+    expect(html.match(/data-testid="steps-s1"/g)).toHaveLength(2);
+  });
+
+  it('escapes step titles', () => {
+    const html = buildRunHtml(input);
+    expect(html).not.toContain('Pay" <b>');
+    expect(html).toContain('Pay&quot; &lt;b&gt;');
+  });
+
+  it('puts the steps in the JSON and leaves them out for a test that ran none', () => {
+    const json = JSON.parse(buildRunJson(input));
+    expect(json.results[0].steps).toEqual(withSteps.steps);
+    expect(json.results[2]).not.toHaveProperty('steps');
+  });
+
+  it('writes the steps into the JUnit system-out', () => {
+    const xml = buildJUnit(input);
+    expect(xml).toContain('step passed: Step 1: open the cart (40 ms)');
+    expect(xml).toContain('step FAILED: Step 2: click &quot;Pay&quot; &lt;b&gt; (5.0 s)');
+  });
+});
+
