@@ -20,6 +20,14 @@ describe('aggregateAttempts', () => {
     expect(aggregateAttempts(entry, [attempt({ status: 'failed', error: 'plain' })], runDir).error).toBe('plain');
   });
 
+  it('a run that landed on a site\'s captcha page says so instead of a bare timeout', () => {
+    const error = 'page.waitForURL: Test ended. navigated to "https://www.google.com/sorry/index?continue=https://www.google.com/search%3Fq%3Dx"';
+    const r = aggregateAttempts(entry, [attempt({ status: 'failed', error })], runDir);
+    expect(r.error).toMatch(/^BOT_CHECK: the site showed its own captcha/);
+    expect(r.error).toContain('google.com/sorry');
+    expect(aggregateAttempts(entry, [attempt({ status: 'failed', error: 'expected /search' })], runDir).error).toBe('expected /search');
+  });
+
   it('passed only on a retry is flaky and keeps the first failure', () => {
     const r = aggregateAttempts(entry, [
       attempt({ retry: 1, status: 'passed' }),
