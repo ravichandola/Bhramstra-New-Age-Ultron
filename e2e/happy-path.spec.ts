@@ -151,7 +151,7 @@ test.describe('Bhramastra Chrome Side Panel Happy Path', () => {
       await panel.getByTestId('start-recording-btn').click();
       await expect(panel.getByTestId('status-pill')).toHaveText('Recording');
       await expect(panel.getByTestId('live-timer')).toBeVisible();
-      await expect(panel.getByTestId('timeline-empty')).toBeVisible();
+      await expect(panel.getByTestId('actions-empty')).toBeVisible();
 
       // Perform a real click on the bound webpage tab
       await appPage.bringToFront();
@@ -193,7 +193,6 @@ test.describe('Bhramastra Chrome Side Panel Happy Path', () => {
       // 6. Actions tab + 420px width verification
       await panel.setViewportSize({ width: 420, height: 780 });
       await assertNoHorizontalOverflow(panel);
-      await panel.getByTestId('tab-actions').click();
       await expect(panel.getByTestId('actions-list')).toBeVisible();
       await panel.getByTestId('action-row-1').click();
       await expect(panel.getByTestId('action-details-1')).toBeVisible();

@@ -216,14 +216,15 @@ export function ScanPageResults({ pages }: { pages: ScanReportPage[] }) {
           </details>
         );
       })}
-      {pages.length > INITIAL_PAGE_RENDER_LIMIT && !showAllPages && (
+      {pages.length > INITIAL_PAGE_RENDER_LIMIT && (
         <button
           type="button"
           data-testid="scan-show-all-pages"
-          onClick={() => setShowAllPages(true)}
+          aria-expanded={showAllPages}
+          onClick={() => setShowAllPages((v) => !v)}
           className="theme-surface min-h-[36px] rounded-[var(--radius-btn)] border border-line bg-bg px-3 text-[12px] font-semibold text-accent-text hover:border-accent"
         >
-          Show all {pages.length} pages
+          {showAllPages ? 'Show fewer pages' : `Show all ${pages.length} pages`}
         </button>
       )}
     </section>

@@ -1,3 +1,4 @@
+import { primaryBtn, ghostBtn } from '../ui/Button';
 import { AlertTriangle, Bug, Check, KeyRound, Loader2, Play, ShieldAlert, Square } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { PROVIDER_LABEL, maskKey } from '../../agent/llm/detectKey';
@@ -9,10 +10,6 @@ import { useSessionStore } from '../../store/useSessionStore';
 
 const field =
   'w-full min-w-0 rounded-[var(--radius-btn)] border border-line bg-bg px-3 py-2 text-[13px] text-text outline-none placeholder:text-muted focus:border-accent disabled:opacity-70';
-const primaryBtn =
-  'btn-primary inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[var(--radius-btn)] px-4 text-[13px] font-semibold disabled:opacity-50';
-const ghostBtn =
-  'btn-ghost inline-flex min-h-[40px] items-center justify-center gap-2 rounded-[var(--radius-btn)] border border-line bg-bg px-3 text-[12.5px] font-semibold text-text hover:border-accent disabled:opacity-50';
 
 const STATUS_TEXT: Record<RunStatus, string> = {
   completed: 'Finished',

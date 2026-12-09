@@ -1,10 +1,9 @@
-import { EmptyState, PAGE_SUBTITLE, PAGE_TITLE } from '../ui/EmptyState';
+import { EmptyState } from '../ui/EmptyState';
 import { ArrowUpDown, MousePointerClick, Trash2 } from 'lucide-react';
 import { confirmAndDelete } from '../../shared/confirm';
 import { useMemo, useState } from 'react';
 import { useSessionStore } from '../../store/useSessionStore';
-import type { ActionKind, CaptureGap } from '../../types/session';
-import { ExternalOriginBanner } from '../overview/ExternalOriginBanner';
+import type { ActionKind } from '../../types/session';
 import { ActionRow } from './ActionRow';
 import { VirtualizedActionList } from './VirtualizedActionList';
 
@@ -12,14 +11,13 @@ type FilterKind = 'all' | ActionKind;
 type SortOrder = 'oldest' | 'newest';
 
 const VIRTUALIZE_THRESHOLD = 200;
-const EMPTY_GAPS: CaptureGap[] = [];
 
-export function ActionsTab() {
+/** The recorded steps, shown inside the Record tab: live while recording, and as the finished list after Stop. */
+export function StepsPanel() {
   const actions = useSessionStore((state) => state.actions);
   const resetSession = useSessionStore((state) => state.resetSession);
   const checkpointCount = useSessionStore((state) => state.checkpoints.length);
   const live = useSessionStore((state) => state.session?.status === 'recording' || state.session?.status === 'paused');
-  const gaps = useSessionStore((state) => state.session?.gaps ?? EMPTY_GAPS);
   const [filterKind, setFilterKind] = useState<FilterKind>('all');
   const [sortOrder, setSortOrder] = useState<SortOrder>('oldest');
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
@@ -45,14 +43,11 @@ export function ActionsTab() {
   };
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <h1 className={PAGE_TITLE}>
-            Recorded steps
-          </h1>
-          <p className={PAGE_SUBTITLE}>
-            {visibleActions.length} of {actions.length} steps shown — tap a step to see details
+          <p className="m-0 text-[12.5px] text-muted">
+            {visibleActions.length} of {actions.length} shown. Tap a step for details.
           </p>
         </div>
         {actions.length > 0 && (
@@ -74,8 +69,6 @@ export function ActionsTab() {
           </button>
         )}
       </div>
-
-      <ExternalOriginBanner gaps={gaps} />
 
       <div className="flex items-center gap-2">
         <label htmlFor="action-filter-select" className="sr-only">
@@ -113,9 +106,8 @@ export function ActionsTab() {
         <EmptyState
           testId="actions-empty"
           icon={MousePointerClick}
-          title={actions.length === 0 ? 'No steps captured yet' : 'No steps match this filter'}
-          hint={actions.length === 0 ? 'Record a session and your clicks, typing and page changes will show up here.' : 'Try another type or clear the filter.'}
-          {...(actions.length === 0 ? { action: { label: 'Go to Record', onClick: () => useSessionStore.getState().setActiveTab('overview') } } : {})}
+          title={actions.length === 0 ? 'Waiting for your first step' : 'No steps match this filter'}
+          hint={actions.length === 0 ? 'Use your app and every click, input and page change shows up here.' : 'Try another type or clear the filter.'}
         />
       ) : visibleActions.length > VIRTUALIZE_THRESHOLD ? (
         <VirtualizedActionList

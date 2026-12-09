@@ -5,7 +5,7 @@ import { HeaderMenu } from './HeaderMenu';
 
 export function PanelHeader() {
   const activeTab = useSessionStore((state) => state.activeTab);
-  const inRecord = activeTab === 'overview' || activeTab === 'actions';
+  const inRecord = activeTab === 'overview';
   const status = useSessionStore((state) => state.session?.status ?? 'idle');
 
   const isRecording = status === 'recording';

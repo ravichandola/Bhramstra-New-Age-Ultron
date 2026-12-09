@@ -1,6 +1,5 @@
 import { useEffect } from 'react';
-import { BarChart3, CircleDot, ClipboardCheck, Download, Library, ListChecks, ScanLine } from 'lucide-react';
-import { ActionsTab } from '../../features/actions/ActionsTab';
+import { BarChart3, CircleDot, ClipboardCheck, Download, Library, ScanLine } from 'lucide-react';
 import { PanelHeader } from '../../features/header/PanelHeader';
 import { ConfirmHost } from '../../features/feedback/ConfirmHost';
 import { BottomNav } from '../../features/header/BottomNav';
@@ -16,7 +15,6 @@ import { useSessionStore } from '../../store/useSessionStore';
 
 const NAV_BASE = [
   { id: 'overview', label: 'Record', icon: CircleDot },
-  { id: 'actions', label: 'Steps', icon: ListChecks },
   { id: 'review', label: 'Review', icon: ClipboardCheck },
   { id: 'export', label: 'Export', icon: Download },
   { id: 'repository', label: 'Repository', icon: Library },
@@ -55,7 +53,7 @@ export function App() {
   const navItems = NAV_BASE.map((item) => ({
     ...item,
     live: item.id === 'overview' && sessionStatus === 'recording',
-    badge: item.id === 'actions' ? actionCount : undefined,
+    badge: item.id === 'overview' ? actionCount : undefined,
   }));
 
   return (
@@ -84,17 +82,16 @@ export function App() {
           </button>
         </div>
       )}
-      {stageOfTab(activeTab) && <JourneyBar stage={stageOfTab(activeTab)!} recorded={actionCount > 0} onSelect={setActiveTab} />}
+      {stageOfTab(activeTab, sessionStatus, actionCount) && <JourneyBar stage={stageOfTab(activeTab, sessionStatus, actionCount)!} recorded={actionCount > 0} onSelect={setActiveTab} />}
 
       <main
         key={activeTab}
         id={`panel-${activeTab}`}
         role="tabpanel"
         aria-labelledby={`tab-${activeTab}`}
-        className="panel-scroll page-enter relative flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-y-none p-5 [&>*]:shrink-0"
+        className="panel-scroll page-enter relative flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto overscroll-y-none p-4 [&>*]:shrink-0"
       >
         {activeTab === 'overview' && <OverviewTab />}
-        {activeTab === 'actions' && <ActionsTab />}
         {activeTab === 'review' && <ReviewTab />}
         {activeTab === 'repository' && <TestRepositoryTab />}
         {activeTab === 'metrics' && <MetricsTab />}

@@ -7,7 +7,7 @@ import type {
 
 export type ThemeMode = 'dark' | 'light' | 'reading' | 'matrix';
 
-export type TabId = 'overview' | 'actions' | 'review' | 'repository' | 'metrics' | 'export' | 'scan';
+export type TabId = 'overview' | 'review' | 'repository' | 'metrics' | 'export' | 'scan';
 
 export type SessionStatus = 'idle' | 'recording' | 'paused' | 'stopped';
 

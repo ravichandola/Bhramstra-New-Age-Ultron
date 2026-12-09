@@ -1,0 +1,11 @@
+# UX rules for the side panel
+
+The panel is narrow and always next to the app being tested, so it has to be quiet. These rules apply to every tab.
+
+1. **About one screen.** A tab shows what the person is doing now. Everything else is a one-line section with a count, and only one section is open at a time (`AccordionSection`). Opening one folds the others.
+2. **A control that shows something also hides it.** Any button that reveals a state (a section, a list, details, "show all") is a toggle: pressing it again hides what it showed. It carries `aria-expanded`, and its label flips (Show steps / Hide steps, Show all / Show fewer). Exceptions are controls that are not reveals: tabs and segmented switches (one must always be selected), navigation ("Review test case"), and actions that commit something (Start, Stop, Authorize, Delete).
+3. **One main action per view.** One primary button, soft shadow, nothing else competes with it. After Stop it is "Review test case"; setting up another recording is folded under "Record again".
+4. **One place for messages.** Problems that block work are the banner under the header (dismissible, outside the scroll area). Everything transient is a toast above the bottom bar. A warning is one line until opened.
+5. **Shared pieces only.** `Button` (primary / ghost / danger; 52, 44, 40, 36 px), `EmptyState`, `PAGE_TITLE` / `PAGE_SUBTITLE`, `AccordionSection`. No page-local copies.
+6. **Show only what exists.** No empty sections with a zero: before anything is recorded the Record tab is the setup and one button.
+7. **The journey is always visible.** The Set up / Record / Review / Export bar sits under the header on Record, Review and Export, and each step is one tap.

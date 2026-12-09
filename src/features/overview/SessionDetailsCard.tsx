@@ -15,15 +15,8 @@ export function SessionDetailsCard({
   collector,
 }: SessionDetailsCardProps) {
   return (
-    <section className="flex flex-col gap-2.5" aria-labelledby="session-details-heading">
-      <h2
-        id="session-details-heading"
-        className="text-[13px] font-semibold text-text"
-      >
-        Session details
-      </h2>
-
-      <div className="theme-surface overflow-hidden rounded-[var(--radius-card)] border border-line bg-card">
+    <div>
+      <div className="overflow-hidden rounded-[var(--radius-btn)] border border-line bg-bg">
         <table className="w-full border-collapse text-[13px]">
           <caption className="sr-only">Session metadata and active duration</caption>
           <tbody className="divide-y divide-line">
@@ -74,6 +67,6 @@ export function SessionDetailsCard({
           </tbody>
         </table>
       </div>
-    </section>
+    </div>
   );
 }

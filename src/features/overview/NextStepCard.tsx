@@ -1,45 +1,41 @@
-import { ArrowRight, CheckCircle2, ClipboardCheck, ListChecks } from 'lucide-react';
+import { ArrowRight, CheckCircle2 } from 'lucide-react';
 import { useSessionStore } from '../../store/useSessionStore';
+import { buttonClass } from '../ui/Button';
 
-/** Shown after Stop: tells the user exactly what to do next. */
-export function NextStepCard({ actionCount, checkpointCount }: { actionCount: number; checkpointCount: number }) {
+/** After Stop: one line that it is saved, the single main action, and a toggle for the steps. */
+export function SavedStrip({
+  actionCount,
+  checkpointCount,
+  stepsOpen,
+  onToggleSteps,
+}: {
+  actionCount: number;
+  checkpointCount: number;
+  stepsOpen: boolean;
+  onToggleSteps: () => void;
+}) {
   const setActiveTab = useSessionStore((state) => state.setActiveTab);
   return (
-    <section
-      data-testid="next-step-card"
-      aria-labelledby="next-step-heading"
-      className="surface animate-pop flex flex-col gap-3 border-success/40 p-4"
-    >
-      <div className="flex items-start gap-3">
-        <CheckCircle2 size={22} className="mt-0.5 shrink-0 text-success" aria-hidden="true" />
-        <div className="min-w-0">
-          <h2 id="next-step-heading" className="m-0 text-[15px] font-bold text-text">
-            Recording saved
-          </h2>
-          <p className="m-0 mt-0.5 text-[12.5px] text-muted">
-            {actionCount} {actionCount === 1 ? 'step' : 'steps'} and {checkpointCount}{' '}
-            {checkpointCount === 1 ? 'check' : 'checks'} captured. Next: check the test case we wrote from them.
-          </p>
-        </div>
-      </div>
-      <div className="grid grid-cols-2 gap-2.5">
+    <section data-testid="next-step-card" aria-label="Recording saved" className="flex flex-col gap-2.5 rounded-[var(--radius-card)] border border-success/30 bg-success/[0.06] p-3.5">
+      <div className="flex items-center gap-2.5">
+        <CheckCircle2 size={18} className="shrink-0 text-success" aria-hidden="true" />
+        <p className="m-0 min-w-0 flex-1 text-[13px] font-semibold text-text">
+          Recording saved
+          <span className="font-normal text-muted"> · {actionCount} {actionCount === 1 ? 'step' : 'steps'}, {checkpointCount} {checkpointCount === 1 ? 'check' : 'checks'}</span>
+        </p>
         <button
           type="button"
           data-testid="next-steps-btn"
-          onClick={() => setActiveTab('actions')}
-          className="btn-ghost inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-btn)] border border-line bg-bg px-3 text-[13px] font-semibold text-text hover:border-accent"
+          aria-expanded={stepsOpen}
+          onClick={onToggleSteps}
+          className="shrink-0 rounded-md px-1.5 py-1 text-[12.5px] font-semibold text-accent-text hover:underline"
         >
-          <ListChecks size={15} aria-hidden="true" /> See steps
-        </button>
-        <button
-          type="button"
-          data-testid="next-review-btn"
-          onClick={() => setActiveTab('review')}
-          className="btn-primary inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-btn)] px-3 text-[13px] font-semibold"
-        >
-          <ClipboardCheck size={15} aria-hidden="true" /> Review test case <ArrowRight size={14} aria-hidden="true" />
+          {stepsOpen ? 'Hide steps' : 'Show steps'}
         </button>
       </div>
+      <button type="button" data-testid="next-review-btn" onClick={() => setActiveTab('review')} className={buttonClass('primary', 'default', true)}>
+        Review test case <ArrowRight size={14} aria-hidden="true" />
+      </button>
     </section>
   );
 }

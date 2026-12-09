@@ -1,3 +1,4 @@
+import { primaryBtn, ghostBtn } from '../ui/Button';
 import { EmptyState, PAGE_TITLE } from '../ui/EmptyState';
 import { AlertTriangle, Check, CheckCircle2, ChevronDown, ClipboardList, Plus, ShieldCheck, Trash2, XCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -19,10 +20,6 @@ const field =
 /** Text areas grow with their text, so nothing is cut off and short text leaves no empty rows. */
 const area = `${field} field-sizing-content min-h-[40px] resize-none`;
 const label = 'flex flex-col gap-1 text-[12px] font-medium text-muted';
-const primaryBtn =
-  'btn-primary inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[var(--radius-btn)] px-4 text-[13px] font-semibold disabled:opacity-50';
-const ghostBtn =
-  'btn-ghost inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[var(--radius-btn)] border border-line bg-bg px-4 text-[13px] font-semibold text-text hover:border-accent';
 
 const STATUS: Record<TestCaseStatus, { text: string; tone: string }> = {
   draft: { text: 'Draft', tone: 'bg-accent/12 text-accent-text' },

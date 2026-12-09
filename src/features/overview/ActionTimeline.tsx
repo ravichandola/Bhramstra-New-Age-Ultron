@@ -12,21 +12,7 @@ export function ActionTimeline({ actions }: ActionTimelineProps) {
   const visibleActions = actions.slice(-8);
 
   return (
-    <section
-      aria-labelledby="timeline-heading"
-      className="theme-surface rounded-[var(--radius-card)] border border-line bg-card p-4"
-    >
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 id="timeline-heading" className="text-[13.5px] font-semibold text-text">
-          Actions ({actions.length})
-        </h2>
-        {actions.length > 0 && (
-          <span className="text-[11px] font-medium uppercase tracking-wider text-muted">
-            Latest
-          </span>
-        )}
-      </div>
-
+    <div data-testid="action-timeline">
       {visibleActions.length === 0 ? (
         <div
           data-testid="timeline-empty"
@@ -130,6 +116,6 @@ export function ActionTimeline({ actions }: ActionTimelineProps) {
           })}
         </ol>
       )}
-    </section>
+    </div>
   );
 }

@@ -34,14 +34,8 @@ describe('Bhramastra Side Panel UI', () => {
     await waitFor(() => {
       expect(screen.getByTestId('start-recording-btn')).toBeDisabled();
     });
-    expect(screen.getByTestId('detail-duration')).toHaveTextContent('00:00');
-    expect(screen.getByTestId('detail-collector')).toHaveTextContent('Idle');
-
-    // Expand capture gaps collapsible to confirm zero state
-    await user.click(screen.getByTestId('capture-gaps-collapsible'));
-    expect(screen.getByTestId('gaps-zero-state')).toHaveTextContent(
-      'No coverage gaps recorded'
-    );
+    // Nothing recorded yet: just the setup and the one button, no empty sections.
+    expect(screen.queryByTestId('record-sections')).not.toBeInTheDocument();
 
     // Metrics empty + export collapsibles state
     await user.click(screen.getByTestId('tab-metrics'));
@@ -59,14 +53,10 @@ describe('Bhramastra Side Panel UI', () => {
     const record = screen.getByRole('tab', { name: 'Record' });
     expect(record).toHaveAttribute('aria-selected', 'true');
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
-      'Record', 'Steps', 'Review', 'Export', 'Repository', 'Scan', 'Metrics',
+      'Record', 'Review', 'Export', 'Repository', 'Scan', 'Metrics',
     ]);
 
     await user.click(record);
-    await user.keyboard('{ArrowRight}');
-    expect(screen.getByRole('tab', { name: 'Steps' })).toHaveFocus();
-    expect(screen.getByTestId('actions-empty')).toBeVisible();
-
     await user.keyboard('{ArrowRight}');
     expect(screen.getByRole('tab', { name: 'Review' })).toHaveFocus();
     expect(screen.getByTestId('tc-empty')).toBeVisible();
@@ -94,10 +84,10 @@ describe('Bhramastra Side Panel UI', () => {
     expect(record).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('shows the journey bar on Steps, Review and Export but not on the side tools, and each step is one tap away', async () => {
+  it('shows the journey bar on Record, Review and Export but not on the side tools, and each step is one tap away', async () => {
     const user = userEvent.setup();
     render(<App />);
-    expect(screen.queryByTestId('journey-bar')).not.toBeInTheDocument();
+    expect(screen.getByTestId('journey-setup').closest('li')).toHaveAttribute('aria-current', 'step');
     await user.click(screen.getByRole('tab', { name: 'Review' }));
     expect(screen.getByTestId('journey-bar')).toBeVisible();
     expect(screen.getByTestId('journey-review').closest('li')).toHaveAttribute('aria-current', 'step');
@@ -105,6 +95,39 @@ describe('Bhramastra Side Panel UI', () => {
     expect(screen.getByRole('tab', { name: 'Export' })).toHaveAttribute('aria-selected', 'true');
     await user.click(screen.getByRole('tab', { name: 'Scan' }));
     expect(screen.queryByTestId('journey-bar')).not.toBeInTheDocument();
+  });
+
+  it('folds the Record tab into one-line sections where opening one closes the others', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await waitFor(() => expect(useSessionStore.getState().hydrated).toBe(true));
+    await act(() => useSessionStore.getState().loadDemoSession());
+    const ids: Record<string, string> = { steps: 'section-steps', checkpoints: 'checkpoints-collapsible', gaps: 'capture-gaps-collapsible' };
+    const open = (id: string) => screen.getByTestId(ids[id]!).getAttribute('aria-expanded') === 'true';
+
+    // After Stop everything is folded; the strip says it is saved and has one main button.
+    expect(screen.getByTestId('next-review-btn')).toBeVisible();
+    expect(['steps', 'checkpoints', 'gaps'].some(open)).toBe(false);
+
+    // A button that shows something also hides it again.
+    await user.click(screen.getByTestId('next-steps-btn'));
+    expect(open('steps')).toBe(true);
+    expect(screen.getByTestId('next-steps-btn')).toHaveTextContent('Hide steps');
+    await user.click(screen.getByTestId('next-steps-btn'));
+    expect(open('steps')).toBe(false);
+
+    await user.click(screen.getByTestId('checkpoints-collapsible'));
+    expect(screen.getByTestId('checkpoints-collapsible')).toHaveAttribute('aria-expanded', 'true');
+    expect(open('steps')).toBe(false);
+
+    // And back: opening Steps folds the others.
+    await user.click(screen.getByTestId('section-steps'));
+    expect(open('steps')).toBe(true);
+    expect(screen.getByTestId('checkpoints-collapsible')).toHaveAttribute('aria-expanded', 'false');
+
+    // Opening the open one folds everything.
+    await user.click(screen.getByTestId('section-steps'));
+    expect(['steps', 'checkpoints', 'gaps'].some(open)).toBe(false);
   });
 
   it('keeps a panel error outside the scrolling page so it is always visible, and lets it be dismissed', async () => {
@@ -137,13 +160,15 @@ describe('Bhramastra Side Panel UI', () => {
       result: `Completed ${i + 1}`,
     }));
 
+    await act(() => useSessionStore.getState().loadDemoSession());
     act(() => {
       useSessionStore.setState({
         actions: manyActions,
-        activeTab: 'actions',
+        activeTab: 'overview',
       });
     });
 
+    await user.click(await screen.findByTestId('section-steps'));
     expect(screen.getByTestId('virtualized-actions-list')).toBeInTheDocument();
 
     // Filter down to inputs (102 items -> non-virtualized list, expandable)
@@ -270,10 +295,9 @@ describe('Bhramastra Side Panel UI', () => {
     await user.click(screen.getByTestId('pick-element-btn'));
     await user.click(screen.getByTestId('submit-checkpoint-btn'));
 
-    // Verify Actions tab displays each step's page tag
-    await user.click(screen.getByTestId('tab-actions'));
-    expect(screen.getByTestId('action-page-1')).toHaveTextContent('Order page');
-    expect(screen.getByTestId('action-page-2')).toHaveTextContent('Checkout page');
+    // Verify the steps list (inside the Record tab) shows each step's page tag
+    expect(await screen.findByTestId('action-page-1')).toHaveTextContent('Order page');
+    expect(await screen.findByTestId('action-page-2')).toHaveTextContent('Checkout page');
     await user.click(screen.getByTestId('action-row-1'));
     expect(screen.getByTestId('action-details-1')).toHaveTextContent('Order page');
 
