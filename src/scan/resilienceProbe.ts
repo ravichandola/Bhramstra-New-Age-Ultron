@@ -36,7 +36,7 @@ export function collectResilienceProbe(): ResilienceProbe {
     if ((el.textContent ?? '').trim().length > 0 && isVisible(el)) errorUiCount += 1;
   }
   const errorWords =
-    /\b(error|failed|failure|try again|something went wrong|unable to|could not|couldn't|not available|unavailable)\b/i;
+    /\b(error|failed|failure|try again|something went wrong|unable to|could not|couldn't|not available|unavailable|offline|no (?:internet )?connection|connection (?:lost|problem))\b/i;
   const leaves = Array.from(body ? body.querySelectorAll('*') : []).slice(0, MAX_SCANNED);
   for (const el of leaves) {
     if (el.children.length > 0) continue;

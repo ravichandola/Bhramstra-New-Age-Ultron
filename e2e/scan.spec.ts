@@ -679,6 +679,15 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
       expect(summary.join('\n')).toContain('possible problem');
       expect(heavy.coverage.filter((c) => c.code.startsWith('throttling'))).toEqual([]);
 
+      // The document cannot finish loading within the limit: a finding that names what was still loading, not a gap.
+      const stuckDoc = await scan('slow-document', slow);
+      const stuckSummary = stuckDoc.outcomes.map((o) => `${o.status}|${o.ruleId}|${o.severity ?? '-'}|${o.evidence.observed}`);
+      console.log('THROTTLE document', stuckDoc.ms, 'ms', JSON.stringify(stuckSummary), JSON.stringify(stuckDoc.coverage.filter((c) => c.code.startsWith('throttling'))));
+      expect(stuckDoc.outcomes.some((o) => o.status === 'FAIL' && o.ruleId === 'slow-load')).toBe(true);
+      expect(stuckSummary.join('\n')).toContain('was still loading after 15');
+      expect(stuckSummary.join('\n')).toContain('waiting on /assets/oversized-bundle.js');
+      expect(stuckDoc.coverage.filter((c) => c.code.startsWith('throttling'))).toEqual([]);
+
       // The content script is still downloading when the scan stops waiting: content missing and a spinner left.
       const spinner = await scan('slow-spinner', slow);
       const spinnerSummary = spinner.outcomes.map((o) => `${o.status}|${o.ruleId}|${o.severity ?? '-'}|${o.evidence.observed}`);
@@ -702,6 +711,66 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
       expect(counters.formSubmissions).toBe(0);
       expect(counters.bannedRouteHits).toBe(0);
       expect(heavy.run.status).toBe('completed');
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test('Deep connection-loss pass flags fragile and blanking pages, passes aware and steady ones, is off by default and never writes', async () => {
+    test.setTimeout(120_000);
+    const fixture = await startScanFixtureServer({ port: 0 });
+    const scan = async (route: string, checkOffline?: boolean, extra: Partial<ScanRequest> = {}) => {
+      fixture.resetCounters();
+      const run = await runDeepCrawl(
+        {
+          requestId: `e2e-deep-offline-${route}`,
+          mode: 'deep',
+          targetUrl: `${fixture.origin}/${route}`,
+          domainProfileId: 'generic',
+          targetProfileId: 'local-fixture-generic',
+          maxPages: 1,
+          checkInteractions: false,
+          checkOffline,
+          ...extra,
+        },
+        { extraAllowedOrigins: [fixture.origin], headless: true }
+      );
+      const outcomes = run.pages.flatMap((p) => p.outcomes).filter((o) => o.checkType === 'ConnectionLoss');
+      return { run, outcomes, summary: outcomes.map((o) => `${o.status}|${o.ruleId}|${o.severity ?? '-'}|${o.evidence.observed}`), coverage: [...run.coverageEvents, ...run.pages.flatMap((p) => p.coverageEvents)] };
+    };
+    try {
+      const off = await scan('offline-fragile');
+      expect(off.outcomes).toEqual([]);
+
+      const fragile = await scan('offline-fragile', true);
+      console.log('OFFLINE fragile', JSON.stringify(fragile.summary), JSON.stringify(fragile.coverage.filter((c) => c.code.startsWith('offline'))));
+      expect(fragile.outcomes.some((o) => o.status === 'FAIL' && o.ruleId === 'offline-exception' && o.category === 'OFFLINE_HANDLING')).toBe(true);
+      expect(fragile.summary.join('\n')).toContain('When the connection is lost: possible problem, uncaught');
+
+      const blank = await scan('offline-blank', true);
+      console.log('OFFLINE blank', JSON.stringify(blank.summary));
+      expect(blank.outcomes.some((o) => o.status === 'FAIL' && o.ruleId === 'offline-content-loss' && o.severity === 'high')).toBe(true);
+
+      const aware = await scan('offline-aware', true);
+      console.log('OFFLINE aware', JSON.stringify(aware.summary));
+      expect(aware.outcomes.map((o) => [o.status, o.ruleId])).toEqual([['PASS', 'offline-handled']]);
+      expect(aware.summary[0]).toContain('offline or error message');
+
+      const steady = await scan('resilient', true);
+      expect(steady.outcomes.map((o) => [o.status, o.ruleId])).toEqual([['PASS', 'offline-handled']]);
+      expect(steady.summary[0]).toContain('stayed usable');
+
+      // The connection is restored afterwards: another pass on the same run still loads pages.
+      const both = await scan('offline-aware', true, { throttling: { profiles: ['slow_4g'] } });
+      expect(both.outcomes.length).toBeGreaterThan(0);
+      expect(both.run.pages.flatMap((p) => p.outcomes).some((o) => o.checkType === 'Throttling')).toBe(true);
+      expect(both.coverage.filter((c) => c.code.startsWith('offline'))).toEqual([]);
+
+      const counters = fixture.getCounters();
+      expect(counters.restrictedWrites).toBe(0);
+      expect(counters.formSubmissions).toBe(0);
+      expect(counters.bannedRouteHits).toBe(0);
+      expect(fragile.run.status).toBe('completed');
     } finally {
       await fixture.close();
     }

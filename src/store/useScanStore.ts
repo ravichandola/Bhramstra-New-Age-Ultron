@@ -69,6 +69,8 @@ export interface ScanStoreState {
   resilienceEnabled: boolean;
   /** Opt-in slow-network test; off until the tester turns it on. */
   throttlingEnabled: boolean;
+  /** Opt-in connection-loss test; off until the tester turns it on. */
+  offlineEnabled: boolean;
   activeTabInfo: ActiveTabInfo | null;
   companionHealth: CompanionHealth | null;
   companionSettings: CompanionSettings;
@@ -96,6 +98,7 @@ export interface ScanStoreState {
   setDiagnostic: (key: keyof ScanDiagnostics, enabled: boolean) => void;
   setResilienceEnabled: (enabled: boolean) => void;
   setThrottlingEnabled: (enabled: boolean) => void;
+  setOfflineEnabled: (enabled: boolean) => void;
   startScan: () => Promise<void>;
   cancelScan: () => Promise<void>;
   clearAllScans: () => Promise<void>;
@@ -163,6 +166,7 @@ export const useScanStore = create<ScanStoreState>((set, get) => ({
   diagnostics: { ...DEFAULT_SCAN_DIAGNOSTICS },
   resilienceEnabled: false,
   throttlingEnabled: false,
+  offlineEnabled: false,
   activeTabInfo: null,
   companionHealth: null,
   companionSettings: {
@@ -329,6 +333,7 @@ export const useScanStore = create<ScanStoreState>((set, get) => ({
   setDeepMaxPages: (deepMaxPages) => set({ deepMaxPages, error: null }),
   setResilienceEnabled: (resilienceEnabled) => set({ resilienceEnabled, error: null }),
   setThrottlingEnabled: (throttlingEnabled) => set({ throttlingEnabled, error: null }),
+  setOfflineEnabled: (offlineEnabled) => set({ offlineEnabled, error: null }),
   setDiagnostic: (key, enabled) =>
     set((state) => ({ diagnostics: { ...state.diagnostics, [key]: enabled }, error: null })),
 
@@ -388,6 +393,7 @@ export const useScanStore = create<ScanStoreState>((set, get) => ({
           state.mode === 'deep' && state.resilienceEnabled ? { faults: [...FAULT_KINDS] } : undefined,
         throttling:
           state.mode === 'deep' && state.throttlingEnabled ? { profiles: [...THROTTLE_PROFILE_IDS] } : undefined,
+        checkOffline: state.mode === 'deep' && state.offlineEnabled ? true : undefined,
         windowId: tabInfo?.windowId,
       };
 

@@ -42,6 +42,11 @@ export interface ThrottleRun {
   baseline: LoadSample;
   /** Null when the page could not be inspected under throttling. */
   throttled: LoadSample | null;
+  /**
+   * Set instead of `throttled` when the page had still not loaded after the full time limit. That
+   * is a result in itself: a normal load was quick, the slow one never finished.
+   */
+  throttledTimeout?: { afterMs: number; slowest?: SlowestRequest };
   /** Slowest request seen under throttling, named in the slow-load evidence. */
   slowest?: SlowestRequest;
 }
@@ -81,6 +86,32 @@ export function evaluateThrottleRun(input: ThrottleEvaluationInput): ThrottleEva
     occurrenceCount: 1,
   };
   const idBase = `${input.pageId}:${run.profile}`;
+
+  if (!run.throttled && run.throttledTimeout && run.throttledTimeout.afterMs > run.baseline.loadMs * SLOW_LOAD_RATIO) {
+    const { afterMs, slowest } = run.throttledTimeout;
+    // Evidence is capped at 140 characters, so this stays short.
+    const detail = slowest ? `; waiting on ${sanitizeScanPath(slowest.url)}` : '';
+    return {
+      outcomes: [
+        {
+          ...base,
+          id: `${idBase}:slow-load`,
+          ruleId: 'slow-load',
+          status: 'FAIL',
+          category: 'SLOW_NETWORK',
+          severity: input.failSeverity,
+          evidence: {
+            expected: `The page loads in a reasonable time on ${where}`,
+            observed: sanitizeEvidenceText(
+              `On ${where} the page was still loading after ${seconds(afterMs)} (${seconds(run.baseline.loadMs)} normally); possible problem${detail}`,
+              240
+            ),
+          },
+        },
+      ],
+      coverageEvents: [],
+    };
+  }
 
   if (!run.throttled) {
     return {

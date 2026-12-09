@@ -42,6 +42,9 @@ const CHECK_LABELS: Record<string, string> = {
   'slow-stuck': 'Content missing on a slow connection',
   'slow-layout-shift': 'Layout shift on a slow connection',
   'slow-ok': 'Behaviour on a slow connection',
+  'offline-exception': 'Uncaught error when the connection is lost',
+  'offline-content-loss': 'Content lost when the connection is lost',
+  'offline-handled': 'Handling of a lost connection',
 };
 
 const COVERAGE_LABELS: Record<CoverageReasonCode, string> = {
@@ -81,6 +84,8 @@ const COVERAGE_LABELS: Record<CoverageReasonCode, string> = {
   resilience_unavailable: 'Failure simulation needs the local companion',
   throttling_skipped: 'Slow-network test did not cover everything',
   throttling_unavailable: 'Slow-network test unavailable in this browser',
+  offline_skipped: 'Connection-loss test did not cover everything',
+  offline_unavailable: 'Connection-loss test unavailable in this browser',
 };
 
 const RESTRICTION_REASONS = new Set<CoverageReasonCode>([

@@ -35,7 +35,10 @@ export type CheckRuleId =
   | 'slow-load'
   | 'slow-stuck'
   | 'slow-layout-shift'
-  | 'slow-ok';
+  | 'slow-ok'
+  | 'offline-exception'
+  | 'offline-content-loss'
+  | 'offline-handled';
 
 /** Thresholds for CDP-derived performance checks. `warn` yields a low finding, `fail` a domain-severity finding. */
 export interface PerfBudget {

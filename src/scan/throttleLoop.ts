@@ -22,6 +22,12 @@ export interface ThrottleSampled {
   slowest?: SlowestRequest;
 }
 
+/** A slow load that had still not finished when the full time limit ran out. */
+export interface ThrottleTimedOut {
+  timedOutAfterMs: number;
+  slowest?: SlowestRequest;
+}
+
 export interface ThrottlePassResult {
   outcomesByPage: Map<string, CheckOutcome[]>;
   coverageByPage: Map<string, CoverageEvent[]>;
@@ -41,7 +47,10 @@ export interface ThrottleLoopOptions {
    * returns null when it could not be inspected. Runtime specific: the companion holds responses
    * back in its own network handler, the in-browser scan uses CDP network emulation.
    */
-  loadOnce: (candidate: ThrottleCandidate, profile: ThrottleProfileId | null) => Promise<ThrottleSampled | null>;
+  loadOnce: (
+    candidate: ThrottleCandidate,
+    profile: ThrottleProfileId | null
+  ) => Promise<ThrottleSampled | ThrottleTimedOut | null>;
 }
 
 /**
@@ -67,8 +76,11 @@ export async function runThrottleLoop(opts: ThrottleLoopOptions): Promise<Thrott
       }
       opts.onProgress('Loading a page on a slow connection');
       result.pages += 1;
-      const baseline = await opts.loadOnce(candidate, null);
-      const throttled = baseline ? await opts.loadOnce(candidate, profileId) : null;
+      const normal = await opts.loadOnce(candidate, null);
+      const baseline = normal && 'sample' in normal ? normal : null;
+      const slow = baseline ? await opts.loadOnce(candidate, profileId) : null;
+      const throttled = slow && 'sample' in slow ? slow : null;
+      const timedOut = slow && 'timedOutAfterMs' in slow ? slow : null;
       const evaluated = baseline
         ? evaluateThrottleRun({
             pageId: candidate.pageId,
@@ -79,6 +91,7 @@ export async function runThrottleLoop(opts: ThrottleLoopOptions): Promise<Thrott
               baseline: baseline.sample,
               throttled: throttled?.sample ?? null,
               slowest: throttled?.slowest,
+              ...(timedOut ? { throttledTimeout: { afterMs: timedOut.timedOutAfterMs, slowest: timedOut.slowest } } : {}),
             },
           })
         : {

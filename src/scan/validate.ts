@@ -106,6 +106,7 @@ export function validateScanRequest(raw: unknown): ScanRequest | null {
     diagnostics: parseDiagnostics(raw.diagnostics),
     resilience: parseResilience(raw.resilience),
     throttling: parseThrottling(raw.throttling),
+    checkOffline: raw.checkOffline === true,
     windowId,
   };
 }

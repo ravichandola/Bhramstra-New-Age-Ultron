@@ -68,7 +68,17 @@ The first plan used CDP `Network.emulateNetworkConditions` on both runtimes. A s
 - CPU slowdown still comes from CDP (`Emulation.setCPUThrottlingRate`) and is reset before the page is probed.
 - The in-browser runtime has no such handler, so it keeps using the CDP network command that step 1 verified.
 
-The pass loads each page twice, a normal load and a throttled one, both fresh and measured the same way (navigation start until the network is quiet, capped), rather than comparing against the timing of the crawl visit. A throttled load that cannot start within 15 s is reported as `throttling_skipped`, not as a slow page.
+The pass loads each page twice, a normal load and a throttled one, both fresh and measured the same way (navigation start until the network is quiet, capped), rather than comparing against the timing of the crawl visit. A throttled load that is still not loaded after the full 15 s (`THROTTLE_LOAD_LIMIT_MS`) is a `slow-load` finding that says so and names the request it was waiting on, provided the normal load was quick. It is `throttling_skipped` only when the wait was cut short by the scan's own time budget or the page could not be inspected.
+
+## Pages that never finish loading
+
+If the slow load is still not loaded when the full 15 s limit ends, `evaluateThrottleRun` files `slow-load` with the time waited, the normal load time and the request it was waiting on (evidence is capped at 140 characters, so the message is short). Guards against wrong findings:
+
+- The limit counts only when the wait got all 15 s. If the scan's time budget cut it short, the result is still `throttling_skipped`.
+- The normal load must have been quick (the slow wait must exceed 3 times it); otherwise the page is just slow everywhere and the result is skipped.
+- A timeout never counts as the normal load.
+
+Fixture: `/slow-document` (a 4 MB script that takes about 20 s at 200 KB/s). Both runtimes are covered by e2e.
 
 ## In-browser runtime
 
@@ -140,7 +150,7 @@ Both FAILs name a real 1.5 MB script that the page needs before it shows anythin
 What the first trial (old numbers) showed:
 
 - **The profile was mislabeled, and has been retuned.** The first numbers (400 ms, 50 KB/s) are Chrome's "Slow 3G" preset, at which most real pages never finish loading, so the pass measured "unusable" rather than "slow". `slow_4g` is now 150 ms and 200 KB/s, like Lighthouse's "Slow 4G". The fixtures were enlarged to match (`/heavy` 2.2 MB, `/slow-spinner` 3.5 MB, `/slow-banner` 400 KB), and the figures in the Verified section above are from the older numbers.
-- **A page that cannot load within the limit is reported as skipped.** For a user that is the worst slow-load result, so it should probably be a finding ("did not finish loading in 15 s") rather than a coverage note.
+- **A page that could not load within the limit was reported as skipped.** For a user that is the worst slow-load result, so it is now a finding ("was still loading after 15.0s"), see "Pages that never finish loading" below.
 - **Blocked third-party requests make pages look lighter.** httpbin's real page pulls assets from other origins, which the scan blocks, so its throttled load is cheaper than a real visitor's.
 - **No false alarms** in the cases that did run, but only two pages were measured, so the thresholds (3x, 8 s, 0.1) are not tested on real data yet.
 

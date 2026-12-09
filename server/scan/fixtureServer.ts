@@ -1,5 +1,9 @@
+import { execFile } from 'node:child_process';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
 
 export interface FixtureCounters {
   restrictedClicks: number;
@@ -52,6 +56,28 @@ function readCookies(req: IncomingMessage): Record<string, string> {
     if (key) out[key] = val;
   }
   return out;
+}
+
+/** Best effort: names the process listening on a port (`node dist-server/fixtureServer.mjs, pid 123`). */
+export async function describePortHolder(port: number, host = '127.0.0.1'): Promise<string | null> {
+  try {
+    const { stdout } = await execFileAsync('lsof', ['-nP', `-iTCP@${host}:${port}`, '-sTCP:LISTEN', '-Fpc'], {
+      timeout: 2000,
+    });
+    const pid = /^p(\d+)$/m.exec(stdout)?.[1];
+    const command = /^c(.+)$/m.exec(stdout)?.[1];
+    if (!pid) return null;
+    let detail = command ?? 'an unknown process';
+    try {
+      const { stdout: args } = await execFileAsync('ps', ['-o', 'command=', '-p', pid], { timeout: 2000 });
+      if (args.trim()) detail = args.trim().slice(0, 120);
+    } catch {
+      // The command name from lsof is enough.
+    }
+    return `${detail} (pid ${pid})`;
+  } catch {
+    return null;
+  }
 }
 
 export async function startScanFixtureServer(options?: {
@@ -540,6 +566,67 @@ ${flood}
       return;
     }
 
+    // Polls its API and lets any failure escape as an unhandled error: the page breaks as soon as the
+    // connection goes. Content stays, so only the exception shows.
+    if (pathname === '/offline-fragile') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(
+        method === 'HEAD'
+          ? undefined
+          : renderHtml(
+              'Offline Fragile Page',
+              `<p>${'A page that keeps polling its server and never expects it to disappear. '.repeat(6)}</p>
+          <script>
+            setInterval(function () {
+              fetch('/api/ping').then(function (r) { return r.json(); }).then(function () {}, function (e) {
+                throw new TypeError('ping failed: ' + e.message);
+              });
+            }, 300);
+          </script>`
+            )
+      );
+      return;
+    }
+
+    // Empties itself when the browser says it is offline, with no message.
+    if (pathname === '/offline-blank') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(
+        method === 'HEAD'
+          ? undefined
+          : renderHtml(
+              'Offline Blank Page',
+              `<div id="app"><p>${'Plenty of content that vanishes when the connection drops. '.repeat(8)}</p></div>
+          <script>window.addEventListener('offline', function () { document.getElementById('app').innerHTML = ''; });</script>`
+            )
+      );
+      return;
+    }
+
+    // Keeps its content and tells the user when the connection drops.
+    if (pathname === '/offline-aware') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(
+        method === 'HEAD'
+          ? undefined
+          : renderHtml(
+              'Offline Aware Page',
+              `<div id="notice" role="status"></div>
+          <p>${'Content that stays in place when the connection drops. '.repeat(8)}</p>
+          <script>window.addEventListener('offline', function () {
+            document.getElementById('notice').textContent = 'You are offline. Changes will sync when you reconnect.';
+          });</script>`
+            )
+      );
+      return;
+    }
+
+    if (pathname === '/api/ping') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(method === 'HEAD' ? undefined : '{"ok":true}');
+      return;
+    }
+
     // Fast to load normally, but pulls a large image-like asset: on a slow connection the page takes seconds.
     if (pathname === '/heavy') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -612,6 +699,28 @@ document.getElementById('app').textContent = ${JSON.stringify('The content that 
     if (pathname === '/assets/banner-weight.js') {
       res.writeHead(200, { 'Content-Type': 'application/javascript' });
       res.end(method === 'HEAD' ? undefined : `/*${'x'.repeat(400_000)}*/`);
+      return;
+    }
+
+    // The document itself cannot finish: a script in the page needs far longer than the scan will wait on a
+    // slow connection (4 MB takes about 20 s at 200 KB/s), yet it loads at once on a fast one.
+    if (pathname === '/slow-document') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(
+        method === 'HEAD'
+          ? undefined
+          : renderHtml(
+              'Slow Document Page',
+              `<p>${'A page whose script is too large to download on a slow connection. '.repeat(6)}</p>
+          <script src="/assets/oversized-bundle.js"></script>`
+            )
+      );
+      return;
+    }
+
+    if (pathname === '/assets/oversized-bundle.js') {
+      res.writeHead(200, { 'Content-Type': 'application/javascript' });
+      res.end(method === 'HEAD' ? undefined : `/*${'x'.repeat(4_000_000)}*/`);
       return;
     }
 
@@ -924,7 +1033,21 @@ document.getElementById('app').textContent = ${JSON.stringify('The content that 
   });
 
   await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
+    server.once('error', (error: NodeJS.ErrnoException) => {
+      if (error.code !== 'EADDRINUSE' || requestedPort === 0) {
+        reject(error);
+        return;
+      }
+      void describePortHolder(requestedPort, host).then((holder) =>
+        reject(
+          new Error(
+            `Fixture port ${requestedPort} on ${host} is already in use${holder ? ` by ${holder}` : ''}. ` +
+              `Stop that process (a leftover "pnpm scan:fixture" is a common cause) or pick another port with SCAN_FIXTURE_PORT.`,
+            { cause: error }
+          )
+        )
+      );
+    });
     server.listen(requestedPort, host, () => resolve());
   });
 

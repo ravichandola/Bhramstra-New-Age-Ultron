@@ -42,6 +42,7 @@ export const GENERIC_DOMAIN_PROFILE: DomainProfile = {
     A11Y_VIOLATION: 'medium',
     FAULT_HANDLING: 'medium',
     SLOW_NETWORK: 'medium',
+    OFFLINE_HANDLING: 'medium',
   },
   blockedConcepts: [
     'sign-out',
@@ -90,6 +91,7 @@ export const ECOMMERCE_DOMAIN_PROFILE: DomainProfile = {
     A11Y_VIOLATION: 'medium',
     FAULT_HANDLING: 'medium',
     SLOW_NETWORK: 'medium',
+    OFFLINE_HANDLING: 'medium',
   },
   blockedConcepts: [
     'checkout',
@@ -140,6 +142,7 @@ export const BANKING_DOMAIN_PROFILE: DomainProfile = {
     A11Y_VIOLATION: 'medium',
     FAULT_HANDLING: 'medium',
     SLOW_NETWORK: 'medium',
+    OFFLINE_HANDLING: 'medium',
   },
   blockedConcepts: [
     'transfer',

@@ -25,6 +25,8 @@ export function ScanTab() {
   const setResilienceEnabled = useScanStore((s) => s.setResilienceEnabled);
   const throttlingEnabled = useScanStore((s) => s.throttlingEnabled);
   const setThrottlingEnabled = useScanStore((s) => s.setThrottlingEnabled);
+  const offlineEnabled = useScanStore((s) => s.offlineEnabled);
+  const setOfflineEnabled = useScanStore((s) => s.setOfflineEnabled);
   const activeTabInfo = useScanStore((s) => s.activeTabInfo);
   const companionHealth = useScanStore((s) => s.companionHealth);
   const companionSettings = useScanStore((s) => s.companionSettings);
@@ -131,6 +133,7 @@ export function ScanTab() {
         diagnostics={diagnostics}
         resilienceEnabled={resilienceEnabled}
         throttlingEnabled={throttlingEnabled}
+        offlineEnabled={offlineEnabled}
         activeTabInfo={activeTabInfo}
         companionHealth={companionHealth}
         companionSettings={companionSettings}
@@ -145,6 +148,7 @@ export function ScanTab() {
         onDiagnosticChange={setDiagnostic}
         onResilienceChange={setResilienceEnabled}
         onThrottlingChange={setThrottlingEnabled}
+        onOfflineChange={setOfflineEnabled}
         onRefreshActiveTab={refreshActiveTab}
         onSyncDeepUrlToActiveTab={syncDeepUrlToActiveTab}
         onSaveCompanionSettings={saveCompanionSettings}

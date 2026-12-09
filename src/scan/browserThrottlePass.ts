@@ -3,7 +3,7 @@ import type { VitalsPageSnapshot } from '../collector/vitalsCollector';
 import type { CdpTransport } from './cdp/transport';
 import { trySend } from './cdp/transport';
 import type { LoadSample, SlowestRequest } from './checks/throttleEvaluator';
-import { THROTTLE_PROFILES } from './contracts';
+import { THROTTLE_LOAD_LIMIT_MS, THROTTLE_PROFILES } from './contracts';
 import { collectResilienceProbe } from './resilienceProbe';
 import {
   runThrottleLoop,
@@ -11,12 +11,13 @@ import {
   type ThrottleLoopOptions,
   type ThrottlePassResult,
   type ThrottleSampled,
+  type ThrottleTimedOut,
 } from './throttleLoop';
 
 /** Longest a normal load may take to finish. */
 const NORMAL_LOAD_MS = 5000;
-/** Longest a throttled load may take. A page that has not finished by then is reported as skipped. */
-const THROTTLED_LOAD_MS = 15_000;
+/** Longest a throttled load may take. A page that has not finished by then is reported as slow. */
+const THROTTLED_LOAD_MS = THROTTLE_LOAD_LIMIT_MS;
 
 export interface BrowserThrottleDeps {
   tabId: number;
@@ -51,7 +52,7 @@ async function loadOnceInTab(
   deps: BrowserThrottleDeps,
   candidate: ThrottleCandidate,
   profileId: keyof typeof THROTTLE_PROFILES | null
-): Promise<ThrottleSampled | null> {
+): Promise<ThrottleSampled | ThrottleTimedOut | null> {
   const { transport } = deps;
   const starts = new Map<string, { url: string; at: number }>();
   const finished: Array<{ url: string; ms: number; bytes: number }> = [];
@@ -95,10 +96,13 @@ async function loadOnceInTab(
     }
 
     const startedLoad = Date.now();
-    const outcome = await deps.loadTab(
-      candidate.navigateUrl,
-      Math.min(profileId ? THROTTLED_LOAD_MS : NORMAL_LOAD_MS, Math.max(800, deps.deadlineAt - Date.now()))
-    );
+    const loadLimit = Math.min(profileId ? THROTTLED_LOAD_MS : NORMAL_LOAD_MS, Math.max(800, deps.deadlineAt - Date.now()));
+    const outcome = await deps.loadTab(candidate.navigateUrl, loadLimit);
+    if (outcome === 'timeout' && profileId && loadLimit >= THROTTLED_LOAD_MS) {
+      // The slow load never finished within the full limit: that is a result, not a gap.
+      const stuck = [...starts.values()].sort((a, b) => a.at - b.at)[0];
+      return { timedOutAfterMs: Date.now() - startedLoad, slowest: stuck ? { url: stuck.url, unfinished: true } : undefined };
+    }
     if (outcome !== 'loaded') return null;
     const loadMs = Date.now() - startedLoad;
     // Requests still running at this point were not part of what the tab waited for.

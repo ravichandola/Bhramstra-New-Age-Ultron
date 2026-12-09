@@ -35,6 +35,7 @@ export type CheckType =
   | 'Accessibility'
   | 'FaultInjection'
   | 'Throttling'
+  | 'ConnectionLoss'
   | 'LinkProbe';
 
 export type IssueSeverity = 'high' | 'medium' | 'low';
@@ -51,7 +52,8 @@ export type IssueCategory =
   | 'SECURITY_HEADER'
   | 'A11Y_VIOLATION'
   | 'FAULT_HANDLING'
-  | 'SLOW_NETWORK';
+  | 'SLOW_NETWORK'
+  | 'OFFLINE_HANDLING';
 
 export type CoverageReasonCode =
   | 'unsupported_tab'
@@ -89,7 +91,9 @@ export type CoverageReasonCode =
   | 'resilience_skipped'
   | 'resilience_unavailable'
   | 'throttling_skipped'
-  | 'throttling_unavailable';
+  | 'throttling_unavailable'
+  | 'offline_skipped'
+  | 'offline_unavailable';
 
 /**
  * Browser diagnostics that Deep scan can add on top of the DOM and HTTP checks. Each flag turns off
@@ -170,8 +174,23 @@ export interface ScanThrottling {
 /** Extra time a Deep scan gets when slow-network testing is on: it reloads pages under throttling. */
 export const THROTTLE_EXTRA_DEADLINE_MS = 30_000;
 
+/**
+ * Longest a throttled page load may take before the scan stops waiting. A page that has still not
+ * started to load by then is reported as a slow page, not skipped.
+ */
+export const THROTTLE_LOAD_LIMIT_MS = 15_000;
+
 /** Pages (in crawl order) that get a throttled reload, to keep the cost bounded. */
 export const THROTTLE_MAX_PAGES = 5;
+
+/** Extra time a Deep scan gets when the connection-loss test is on: it loads pages once more and waits. */
+export const OFFLINE_EXTRA_DEADLINE_MS = 30_000;
+
+/** Pages (in crawl order) that get a connection-loss check, to keep the cost bounded. */
+export const OFFLINE_MAX_PAGES = 5;
+
+/** How long the page is watched after the connection is cut. */
+export const OFFLINE_OBSERVE_MS = 3000;
 
 export interface ScanRequest {
   requestId: string;
@@ -188,6 +207,8 @@ export interface ScanRequest {
   diagnostics?: Partial<ScanDiagnostics>;
   resilience?: ScanResilience;
   throttling?: ScanThrottling;
+  /** Opt-in: cut the connection after a page has loaded and watch what the page does. */
+  checkOffline?: boolean;
   windowId?: number;
 }
 
@@ -585,6 +606,7 @@ export function clampScanBudgets(request: ScanRequest): NormalizedScanBudgets {
     deadlineMs:
       DEEP_DEFAULT_DEADLINE_MS +
       ((request.resilience?.faults.length ?? 0) > 0 ? RESILIENCE_EXTRA_DEADLINE_MS : 0) +
-      ((request.throttling?.profiles.length ?? 0) > 0 ? THROTTLE_EXTRA_DEADLINE_MS : 0),
+      ((request.throttling?.profiles.length ?? 0) > 0 ? THROTTLE_EXTRA_DEADLINE_MS : 0) +
+      (request.checkOffline === true ? OFFLINE_EXTRA_DEADLINE_MS : 0),
   };
 }

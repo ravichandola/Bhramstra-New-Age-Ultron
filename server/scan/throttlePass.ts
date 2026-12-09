@@ -3,6 +3,7 @@ import { buildPageVitalsFromSnapshot } from '../../src/collector/stepVitalsWindo
 import { VITALS_COLLECTOR_SNAPSHOT_KEY, type VitalsPageSnapshot } from '../../src/collector/vitalsCollector.ts';
 import type { LoadSample, SlowestRequest } from '../../src/scan/checks/throttleEvaluator.ts';
 import {
+  THROTTLE_LOAD_LIMIT_MS,
   THROTTLE_PROFILES,
   type ThrottleProfile,
   type ThrottleProfileId,
@@ -14,6 +15,7 @@ import {
   type ThrottleCandidate,
   type ThrottlePassResult,
   type ThrottleSampled,
+  type ThrottleTimedOut,
 } from '../../src/scan/throttleLoop.ts';
 import type { installCrawlNetwork } from './crawlNetwork.ts';
 
@@ -22,8 +24,8 @@ type Navigate = Awaited<ReturnType<typeof installCrawlNetwork>>['navigate'];
 /** Longest a normal load may take to start and settle. */
 const NORMAL_NAVIGATE_MS = 5000;
 const NORMAL_SETTLE_MS = 2500;
-/** Longest a throttled load may take. A page that is still busy at this point reports about this long. */
-const THROTTLED_NAVIGATE_MS = 15_000;
+/** Longest a throttled load may take to start; a page that is still busy after it is reported as slow. */
+const THROTTLED_NAVIGATE_MS = THROTTLE_LOAD_LIMIT_MS;
 const THROTTLED_SETTLE_MS = 12_000;
 
 export type { ThrottleCandidate, ThrottlePassResult };
@@ -52,7 +54,7 @@ async function loadOnce(
   opts: ThrottlePassOptions,
   candidate: ThrottleCandidate,
   profile: ThrottleProfile | null
-): Promise<ThrottleSampled | null> {
+): Promise<ThrottleSampled | ThrottleTimedOut | null> {
   const page = await opts.context.newPage();
   opts.onPageOpened(page, candidate.pageId);
 
@@ -78,6 +80,12 @@ async function loadOnce(
   };
 
   let cdp: Awaited<ReturnType<BrowserContext['newCDPSession']>> | null = null;
+  let startedLoad = 0;
+  let fullLimit = false;
+  const unfinishedRequest = (): SlowestRequest | undefined => {
+    const oldest = [...inFlight].sort((a, b) => (startedAt.get(a) ?? 0) - (startedAt.get(b) ?? 0))[0];
+    return oldest ? { url: oldest.url(), unfinished: true } : undefined;
+  };
   try {
     if (profile) {
       cdp = await opts.context.newCDPSession(page);
@@ -85,12 +93,11 @@ async function loadOnce(
       opts.setNetworkShaping(profile);
     }
     const remaining = () => opts.deadlineAt - Date.now();
-    const startedLoad = Date.now();
-    const nav = await opts.navigate(
-      page,
-      candidate.navigateUrl,
-      Math.min(profile ? THROTTLED_NAVIGATE_MS : NORMAL_NAVIGATE_MS, remaining())
-    );
+    startedLoad = Date.now();
+    const navigateLimit = Math.min(profile ? THROTTLED_NAVIGATE_MS : NORMAL_NAVIGATE_MS, remaining());
+    // Only a wait that got the whole limit says anything about the page; a shorter one ran out of scan time.
+    fullLimit = profile !== null && navigateLimit >= THROTTLED_NAVIGATE_MS;
+    const nav = await opts.navigate(page, candidate.navigateUrl, navigateLimit);
     if (nav.kind !== 'loaded') return null;
 
     const settleCap = profile ? THROTTLED_SETTLE_MS : NORMAL_SETTLE_MS;
@@ -131,6 +138,11 @@ async function loadOnce(
     }
     return { sample, slowest };
   } catch {
+    // Navigation gave up after the full limit: the slow load never finished, which is a result.
+    const waited = startedLoad > 0 ? Date.now() - startedLoad : 0;
+    if (fullLimit && waited >= THROTTLED_NAVIGATE_MS * 0.95) {
+      return { timedOutAfterMs: waited, slowest: unfinishedRequest() };
+    }
     return null;
   } finally {
     await lift(cdp);

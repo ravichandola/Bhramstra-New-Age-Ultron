@@ -70,6 +70,8 @@ export async function installCrawlNetwork(
   const activeNavigations = new WeakMap<Page, string>();
   // Set only while a slow-network load is running; responses are then held back like a slow link.
   let shaper: NetworkShaper | null = null;
+  // Set only while the connection-loss check watches a page; every request then fails like a dead link.
+  let offline = false;
 
   const restriction = (url: URL | null, document: boolean): string | undefined => {
     if (!url) return 'The URL scheme or credentials are outside scan policy';
@@ -86,6 +88,10 @@ export async function installCrawlNetwork(
   });
 
   await context.route('**/*', async (route) => {
+    if (offline) {
+      await route.abort('internetdisconnected');
+      return;
+    }
     const request = route.request();
     const method = request.method();
     const document = request.isNavigationRequest();
@@ -183,6 +189,10 @@ export async function installCrawlNetwork(
   });
 
   return {
+    /** Makes every request fail as if the connection were gone (true), or restores it (false). */
+    setOffline(on: boolean): void {
+      offline = on;
+    },
     /** Starts (profile) or stops (null) holding responses back like the given slow connection. */
     setNetworkShaping(profile: ThrottleProfile | null): void {
       shaper = profile ? createNetworkShaper(profile) : null;

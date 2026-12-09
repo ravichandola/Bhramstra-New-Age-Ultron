@@ -6,3 +6,4 @@ export * from './axEvaluator';
 export * from './vitalsEvaluator';
 export * from './faultEvaluator';
 export * from './throttleEvaluator';
+export * from './offlineEvaluator';
