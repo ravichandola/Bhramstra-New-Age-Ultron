@@ -250,6 +250,20 @@ describe('RegressionPanel', () => {
       expect(await screen.findByTestId('reg-login-once')).toBeInTheDocument();
     });
 
+    it('a run that ended on an expired or blocked login says so and offers Log in again, then re-run', async () => {
+      makeClient([snapshot({ phase: 'error', statuses: { 0: 'skipped', 1: 'skipped' }, results: [res('a', 'skipped'), res('b', 'skipped')], finished: { outcome: 'error', durationMs: 5, errorMessage: 'Sign-in failed. SESSION_EXPIRED: the saved login no longer works and no username and password were given.', summary: { total: 2, passed: 0, failed: 0, flaky: 0, skipped: 2 } } })]);
+      render(<RegressionPanel />);
+      fireEvent.click(await screen.findByTestId('reg-login-toggle'));
+      fireEvent.click(screen.getByTestId('reg-run'));
+      const alert = await screen.findByTestId('reg-error');
+      expect(alert).toHaveTextContent('the saved login no longer works');
+      expect(alert).not.toHaveTextContent('SESSION_EXPIRED');
+      fireEvent.click(screen.getByTestId('reg-relogin'));
+      await waitFor(() => expect(client.loginStart).toHaveBeenCalled());
+      fireEvent.click(await screen.findByTestId('reg-login-done'));
+      await waitFor(() => expect(client.loginFinish).toHaveBeenCalledWith('login-12345678'));
+    });
+
     it('sends typed credentials with the run, and never stores them', async () => {
       makeClient([snapshot({ phase: 'completed', statuses: { 0: 'passed', 1: 'passed' }, results: [res('a', 'passed'), res('b', 'passed')], finished: { outcome: 'completed', durationMs: 5, summary: { total: 2, passed: 2, failed: 0, flaky: 0, skipped: 0 } } })]);
       render(<RegressionPanel />);

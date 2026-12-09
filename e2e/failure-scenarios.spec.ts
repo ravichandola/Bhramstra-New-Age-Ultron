@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildPlaywrightSpec } from '../src/services/exportService';
+import { KANBAN } from './fixtures-kanban';
 
 // Each automation failure scenario, replayed for real: the exported spec must pass against a page that
 // behaves the way real apps do (script popups, native dialogs, banners, dynamic data...).
@@ -121,6 +122,7 @@ document.querySelector('[data-testid=pay]').onclick = () => {
 </script>`,
 };
 
+PAGES['/kanban'] = KANBAN;
 const greeted: string[] = [];
 const registered = new Set<string>();
 let server: Server;
@@ -369,5 +371,77 @@ test('a prompt shown to some accounts only is handled when it shows and skipped 
     const result = await runExported(buildPlaywrightSpec(session(route), actions, [paid]), `optional-${route.length}`);
     expect(result.output).toBe('');
     expect(result.passed).toBe(true);
+  }
+});
+
+test('a board that drags with the mouse (no HTML5 drag events) replays at the recorded drop point', async () => {
+  // Card "Fix login" was dropped on the top half of "Ship": it goes before it.
+  const ordered = textCheck('c1', 2000, 'Fix login > Ship', 'order');
+  const drag = (position: { x: number; y: number }) => [
+    at(1, 1000, { locator: loc('card-b'), label: 'Drag "Fix login" element to "Ship"', dropTarget: { selector: '#x', locator: loc('card-c'), label: 'Ship', mode: 'mouse', position } }),
+    cpAction(2, ordered),
+  ];
+  const result = await runExported(buildPlaywrightSpec(session('/kanban'), drag({ x: 0.5, y: 0.2 }), [ordered]), 'kanban');
+  expect(result.output).toBe('');
+  expect(result.passed).toBe(true);
+  // The drop point matters: on the bottom half the card lands after "Ship" and the check fails.
+  expect((await runExported(buildPlaywrightSpec(session('/kanban'), drag({ x: 0.5, y: 0.9 }), [ordered]), 'kanban-bottom')).passed).toBe(false);
+});
+
+test('sign-in through an OAuth provider replays, is skipped when the run starts signed in, and a blocked provider fails clearly', async () => {
+  // The provider: another origin, an /authorize page that sends the browser back with a fresh code every time.
+  let appOrigin = '';
+  const provider = createServer((req, res) => {
+    const blocked = (req.url ?? '').includes('blocked=1');
+    res.setHeader('content-type', 'text/html');
+    res.end(`<!doctype html><title>Acme ID</title>${blocked ? "<h1>Couldn't sign you in</h1><p>This browser or app may not be secure.</p>" : ''}
+<input aria-label="Email"><input aria-label="Password" type="password"><button>Continue</button>
+<script>document.querySelector('button').onclick=()=>{ location.href='${'${APP}'}/callback?code='+Math.random().toString(36).slice(2)+'&state=s1'; };</script>`.replace('${APP}', appOrigin));
+  });
+  await new Promise<void>((r) => provider.listen(0, '127.0.0.1', r));
+  const providerOrigin = `http://localhost:${(provider.address() as { port: number }).port}`;
+  const app = createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://x');
+    const signedIn = (req.headers.cookie ?? '').includes('sid=ok');
+    res.setHeader('content-type', 'text/html');
+    if (url.pathname === '/callback' && url.searchParams.get('code')) res.setHeader('set-cookie', 'sid=ok; Path=/');
+    const welcome = url.pathname === '/callback' || signedIn;
+    res.end(welcome
+      ? '<!doctype html><title>app</title><p data-testid="msg">Welcome</p>'
+      : `<!doctype html><title>app</title><a href="${providerOrigin}/authorize?state=s1${url.searchParams.get('blocked') ? '&blocked=1' : ''}">Sign in with Acme</a>`);
+  });
+  await new Promise<void>((r) => app.listen(0, '127.0.0.1', r));
+  appOrigin = `http://127.0.0.1:${(app.address() as { port: number }).port}`;
+  const field = (label: string) => plan([{ kind: 'label', value: label }]);
+  const welcome = textCheck('c1', 9000, 'Welcome', 'msg');
+  const journey = [
+    at(1, 1000, { locator: plan([{ kind: 'role', role: 'link', name: 'Sign in with Acme' }]), label: 'Click on "Sign in with Acme" link', externalOrigin: providerOrigin }),
+    at(2, 2000, { kind: 'input', locator: field('Email'), label: 'Enter "asha@example.com" in "Email" field', inputValue: 'asha@example.com', pageOrigin: providerOrigin, pageFlow: 'sign-in' }),
+    at(3, 3000, { kind: 'input', locator: field('Password'), label: 'Enter password in "Password" field', inputValue: 'pw', pageOrigin: providerOrigin, pageFlow: 'sign-in' }),
+    at(4, 4000, { locator: plan([{ kind: 'role', role: 'button', name: 'Continue' }]), label: 'Click on "Continue" button', pageOrigin: providerOrigin, pageFlow: 'sign-in' }),
+    at(5, 9000 - 1, { kind: 'navigation', label: 'Navigate to /callback', result: 'Route changed → /callback?code=REDACTED&state=s1' }),
+    cpAction(6, welcome),
+  ];
+  const dir = join(process.cwd(), '.replay-tmp', 'fs-oauth-state');
+  mkdirSync(dir, { recursive: true });
+  const state = join(dir, 'state.json');
+  writeFileSync(state, JSON.stringify({ cookies: [{ name: 'sid', value: 'ok', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] }));
+  try {
+    const spec = buildPlaywrightSpec({ ...session('/'), origin: appOrigin }, journey, [welcome]);
+    const env = { BASE_URL: appOrigin };
+    const fresh = await runExported(spec, 'oauth-fresh', env);
+    expect(fresh.output).toBe('');
+    expect(fresh.passed).toBe(true);
+    const signedIn = await runExported(spec, 'oauth-signed-in', { ...env, AUTH_STATE_PATH: state });
+    expect(signedIn.output).toBe('');
+    expect(signedIn.passed).toBe(true);
+    const blockedSpec = buildPlaywrightSpec({ ...session('/?blocked=1'), origin: appOrigin }, journey, [welcome]);
+    const blocked = await runExported(blockedSpec, 'oauth-blocked', env);
+    expect(blocked.passed).toBe(false);
+    expect(blocked.output).toContain('LOGIN_BLOCKED');
+    expect(blocked.output).toContain('Sign in to the app in Chrome and run again');
+  } finally {
+    provider.close();
+    app.close();
   }
 });

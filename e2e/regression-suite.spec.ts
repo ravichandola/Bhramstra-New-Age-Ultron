@@ -38,6 +38,8 @@ test.beforeAll(async () => {
       let body = '';
       req.on('data', (c) => { body += c; });
       req.on('end', () => {
+        // A security check for automated browsers: no redirect, just a refusal page.
+        if (new URLSearchParams(body).get('username') === 'bot') { res.end("<!doctype html><title>Sign in</title><h1>Couldn't sign you in</h1><p>This browser or app may not be secure.</p>"); return; }
         const ok = new URLSearchParams(body).get('password') === 'S3cret!pw';
         if (ok) { logins += 1; sessionValid = true; }
         res.writeHead(302, { Location: ok ? '/app' : '/login', ...(ok ? { 'Set-Cookie': 'sid=ok; Path=/' } : {}) });
@@ -53,6 +55,8 @@ test.beforeAll(async () => {
     if (path === '/fail') res.end(PAGE(NEVER));
     else if (path === '/mask') res.end(`<!doctype html><title>m</title><body style="margin:0;background:#fff"><input type="password" value="hunter2" style="position:absolute;left:20px;top:20px;width:240px;height:60px;background:#00aa00;border:0"><button data-testid="go" style="position:absolute;left:20px;top:200px">Go</button><div data-testid="result"></div><script>document.querySelector('[data-testid=go]').onclick = () => {};</script></body>`);
     else if (path === '/late') res.end(PAGE(LATE));
+    // The server ended the session mid-run: every page is now the sign-in form.
+    else if (path === '/dies') res.end('<!doctype html><title>Sign in</title><form><input name="username"><input type="password" name="password"></form>');
     else if (path === '/flaky') { flakyHits += 1; res.end(PAGE(flakyHits === 1 ? NEVER : SHOWS)); }
     else res.end(PAGE(SHOWS));
   });
@@ -230,7 +234,8 @@ test.describe('a suite behind a login', () => {
     sessionValid = false; // the server no longer accepts the saved cookie
     const without = await run(false);
     expect(without.all.at(-1)).toMatchObject({ type: 'run-end', outcome: 'error' });
-    expect((without.all.at(-1) as { errorMessage?: string }).errorMessage).toContain('Log in once');
+    expect((without.all.at(-1) as { errorMessage?: string }).errorMessage).toContain('SESSION_EXPIRED');
+    expect((without.all.at(-1) as { errorMessage?: string }).errorMessage).toContain('Log in again');
     const skipped = without.all.flatMap((e) => (e.type === 'test-end' ? [e.result] : []));
     expect(skipped[0]).toMatchObject({ status: 'skipped' });
 
@@ -238,6 +243,27 @@ test.describe('a suite behind a login', () => {
     const refreshed = await run(true);
     expect(refreshed.all.at(-1)).toMatchObject({ outcome: 'completed', summary: { passed: 1 } });
     expect(logins).toBe(before + 1);
+  });
+
+  test('a provider that refuses the automated sign-in fails with what to do', async () => {
+    sessionValid = false;
+    const started = await api('/v1/suites', { suiteId: 'default-suite', auth: { ...auth(true), credentials: { username: 'bot', password: 'S3cret!pw' } }, items: [tc('blocked1', '/app')] });
+    const { runId } = (await started.json()) as { runId: string };
+    const end = (await events(runId)).at(-1) as { outcome?: string; errorMessage?: string };
+    expect(end.outcome).toBe('error');
+    expect(end.errorMessage).toContain('LOGIN_BLOCKED');
+    expect(end.errorMessage).toContain('Log in again');
+    expect(end.errorMessage).not.toContain('S3cret!pw');
+  });
+
+  test('a login that ends in the middle of the run is reported as an expired login, not an app bug', async () => {
+    test.setTimeout(120_000); // the click waits 15 s for a button that is gone, on each of two attempts
+    const started = await api('/v1/suites', { suiteId: 'default-suite', auth: auth(true), items: [tc('dies', '/dies')] });
+    const { runId } = (await started.json()) as { runId: string };
+    const all = await events(runId);
+    const result = all.flatMap((e) => (e.type === 'test-end' ? [e.result] : []))[0]!;
+    expect(result.status).toBe('failed');
+    expect(result.error).toMatch(/^SESSION_EXPIRED: the app asked for a sign-in in the middle of the run/);
   });
 
   test('the password never reaches events, the run folder or the saved login', async () => {

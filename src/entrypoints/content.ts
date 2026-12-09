@@ -657,7 +657,7 @@ export default defineContentScript({
           return;
         }
 
-        if (!activeRecordingId) return;
+        if (!activeRecordingId || Date.now() < suppressClickUntil) return;
         const actionable = findClickableElement(rawTarget);
         if (!actionable) return;
 
@@ -689,11 +689,36 @@ export default defineContentScript({
       true
     );
 
-    // HTML5 drag and drop: the dragged element and where it landed become one step (replayed with dragTo).
+    // Drag and drop becomes one step: the dragged element, the drop zone, and where in it the pointer let go.
+    // HTML5 drags (draggable=true) replay with dragTo(); libraries that follow the pointer instead (dnd-kit,
+    // react-beautiful-dnd, SortableJS fallback, kanban boards) replay with a real press, move and release.
+    const DROP_ZONE = '[data-testid], [data-rbd-droppable-id], [data-droppable], [role], [aria-label], [id], li, td, section';
+    const DRAG_HANDLE = '[draggable="true"], [data-rbd-drag-handle-draggable-id], [data-rbd-draggable-id], [aria-roledescription], [data-dnd-kit], [data-sortable], [data-draggable], .drag-handle, .sortable-handle, [class*="draggable" i], [class*="sortable" i]';
     let dragSource: Element | null = null;
+    /** A drag just finished: the click the browser may fire on a common ancestor is not a step. */
+    let suppressClickUntil = 0;
+
+    const dropPosition = (zone: Element, x: number, y: number) => {
+      const r = zone.getBoundingClientRect();
+      const clamp = (v: number) => Math.min(1, Math.max(0, Math.round(v * 100) / 100));
+      return r.width > 0 && r.height > 0 ? { x: clamp((x - r.left) / r.width), y: clamp((y - r.top) / r.height) } : { x: 0.5, y: 0.5 };
+    };
+    const emitDrag = (source: Element, zone: Element, mode: 'html5' | 'mouse', x: number, y: number) => {
+      const step = formatDragStep(source, zone);
+      const zoneLocator = pickSelector(zone);
+      emitAction('click', step.elementType, step.label, pickSelector(source), step.result, 0, undefined, undefined, {
+        selector: zoneLocator.selector,
+        locator: zoneLocator,
+        label: sanitizeDiagnosticText(step.targetName),
+        mode,
+        position: dropPosition(zone, x, y),
+      });
+    };
+
     document.addEventListener(
       'dragstart',
       (e) => {
+        if (pointerDrag) pointerDrag.native = true;
         if (!activeRecordingId || pickerMode) return;
         const rawTarget = e.composedPath()[0] ?? e.target;
         if (!(rawTarget instanceof Element)) return;
@@ -711,18 +736,64 @@ export default defineContentScript({
         const rawTarget = e.composedPath()[0] ?? e.target;
         if (!(rawTarget instanceof Element) || source.contains(rawTarget)) return;
         // The drop zone is the nearest element a person (and a locator) would name, not an inner text node wrapper.
-        const zone = rawTarget.closest('[data-testid], [role], [aria-label], [id], li, td, section') ?? rawTarget;
-        const step = formatDragStep(source, zone);
-        const zoneLocator = pickSelector(zone);
-        emitAction('click', step.elementType, step.label, pickSelector(source), step.result, 0, undefined, undefined, {
-          selector: zoneLocator.selector,
-          locator: zoneLocator,
-          label: sanitizeDiagnosticText(step.targetName),
-        });
+        emitDrag(source, rawTarget.closest(DROP_ZONE) ?? rawTarget, 'html5', e.clientX, e.clientY);
       },
       true
     );
     document.addEventListener('dragend', () => { dragSource = null; }, true);
+
+    let pointerDrag: { source: Element; x: number; y: number; moved: boolean; native: boolean; transform: string; rect: DOMRect } | null = null;
+    document.addEventListener(
+      'pointerdown',
+      (e) => {
+        pointerDrag = null;
+        if (!activeRecordingId || pickerMode || e.button !== 0 || !e.isPrimary) return;
+        const rawTarget = e.composedPath()[0] ?? e.target;
+        if (!(rawTarget instanceof Element)) return;
+        // Typing, selecting text and sliders are not drags.
+        if (rawTarget.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
+        const source = rawTarget.closest(DRAG_HANDLE) ?? rawTarget;
+        pointerDrag = { source, x: e.clientX, y: e.clientY, moved: false, native: false, transform: getComputedStyle(source).transform, rect: source.getBoundingClientRect() };
+      },
+      true
+    );
+    document.addEventListener(
+      'pointermove',
+      (e) => {
+        if (pointerDrag && !pointerDrag.moved && (e.buttons & 1) === 1 && Math.hypot(e.clientX - pointerDrag.x, e.clientY - pointerDrag.y) > 8) pointerDrag.moved = true;
+      },
+      true
+    );
+    /** The pointer followed a drag library, not a text selection: a known handle, a grab cursor, or the element moved. */
+    const followedPointer = (drag: NonNullable<typeof pointerDrag>): boolean => {
+      if ((window.getSelection()?.toString() ?? '').trim()) return false;
+      if (drag.source.closest(DRAG_HANDLE)) return true;
+      for (let el: Element | null = drag.source, i = 0; el && i < 4; el = el.parentElement, i += 1) {
+        if (/^(grab|grabbing|move)$/.test(getComputedStyle(el).cursor)) return true;
+      }
+      const rect = drag.source.getBoundingClientRect();
+      return getComputedStyle(drag.source).transform !== drag.transform || Math.abs(rect.left - drag.rect.left) + Math.abs(rect.top - drag.rect.top) > 4;
+    };
+    document.addEventListener(
+      'pointerup',
+      (e) => {
+        const drag = pointerDrag;
+        pointerDrag = null;
+        if (!drag || !drag.moved || drag.native || !activeRecordingId || pickerMode || !followedPointer(drag)) return;
+        const sourceText = (drag.source.textContent ?? '').trim();
+        // Under the pointer: skip the dragged element and a floating copy of it (drag overlays) to find where it landed.
+        const zoneEl = document.elementsFromPoint(e.clientX, e.clientY).find((el) => {
+          if (el === document.documentElement || el === document.body || drag.source.contains(el) || el.contains(drag.source)) return false;
+          const floating = el.closest('[style*="position: fixed"], [style*="position:fixed"]');
+          return !(floating && sourceText && (floating.textContent ?? '').trim() === sourceText);
+        });
+        if (!zoneEl) return;
+        flushPendingInput();
+        suppressClickUntil = Date.now() + 400;
+        emitDrag(drag.source, zoneEl.closest(DROP_ZONE) ?? zoneEl, 'mouse', e.clientX, e.clientY);
+      },
+      true
+    );
 
     document.addEventListener(
       'contextmenu',

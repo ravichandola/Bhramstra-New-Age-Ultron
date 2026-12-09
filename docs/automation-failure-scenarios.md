@@ -14,7 +14,8 @@ The same handling applies to the panel export (Export and Review tabs), the regr
 | A tab opens from a script (`window.open`) or from a form with a target | When a step was recorded in a tab that no link opened, the spec waits for the next new page and uses it. If the popup never opens, the step fails with "Expected a new tab or window to open here". | Nothing |
 | A popup closes, or the order of windows changes | The spec keeps its own list of tabs, so it does not depend on the order the browser reports. If a step belongs to a tab the replay already closed, it uses the newest open tab. | Nothing |
 | The element is in an iframe or an open shadow root | The locator records the frame chain and the shadow host. | Nothing |
-| Cross-origin or closed-shadow-root elements | The step is flagged for review in the export. | Review the flagged step |
+| Card fields from Stripe, Razorpay or Braintree, or an embedded sign-in widget (an iframe of another origin) | The recorder cannot see its own `<iframe>` from inside, but it can read the parent's frame list. The frame is named as the n-th iframe whose address starts with its origin, or by its name when that has no digits. Playwright's `frameLocator` replays it. | Use the provider's test card |
+| Closed shadow roots | The step is flagged for review in the export. | Review the flagged step |
 
 ## Dialogs, downloads, permissions
 
@@ -43,6 +44,7 @@ The dialog and permission hooks wrap `alert`, `confirm`, `prompt` and the permis
 | A locator's text holds data (an order number, date or amount) | The locator is marked fragile, and a stable alternative is used if one exists. The export warning says why the locator is fragile. | Add a `data-testid` if the warning stays |
 | The same text appears on several elements | The locator is scoped to its row, dialog or form. If it still matches several elements, the step is flagged. | Review the flagged step |
 | Drag and drop | HTML5 drag and drop is recorded as one step and replayed with `dragTo()`. | Nothing |
+| Drag and drop on a kanban board or sortable list that follows the mouse (dnd-kit, react-beautiful-dnd, SortableJS fallback) | A press on something draggable, a move of more than 8 px and a release elsewhere is recorded as one drag step, with the point in the drop zone where it was released (top half or bottom half decides the order). The replay presses, moves a few pixels so the library starts the drag, travels in small steps and releases at that point. Selecting text and typing are not drags. | Nothing |
 | A keyboard shortcut (Ctrl/Cmd/Alt + key) | It is recorded as `ControlOrMeta+K`, so a shortcut recorded on a Mac also replays on Linux CI. Copy, paste, select all and undo inside a text field are not recorded, because the typed value already covers them. | Nothing |
 | Arrow keys in a combobox, list, menu, slider, grid or tab list | They are recorded and replayed. | Nothing |
 
@@ -64,6 +66,10 @@ The dialog and permission hooks wrap `alert`, `confirm`, `prompt` and the permis
 | --- | --- | --- |
 | A different address per environment | Set `BASE_URL`, or the base URL of the suite. In a CI project, `TEST_ENV=qa` loads `environments/qa.json`, which holds the address and any test data. Environment variables set in the shell or CI take priority over the file. | Copy `environments/example.json` to one file per environment |
 | Login state | Suites log in once and reuse the saved login (see the regression suite settings). Plain exports read `AUTH_STATE_PATH`. | Set the login once |
+| The saved login ran out, or the server ended the session during a run | Before every run the saved login is probed. If it no longer works, the run signs in again when a username and password were given; otherwise the run stops with "the saved login no longer works" and a **Log in again** button in the panel (opens the browser, you sign in, press Done, re-run). If the session ends in the middle of a run, the failed tests say "SESSION_EXPIRED: the app asked for a sign-in in the middle of the run" instead of looking like an app bug. | Press **Log in again** |
+| "Sign in with Google / Microsoft / Okta / Auth0" | The recording follows the app to the provider and back. Steps on the provider's pages form one block. A run that already has a login (saved login, `AUTH_STATE_PATH`, browser login) skips the block, so the provider is not visited at all. The redirect back is waited for by path, because its `code` and `state` change on every run. | Nothing |
+| The provider refuses an automated browser (captcha, "this browser may not be secure", "verify it's you") | The run fails right away with `LOGIN_BLOCKED` and what to do, instead of waiting for a timeout. The fix is to sign in once yourself: the saved login is reused until it runs out. In CI, set `AUTH_STATE_PATH` or use a test identity provider (Auth0, Keycloak). | Press **Log in again** once |
+| 3-D Secure, hosted checkout (Stripe Checkout, Razorpay, PayPal) | The recording follows the redirect; the replay waits for the page and for the return to the app (payment ids in the address are ignored). Use the provider's test mode. | Use test mode |
 | Window size, language, time zone | The tab size, browser language and time zone from the recording are reused. They decide responsive layouts, number formats (`1,00,000` vs `100,000`) and date formats. | Nothing. Override with `VIEWPORT_WIDTH`, `VIEWPORT_HEIGHT`, `LOCALE` or `TIMEZONE` |
 | Headed vs headless | Because the window size is fixed, headless and headed runs lay out the page the same way. | Nothing |
 
@@ -78,9 +84,10 @@ The dialog and permission hooks wrap `alert`, `confirm`, `prompt` and the permis
 
 The spec cannot fix these on its own:
 
-- **Captcha, bot detection and rate limits.** Turn them off for the test environment, or use a test key.
+- **Captcha, bot detection and rate limits.** A captcha cannot be solved by a script. The run stops with a clear message. Turn it off for the test environment, use a test key, or start from a saved login.
+- **A real Google or Microsoft sign-in on every run.** These providers often refuse automated browsers. Sign in once (the saved login is reused), or use a test identity provider in CI.
 - **Feature flags and A/B tests.** Pin the flag for the test user or environment.
 - **A staging database that was reset, and tests that delete each other's data.** Seed the data the suite needs before the run. Sign-up values are already unique per run.
 - **Time-based business rules** (cut-off times, month end, holidays). Run those tests at a fixed time, or set the time on the server.
-- **Drag and drop built on mouse events** (some board and kanban libraries) instead of HTML5 drag events. These are recorded as clicks and need a manual step.
-- **Payment and OAuth pages in cross-origin frames.** These are flagged in the export. Use the provider's test mode.
+- **Drag and drop on a canvas** (diagram or design editors that draw their own items), where there is no element to drag.
+- **A one-time code sent by SMS or email** (OTP, 2-step verification). The code is never stored. Use a test account without 2-step verification, or sign in once.

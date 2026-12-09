@@ -1,4 +1,5 @@
 import { renderLocator } from '../locators/playwright';
+import { flowKindOf, VOLATILE_RETURN_PARAM } from '../shared/flowProviders';
 import { fieldNameOf } from '../testdata/classify';
 import { computeCoverage } from '../regression/coverage';
 import { PII_LABEL, redactSensitiveText, redactTypedValue, SENSITIVE_LABEL } from '../regression/redact';
@@ -321,6 +322,76 @@ function collapseDoubleClicks(actions: ActionItem[]): ActionItem[] {
   return out;
 }
 
+/** A route whose query carries values made fresh on every run (an OAuth code, a payment id, a redacted secret). */
+function hasVolatileParams(route: string): boolean {
+  const query = route.split('?')[1];
+  if (!query) return false;
+  return [...new URLSearchParams(query)].some(([key, value]) => VOLATILE_RETURN_PARAM.test(key) || value === 'REDACTED');
+}
+
+/** waitForURL predicate: the exact path and query, or the path alone when the query holds per-run values. */
+function urlMatcher(route: string): string {
+  if (!hasVolatileParams(route)) return `(url) => url.pathname + url.search === ${JSON.stringify(route)}`;
+  const path = route.split('?')[0] || '/';
+  return `(url) => url.pathname === ${JSON.stringify(path)}`;
+}
+
+export interface SignInBlock {
+  /** Spec variable: true when the run had to sign in. */
+  flag: string;
+  leaderId: string;
+  /** The provider's origin. */
+  origin: string;
+}
+
+/**
+ * Runs of steps that sign in through a provider (Google, Microsoft, Okta, Auth0...): the step that goes there (a
+ * click or the redirect) and the steps recorded on the provider's pages. A run that starts signed in skips them.
+ */
+export function signInBlocks(steps: readonly ActionItem[]): Map<string, SignInBlock> {
+  const out = new Map<string, SignInBlock>();
+  // A step on a sign-in page: marked so while recording, or (older recordings) a known provider's origin.
+  const onSignInPage = (a: ActionItem | undefined) => !!a?.pageOrigin && (a.pageFlow ? a.pageFlow === 'sign-in' : flowKindOf(`${a.pageOrigin}/`) === 'sign-in');
+  let current: SignInBlock | null = null;
+  for (const [i, action] of steps.entries()) {
+    if (current && onSignInPage(action)) {
+      out.set(action.id, current);
+      continue;
+    }
+    // The redirect back to the app closes the block: a run that skipped the sign-in has nothing to wait for.
+    if (current && action.kind === 'navigation' && !action.externalOrigin && !action.pageOrigin) {
+      out.set(action.id, current);
+      current = null;
+      continue;
+    }
+    current = null;
+    if (action.kind === 'checkpoint') continue;
+    const next = steps[i + 1];
+    // The step that goes to the provider (a click or the redirect), or the first step already on its page.
+    const leadsThere = !!action.externalOrigin && onSignInPage(next) && next!.pageOrigin === action.externalOrigin;
+    const knownProvider = !!action.externalOrigin && !action.pageOrigin && flowKindOf(`${action.externalOrigin}/`) === 'sign-in';
+    if (leadsThere || knownProvider) current = { flag: `signIn${action.step}`, leaderId: action.id, origin: action.externalOrigin! };
+    else if (onSignInPage(action)) current = { flag: `signIn${action.step}`, leaderId: action.id, origin: action.pageOrigin! };
+    if (current) out.set(action.id, current);
+  }
+  return out;
+}
+
+/** A provider that refuses automated browsers says so on the page; the run fails with what to do instead of a timeout. */
+const signInHelperLines = (): string[] => [
+  '// Google, Microsoft and others may refuse sign-in from an automated browser (captcha, "this browser may not be secure").',
+  '// Then the run fails with what to do. Best: start signed in (Bhramastra uses your Chrome login; in CI set AUTH_STATE_PATH).',
+  "const BLOCKED_SIGN_IN = /couldn.t sign you in|browser or app may not be secure|unusual traffic|are you a robot|not a robot|verify (it.s|that it.s) you|suspicious activity|automated (queries|requests)|too many (requests|attempts)|captcha/i;",
+  'const assertSignInNotBlocked = async (p: Page) => {',
+  "  const text = await p.locator('body').innerText({ timeout: 3000 }).catch(() => '');",
+  `  const challenge = await p.locator('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="challenges.cloudflare"], iframe[title*="challenge" i]').count().catch(() => 0);`,
+  '  if (BLOCKED_SIGN_IN.test(text) || challenge > 0) {',
+  '    throw new Error(`LOGIN_BLOCKED: ${new URL(p.url()).host} refused an automated sign-in (captcha or a security check). Sign in to the app in Chrome and run again: Bhramastra reuses that login. In CI, set AUTH_STATE_PATH to a saved login or use a test identity provider.`);',
+  '  }',
+  '};',
+  '',
+];
+
 /** A navigation shortly after a click/keypress was caused by it: wait for it, don't reload. */
 function isCausedByPreviousStep(prev: ActionItem | undefined, nav: ActionItem): boolean {
   return (
@@ -586,6 +657,42 @@ const selectRecordedLines = (): string[] => [
   '',
 ];
 
+/** Where in the drop zone to release: the recorded point, or its middle for older recordings. */
+function dropPoint(position: { x: number; y: number } | undefined): { x: number; y: number } {
+  const ok = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
+  return position && ok(position.x) && ok(position.y) ? { x: Math.round(position.x * 100) / 100, y: Math.round(position.y * 100) / 100 } : { x: 0.5, y: 0.5 };
+}
+
+/**
+ * Drag and drop for both kinds of page. HTML5 drags (draggable=true) use dragTo(). Libraries that follow the
+ * pointer (dnd-kit, react-beautiful-dnd, SortableJS, kanban boards) need what a hand does: press, move a few pixels
+ * so the drag starts, travel in small steps so the library sees every position, then release where it was recorded.
+ */
+const dragAndDropLines = (): string[] => [
+  '// Drag and drop: native (HTML5) drags use dragTo(); libraries that follow the mouse get a real press, move and release.',
+  "const dragAndDrop = async (source: Locator, target: Locator, at: { x: number; y: number }, mode: 'html5' | 'mouse') => {",
+  '  await source.scrollIntoViewIfNeeded();',
+  '  const box = await target.boundingBox();',
+  "  if (mode === 'html5') return source.dragTo(target, box ? { targetPosition: { x: box.width * at.x, y: box.height * at.y } } : {});",
+  '  const mouse = source.page().mouse;',
+  '  const from = await source.boundingBox();',
+  "  if (!from || !box) throw new Error('Drag and drop: the dragged element or the drop zone is not visible');",
+  '  const sx = from.x + from.width / 2;',
+  '  const sy = from.y + from.height / 2;',
+  '  await mouse.move(sx, sy);',
+  '  await mouse.down();',
+  '  // Most libraries start a drag only after the pointer has moved a few pixels.',
+  '  await mouse.move(sx + 6, sy + 6, { steps: 4 });',
+  '  await mouse.move(sx + 12, sy + 12, { steps: 4 });',
+  '  // The zone can shift once the drag starts (placeholders, auto-scroll): aim at where it is now.',
+  '  const to = (await target.boundingBox()) ?? box;',
+  '  await mouse.move(to.x + to.width * at.x, to.y + to.height * at.y, { steps: 25 });',
+  '  await mouse.move(to.x + to.width * at.x + 1, to.y + to.height * at.y + 1, { steps: 2 });',
+  '  await mouse.up();',
+  '};',
+  '',
+];
+
 const SAFETY_STEP_TITLE = 'Safety checks: no page error, no 5xx, no console error';
 
 /** The value a step used, in words a report can show. Never a secret: hidden fields and secrets say so. */
@@ -664,6 +771,11 @@ const REGRESSION_GUARD = (indent: string) => [
  * Both are attached only when the test did not pass, and every attempt gets its own, so a retry that passes
  * does not erase what the first attempt showed.
  */
+/** The recording itself goes through a sign-in page (it typed a password or opened a login route). */
+function hasLoginPage(actions: ActionItem[]): boolean {
+  return actions.some((a) => a.elementType === 'password' || (a.kind === 'navigation' && /\/(log-?in|sign-?in|signin|sso|auth)\b/i.test(navigationRoute(a) ?? '')) || SENSITIVE_LABEL.test(a.label) && a.kind === 'input');
+}
+
 const evidenceHooks = (actions: ActionItem[]): string[] => [
   `const evidence = { console: [] as string[], failed: [] as string[] };`,
   `const maskTargets = (p: Page) => [${maskTargets(actions).join(', ')}];`,
@@ -671,6 +783,10 @@ const evidenceHooks = (actions: ActionItem[]): string[] => [
   `test.beforeEach(() => { evidence.console.length = 0; evidence.failed.length = 0; });`,
   `test.afterEach(async ({ page }, testInfo) => {`,
   `  if (testInfo.status === testInfo.expectedStatus) return;`,
+  `  // The app showed a sign-in page the recording never had: the login ran out during the run. That is not an app bug.`,
+  `  const recordedLogin = ${JSON.stringify(hasLoginPage(actions))};`,
+  `  const expired = !recordedLogin && (await page.locator('input[type="password"]:visible').count().catch(() => 0)) > 0 && new URL(page.url()).origin === new URL(BASE_URL).origin;`,
+  `  if (expired) testInfo.annotations.push({ type: 'session-expired', description: bare(page.url()) });`,
   `  const pages = page.context().pages();`,
   `  for (const [i, p] of pages.entries()) {`,
   `    const file = testInfo.outputPath(i === 0 ? 'screenshot.jpeg' : \`screenshot-page-\${i + 1}.jpeg\`);`,
@@ -701,11 +817,14 @@ export function buildPlaywrightSpec(
   const STEP_DETAILS_AT = '  // @@step-details@@';
   const hasDialogs = actions.some((a) => (a.dialogs?.length ?? 0) > 0);
   const hasDropdowns = actions.some((a) => a.kind === 'input' && a.elementType === 'dropdown' && !!a.inputValue);
+  const hasDrags = actions.some((a) => !!a.dropTarget);
+  const needsLocatorType = hasDropdowns || hasDrags;
   const DATA_HELPERS_AT = '// @@data-helpers@@';
   const steps = collapseDoubleClicks(actions);
   const captures = findCaptures(steps);
   /** Optional steps written so far: action id -> the spec variable that says whether it appeared. */
   const optionalFlags = new Map<string, string>();
+  const signIn = signInBlocks(steps);
   const columns = options.dataDriven ? new Map(dataColumns(session, actions).map((c) => [c.actionId, c])) : new Map<string, DataColumn>();
   const driven = columns.size > 0;
   /** A recorded value's expression, read from the current data row when the test is data-driven. */
@@ -731,8 +850,8 @@ export function buildPlaywrightSpec(
 
   const lines: string[] = [
     regression
-      ? `import { test, expect, type Dialog, ${hasDropdowns ? 'type Locator, ' : ''}type Page } from '@playwright/test';\nimport { ${driven ? 'existsSync, readFileSync, ' : ''}writeFileSync } from 'node:fs';`
-      : `import { test, expect${hasDialogs ? ', type Dialog' : ''}${hasDropdowns ? ', type Locator' : ''} } from '@playwright/test';${driven ? "\nimport { existsSync, readFileSync } from 'node:fs';" : ''}`,
+      ? `import { test, expect, type Dialog, ${needsLocatorType ? 'type Locator, ' : ''}type Page } from '@playwright/test';\nimport { ${driven ? 'existsSync, readFileSync, ' : ''}writeFileSync } from 'node:fs';`
+      : `import { test, expect${hasDialogs ? ', type Dialog' : ''}${needsLocatorType ? ', type Locator' : ''}${signIn.size > 0 ? ', type Page' : ''} } from '@playwright/test';${driven ? "\nimport { existsSync, readFileSync } from 'node:fs';" : ''}`,
     '',
     `const BASE_URL = process.env.BASE_URL ?? ${JSON.stringify(baseOrigin)};`,
     '',
@@ -745,6 +864,8 @@ export function buildPlaywrightSpec(
     ...permissionLines(actions),
     DATA_HELPERS_AT,
     ...(hasDropdowns ? selectRecordedLines() : []),
+    ...(hasDrags ? dragAndDropLines() : []),
+    ...(signIn.size > 0 ? signInHelperLines() : []),
     ...testDataLines(session, data),
     ...(driven ? dataRowLines(options.dataDriven?.file) : []),
     ...(regression ? evidenceHooks(actions) : []),
@@ -814,7 +935,11 @@ export function buildPlaywrightSpec(
       optionalFlags.set(action.id, `shown${action.step}`);
       lines.push(`  let shown${action.step} = true;`);
     }
+    const block = signIn.get(action.id);
+    if (block?.leaderId === action.id) lines.push(`  let ${block.flag} = true;`);
     lines.push(`  await test.step(${JSON.stringify(stepLabel)}, async () => {`);
+    // A skipped sign-in never opened its provider tab: return before looking for it.
+    if (block && block.leaderId !== action.id) lines.push(`    if (!${block.flag}) return;`);
     if (regression) {
       const expected = options.stepExpected?.[action.step];
       stepDetails.push(
@@ -847,6 +972,27 @@ export function buildPlaywrightSpec(
         currentPage = target;
       }
     }
+    if (block?.leaderId === action.id) {
+      // Signing in through ${block.origin}: skipped when the run starts signed in (a saved or browser login).
+      const probe = action.pageOrigin
+        ? `page.waitForURL((url) => url.origin === ${JSON.stringify(block.origin)}, { timeout: 8000 }).then(() => true, () => false)`
+        : action.kind === 'navigation'
+          ? `page.waitForURL((url) => url.origin === ${JSON.stringify(block.origin)}, { timeout: 8000 }).then(() => true, () => false)`
+          : `${loc}.waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false)`;
+      lines.push(
+        `    // Sign-in through ${block.origin.replace(/\*\//g, '')}: done only when the run is not already signed in.`,
+        `    ${block.flag} = await ${probe};`,
+        `    if (!${block.flag}) {`,
+        `      test.info().annotations.push({ type: 'sign-in', description: 'Already signed in: the recorded sign-in steps were skipped' });`,
+        `      return;`,
+        `    }`
+      );
+      if (action.pageOrigin) lines.push(`    await assertSignInNotBlocked(page);`);
+    } else if (block) {
+      // A step on the provider's page: skipped when signed in already, or when the provider sent the browser back on its own.
+      if (action.kind !== 'navigation') lines.push(`    if (!page.url().startsWith(${JSON.stringify(action.pageOrigin ?? block.origin)})) return;`);
+      if (action.pageOrigin) lines.push(`    await assertSignInNotBlocked(page);`);
+    }
     if (assertOf) {
       // The check of a step that only happens on some runs: skipped with it.
       lines.push(`    if (!${assertOf}) return;`);
@@ -871,7 +1017,9 @@ export function buildPlaywrightSpec(
       lines.push(`    await ${loc}.hover();`);
     } else if (action.kind === 'click' && action.dropTarget) {
       const target = action.dropTarget.locator ? renderLocator(action.dropTarget.locator).expression : toPlaywrightLocator(action.dropTarget.selector, action.frameSelector);
-      lines.push(...waitedAction(`${loc}.dragTo(${target})`, action, '    '));
+      const at = dropPoint(action.dropTarget.position);
+      const mode = action.dropTarget.mode === 'mouse' ? 'mouse' : 'html5';
+      lines.push(...waitedAction(`dragAndDrop(${loc}, ${target}, { x: ${at.x}, y: ${at.y} }, '${mode}')`, action, '    '));
     } else if (action.kind === 'click') {
       // A recorded key in Playwright's press() syntax: Enter, ArrowDown, ControlOrMeta+K, Alt+Shift+N...
       const pressMatch = action.label.match(/^Press ((?:(?:ControlOrMeta|Control|Meta|Alt|Shift)\+)*(?:Enter|Escape|Tab|Backspace|Delete|Home|End|PageUp|PageDown|Space|Arrow(?:Up|Down|Left|Right)|F\d{1,2}|[A-Z0-9])) in "/);
@@ -920,17 +1068,22 @@ export function buildPlaywrightSpec(
       }
     } else if (action.kind === 'navigation') {
       const navRoute = navigationRoute(action);
-      if (navRoute && isCausedByPreviousStep(steps[index - 1], action)) {
-        // Caused by the previous click: wait for it instead of reloading the page.
-        const route = JSON.stringify(navRoute);
-        lines.push(`    await page.waitForURL((url) => url.pathname + url.search === ${route});`);
+      const prev = steps[index - 1];
+      // Back from a sign-in or payment provider: the provider decides when, and the address carries a fresh code.
+      const returning = !!prev && (!!prev.pageOrigin || (!!prev.externalOrigin && !!flowKindOf(prev.externalOrigin)));
+      if (navRoute && (isCausedByPreviousStep(prev, action) || returning || hasVolatileParams(navRoute))) {
+        // Caused by the previous step: wait for it instead of reloading the page.
+        const after = prev ? signIn.get(prev.id) : undefined;
+        lines.push(`    await page.waitForURL(${urlMatcher(navRoute)}${returning ? ', { timeout: 60000 }' : ''})${after ? '.catch(async (error) => { await assertSignInNotBlocked(page); throw error; })' : ''};`);
       } else if (navRoute) {
         lines.push(`    await page.goto(\`\${BASE_URL}${inTemplate(navRoute)}\`);`);
         if (regression) {
           lines.push(`    await expect(page).toHaveURL((url) => url.pathname + url.search === ${JSON.stringify(navRoute)});`);
         }
+      } else if (action.externalOrigin && flowKindOf(`${action.externalOrigin}/`) === 'payment') {
+        lines.push(`    await page.waitForURL((url) => url.origin === ${JSON.stringify(action.externalOrigin)}, { timeout: 30000 });`);
       } else if (action.externalOrigin) {
-        lines.push(`    // Recorded: the browser left the app here (${action.externalOrigin}). Nothing to replay.`);
+        if (!signIn.has(action.id)) lines.push(`    // Recorded: the browser left the app here (${action.externalOrigin}). Nothing to replay.`);
       } else {
         lines.push(`    await ${loc}.click();`);
       }

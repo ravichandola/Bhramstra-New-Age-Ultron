@@ -68,10 +68,16 @@ test('Authenticate', async ({ browser }) => {
   const user = process.env.BH_AUTH_USER;
   const pass = process.env.BH_AUTH_PASS;
   if (!user || !pass) {
-    throw new Error('There is no valid saved login. Press "Log in once" in the panel, or enter a username and password for this run.');
+    throw new Error('SESSION_EXPIRED: the saved login no longer works and no username and password were given. Press "Log in again" in the panel, or enter a username and password for this run.');
   }
   const context = await browser.newContext();
   const page = await context.newPage();
+  const blockedBy = async (p: Page) => {
+    const text = await p.locator('body').innerText({ timeout: 3000 }).catch(() => '');
+    const challenge = await p.locator('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="challenges.cloudflare"]').count().catch(() => 0);
+    return /couldn.t sign you in|browser or app may not be secure|unusual traffic|are you a robot|verify (it.s|that it.s) you|suspicious activity|captcha/i.test(text) || challenge > 0;
+  };
+  const blockedError = (p: Page) => new Error('LOGIN_BLOCKED: ' + new URL(p.url()).host + ' refused an automated sign-in (captcha or a security check). Press "Log in again" and sign in yourself once; the saved login is reused until it runs out.');
   await page.goto(ORIGIN + LOGIN_PATH);
   await page.locator(${J(userSel)}).first().fill(user);
   const password = page.locator(${J(passSel)}).first();
@@ -82,7 +88,17 @@ test('Authenticate', async ({ browser }) => {
   }
   await password.fill(pass);
   await page.locator(${J(submitSel)}).first().click();
-  ${auth.provider === 'microsoft' ? `// "Stay signed in?" prompt.\n  await page.locator('#idSIButton9').click({ timeout: 4000 }).catch(() => {});\n  ` : ''}await page.waitForURL((url) => url.origin === ORIGIN && !url.pathname.startsWith(LOGIN_PATH), { timeout: 30000 });
+  ${auth.provider === 'microsoft' ? `// "Stay signed in?" prompt.\n  await page.locator('#idSIButton9').click({ timeout: 4000 }).catch(() => {});\n  ` : ''}// Signed in, or refused: whichever shows first (a security check answers within seconds, not after the full wait).
+  const outcome = await expect.poll(async () => {
+    const url = new URL(page.url());
+    if (url.origin === ORIGIN && !url.pathname.startsWith(LOGIN_PATH)) return 'in';
+    return (await blockedBy(page)) ? 'blocked' : 'waiting';
+  }, { timeout: 30000, intervals: [500, 1000] }).not.toBe('waiting').then(() => 'done', () => 'timeout');
+  if (await blockedBy(page)) throw blockedError(page);
+  if (outcome === 'timeout') {
+    // Wrong password or a verification step (a two-step code): the page is still the provider's.
+    throw new Error('SESSION_EXPIRED: sign-in with the given username and password did not finish (' + new URL(page.url()).host + '). If the account asks for a code, press "Log in again" and sign in yourself once.');
+  }
   const check = await page.goto(ORIGIN + PROBE_PATH);
   await page.waitForLoadState('load').catch(() => {});
   expect(await loggedOut(page, check?.status()), 'Signing in did not give access to the page that needs a login').toBe(false);

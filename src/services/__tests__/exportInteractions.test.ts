@@ -181,6 +181,18 @@ describe('recorded window size, language and time zone', () => {
   });
 });
 
+describe('a login that runs out during a regression run', () => {
+  it('annotates a failed run that ended on a sign-in page the recording never had', () => {
+    const out = buildPlaywrightSpec(session, [act(1, 1000, {})], [], { regression: true });
+    expect(out).toContain('const recordedLogin = false;');
+    expect(out).toContain("if (expired) testInfo.annotations.push({ type: 'session-expired'");
+  });
+  it('does not blame the login when the recording itself signs in', () => {
+    const out = buildPlaywrightSpec(session, [act(1, 1000, { kind: 'input', elementType: 'password', inputValue: '', label: 'Enter password in "Password" field' })], [], { regression: true });
+    expect(out).toContain('const recordedLogin = true;');
+  });
+});
+
 describe('steps that happen on some runs only', () => {
   it('treats "Not now" and "Skip" clicks as optional, and a reviewer-marked step too', async () => {
     const { isOptionalStep } = await import('../exportService');

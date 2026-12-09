@@ -81,14 +81,18 @@ test('replays a complete nested same-origin frame chain', async ({ page }) => {
   await replay(page, plan);
 });
 
-test('reports cross-origin frame ancestry and refuses ambiguous export', async ({ page }) => {
-  await page.route('https://frame.test/**', (route) => route.fulfill({ body: '<button>Continue</button>', contentType: 'text/html' }));
-  await page.setContent('<iframe src="https://frame.test/page"></iframe>');
-  const frame = await (await page.locator('iframe').elementHandle())!.contentFrame();
-  await frame!.waitForSelector('button');
-  const plan = await capture(frame!, 'button');
-  expect(renderLocator(plan).review).toContain('Cross-origin');
-  plan.unsupported = undefined;
+test('finds a field inside cross-origin payment frames (two frames of the same provider) and refuses ambiguous export', async ({ page }) => {
+  // Like Stripe or Razorpay card fields: two iframes from the provider's origin, one per field, with no usable name.
+  await page.route('https://pay.test/**', (route) => route.fulfill({ body: `<input aria-label="${route.request().url().includes('cvc') ? 'CVC' : 'Card number'}">`, contentType: 'text/html' }));
+  await page.setContent('<iframe name="__privateFrame1" src="https://pay.test/number"></iframe><iframe src="https://other.test/x"></iframe><iframe name="__privateFrame2" src="https://pay.test/cvc"></iframe>');
+  await page.route('https://other.test/**', (route) => route.fulfill({ body: '<p>ad</p>', contentType: 'text/html' }));
+  const cvcFrame = page.frames().find((f) => f.url().includes('/cvc'))!;
+  await cvcFrame.waitForSelector('input');
+  const plan = await capture(cvcFrame, 'input');
+  expect(plan.frames).toEqual(['iframe[src^="https://pay.test"] >> nth=1']);
+  expect(renderLocator(plan).review).toBeUndefined();
+  await replay(page, plan, 'fill', '123');
+  await expect(page.frameLocator('iframe >> nth=2').getByLabel('CVC')).toHaveValue('123');
   plan.candidates = plan.candidates.map((c) => ({ ...c, matchCount: 2 }));
   expect(renderLocator(plan).review).toContain('2 elements');
   expect(renderLocator(plan).expression).not.toContain('.first()');

@@ -13,6 +13,10 @@ export interface RawAttempt {
   annotations?: { type: string; description?: string }[];
 }
 
+/** A failure that happened because the login ran out is reported as that, so nobody hunts for an app bug. */
+export const SESSION_EXPIRED_NOTE = 'SESSION_EXPIRED: the app asked for a sign-in in the middle of the run, so the saved login ran out or was ended. Log in again, then re-run. ';
+const expiredNote = (attempt: RawAttempt): string => (attempt.annotations?.some((a) => a.type === 'session-expired') ? SESSION_EXPIRED_NOTE : '');
+
 const ANSI = /\u001b\[[0-9;]*m/g;
 export const MAX_ERROR_CHARS = 2000;
 
@@ -117,7 +121,7 @@ export function aggregateAttempts(
     attempts: attempts.length,
     durationMs: attempts.reduce((sum, a) => sum + (a.durationMs || 0), 0),
     ...(failedStep ? { failedStep } : {}),
-    ...(failed?.error ? { error: cleanError(failed.error) } : {}),
+    ...(failed?.error ? { error: cleanError(expiredNote(failed) + failed.error) } : {}),
     artifacts: artifactsOf(attempts, runDir),
     ...(coverage ? { coverage } : {}),
     ...(steps.length > 0 ? { steps } : {}),

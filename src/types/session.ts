@@ -166,6 +166,10 @@ export interface ActionItem {
   outcome?: ActionOutcome;
   /** Waits the replay should use instead of fixed sleeps. */
   waits?: ActionWaits;
+  /** Origin of the sign-in or payment provider page this step was recorded on. Absent for steps in the app. */
+  pageOrigin?: string;
+  /** What that provider page is for. */
+  pageFlow?: 'sign-in' | 'payment';
   /** Replay only when its element shows up (set by the export layer from the reviewed test case). */
   optional?: boolean;
   /** Drag-and-drop: where the dragged element (`selector`/`locator`) was dropped. */
@@ -181,6 +185,13 @@ export interface DropTarget {
   locator?: LocatorPlan;
   /** Readable name of the drop zone. */
   label: string;
+  /**
+   * html5: the page uses native drag events (draggable=true). mouse: a library that follows the pointer
+   * (dnd-kit, react-beautiful-dnd, SortableJS fallback, kanban boards); replayed with real mouse moves.
+   */
+  mode?: 'html5' | 'mouse';
+  /** Where in the drop zone the pointer was released, as a fraction of its width and height (0..1). */
+  position?: { x: number; y: number };
 }
 
 export type BrowserPermission = 'geolocation' | 'notifications' | 'camera' | 'microphone' | 'clipboard-read';
