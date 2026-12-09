@@ -61,3 +61,15 @@ export function flowKindOf(rawUrl: string): FlowKind | null {
 
 /** Query keys that change on every sign-in or payment redirect back to the app (OAuth code and state, nonces). */
 export const VOLATILE_RETURN_PARAM = /^(code|state|nonce|session_state|iss|scope|authuser|prompt|hd|id_token|access_token|token|payment_intent|payment_intent_client_secret|redirect_status|razorpay_[a-z_]+|paymentId|PayerID|token_id|txn(id)?|signature)$/i;
+
+const BOT_GUARDED_HOSTS = [/(^|\.)google\.[a-z]{2,3}(\.[a-z]{2})?$/, /(^|\.)youtube\.com$/, /(^|\.)youtube-nocookie\.com$/];
+
+/**
+ * Sites that run their own bot detection in the page and compare built-in functions (fetch, XMLHttpRequest, alert,
+ * getUserMedia) with the originals. Any wrapper, ours included, looks like automation to them and ends in a
+ * "unusual traffic" captcha. The recorder puts nothing into these pages' own JavaScript world: clicks and typing are
+ * still recorded from the extension's side, only dialog/permission and in-flight request tracking are skipped.
+ */
+export function isBotGuardedHost(hostname: string): boolean {
+  return BOT_GUARDED_HOSTS.some((re) => re.test(hostname.toLowerCase()));
+}
