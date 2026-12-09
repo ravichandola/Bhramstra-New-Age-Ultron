@@ -1,6 +1,6 @@
 # Slow network and CPU pass for Deep scan
 
-Status: design; steps 1 (the `chrome.debugger` check) and 2 (contracts) are done. The pass itself is not implemented yet.
+Status: design; steps 1 (the `chrome.debugger` check), 2 (contracts) and 3 (evaluator) are done. The pass itself is not implemented yet.
 
 ## Goal
 
@@ -84,7 +84,7 @@ Page text never leaves the browser; probes return counts only, as in failure sim
 
 1. ~~Live check of both CDP commands through `chrome.debugger`~~ Done, see Verified.
 2. ~~Contracts, validation, budget clamp, coverage codes.~~ Done: `ScanThrottling`, `THROTTLE_PROFILES`, `parseThrottling`, `SLOW_NETWORK` severity in every profile, rule ids and report labels, with tests in `throttlingRequest.test.ts`.
-3. Pure evaluator `src/scan/checks/throttleEvaluator.ts` with unit tests for every rule and for the PASS case.
+3. ~~Pure evaluator `src/scan/checks/throttleEvaluator.ts` with unit tests for every rule and for the PASS case.~~ Done: `evaluateThrottleRun` takes a baseline and a throttled `LoadSample` (load ms, probe counts, CLS and its target) plus the slowest request; a page that could not be inspected gives `throttling_skipped` instead of a result. A busy indicator that is still showing also counts as `slow-stuck`, and content loss of 90% or more is `high`.
 4. `server/scan/throttlePass.ts` and the crawler wiring, after the failure pass.
 5. Fixture routes (`/heavy`, `/spinner-forever`, `/fast`) and a Playwright e2e: heavy and stuck pages fail, the fast page passes.
 6. Form checkbox, store field, CLI flag, docs section in `exploratory-scan-implementation.md`.
