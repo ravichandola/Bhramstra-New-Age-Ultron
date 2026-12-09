@@ -14,7 +14,7 @@ import type { installCrawlNetwork } from './crawlNetwork.ts';
 type Navigate = Awaited<ReturnType<typeof installCrawlNetwork>>['navigate'];
 
 export const MAX_FAULT_ENDPOINTS_PER_PAGE = 3;
-export const MAX_FAULT_LOADS = 12;
+export const MAX_FAULT_LOADS = 18;
 /** Time a faulted load needs at minimum; below this the pass stops instead of starting a load. */
 const MIN_LOAD_BUDGET_MS = 2500;
 
@@ -112,6 +112,8 @@ async function loadWithFault(
       if ((method === 'GET' || method === 'HEAD') && (type === 'xhr' || type === 'fetch') && endpointKey(req.url()) === key) {
         if (kind === 'network_error') {
           await route.abort('failed');
+        } else if (kind === 'empty_body') {
+          await route.fulfill({ status: 200, contentType: 'application/json', body: '' });
         } else {
           await route.fulfill({
             status: 500,

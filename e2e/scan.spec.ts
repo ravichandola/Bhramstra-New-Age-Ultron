@@ -618,6 +618,16 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
       // Faulted requests are answered inside the browser: only the baseline visit reached the server.
       expect(fixture.getCounters().productsApiHits).toBe(1);
 
+      // An empty 200 response breaks code that parses JSON without checking, and is handled by code that does.
+      const withEmpty = { faults: ['empty_body'] as Array<'empty_body'> };
+      const fragileEmpty = await scan('fragile', withEmpty);
+      const emptySummary = fragileEmpty.faultOutcomes.map((o) => `${o.status}|${o.ruleId}|${o.evidence.observed}`);
+      console.log('FAULT fragile empty', JSON.stringify(emptySummary));
+      expect(emptySummary.some((t) => t.startsWith('FAIL|') && t.includes('When GET /api/products returns an empty response: possible problem'))).toBe(true);
+      const resilientEmpty = await scan('resilient', withEmpty);
+      expect(resilientEmpty.faultOutcomes.map((o) => [o.status, o.ruleId])).toEqual([['PASS', 'fault-handled']]);
+      expect(fixture.getCounters().productsApiHits).toBe(1);
+
       const resilient = await scan('resilient', both);
       expect(resilient.faultOutcomes.map((o) => [o.status, o.ruleId])).toEqual([['PASS', 'fault-handled'], ['PASS', 'fault-handled']]);
       expect(resilient.faultOutcomes.every((o) => /showed an error message/.test(o.evidence.observed ?? ''))).toBe(true);

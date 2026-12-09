@@ -435,7 +435,7 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
     expect(screen.getByTestId('scan-resilience-checkbox')).toBeChecked();
     await user.click(screen.getByTestId('start-scan-btn'));
     await waitFor(() => expect(startSpy).toHaveBeenCalledTimes(2));
-    expect(startSpy.mock.calls[1]![0].resilience).toEqual({ faults: ['http_500', 'network_error'] });
+    expect(startSpy.mock.calls[1]![0].resilience).toEqual({ faults: ['http_500', 'network_error', 'empty_body'] });
   });
 
   it('offers the slow-connection test only in Deep mode, off by default, and sends it when on', async () => {

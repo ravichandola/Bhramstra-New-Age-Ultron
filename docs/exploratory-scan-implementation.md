@@ -202,9 +202,9 @@ Deep runs in two runtimes, both over the same collectors and evaluators. The Pla
 
 ## Failure simulation (Deep, opt-in)
 
-Switch on **Simulate API failures (experimental)** in the Deep scan form, or pass `--faults http_500,network_error` (or `--faults all`) to the CLI. It is off by default because it reloads pages on purpose with something broken, and it gives the scan about 30 extra seconds.
+Switch on **Simulate API failures (experimental)** in the Deep scan form, or pass `--faults http_500,network_error,empty_body` (or `--faults all`) to the CLI. It is off by default because it reloads pages on purpose with something broken, and it gives the scan about 30 extra seconds.
 
-After the normal crawl, Deep reloads each page once per first-party GET API call it saw, with that one call failing (HTTP 500, then a network error), and compares the page with its normal visit:
+After the normal crawl, Deep reloads each page once per first-party GET API call it saw, with that one call failing (HTTP 500, a network error, then an empty 200 response), and compares the page with its normal visit:
 
 | What happened when the API failed | Result |
 | --- | --- |
@@ -212,7 +212,7 @@ After the normal crawl, Deep reloads each page once per first-party GET API call
 | Most of the visible content disappeared and no error message appeared | Issue: content lost when an API fails (High if 90% or more is gone) |
 | An error message appeared, or the page was unaffected | Passed |
 
-Failures are simulated inside the browser, so nothing faulted reaches the site and Deep stays read-only. Findings name the API path, for example `When GET /api/products returns HTTP 500: possible problem, uncaught TypeError at /assets/app.js:12:5`; page text is never reported. Treat every FAIL as a possible problem worth checking by hand, not a confirmed bug: the rules are heuristics and cannot tell whether the failing call matters to real users. At most 3 APIs per page and 12 page loads per run are tried, and the report says when the budget cut the pass short.
+Failures are simulated inside the browser, so nothing faulted reaches the site and Deep stays read-only. Findings name the API path, for example `When GET /api/products returns HTTP 500: possible problem, uncaught TypeError at /assets/app.js:12:5`; page text is never reported. Treat every FAIL as a possible problem worth checking by hand, not a confirmed bug: the rules are heuristics and cannot tell whether the failing call matters to real users. At most 3 APIs per page and 18 page loads per run are tried, and the report says when the budget cut the pass short.
 
 This needs the local companion; the in-browser scan reports that it skipped it. Failures behind a POST (checkout, for example) cannot be tested, because Deep never sends writes. See the [design notes](./fault-injection-design.md) for the rules and their limits.
 

@@ -43,6 +43,7 @@ export interface FaultEvaluationResult {
 const FAULT_PHRASE: Record<FaultKind, string> = {
   http_500: 'returns HTTP 500',
   network_error: 'fails with a network error',
+  empty_body: 'returns an empty response',
 };
 
 /**

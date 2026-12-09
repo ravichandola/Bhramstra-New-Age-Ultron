@@ -41,12 +41,13 @@ Verified against real Playwright and Chromium before building:
 | --- | --- |
 | `http_500` | Answered in the browser with HTTP 500 and a small JSON body. |
 | `network_error` | The request is aborted. |
+| `empty_body` | The request is answered with HTTP 200 and an empty JSON body. |
 
-Both need no real response. Later kinds (timeout, empty body, malformed JSON, slow) are not built. Timeout is the awkward one: real apps wait 10-30 s and the scan cannot.
+Both need no real response. `empty_body` was added later: the API answers HTTP 200 with nothing, which breaks code that parses JSON without checking (`Unexpected end of JSON input`). A timeout kind was considered and left out: real apps wait 10-30 s and the scan cannot, and a request that hangs and then fails looks the same to the page as `network_error`. Malformed JSON and slow responses are not built.
 
 ## Which requests
 
-First-party `xhr` and `fetch` GET requests that returned 2xx during the baseline visit, deduplicated by redacted path (so `/api/items/1` and `/api/items/2` are one endpoint). At most 3 per page and 12 page loads per run. Documents, auth gates and denied routes are never faulted. Write endpoints are already blocked by the GET/HEAD policy, so failure paths behind a POST (checkout, for example) are out of scope.
+First-party `xhr` and `fetch` GET requests that returned 2xx during the baseline visit, deduplicated by redacted path (so `/api/items/1` and `/api/items/2` are one endpoint). At most 3 per page and 18 page loads per run. Documents, auth gates and denied routes are never faulted. Write endpoints are already blocked by the GET/HEAD policy, so failure paths behind a POST (checkout, for example) are out of scope.
 
 ## Judging the result
 
