@@ -621,6 +621,12 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
       expect(resilient.faultOutcomes.map((o) => [o.status, o.ruleId])).toEqual([['PASS', 'fault-handled'], ['PASS', 'fault-handled']]);
       expect(resilient.faultOutcomes.every((o) => /showed an error message/.test(o.evidence.observed ?? ''))).toBe(true);
 
+      // An app that only calls its API after a late script runs is still found and tested.
+      const late = await scan('late-api', both);
+      expect(late.faultOutcomes.length).toBeGreaterThan(0);
+      expect(late.faultOutcomes.every((o) => o.target === 'GET /api/products')).toBe(true);
+      expect(late.faultOutcomes.some((o) => o.status === 'FAIL')).toBe(true);
+
       const nonCritical = await scan('non-critical', both);
       expect(nonCritical.faultOutcomes.map((o) => o.status)).toEqual(['PASS', 'PASS']);
       expect(nonCritical.faultOutcomes.every((o) => o.target === 'GET /api/analytics')).toBe(true);

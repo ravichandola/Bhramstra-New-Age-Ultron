@@ -77,6 +77,10 @@ interface QueueEntry {
 }
 
 const MAX_QUEUE_SIZE = 100;
+/** Longest a page may wait for a late first-party API call to show up when failure simulation is on. */
+const RESILIENCE_DISCOVERY_WAIT_MS = 2500;
+/** Time kept free for the rest of the crawl and the failure pass itself. */
+const RESILIENCE_RESERVE_MS = 8000;
 const MAX_OBSERVED_REQUESTS_PER_PAGE = 100;
 const MAX_INTERACTIONS_PER_PAGE = 10;
 
@@ -1275,6 +1279,15 @@ export async function runDeepCrawl(
             pageId,
             pathname: finalPath,
           });
+        }
+
+        // Single-page apps call their API only after their script has run, which is usually after the
+        // normal observation window. If none was seen yet, wait (bounded) for the network to go quiet.
+        if (resilienceOn && endpointUrls.length === 0 && docResponseStatus !== null && docResponseStatus >= 200 && docResponseStatus < 300) {
+          const spare = deadlineAt - Date.now() - RESILIENCE_RESERVE_MS;
+          if (spare > 300) {
+            await page.waitForLoadState('networkidle', { timeout: Math.min(RESILIENCE_DISCOVERY_WAIT_MS, spare) }).catch(() => {});
+          }
         }
 
         if (resilienceOn && docResponseStatus !== null && docResponseStatus >= 200 && docResponseStatus < 300 && endpointUrls.length > 0) {

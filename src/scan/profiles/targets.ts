@@ -36,6 +36,7 @@ export const LOCAL_FIXTURE_GENERIC_TARGET: TargetProfile = {
     { pattern: '/resilient', pageType: 'resilience-probe' },
     { pattern: '/fragile', pageType: 'resilience-probe' },
     { pattern: '/non-critical', pageType: 'resilience-probe' },
+    { pattern: '/late-api', pageType: 'resilience-probe' },
     { pattern: '/sensitive-leak', pageType: 'redaction-probe' },
     { pattern: '/bench/*', pageType: 'benchmark' },
   ],

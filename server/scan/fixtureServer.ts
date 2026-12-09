@@ -520,6 +520,26 @@ ${flood}
       return;
     }
 
+    // Behaves like a single-page app: the page itself is instant, but its script arrives late and
+    // only then calls the API. A scan that stops looking at DOMContentLoaded never sees the call.
+    if (pathname === '/late-api') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(
+        method === 'HEAD'
+          ? undefined
+          : renderHtml('Late API Page', '<div id="app">Loading products</div><script async src="/assets/late-app.js"></script>')
+      );
+      return;
+    }
+
+    if (pathname === '/assets/late-app.js') {
+      setTimeout(() => {
+        res.writeHead(200, { 'Content-Type': 'application/javascript' });
+        res.end(method === 'HEAD' ? undefined : `${productListScript('')}`);
+      }, 1200);
+      return;
+    }
+
     if (pathname === '/non-critical') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(
