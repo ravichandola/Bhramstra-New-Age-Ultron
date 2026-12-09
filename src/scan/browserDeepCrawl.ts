@@ -330,7 +330,7 @@ export async function runBrowserDeepCrawl(
       throw new Error('Unable to open background crawler tab in Chrome.');
     }
 
-    browserCdp = await attachBrowserCdpSession(crawlerTabId).catch(() => undefined);
+    browserCdp = await attachBrowserCdpSession(crawlerTabId, request.diagnostics).catch(() => undefined);
 
     while (queue.length > 0 && attemptedPages < budgets.maxPages) {
       if (cancelled || Date.now() >= deadlineAt) break;

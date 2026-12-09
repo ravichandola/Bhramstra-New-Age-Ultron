@@ -1,3 +1,8 @@
+import { resolveScanDiagnostics, type ScanDiagnostics } from './contracts';
+import { collectAxObservations } from './cdp/axCollector';
+import { startAuditsCollector, type AuditsCollector } from './cdp/auditsCollector';
+import { createChromeDebuggerTransport, type ChromeDebuggerTransport } from './cdp/chromeDebuggerTransport';
+import { startNetworkCollector, type NetworkCollector } from './cdp/networkCollector';
 import {
   buildCdpCollectedTelemetry,
   type CdpCollectedTelemetry,
@@ -20,7 +25,11 @@ export interface BrowserCdpSession {
  * Unused JS coverage still requires Playwright CDP, while CPU Profiling runs
  * natively via `Tracing.start` (`disabled-by-default-v8.cpu_profiler`).
  */
-export async function attachBrowserCdpSession(tabId: number): Promise<BrowserCdpSession> {
+export async function attachBrowserCdpSession(
+  tabId: number,
+  diagnostics?: Partial<ScanDiagnostics>
+): Promise<BrowserCdpSession> {
+  const enabled = resolveScanDiagnostics(diagnostics);
   const noop: BrowserCdpSession = {
     prepareForNavigation: async () => {},
     collect: async () => undefined,
@@ -35,6 +44,9 @@ export async function attachBrowserCdpSession(tabId: number): Promise<BrowserCdp
   let attached = false;
   let cssTrackingActive = false;
   let tracingActive = false;
+  let transport: ChromeDebuggerTransport | null = null;
+  let audits: AuditsCollector | null = null;
+  let network: NetworkCollector | null = null;
   let traceCompleteResolver: (() => void) | null = null;
   const cssSheetLengths = new Map<string, number>();
   const traceEvents: RawCpuTraceEvent[] = [];
@@ -104,7 +116,13 @@ export async function attachBrowserCdpSession(tabId: number): Promise<BrowserCdp
     await chrome.debugger.sendCommand(target, 'Performance.enable').catch(() => {});
     await chrome.debugger.sendCommand(target, 'DOM.enable').catch(() => {});
     await chrome.debugger.sendCommand(target, 'CSS.enable').catch(() => {});
+
+    // Only start the collectors the user left enabled; each costs time inside the scan budget.
+    transport = createChromeDebuggerTransport(tabId);
+    if (enabled.browserIssues) audits = await startAuditsCollector(transport).catch(() => null);
+    if (enabled.network) network = await startNetworkCollector(transport).catch(() => null);
   } catch {
+    transport?.dispose();
     if (attached) {
       chrome.debugger.onEvent.removeListener(onEvent);
       await chrome.debugger.detach(target).catch(() => {});
@@ -114,6 +132,9 @@ export async function attachBrowserCdpSession(tabId: number): Promise<BrowserCdp
 
   const prepareForNavigation = async () => {
     if (!attached) return;
+    // One tab is reused for every page: start each page with an empty issue and response log.
+    audits?.reset();
+    network?.reset();
     if (tracingActive) {
       await endTracing();
     }
@@ -163,14 +184,21 @@ export async function attachBrowserCdpSession(tabId: number): Promise<BrowserCdp
       }
 
       const collectedTraceEvents = tracingActive ? await endTracing() : undefined;
+      const ax = transport && enabled.accessibility ? await collectAxObservations(transport) : undefined;
 
-      return buildCdpCollectedTelemetry({
+      const telemetry = buildCdpCollectedTelemetry({
         perfMetrics: perfRes?.metrics,
         domCounters,
         cssRuleUsage,
         cssSheetLengths,
         traceEvents: collectedTraceEvents,
       });
+      return {
+        ...telemetry,
+        ...(audits?.supported ? { auditIssues: audits.collect() } : {}),
+        ...(network?.supported ? { network: network.collect() } : {}),
+        ...(ax ? { ax } : {}),
+      };
     } catch {
       return undefined;
     }
@@ -182,6 +210,9 @@ export async function attachBrowserCdpSession(tabId: number): Promise<BrowserCdp
       await endTracing().catch(() => {});
     }
     attached = false;
+    audits?.stop();
+    network?.stop();
+    transport?.dispose();
     chrome.debugger.onEvent.removeListener(onEvent);
     await chrome.debugger.detach(target).catch(() => {});
   };

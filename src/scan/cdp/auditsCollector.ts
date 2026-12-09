@@ -20,6 +20,7 @@ export interface RawAuditIssue {
     };
     deprecationIssueDetails?: { type?: string };
     corsIssueDetails?: { corsErrorStatus?: { corsError?: string }; isWarning?: boolean };
+    genericIssueDetails?: { errorType?: string };
   };
 }
 
@@ -27,6 +28,13 @@ export interface AuditsCollector {
   /** False when `Audits.enable` was rejected by the runtime. */
   readonly supported: boolean;
   collect: () => RawAuditIssue[];
+  /**
+   * Forgets issues seen so far. Chrome keeps issues per document and replays the current one on
+   * every `Audits.enable`, so reusing one tab for several pages resets here instead of re-enabling.
+   */
+  reset: () => void;
+  /** Stops listening; call when the transport outlives the collector. */
+  stop: () => void;
 }
 
 const MAX_ISSUES = 200;
@@ -37,10 +45,18 @@ const MAX_ISSUES = 200;
  */
 export async function startAuditsCollector(transport: CdpTransport): Promise<AuditsCollector> {
   const issues: RawAuditIssue[] = [];
-  transport.on('Audits.issueAdded', (params) => {
+  const onIssue = (params: unknown) => {
     const issue = (params as { issue?: RawAuditIssue } | null)?.issue;
     if (issue && issues.length < MAX_ISSUES) issues.push(issue);
-  });
+  };
+  transport.on('Audits.issueAdded', onIssue);
   const supported = await trySend(transport, 'Audits.enable');
-  return { supported, collect: () => [...issues] };
+  return {
+    supported,
+    collect: () => [...issues],
+    reset: () => {
+      issues.length = 0;
+    },
+    stop: () => transport.off('Audits.issueAdded', onIssue),
+  };
 }

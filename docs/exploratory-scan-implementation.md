@@ -196,7 +196,7 @@ pnpm scan:cli --url http://127.0.0.1:4174/ --skip-diagnostics performance,a11y
 
 Thresholds live on each domain profile's `perfBudget`. Each group lists at most 10 findings per page and notes any overflow under **Coverage & Restrictions**. The same finding on several pages appears once in **Issues Detected**, with the affected pages listed. Per-page results still show every occurrence.
 
-Deep runs in two runtimes. The Playwright companion supports every group. The in-browser Deep runtime cannot yet read Audits, network responses, the accessibility tree or JavaScript coverage, so it reports those as unavailable under Coverage rather than passing them.
+Deep runs in two runtimes, both over the same collectors and evaluators. The Playwright companion supports every group. The in-browser (zero-setup) runtime uses `chrome.debugger` and supports every group except unused JavaScript, because Chrome does not expose the Profiler domain to extensions; it reports that under Coverage rather than passing it. The in-browser runtime reuses one background tab for all pages, so its collectors are reset before each navigation. Chrome's own "navigation entry marked skippable" notice is ignored there, because the crawler's tab navigation causes it, not the site.
 
 [CDP evaluators](../src/scan/checks/cdpEvaluators.ts) · [CDP collectors](../src/scan/cdp/) · [Telemetry attach](../server/scan/cdpTelemetry.ts)
 

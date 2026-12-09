@@ -1,0 +1,71 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, expect, test } from '@playwright/test';
+import { startScanFixtureServer } from '../server/scan/fixtureServer.ts';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const EXTENSION_PATH = path.resolve(__dirname, '../.output/chrome-mv3');
+
+/** Runs a zero-setup (in-browser) Deep scan from the real side panel and returns the report text. */
+async function runLiveDeepScan(seedPath: string, uncheck: string[] = []): Promise<{ issues: string; report: string }> {
+  const fixture = await startScanFixtureServer({ port: 0 });
+  const context = await chromium.launchPersistentContext('', {
+    headless: false,
+    args: [`--disable-extensions-except=${EXTENSION_PATH}`, `--load-extension=${EXTENSION_PATH}`],
+  });
+  try {
+    let [serviceWorker] = context.serviceWorkers();
+    if (!serviceWorker) serviceWorker = await context.waitForEvent('serviceworker');
+    const extensionId = serviceWorker.url().split('/')[2] ?? '';
+
+    const panel = await context.newPage();
+    await panel.setViewportSize({ width: 420, height: 820 });
+    await panel.goto(`chrome-extension://${extensionId}/sidepanel.html`);
+    await expect(panel.getByTestId('bhramastra-panel')).toBeVisible();
+    await panel.getByTestId('tab-scan').click();
+    await panel.getByTestId('scan-mode-deep').click();
+    await expect(panel.getByTestId('companion-status-text')).toHaveText(/Browser-native|Playwright companion ready/);
+    for (const key of uncheck) await panel.getByTestId(`scan-diagnostic-${key}`).uncheck();
+
+    await panel.getByTestId('scan-target-url-input').fill(`${fixture.origin}${seedPath}`);
+    await panel.getByTestId('start-scan-btn').click();
+    await expect(panel.getByTestId('scan-status-badge')).toHaveText(/completed/i, { timeout: 40_000 });
+    return {
+      issues: (await panel.getByTestId('scan-issues-section').textContent()) ?? '',
+      report: (await panel.getByTestId('scan-report-view').textContent()) ?? '',
+    };
+  } finally {
+    await context.close();
+    await fixture.close();
+  }
+}
+
+test.describe.serial('in-browser (chrome.debugger) Deep scan diagnostics', () => {
+  test('reports Audits, security headers, network and accessibility findings without the companion', async () => {
+    test.setTimeout(90_000);
+    const { issues, report } = await runLiveDeepScan('/a11y-issues');
+    console.log('LIVE ISSUES', issues.slice(0, 1500));
+    expect(issues).toContain('Accessible names of controls');
+    expect(issues).toContain('Image text alternatives');
+    expect(issues).toContain('Security response headers');
+    // JavaScript coverage still needs the Profiler domain, which chrome.debugger lacks.
+    expect(report).toContain('Some browser diagnostics unsupported here');
+    // Audits, Network and the AX tree are now readable, so they must not be reported as unavailable.
+    expect(report).not.toContain('Browser diagnostics unavailable');
+    // The scanner's own tab navigation must not be reported as a problem with the site.
+    expect(report).not.toContain('NavigationEntryMarkedSkippable');
+  });
+
+  test('surfaces a Chrome-reported CSP issue for the page', async () => {
+    test.setTimeout(90_000);
+    const { issues } = await runLiveDeepScan('/browser-issues');
+    expect(issues).toContain('Browser-reported issues');
+  });
+
+  test('honours the diagnostics checkboxes', async () => {
+    test.setTimeout(90_000);
+    const { issues } = await runLiveDeepScan('/a11y-issues', ['accessibility', 'network']);
+    expect(issues).not.toContain('Accessible names of controls');
+    expect(issues).not.toContain('Security response headers');
+  });
+});
