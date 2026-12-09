@@ -1,5 +1,9 @@
+import { execFile } from 'node:child_process';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
 
 export interface FixtureCounters {
   restrictedClicks: number;
@@ -52,6 +56,28 @@ function readCookies(req: IncomingMessage): Record<string, string> {
     if (key) out[key] = val;
   }
   return out;
+}
+
+/** Best effort: names the process listening on a port (`node dist-server/fixtureServer.mjs, pid 123`). */
+export async function describePortHolder(port: number, host = '127.0.0.1'): Promise<string | null> {
+  try {
+    const { stdout } = await execFileAsync('lsof', ['-nP', `-iTCP@${host}:${port}`, '-sTCP:LISTEN', '-Fpc'], {
+      timeout: 2000,
+    });
+    const pid = /^p(\d+)$/m.exec(stdout)?.[1];
+    const command = /^c(.+)$/m.exec(stdout)?.[1];
+    if (!pid) return null;
+    let detail = command ?? 'an unknown process';
+    try {
+      const { stdout: args } = await execFileAsync('ps', ['-o', 'command=', '-p', pid], { timeout: 2000 });
+      if (args.trim()) detail = args.trim().slice(0, 120);
+    } catch {
+      // The command name from lsof is enough.
+    }
+    return `${detail} (pid ${pid})`;
+  } catch {
+    return null;
+  }
 }
 
 export async function startScanFixtureServer(options?: {
@@ -946,7 +972,21 @@ document.getElementById('app').textContent = ${JSON.stringify('The content that 
   });
 
   await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
+    server.once('error', (error: NodeJS.ErrnoException) => {
+      if (error.code !== 'EADDRINUSE' || requestedPort === 0) {
+        reject(error);
+        return;
+      }
+      void describePortHolder(requestedPort, host).then((holder) =>
+        reject(
+          new Error(
+            `Fixture port ${requestedPort} on ${host} is already in use${holder ? ` by ${holder}` : ''}. ` +
+              `Stop that process (a leftover "pnpm scan:fixture" is a common cause) or pick another port with SCAN_FIXTURE_PORT.`,
+            { cause: error }
+          )
+        )
+      );
+    });
     server.listen(requestedPort, host, () => resolve());
   });
 
