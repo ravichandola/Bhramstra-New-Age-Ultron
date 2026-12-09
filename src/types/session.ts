@@ -114,6 +114,17 @@ export interface ActionOutcome {
   countChanged?: CountChange[];
 }
 
+/**
+ * What the replay must wait for after an action, instead of a fixed sleep. Measured at record time:
+ * the same-origin API calls the action started, and the loaders or spinners that showed and went away.
+ */
+export interface ActionWaits {
+  /** Same-origin fetch/XHR the action started. Path only: never a query string, header or body. */
+  responses?: { method: string; path: string }[];
+  /** Selectors of loaders that were visible and then removed. The replay waits for them to be hidden. */
+  loadersHidden?: string[];
+}
+
 export interface ActionItem {
   id: string;
   sessionId: string;
@@ -143,6 +154,8 @@ export interface ActionItem {
   externalEmbedded?: boolean;
   /** Page change seen right after this action; arrives a moment after the step itself. */
   outcome?: ActionOutcome;
+  /** Waits the replay should use instead of fixed sleeps. */
+  waits?: ActionWaits;
 }
 
 export type CheckpointKind =

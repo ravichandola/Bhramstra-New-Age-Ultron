@@ -1,4 +1,4 @@
-import { buildPlaywrightSpec } from '../services/exportService';
+import { buildPlaywrightSpec, type SpecOptions } from '../services/exportService';
 import { CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../shared/checkpointKinds';
 import type { ActionItem, CheckpointItem, RecordingSession } from '../types/session';
 import type { TestCase, TestCaseStep } from './types';
@@ -46,8 +46,39 @@ export function buildTestCasePlaywright(
   tc: TestCase,
   session: RecordingSession,
   actions: ActionItem[],
-  checkpoints: CheckpointItem[]
+  checkpoints: CheckpointItem[],
+  options: SpecOptions = {}
 ): string {
+  const plan = planTestCase(tc, actions, checkpoints);
+  const { outActions, outChecks, manual, fragile } = plan;
+  const header = [
+    `// Test case: ${oneLine(tc.title)}`,
+    `// ${tc.status === 'approved' ? approvalLine(tc) : `NOT AUTHORIZED (status: ${tc.status})`}`,
+    '// Expected results were captured from the behavior seen while recording; they were reviewed by a person.',
+    ...(manual.length
+      ? ['// No automated check for these steps; verify by hand:', ...manual.map((m) => `//   Step ${m.step}: ${oneLine(m.expected)}`)]
+      : []),
+    ...(fragile.length
+      ? [
+          '// These checks use a position-based selector (the element has no test id, stable id or label).',
+          '// Add a data-testid in the app, then update the selector, or they may break on layout changes:',
+          ...fragile.map((f) => `//   Step ${f.step}: ${f.target}`),
+        ]
+      : []),
+    '',
+  ];
+  return [...header, buildPlaywrightSpec(session, outActions, outChecks, options)].join('\n');
+}
+
+export interface TestCasePlan {
+  outActions: ActionItem[];
+  outChecks: CheckpointItem[];
+  manual: TestCaseStep[];
+  fragile: TestCaseStep[];
+}
+
+/** The replayed actions and assertions of an authorized test case: kept steps only, with the reviewer's edits. */
+export function planTestCase(tc: TestCase, actions: ActionItem[], checkpoints: CheckpointItem[]): TestCasePlan {
   const byId = new Map(actions.map((a) => [a.id, a]));
   const outActions: ActionItem[] = [];
   const outChecks: CheckpointItem[] = [];
@@ -105,21 +136,5 @@ export function buildTestCasePlaywright(
     }
   }
 
-  const header = [
-    `// Test case: ${oneLine(tc.title)}`,
-    `// ${tc.status === 'approved' ? approvalLine(tc) : `NOT AUTHORIZED (status: ${tc.status})`}`,
-    '// Expected results were captured from the behavior seen while recording; they were reviewed by a person.',
-    ...(manual.length
-      ? ['// No automated check for these steps; verify by hand:', ...manual.map((m) => `//   Step ${m.step}: ${oneLine(m.expected)}`)]
-      : []),
-    ...(fragile.length
-      ? [
-          '// These checks use a position-based selector (the element has no test id, stable id or label).',
-          '// Add a data-testid in the app, then update the selector, or they may break on layout changes:',
-          ...fragile.map((f) => `//   Step ${f.step}: ${f.target}`),
-        ]
-      : []),
-    '',
-  ];
-  return [...header, buildPlaywrightSpec(session, outActions, outChecks)].join('\n');
+  return { outActions, outChecks, manual, fragile };
 }

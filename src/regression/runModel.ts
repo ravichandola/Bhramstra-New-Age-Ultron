@@ -1,0 +1,84 @@
+import type { TestCase } from '../testcase/types';
+import type { RunSnapshot, SuiteRunRequest } from './protocol';
+import { enabledItems, isRunnable, normalizeBaseUrl, summarize } from './suite';
+import type { RegressionRun, RegressionResult, ResultStatus, Suite } from './types';
+
+export interface RunOptions {
+  /** Overrides the suite's base URL for this run only. */
+  baseUrl?: string;
+  headed?: boolean;
+  /** Run only these test cases (Re-run failed). */
+  only?: ReadonlySet<string>;
+  /** Typed for this run only; never stored. */
+  credentials?: { username: string; password: string };
+}
+
+/** The request for the companion: enabled, authorized test cases in suite order. */
+export function buildSuiteRequest(
+  suite: Suite,
+  testCases: readonly TestCase[],
+  opts: RunOptions = {}
+): { ok: true; request: SuiteRunRequest } | { ok: false; error: string } {
+  const byId = new Map(testCases.map((t) => [t.id, t]));
+  const items: { testCase: TestCase }[] = [];
+  for (const item of enabledItems(suite)) {
+    if (opts.only && !opts.only.has(item.testCaseId)) continue;
+    const tc = byId.get(item.testCaseId);
+    if (tc && isRunnable(tc)) items.push({ testCase: tc });
+  }
+  if (items.length === 0) {
+    return { ok: false, error: opts.only ? 'None of those test cases can run any more.' : 'No authorized test case is ready to run.' };
+  }
+  const base = normalizeBaseUrl(opts.baseUrl ?? suite.baseUrl);
+  if (!base.ok) return base;
+  return {
+    ok: true,
+    request: {
+      suiteId: suite.id,
+      suiteName: suite.name,
+      ...(base.value ? { baseUrl: base.value } : {}),
+      ...(opts.headed ? { headed: true } : {}),
+      ...(suite.authProfile ? { auth: { profile: suite.authProfile, ...(suite.login ?? {}), ...(opts.credentials?.username && opts.credentials.password ? { credentials: opts.credentials } : {}) } } : {}),
+      items,
+    },
+  };
+}
+
+/** The stored record of a finished run, from the companion's last snapshot. */
+export function toRegressionRun(snapshot: RunSnapshot, suiteId: string, now = Date.now()): RegressionRun {
+  const finished = snapshot.finished;
+  return {
+    id: snapshot.runId,
+    suiteId,
+    startedAt: snapshot.startedAt,
+    durationMs: finished?.durationMs ?? Math.max(0, now - snapshot.startedAt),
+    baseUrl: snapshot.baseUrl,
+    outcome: finished?.outcome ?? (snapshot.phase === 'running' ? 'error' : snapshot.phase),
+    summary: finished?.summary ?? summarize(snapshot.results),
+    results: snapshot.results,
+    ...(finished?.errorMessage ? { errorMessage: finished.errorMessage } : {}),
+  };
+}
+
+export const failedTestCaseIds = (run: Pick<RegressionRun, 'results'> | undefined): string[] =>
+  (run?.results ?? []).filter((r) => r.status === 'failed').map((r) => r.testCaseId);
+
+export interface RunDiff {
+  newlyFailing: RegressionResult[];
+  fixed: RegressionResult[];
+  stillFailing: RegressionResult[];
+  newlyFlaky: RegressionResult[];
+}
+
+/** What changed since the previous run: the part of a report people read first. */
+export function diffRuns(previous: Pick<RegressionRun, 'results'> | undefined, current: Pick<RegressionRun, 'results'>): RunDiff {
+  const before = new Map((previous?.results ?? []).map((r) => [r.testCaseId, r.status]));
+  const diff: RunDiff = { newlyFailing: [], fixed: [], stillFailing: [], newlyFlaky: [] };
+  for (const r of current.results) {
+    const was: ResultStatus | undefined = before.get(r.testCaseId);
+    if (r.status === 'failed') (was === 'failed' ? diff.stillFailing : diff.newlyFailing).push(r);
+    else if (r.status === 'flaky' && was !== 'flaky') diff.newlyFlaky.push(r);
+    else if (r.status === 'passed' && was === 'failed') diff.fixed.push(r);
+  }
+  return diff;
+}

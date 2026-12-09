@@ -7,9 +7,12 @@ import { useSessionStore } from '../../store/useSessionStore';
 import { useTestCaseStore } from '../../store/useTestCaseStore';
 import { buildTestCaseMarkdown, buildTestCasePlaywright } from '../../testcase/export';
 import { stepsNeedingAttention } from '../../testcase/generate';
+import { snapshotRecording } from '../../testcase/recording';
 import type { TestCase, TestCaseStatus, TestCaseStep } from '../../testcase/types';
 import type { ActionItem, CheckpointItem, CheckpointKind, RecordingSession } from '../../types/session';
 import { ReportDownload } from '../export/ReportDownload';
+import { lowCoverage, testCaseCoverage } from '../../regression/coverage';
+import { RegressionPanel } from '../regression/RegressionPanel';
 
 const field =
   'w-full min-w-0 rounded-[var(--radius-btn)] border border-line bg-bg px-3 py-2 text-[13px] text-text outline-none transition-colors placeholder:text-muted focus:border-accent disabled:opacity-70';
@@ -134,6 +137,7 @@ function StepRow({ tcId, step, locked, open, onToggle }: { tcId: string; step: T
 }
 
 function Decision({ testCase }: { testCase: TestCase }) {
+  const source = useSource(testCase.sessionId);
   const submit = useTestCaseStore((s) => s.submit);
   const decide = useTestCaseStore((s) => s.decide);
   const reopen = useTestCaseStore((s) => s.reopen);
@@ -165,6 +169,12 @@ function Decision({ testCase }: { testCase: TestCase }) {
     return (
       <div className="flex flex-col gap-3" aria-label="Authorization">
         <p className="m-0 text-[12.5px] text-muted">Submitted by <span className="font-semibold text-text">{testCase.submittedBy}</span>. A different person must decide.</p>
+        {lowCoverage(testCaseCoverage(testCase)) && (
+          <p data-testid="tc-low-coverage" className="m-0 flex items-start gap-2 text-[12px] leading-snug text-accent-text">
+            <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
+            Only {testCaseCoverage(testCase).asserted} of {testCaseCoverage(testCase).steps} steps have an automated check. In a regression run this test would mostly prove the steps can be clicked, not that the results are right.
+          </p>
+        )}
         {confirmBox('tc-reviewer-checked', !!testCase.reviewerChecked, (v) => void setChecked(testCase.id, 'reviewer', v), 'I compared the expected results with the spec.')}
         <input className={field} placeholder="Authorized tester name" aria-label="Authorized tester name" value={reviewer} data-testid="tc-reviewer" onChange={(e) => setReviewer(e.target.value)} />
         <textarea className={`${area} min-h-[52px]`} placeholder="Comment (needed to reject)" aria-label="Comment" value={comment} data-testid="tc-comment" onChange={(e) => setComment(e.target.value)} />
@@ -172,7 +182,7 @@ function Decision({ testCase }: { testCase: TestCase }) {
           <button type="button" className={ghostBtn} data-testid="tc-reject" onClick={() => void decide(testCase.id, reviewer, 'rejected', comment)}>
             <XCircle size={15} aria-hidden="true" /> Reject
           </button>
-          <button type="button" className={primaryBtn} data-testid="tc-approve" onClick={() => void decide(testCase.id, reviewer, 'approved', comment)}>
+          <button type="button" className={primaryBtn} data-testid="tc-approve" onClick={() => void decide(testCase.id, reviewer, 'approved', comment, source ? snapshotRecording(source.session, source.actions, source.checkpoints) : null)}>
             <CheckCircle2 size={15} aria-hidden="true" /> Authorize
           </button>
         </div>
@@ -374,6 +384,7 @@ export function ReviewTab() {
         </h1>
         <span className="rounded-full border border-line bg-card px-2.5 py-0.5 font-mono text-[12px] text-muted">{testCases.length}</span>
       </header>
+      <RegressionPanel />
       {testCases.map((tc, index) => (
         <TestCaseCard key={tc.id} testCase={tc} defaultOpen={index === 0} />
       ))}

@@ -1,4 +1,5 @@
 import { renderLocator } from '../locators/playwright';
+import { computeCoverage } from '../regression/coverage';
 import { brandFooter, brandHeader, escapeHtml, htmlDocument } from '../exporters/brandHtml';
 import type {
   ActionItem,
@@ -343,15 +344,121 @@ function testTagOption(session: Pick<RecordingSession, 'aiSummary'>): string {
   return tags.length ? `{ tag: ${JSON.stringify(tags.map((t) => `@${t}`))} }, ` : '';
 }
 
+/** Text placed inside a generated template literal: a recorded route must never close it or start `${`. */
+function inTemplate(text: string): string {
+  return text.replace(/[`\\]/g, '\\$&').replace(/\$\{/g, '\\${');
+}
+
+export interface SpecOptions {
+  /**
+   * Regression run. Adds a safety net that fails the test on an uncaught page error, a 5xx from the
+   * app's own requests or a console error; answers dialogs; checks the URL after each navigation;
+   * and records how many steps have a real assertion. Plain exports are unchanged.
+   */
+  regression?: boolean;
+  /** Test name; defaults to the session's. */
+  title?: string;
+}
+
+/** Same-origin API paths the replay may wait for: a plain path, no query string, no whitespace. */
+const SAFE_PATH = /^\/[A-Za-z0-9._~!$&'()*+,;=:@%/-]{0,300}$/;
+const SAFE_METHOD = /^[A-Z]{3,7}$/;
+
+/** Wrap one action so the replay waits for the API calls and loaders recorded with it, never a fixed sleep. */
+function waitedAction(actionCall: string, action: ActionItem, indent: string): string[] {
+  const responses = (action.waits?.responses ?? []).filter((r) => SAFE_METHOD.test(r.method) && SAFE_PATH.test(r.path)).slice(0, 5);
+  const loaders = (action.waits?.loadersHidden ?? []).filter((s) => typeof s === 'string' && s.length > 0 && s.length <= 300).slice(0, 5);
+  const out: string[] = [];
+  if (responses.length > 0) {
+    out.push(`${indent}await Promise.all([`);
+    for (const r of responses) {
+      out.push(
+        `${indent}  page.waitForResponse((r) => r.request().method() === ${JSON.stringify(r.method)} && new URL(r.url()).pathname === ${JSON.stringify(r.path)}),`
+      );
+    }
+    out.push(`${indent}  ${actionCall},`, `${indent}]);`);
+  } else {
+    out.push(`${indent}await ${actionCall};`);
+  }
+  for (const sel of loaders) out.push(`${indent}await expect(${toPlaywrightLocator(sel)}).toBeHidden();`);
+  return out;
+}
+
+/** Fields whose values must never appear in a screenshot: password boxes, one-time codes, and recorded sensitive inputs. */
+const SENSITIVE_LABEL = /\b(password|passcode|secret|token|api[-_ ]?key|otp|one[- ]time|cvv|cvc|pin|ssn)\b/i;
+
+function maskTargets(actions: ActionItem[]): string[] {
+  const out = [`p.locator('input[type="password"], input[autocomplete="one-time-code"]')`];
+  const seen = new Set<string>();
+  for (const a of actions) {
+    if (a.kind !== 'input' || !SENSITIVE_LABEL.test(a.label)) continue;
+    const loc = toPlaywrightLocator(a.selector, a.frameSelector).replace(/^page\b/, 'p');
+    if (!seen.has(loc)) {
+      seen.add(loc);
+      out.push(loc);
+    }
+  }
+  return out;
+}
+
+const REGRESSION_GUARD = (indent: string) => [
+  `${indent}// Safety net: a run fails on these whatever the steps checked.`,
+  `${indent}const problems: string[] = [];`,
+  `${indent}const appOrigin = new URL(BASE_URL).origin;`,
+  `${indent}const watch = (p: Page) => {`,
+  `${indent}  p.on('pageerror', (e) => problems.push(\`Uncaught page error: \${e.message}\`));`,
+  `${indent}  // "Failed to load resource" lines are the browser's note about a status code; the 5xx rule below covers the ones that matter.`,
+  `${indent}  p.on('console', (m) => { if (m.type() === 'error') { evidence.console.push(m.text().slice(0, 300)); if (!/^Failed to load resource/.test(m.text())) problems.push(\`Console error: \${m.text()}\`); } });`,
+  `${indent}  p.on('requestfailed', (r) => evidence.failed.push(\`\${r.method()} \${new URL(r.url()).pathname} (\${r.failure()?.errorText ?? 'failed'})\`));`,
+  `${indent}  p.on('response', (r) => { if (r.status() >= 400) evidence.failed.push(\`\${r.request().method()} \${new URL(r.url()).pathname} -> \${r.status()}\`); if (r.status() >= 500 && r.url().startsWith(appOrigin)) problems.push(\`\${r.status()} from \${r.request().method()} \${new URL(r.url()).pathname}\`); });`,
+  `${indent}  p.on('dialog', (d) => { test.info().annotations.push({ type: 'dialog', description: \`\${d.type()}: \${d.message()}\` }); void d.accept().catch(() => {}); });`,
+  `${indent}};`,
+  `${indent}watch(page);`,
+  `${indent}page.context().on('page', watch);`,
+  '',
+];
+
+/**
+ * Failure evidence, written at the top of a regression spec: a masked full-page JPEG of every open page and a
+ * context.json (page address without its query, ARIA snapshot, nearby console errors and failed requests).
+ * Both are attached only when the test did not pass, and every attempt gets its own, so a retry that passes
+ * does not erase what the first attempt showed.
+ */
+const evidenceHooks = (actions: ActionItem[]): string[] => [
+  `const evidence = { console: [] as string[], failed: [] as string[] };`,
+  `const maskTargets = (p: Page) => [${maskTargets(actions).join(', ')}];`,
+  `const bare = (url: string) => { try { const u = new URL(url); return u.origin + u.pathname; } catch { return url; } };`,
+  `test.beforeEach(() => { evidence.console.length = 0; evidence.failed.length = 0; });`,
+  `test.afterEach(async ({ page }, testInfo) => {`,
+  `  if (testInfo.status === testInfo.expectedStatus) return;`,
+  `  const pages = page.context().pages();`,
+  `  for (const [i, p] of pages.entries()) {`,
+  `    const file = testInfo.outputPath(i === 0 ? 'screenshot.jpeg' : \`screenshot-page-\${i + 1}.jpeg\`);`,
+  `    const shot = await p.screenshot({ path: file, type: 'jpeg', quality: 70, fullPage: true, mask: maskTargets(p), timeout: 10000 }).catch(() => null);`,
+  `    if (shot) await testInfo.attach(i === 0 ? 'screenshot' : \`screenshot-page-\${i + 1}\`, { path: file, contentType: 'image/jpeg' });`,
+  `  }`,
+  `  // An ARIA snapshot can carry typed values, so it is skipped while a password box is on the page.`,
+  `  const hasPassword = (await page.locator('input[type="password"]').count().catch(() => 0)) > 0;`,
+  `  const aria = hasPassword ? '(skipped: the page has a password field)' : await page.locator('body').ariaSnapshot({ timeout: 5000 }).catch(() => '');`,
+  `  const contextFile = testInfo.outputPath('context.json');`,
+  `  writeFileSync(contextFile, JSON.stringify({ url: bare(page.url()), pages: pages.map((p) => bare(p.url())), error: testInfo.error?.message?.slice(0, 2000), aria: aria.slice(0, 20000), consoleErrors: evidence.console.slice(-20), failedRequests: evidence.failed.slice(-20) }));`,
+  `  await testInfo.attach('context', { path: contextFile, contentType: 'application/json' });`,
+  `});`,
+  '',
+];
+
 export function buildPlaywrightSpec(
   session: RecordingSession,
   actions: ActionItem[],
-  checkpoints: CheckpointItem[]
+  checkpoints: CheckpointItem[],
+  options: SpecOptions = {}
 ): string {
   const baseOrigin = resolveBaseOrigin(session);
+  const regression = options.regression === true;
+  const coverage = computeCoverage(actions);
 
   const lines: string[] = [
-    `import { test, expect } from '@playwright/test';`,
+    regression ? `import { test, expect, type Page } from '@playwright/test';\nimport { writeFileSync } from 'node:fs';` : `import { test, expect } from '@playwright/test';`,
     '',
     `const BASE_URL = process.env.BASE_URL ?? ${JSON.stringify(baseOrigin)};`,
     '',
@@ -361,10 +468,17 @@ export function buildPlaywrightSpec(
     `if (process.env.AUTH_STATE_PATH) test.use({ storageState: process.env.AUTH_STATE_PATH });`,
     '',
     ...testDataLines(session),
+    ...(regression ? evidenceHooks(actions) : []),
     ...gapWarningLines(session, ''),
     ...(session.aiSummary ? [`// ${session.aiSummary.summary.replace(/\s+/g, ' ')}`] : []),
-    `test(${JSON.stringify(testTitle(session))}, ${testTagOption(session)}async ({ page }) => {`,
-    `  await page.goto(\`\${BASE_URL}${session.entryRoute}\`);`,
+    `test(${JSON.stringify(options.title ?? testTitle(session))}, ${testTagOption(session)}async ({ page }) => {`,
+    ...(regression
+      ? [
+          `  test.info().annotations.push({ type: 'coverage', description: ${JSON.stringify(`${coverage.asserted}/${coverage.steps}`)} });`,
+          ...REGRESSION_GUARD('  '),
+        ]
+      : []),
+    `  await page.goto(\`\${BASE_URL}${inTemplate(session.entryRoute)}\`);`,
     '',
   ];
 
@@ -413,14 +527,14 @@ export function buildPlaywrightSpec(
     } else if (action.kind === 'click') {
       const pressMatch = action.label.match(/^Press (Enter|Escape)\b/);
       if (pressMatch?.[1]) {
-        lines.push(`    await ${loc}.press(${JSON.stringify(pressMatch[1])});`);
+        lines.push(...waitedAction(`${loc}.press(${JSON.stringify(pressMatch[1])})`, action, '    '));
       } else if (action.elementType === 'checkbox') {
         const method = action.result === 'Unchecked' ? 'uncheck' : 'check';
-        lines.push(`    await ${loc}.${method}();`);
+        lines.push(...waitedAction(`${loc}.${method}()`, action, '    '));
       } else if (/^Double-click\b/.test(action.label)) {
-        lines.push(`    await ${loc}.dblclick();`);
+        lines.push(...waitedAction(`${loc}.dblclick()`, action, '    '));
       } else if (/^Right-click\b/.test(action.label)) {
-        lines.push(`    await ${loc}.click({ button: 'right' });`);
+        lines.push(...waitedAction(`${loc}.click({ button: 'right' })`, action, '    '));
       } else if (/\(opens in new tab\)$/.test(action.result)) {
         // The click opens a new tab: follow it so later steps run in the right page.
         lines.push(`    const [popup] = await Promise.all([page.context().waitForEvent('page'), ${loc}.click()]);`);
@@ -431,7 +545,7 @@ export function buildPlaywrightSpec(
         pendingPopups.push(pageCount);
         pageCount += 1;
       } else {
-        lines.push(`    await ${loc}.click();`);
+        lines.push(...waitedAction(`${loc}.click()`, action, '    '));
       }
     } else if (action.kind === 'input') {
       if (action.elementType === 'file') {
@@ -457,7 +571,10 @@ export function buildPlaywrightSpec(
         const route = JSON.stringify(navRoute);
         lines.push(`    await page.waitForURL((url) => url.pathname + url.search === ${route});`);
       } else if (navRoute) {
-        lines.push(`    await page.goto(\`\${BASE_URL}${navRoute}\`);`);
+        lines.push(`    await page.goto(\`\${BASE_URL}${inTemplate(navRoute)}\`);`);
+        if (regression) {
+          lines.push(`    await expect(page).toHaveURL((url) => url.pathname + url.search === ${JSON.stringify(navRoute)});`);
+        }
       } else if (action.externalOrigin) {
         lines.push(`    // Recorded: the browser left the app here (${action.externalOrigin}). Nothing to replay.`);
       } else {
@@ -484,6 +601,15 @@ export function buildPlaywrightSpec(
     lines.push(`  });`);
   }
 
+  if (regression) {
+    lines.push(
+      `  await test.step("Safety checks: no page error, no 5xx, no console error", async () => {`,
+      `    // Let late requests and errors from the last step arrive (bounded; apps that never go idle are not waited on).`,
+      `    await Promise.all(page.context().pages().map((p) => p.waitForLoadState('networkidle', { timeout: 2000 }).catch(() => {})));`,
+      `    expect(problems, "The app reported problems during the run").toEqual([]);`,
+      `  });`
+    );
+  }
   lines.push(`});`);
   if (runtimeInputs.length > 0) {
     const at = lines.indexOf('// Logged-in app? Save a session once, then pass it in:');
@@ -577,7 +703,7 @@ ${brandFooter(`Session ${session.id}`, 'Generated by Bhramastra from a recorded 
 
 export async function downloadFile(
   filename: string,
-  content: string,
+  content: BlobPart,
   mimeType: string
 ): Promise<void> {
   const blob = new Blob([content], { type: mimeType });

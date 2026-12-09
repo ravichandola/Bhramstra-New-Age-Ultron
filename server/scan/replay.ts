@@ -70,7 +70,7 @@ export function isLocalDevOrigin(origin: string): boolean {
   return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31);
 }
 
-function findPackageRoot(): string {
+export function findPackageRoot(): string {
   let dir = dirname(fileURLToPath(import.meta.url));
   for (let i = 0; i < 6; i += 1) {
     if (existsSync(join(dir, 'node_modules', '@playwright', 'test'))) return dir;
