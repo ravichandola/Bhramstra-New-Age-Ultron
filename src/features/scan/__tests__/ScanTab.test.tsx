@@ -43,6 +43,7 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
       deepTargetUrl: '',
       deepMaxPages: 5,
       diagnostics: { performance: true, browserIssues: true, network: true, accessibility: true },
+      resilienceEnabled: false,
       activeTabInfo: null,
       companionHealth: null,
       activeRun: null,
@@ -400,6 +401,39 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
       mode: 'deep',
       diagnostics: { performance: true, browserIssues: true, network: false, accessibility: false },
     });
+  });
+
+  it('keeps failure simulation off until the tester opts in, then sends it with the Deep request', async () => {
+    const user = userEvent.setup();
+    const startSpy = vi.fn().mockRejectedValue(new Error('stop after capturing the request'));
+    setScanService({
+      getActiveTabInfo: vi.fn().mockResolvedValue({ supported: false, reason: 'Open an http or https webpage tab.' }),
+      startScan: startSpy,
+      getScan: vi.fn().mockResolvedValue(null),
+      cancelScan: vi.fn().mockResolvedValue(null),
+      clearAllScans: vi.fn().mockResolvedValue(undefined),
+      checkCompanionHealth: vi.fn().mockResolvedValue({ ok: false, protocolVersion: 1, status: 'unavailable', error: 'Unavailable' }),
+      saveCompanionSettings: vi.fn().mockResolvedValue({ ok: false, protocolVersion: 1, status: 'unavailable' }),
+    } as ScanService);
+
+    render(<App />);
+    await user.click(screen.getByTestId('tab-scan'));
+    expect(screen.queryByTestId('scan-resilience')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('scan-mode-deep'));
+
+    expect(screen.getByTestId('scan-resilience-checkbox')).not.toBeChecked();
+    expect(screen.getByTestId('scan-resilience')).toHaveTextContent(/needs the local companion/i);
+    await user.type(screen.getByTestId('scan-target-url-input'), 'http://127.0.0.1:4174/');
+
+    await user.click(screen.getByTestId('start-scan-btn'));
+    await waitFor(() => expect(startSpy).toHaveBeenCalledTimes(1));
+    expect(startSpy.mock.calls[0]![0].resilience).toBeUndefined();
+
+    await user.click(screen.getByTestId('scan-resilience-checkbox'));
+    expect(screen.getByTestId('scan-resilience-checkbox')).toBeChecked();
+    await user.click(screen.getByTestId('start-scan-btn'));
+    await waitFor(() => expect(startSpy).toHaveBeenCalledTimes(2));
+    expect(startSpy.mock.calls[1]![0].resilience).toEqual({ faults: ['http_500', 'network_error'] });
   });
 
   it('clears all scan reports and Deep Scan metrics history via Clear all', async () => {

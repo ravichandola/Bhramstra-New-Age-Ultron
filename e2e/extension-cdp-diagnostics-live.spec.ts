@@ -7,7 +7,11 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const EXTENSION_PATH = path.resolve(__dirname, '../.output/chrome-mv3');
 
 /** Runs a zero-setup (in-browser) Deep scan from the real side panel and returns the report text. */
-async function runLiveDeepScan(seedPath: string, uncheck: string[] = []): Promise<{ issues: string; report: string }> {
+async function runLiveDeepScan(
+  seedPath: string,
+  uncheck: string[] = [],
+  check: string[] = []
+): Promise<{ issues: string; report: string }> {
   const fixture = await startScanFixtureServer({ port: 0 });
   const context = await chromium.launchPersistentContext('', {
     headless: false,
@@ -26,6 +30,7 @@ async function runLiveDeepScan(seedPath: string, uncheck: string[] = []): Promis
     await panel.getByTestId('scan-mode-deep').click();
     await expect(panel.getByTestId('companion-status-text')).toHaveText(/Browser-native|Playwright companion ready/);
     for (const key of uncheck) await panel.getByTestId(`scan-diagnostic-${key}`).uncheck();
+    for (const testId of check) await panel.getByTestId(testId).check();
 
     await panel.getByTestId('scan-target-url-input').fill(`${fixture.origin}${seedPath}`);
     await panel.getByTestId('start-scan-btn').click();
@@ -67,5 +72,13 @@ test.describe.serial('in-browser (chrome.debugger) Deep scan diagnostics', () =>
     const { issues } = await runLiveDeepScan('/a11y-issues', ['accessibility', 'network']);
     expect(issues).not.toContain('Accessible names of controls');
     expect(issues).not.toContain('Security response headers');
+  });
+
+  test('says failure simulation needs the companion instead of silently skipping it', async () => {
+    test.setTimeout(90_000);
+    const { report } = await runLiveDeepScan('/fragile', [], ['scan-resilience-checkbox']);
+    expect(report).toContain('Failure simulation needs the local companion');
+    // Nothing was simulated, so no failure-simulation verdicts may appear.
+    expect(report).not.toContain('When GET /api/products');
   });
 });

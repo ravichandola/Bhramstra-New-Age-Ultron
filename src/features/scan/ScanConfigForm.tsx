@@ -40,6 +40,7 @@ interface ScanConfigFormProps {
   deepTargetUrl: string;
   deepMaxPages: DeepPageBudget;
   diagnostics: ScanDiagnostics;
+  resilienceEnabled: boolean;
   activeTabInfo: ActiveTabInfo | null;
   companionHealth: CompanionHealth | null;
   companionSettings: CompanionSettings;
@@ -52,6 +53,7 @@ interface ScanConfigFormProps {
   onDeepTargetUrlChange: (url: string) => void;
   onDeepMaxPagesChange: (pages: DeepPageBudget) => void;
   onDiagnosticChange: (key: keyof ScanDiagnostics, enabled: boolean) => void;
+  onResilienceChange: (enabled: boolean) => void;
   onRefreshActiveTab: () => void | Promise<void>;
   onSyncDeepUrlToActiveTab: () => void | Promise<void>;
   onSaveCompanionSettings: (settings: CompanionSettings) => Promise<void>;
@@ -67,6 +69,7 @@ export function ScanConfigForm({
   deepTargetUrl,
   deepMaxPages,
   diagnostics,
+  resilienceEnabled,
   activeTabInfo,
   companionHealth,
   companionSettings,
@@ -79,6 +82,7 @@ export function ScanConfigForm({
   onDeepTargetUrlChange,
   onDeepMaxPagesChange,
   onDiagnosticChange,
+  onResilienceChange,
   onRefreshActiveTab,
   onSyncDeepUrlToActiveTab,
   onSaveCompanionSettings,
@@ -510,6 +514,29 @@ export function ScanConfigForm({
               </label>
             ))}
           </fieldset>
+
+          <label
+            data-testid="scan-resilience"
+            className="flex min-h-[44px] cursor-pointer items-start gap-2.5 rounded-[var(--radius-btn)] border border-line bg-bg px-3 py-2 text-[12.5px] text-text"
+          >
+            <input
+              type="checkbox"
+              disabled={disabled}
+              data-testid="scan-resilience-checkbox"
+              checked={resilienceEnabled}
+              onChange={(e) => onResilienceChange(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent)]"
+            />
+            <span className="min-w-0 flex-1">
+              Simulate API failures <span className="font-normal text-muted">(experimental)</span>
+              <span className="block text-[11.5px] text-muted">
+                Reloads pages while one of their API calls fails, to see whether the page copes. Adds up to
+                about 30 seconds. {companionHealth?.ok && companionHealth.baseUrl !== 'browser-native'
+                  ? 'Runs through the local companion.'
+                  : 'Needs the local companion; the in-browser scan skips it.'}
+              </span>
+            </span>
+          </label>
 
           <div className="flex flex-col gap-2 rounded-[var(--radius-btn)] border border-line bg-bg px-3 py-2 text-[12px]">
             <div className="flex items-center justify-between gap-2">

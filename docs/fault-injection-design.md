@@ -1,6 +1,6 @@
 # Failure simulation (resilience testing) for Deep scan
 
-Status: stage 1 implemented (engine, API field, tests). The UI toggle and CLI flag are stage 2.
+Status: implemented (engine, API field, UI checkbox, CLI flag, tests). Extra fault kinds and the in-browser runtime are not.
 
 ## Goal
 
@@ -77,6 +77,5 @@ The content comparison needs at least 200 characters of baseline text; smaller p
 
 ## Next
 
-1. Stage 2: a Resilience checkbox in the Deep form, `--faults` on the CLI, a section in the scan guide.
-2. Extra kinds (timeout, empty body, malformed JSON, slow) and retry-storm detection.
-3. Optional: the in-browser runtime through the `Fetch` domain, after a spike on whether `chrome.debugger` supports it.
+1. Extra kinds (timeout, empty body, malformed JSON, slow) and retry-storm detection.
+2. Optional: the in-browser runtime through the `Fetch` domain, after a spike on whether `chrome.debugger` supports it.

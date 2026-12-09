@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { evaluateFaultRun, type FaultRun } from '../checks/faultEvaluator';
 import { FAULT_KINDS, RESILIENCE_EXTRA_DEADLINE_MS, DEEP_DEFAULT_DEADLINE_MS, clampScanBudgets, type ScanRequest } from '../contracts';
+import { parseFaults } from '../../../server/scan/cli';
 import { validateScanRequest } from '../validate';
 
 const probe = (over: Partial<FaultRun['baseline']> = {}) => ({ textLength: 1000, interactiveCount: 10, errorUiCount: 0, busyCount: 0, ...over });
@@ -84,5 +85,16 @@ describe('resilience request handling', () => {
     expect(clampScanBudgets(deep).deadlineMs).toBe(DEEP_DEFAULT_DEADLINE_MS);
     expect(clampScanBudgets({ ...deep, resilience: { faults: ['http_500'] } }).deadlineMs).toBe(DEEP_DEFAULT_DEADLINE_MS + RESILIENCE_EXTRA_DEADLINE_MS);
     expect(clampScanBudgets({ ...deep, resilience: { faults: [] } }).deadlineMs).toBe(DEEP_DEFAULT_DEADLINE_MS);
+  });
+});
+
+describe('--faults parsing', () => {
+  it('maps names, accepts all, dedupes and reports unknown names', () => {
+    expect(parseFaults('http_500').faults).toEqual(['http_500']);
+    expect(parseFaults('network_error, http_500,http_500').faults).toEqual(['http_500', 'network_error']);
+    expect(parseFaults('all').faults).toEqual(['http_500', 'network_error']);
+    expect(parseFaults('http_500,slow')).toEqual({ faults: ['http_500'], unknown: ['slow'] });
+    expect(parseFaults(undefined)).toEqual({ faults: [], unknown: [] });
+    expect(parseFaults(true)).toEqual({ faults: [], unknown: [] });
   });
 });

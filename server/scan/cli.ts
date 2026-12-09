@@ -1,7 +1,13 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { DomainProfileId, ScanDiagnostics, ScanRequest } from '../../src/scan/contracts.ts';
+import {
+  FAULT_KINDS,
+  type DomainProfileId,
+  type FaultKind,
+  type ScanDiagnostics,
+  type ScanRequest,
+} from '../../src/scan/contracts.ts';
 import {
   buildScanReport,
   buildScanReportJson,
@@ -37,6 +43,21 @@ export function parseSkippedDiagnostics(value: string | boolean | undefined): {
   return { diagnostics, unknown };
 }
 
+/** Parses `--faults http_500,network_error` (or `all`) into fault kinds, and returns names it could not map. */
+export function parseFaults(value: string | boolean | undefined): { faults: FaultKind[]; unknown: string[] } {
+  if (typeof value !== 'string') return { faults: [], unknown: [] };
+  const wanted = new Set<FaultKind>();
+  const unknown: string[] = [];
+  for (const raw of value.split(',')) {
+    const name = raw.trim().toLowerCase();
+    if (!name) continue;
+    if (name === 'all') FAULT_KINDS.forEach((k) => wanted.add(k));
+    else if ((FAULT_KINDS as readonly string[]).includes(name)) wanted.add(name as FaultKind);
+    else unknown.push(name);
+  }
+  return { faults: FAULT_KINDS.filter((k) => wanted.has(k)), unknown };
+}
+
 function parseArgs(argv: string[]) {
   const args: Record<string, string | boolean> = {};
   for (let i = 0; i < argv.length; i += 1) {
@@ -59,7 +80,7 @@ export async function runCli(argv: string[]): Promise<number> {
   const url = typeof args.url === 'string' ? args.url : '';
   if (!url) {
     console.error(
-      'Usage: scan:cli --url <seedUrl> [--domain generic|ecommerce|banking] [--target <targetProfileId>] [--max-pages 5|15] [--max-depth 3] [--allowed-origin <origin>] [--storage-state <path>] [--skip-diagnostics performance,browser-issues,network,accessibility] [--out-json <path>] [--out-md <path>]'
+      'Usage: scan:cli --url <seedUrl> [--domain generic|ecommerce|banking] [--target <targetProfileId>] [--max-pages 5|15] [--max-depth 3] [--allowed-origin <origin>] [--storage-state <path>] [--skip-diagnostics performance,browser-issues,network,accessibility] [--faults http_500,network_error|all] [--out-json <path>] [--out-md <path>]'
     );
     return 1;
   }
@@ -89,6 +110,12 @@ export async function runCli(argv: string[]): Promise<number> {
     return 1;
   }
 
+  const faults = parseFaults(args.faults);
+  if (faults.unknown.length > 0) {
+    console.error(`Unknown fault(s): ${faults.unknown.join(', ')}. Valid: ${FAULT_KINDS.join(', ')}, all.`);
+    return 1;
+  }
+
   const request: ScanRequest = {
     requestId: `cli-${Date.now()}`,
     mode: 'deep',
@@ -99,6 +126,7 @@ export async function runCli(argv: string[]): Promise<number> {
     maxDepth,
     checkInteractions: args['no-interactions'] !== true,
     diagnostics: skipped.diagnostics,
+    resilience: faults.faults.length > 0 ? { faults: faults.faults } : undefined,
   };
 
   const run = await runDeepCrawl(request, {
