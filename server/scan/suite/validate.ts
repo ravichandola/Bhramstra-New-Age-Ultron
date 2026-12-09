@@ -129,6 +129,7 @@ export function validateSuiteRunRequest(raw: unknown): Validated<SuiteRunRequest
     baseUrl = parsed.value || undefined;
   }
   if (raw.headed !== undefined && typeof raw.headed !== 'boolean') return bad('headed must be true or false.');
+  if (raw.suiteName !== undefined && (typeof raw.suiteName !== 'string' || raw.suiteName.length > 100)) return bad('suiteName is too long.');
   const auth = validateAuth(raw.auth);
   if (!auth.ok) return auth;
   if (!Array.isArray(raw.items) || raw.items.length === 0) return bad('Add at least one authorized test case to run.');
@@ -147,6 +148,7 @@ export function validateSuiteRunRequest(raw: unknown): Validated<SuiteRunRequest
     ok: true,
     value: {
       suiteId: raw.suiteId,
+      ...(typeof raw.suiteName === 'string' && raw.suiteName.trim() ? { suiteName: raw.suiteName.trim() } : {}),
       ...(baseUrl ? { baseUrl } : {}),
       ...(raw.headed ? { headed: true } : {}),
       ...(auth.value ? { auth: auth.value } : {}),

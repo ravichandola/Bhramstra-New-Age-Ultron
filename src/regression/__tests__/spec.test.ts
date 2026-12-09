@@ -64,6 +64,25 @@ describe('regression spec options', () => {
     expect(spec).not.toContain('token=abc');
   });
 
+  it('keeps masked failure evidence for every attempt, and none when the test passes', () => {
+    const spec = buildPlaywrightSpec(session, [act({})], [], { regression: true });
+    expect(spec).toContain('test.afterEach(');
+    expect(spec).toContain('if (testInfo.status === testInfo.expectedStatus) return;');
+    expect(spec).toContain(`mask: maskTargets(p)`);
+    expect(spec).toContain(`input[type="password"], input[autocomplete="one-time-code"]`);
+    expect(spec).toContain(`type: 'jpeg', quality: 70, fullPage: true`);
+    expect(spec).toContain(`testInfo.attach('context'`);
+    expect(spec).toContain('skipped: the page has a password field');
+    expect(spec).toContain(`u.origin + u.pathname`);
+    // Plain exports do not carry any of it.
+    expect(buildPlaywrightSpec(session, [act({})], [])).not.toContain('afterEach');
+  });
+
+  it('also masks recorded sensitive inputs, by their own locator', () => {
+    const spec = buildPlaywrightSpec(session, [act({ kind: 'input', label: 'Enter value in "Card PIN"', selector: '[data-testid="pin"]', inputValue: '1' })], [], { regression: true });
+    expect(spec).toContain('p.getByTestId("pin")');
+  });
+
   it('checks the URL after an explicit navigation', () => {
     const spec = buildPlaywrightSpec(
       session,

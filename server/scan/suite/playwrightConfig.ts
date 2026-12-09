@@ -43,7 +43,8 @@ export default defineConfig({
   reporter: [[${JSON.stringify(`./${REPORTER_FILE}`)}]],
   use: {
     headless: ${o.headless},
-    screenshot: { mode: 'only-on-failure', fullPage: true },
+    // Screenshots are taken by the spec itself on failure so password and sensitive fields can be masked.
+    screenshot: 'off',
     trace: 'retain-on-failure',
     video: 'off',
     actionTimeout: 15000,

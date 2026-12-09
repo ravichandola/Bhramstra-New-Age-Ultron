@@ -40,7 +40,7 @@ function artifactsOf(attempts: readonly RawAttempt[], runDir: string): ArtifactR
     for (const att of attempt.attachments ?? []) {
       const path = relativeArtifactPath(runDir, att.path);
       if (!path) continue;
-      const kind = att.name === 'trace' ? 'trace' : att.name === 'screenshot' ? 'screenshot' : att.name === 'video' ? 'video' : null;
+      const kind = att.name === 'trace' ? 'trace' : /^screenshot(-page-\d+)?$/.test(att.name) ? 'screenshot' : att.name === 'context' ? 'context' : att.name === 'video' ? 'video' : null;
       if (kind) out.push({ kind, path, attempt: attempt.retry });
     }
   }

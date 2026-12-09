@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -187,5 +187,65 @@ describe('auth routes', () => {
     expect((await call('/v1/auth/login-once', { body: { baseUrl: 'http://127.0.0.1:1', loginPath: 'javascript:alert(1)' } })).status).toBe(400);
     expect((await call('/v1/auth/login-once', { body: { baseUrl: 'http://127.0.0.1:1', profile: '../x' } })).status).toBe(400);
     expect((await call('/v1/auth/login-once', { body: { baseUrl: 'http://u:p@127.0.0.1:1' } })).status).toBe(400);
+  });
+});
+
+describe('report and artifact routes', () => {
+  async function finishedRun() {
+    const { runId } = (await (await call('/v1/suites', { body: { ...suiteBody(['a']), suiteName: 'Checkout suite' } })).json()) as { runId: string };
+    release?.();
+    await (await call(`/v1/runs/${runId}/events`)).text();
+    await new Promise((r) => setTimeout(r, 100));
+    return runId;
+  }
+
+  it('serves the HTML, JSON and JUnit reports of a finished run, and the bundle', async () => {
+    const runId = await finishedRun();
+    const html = await call(`/v1/runs/${runId}/report.html`);
+    expect(html.status).toBe(200);
+    expect(html.headers.get('content-type')).toContain('text/html');
+    expect(await html.text()).toContain('Checkout suite');
+    const json = await (await call(`/v1/runs/${runId}/report.json`)).json();
+    expect(json).toMatchObject({ run: { id: runId, summary: { total: 1, passed: 1 } } });
+    expect(await (await call(`/v1/runs/${runId}/report.xml`)).text()).toContain('<testsuites');
+    const zip = await call(`/v1/runs/${runId}/bundle.zip`);
+    expect(zip.status).toBe(200);
+    expect(zip.headers.get('content-type')).toBe('application/zip');
+    expect((await zip.arrayBuffer()).byteLength).toBeGreaterThan(100);
+  });
+
+  it('refuses the bundle while the run is still going, and unknown reports', async () => {
+    const { runId } = (await (await call('/v1/suites', { body: suiteBody(['a']) })).json()) as { runId: string };
+    expect((await call(`/v1/runs/${runId}/bundle.zip`)).status).toBe(404);
+    expect((await call(`/v1/runs/${runId}/report.html`)).status).toBe(404);
+    expect((await call(`/v1/runs/${runId}/report.exe`)).status).toBe(404);
+  });
+
+  it('serves artifacts from the run folder only, with the token', async () => {
+    const runId = await finishedRun();
+    const file = join(runsDir, runId, 'artifacts', 't1');
+    mkdirSync(file, { recursive: true });
+    writeFileSync(join(file, 'screenshot.jpeg'), 'JPEG');
+    const ok = await call(`/v1/runs/${runId}/artifacts/t1/screenshot.jpeg`);
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get('content-type')).toBe('image/jpeg');
+    expect(await ok.text()).toBe('JPEG');
+    expect((await call(`/v1/runs/${runId}/artifacts/t1/screenshot.jpeg`, { token: null })).status).toBe(401);
+    expect((await call(`/v1/runs/${runId}/artifacts/t1/missing.jpeg`)).status).toBe(404);
+    expect((await call(`/v1/runs/${runId}/artifacts/t1`)).status).toBe(404);
+  });
+
+  it.each([
+    '..%2F..%2Frun.json',
+    '%2e%2e/%2e%2e/report.html',
+    't1/..%2F..%2F..%2Frun.json',
+    '..%5C..%5Crun.json',
+    '%2Fetc%2Fpasswd',
+    't1%00.jpeg',
+  ])('does not let %s out of the artifacts folder', async (path) => {
+    const runId = await finishedRun();
+    const r = await call(`/v1/runs/${runId}/artifacts/${path}`);
+    expect([400, 404]).toContain(r.status);
+    expect(await r.text()).not.toContain('"suiteId"');
   });
 });

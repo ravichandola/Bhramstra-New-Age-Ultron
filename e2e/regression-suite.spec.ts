@@ -51,6 +51,7 @@ test.beforeAll(async () => {
       return;
     }
     if (path === '/fail') res.end(PAGE(NEVER));
+    else if (path === '/mask') res.end(`<!doctype html><title>m</title><body style="margin:0;background:#fff"><input type="password" value="hunter2" style="position:absolute;left:20px;top:20px;width:240px;height:60px;background:#00aa00;border:0"><button data-testid="go" style="position:absolute;left:20px;top:200px">Go</button><div data-testid="result"></div><script>document.querySelector('[data-testid=go]').onclick = () => {};</script></body>`);
     else if (path === '/late') res.end(PAGE(LATE));
     else if (path === '/flaky') { flakyHits += 1; res.end(PAGE(flakyHits === 1 ? NEVER : SHOWS)); }
     else res.end(PAGE(SHOWS));
@@ -105,6 +106,50 @@ test('pass, fail and flaky tests run in one Playwright run and are reported sepa
 
   const end = all.at(-1)!;
   expect(end).toMatchObject({ type: 'run-end', outcome: 'completed', summary: { total: 3, passed: 1, failed: 1, flaky: 1 } });
+
+  // The failing test's screenshot is in the HTML report, with its step, error and context evidence.
+  const report = await api(`/v1/runs/${runId}/report.html`);
+  expect(report.status).toBe(200);
+  const html = await report.text();
+  expect(html).toContain('Journey fail1');
+  expect(html).toContain('src="data:image/jpeg;base64,');
+  expect(html).toContain('Failed step');
+  const ctxRef = byId.get('fail1')!.artifacts.find((a) => a.kind === 'context')!;
+  const ctx = (await (await api(`/v1/runs/${runId}/${ctxRef.path.replace(/^artifacts\//, 'artifacts/')}`)).json()) as { url: string; aria: string; consoleErrors: string[] };
+  expect(ctx.url).toBe(`${appUrl}/fail`);
+  expect(ctx.aria).toContain('button');
+  expect(Array.isArray(ctx.consoleErrors)).toBe(true);
+  expect(byId.get('fail1')!.artifacts.some((a) => a.kind === 'trace')).toBe(true);
+  expect(JSON.parse(await (await api(`/v1/runs/${runId}/report.json`)).text()).run.summary).toMatchObject({ failed: 1, flaky: 1, passed: 1 });
+  expect(await (await api(`/v1/runs/${runId}/report.xml`)).text()).toContain('<failure');
+  const zip = Buffer.from(await (await api(`/v1/runs/${runId}/bundle.zip`)).arrayBuffer());
+  expect(zip.subarray(0, 2).toString()).toBe('PK');
+  expect(zip.includes(Buffer.from('report.html'))).toBe(true);
+});
+
+test('failure screenshots hide password fields', async ({ page }) => {
+  const started = await api('/v1/suites', { suiteId: 'default-suite', items: [tc('mask1', '/mask')] });
+  const { runId } = (await started.json()) as { runId: string };
+  const result = (await events(runId)).flatMap((e) => (e.type === 'test-end' ? [e.result] : []))[0]!;
+  expect(result.status).toBe('failed');
+  const shot = result.artifacts.find((a) => a.kind === 'screenshot' && a.attempt === 0)!;
+  const bytes = Buffer.from(await (await api(`/v1/runs/${runId}/${shot.path}`)).arrayBuffer());
+  const pixel = await page.evaluate(async (b64) => {
+    const img = new Image();
+    img.src = `data:image/jpeg;base64,${b64}`;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = img.width;
+    canvas.height = img.height;
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(img, 0, 0);
+    return Array.from(ctx.getImageData(100, 50, 1, 1).data);
+  }, bytes.toString('base64'));
+  // The page painted this box green; the screenshot covers it with the mask colour instead.
+  const [r, g, b] = pixel as [number, number, number];
+  expect(r).toBeGreaterThan(180);
+  expect(g).toBeLessThan(90);
+  expect(b).toBeGreaterThan(180);
 });
 
 test('a base URL override points every test at another address', async () => {

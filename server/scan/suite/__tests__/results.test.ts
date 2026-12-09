@@ -73,10 +73,10 @@ describe('parseReporterLine', () => {
 });
 
 describe('playwright config and environment', () => {
-  it('uses failure-only screenshot, retained trace, one retry, one worker and the reporter', () => {
+  it('takes screenshots in the spec (masked), retains the trace, one retry, one worker and the reporter', () => {
     const cfg = buildPlaywrightConfig({ outputDir: '/runs/r1/artifacts', headless: true });
     expect(cfg).toContain(`outputDir: "/runs/r1/artifacts"`);
-    expect(cfg).toContain(`screenshot: { mode: 'only-on-failure', fullPage: true }`);
+    expect(cfg).toContain(`screenshot: 'off'`);
     expect(cfg).toContain(`trace: 'retain-on-failure'`);
     expect(cfg).toContain('retries: 1');
     expect(cfg).toContain('workers: 1');

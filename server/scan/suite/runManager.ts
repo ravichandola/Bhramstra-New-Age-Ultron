@@ -2,9 +2,12 @@ import crypto from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { RunEvent, RunPhase, RunPlanEntry, RunSnapshot, SuiteRunRequest } from '../../../src/regression/protocol.ts';
+import { toRegressionRun } from '../../../src/regression/runModel.ts';
 import { summarize } from '../../../src/regression/suite.ts';
 import type { RegressionResult } from '../../../src/regression/types.ts';
 import type { AuthStore } from './auth.ts';
+import { findPreviousRun, writeRunReports } from './reportFiles.ts';
+import { pruneRunFolders } from './retention.ts';
 import { executeSuiteRun, planOf, type RunnerOptions, type RunnerOutcome } from './runner.ts';
 
 export const MAX_RETAINED_RUNS = 10;
@@ -85,6 +88,11 @@ export class SuiteRunManager {
     };
     this.runs.set(runId, state);
     this.prune();
+    try {
+      pruneRunFolders(this.runsDir, { protect: [runId] });
+    } catch {
+      // Retention is housekeeping; a failure must not block a run.
+    }
     this.emit(state, { type: 'run-start', runId, startedAt: state.startedAt, baseUrl, tests: state.plan });
 
     state.done = (async () => {
@@ -114,6 +122,7 @@ export class SuiteRunManager {
         ...(outcome.errorMessage ? { errorMessage: outcome.errorMessage } : {}),
       });
       try {
+        this.finalize(state);
         await this.options.onRunFinished?.(state);
       } catch {
         // Writing reports must never take the companion down.
@@ -173,6 +182,13 @@ export class SuiteRunManager {
     if (!active) return;
     active.abort.abort();
     await active.done;
+  }
+
+  /** Write run.json and the HTML, JSON and JUnit reports next to the evidence, then apply retention. */
+  private finalize(state: RunState): void {
+    const run = toRegressionRun(this.snapshot(state), state.request.suiteId);
+    writeRunReports(state.runDir, run, state.request.suiteName ?? 'Regression suite', findPreviousRun(this.runsDir, run));
+    pruneRunFolders(this.runsDir, { protect: [state.runId] });
   }
 
   private emit(state: RunState, event: RunEvent): void {

@@ -35,6 +35,7 @@ export function buildSuiteRequest(
     ok: true,
     request: {
       suiteId: suite.id,
+      suiteName: suite.name,
       ...(base.value ? { baseUrl: base.value } : {}),
       ...(opts.headed ? { headed: true } : {}),
       ...(suite.authProfile ? { auth: { profile: suite.authProfile, ...(suite.login ?? {}), ...(opts.credentials?.username && opts.credentials.password ? { credentials: opts.credentials } : {}) } } : {}),

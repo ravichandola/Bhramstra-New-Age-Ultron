@@ -4,6 +4,8 @@ import type { TestCase } from '../testcase/types';
 /** What the panel sends to start a run. Data only: the companion builds every spec itself. */
 export interface SuiteRunRequest {
   suiteId: string;
+  /** Shown in the report. */
+  suiteName?: string;
   /** Environment override for every test (an origin). Absent: each test uses the address it was recorded on. */
   baseUrl?: string;
   /** Show the browser window. Default headless. */

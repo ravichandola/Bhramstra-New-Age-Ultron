@@ -384,6 +384,23 @@ function waitedAction(actionCall: string, action: ActionItem, indent: string): s
   return out;
 }
 
+/** Fields whose values must never appear in a screenshot: password boxes, one-time codes, and recorded sensitive inputs. */
+const SENSITIVE_LABEL = /\b(password|passcode|secret|token|api[-_ ]?key|otp|one[- ]time|cvv|cvc|pin|ssn)\b/i;
+
+function maskTargets(actions: ActionItem[]): string[] {
+  const out = [`p.locator('input[type="password"], input[autocomplete="one-time-code"]')`];
+  const seen = new Set<string>();
+  for (const a of actions) {
+    if (a.kind !== 'input' || !SENSITIVE_LABEL.test(a.label)) continue;
+    const loc = toPlaywrightLocator(a.selector, a.frameSelector).replace(/^page\b/, 'p');
+    if (!seen.has(loc)) {
+      seen.add(loc);
+      out.push(loc);
+    }
+  }
+  return out;
+}
+
 const REGRESSION_GUARD = (indent: string) => [
   `${indent}// Safety net: a run fails on these whatever the steps checked.`,
   `${indent}const problems: string[] = [];`,
@@ -391,12 +408,42 @@ const REGRESSION_GUARD = (indent: string) => [
   `${indent}const watch = (p: Page) => {`,
   `${indent}  p.on('pageerror', (e) => problems.push(\`Uncaught page error: \${e.message}\`));`,
   `${indent}  // "Failed to load resource" lines are the browser's note about a status code; the 5xx rule below covers the ones that matter.`,
-  `${indent}  p.on('console', (m) => { if (m.type() === 'error' && !/^Failed to load resource/.test(m.text())) problems.push(\`Console error: \${m.text()}\`); });`,
-  `${indent}  p.on('response', (r) => { if (r.status() >= 500 && r.url().startsWith(appOrigin)) problems.push(\`\${r.status()} from \${r.request().method()} \${new URL(r.url()).pathname}\`); });`,
+  `${indent}  p.on('console', (m) => { if (m.type() === 'error') { evidence.console.push(m.text().slice(0, 300)); if (!/^Failed to load resource/.test(m.text())) problems.push(\`Console error: \${m.text()}\`); } });`,
+  `${indent}  p.on('requestfailed', (r) => evidence.failed.push(\`\${r.method()} \${new URL(r.url()).pathname} (\${r.failure()?.errorText ?? 'failed'})\`));`,
+  `${indent}  p.on('response', (r) => { if (r.status() >= 400) evidence.failed.push(\`\${r.request().method()} \${new URL(r.url()).pathname} -> \${r.status()}\`); if (r.status() >= 500 && r.url().startsWith(appOrigin)) problems.push(\`\${r.status()} from \${r.request().method()} \${new URL(r.url()).pathname}\`); });`,
   `${indent}  p.on('dialog', (d) => { test.info().annotations.push({ type: 'dialog', description: \`\${d.type()}: \${d.message()}\` }); void d.accept().catch(() => {}); });`,
   `${indent}};`,
   `${indent}watch(page);`,
   `${indent}page.context().on('page', watch);`,
+  '',
+];
+
+/**
+ * Failure evidence, written at the top of a regression spec: a masked full-page JPEG of every open page and a
+ * context.json (page address without its query, ARIA snapshot, nearby console errors and failed requests).
+ * Both are attached only when the test did not pass, and every attempt gets its own, so a retry that passes
+ * does not erase what the first attempt showed.
+ */
+const evidenceHooks = (actions: ActionItem[]): string[] => [
+  `const evidence = { console: [] as string[], failed: [] as string[] };`,
+  `const maskTargets = (p: Page) => [${maskTargets(actions).join(', ')}];`,
+  `const bare = (url: string) => { try { const u = new URL(url); return u.origin + u.pathname; } catch { return url; } };`,
+  `test.beforeEach(() => { evidence.console.length = 0; evidence.failed.length = 0; });`,
+  `test.afterEach(async ({ page }, testInfo) => {`,
+  `  if (testInfo.status === testInfo.expectedStatus) return;`,
+  `  const pages = page.context().pages();`,
+  `  for (const [i, p] of pages.entries()) {`,
+  `    const file = testInfo.outputPath(i === 0 ? 'screenshot.jpeg' : \`screenshot-page-\${i + 1}.jpeg\`);`,
+  `    const shot = await p.screenshot({ path: file, type: 'jpeg', quality: 70, fullPage: true, mask: maskTargets(p), timeout: 10000 }).catch(() => null);`,
+  `    if (shot) await testInfo.attach(i === 0 ? 'screenshot' : \`screenshot-page-\${i + 1}\`, { path: file, contentType: 'image/jpeg' });`,
+  `  }`,
+  `  // An ARIA snapshot can carry typed values, so it is skipped while a password box is on the page.`,
+  `  const hasPassword = (await page.locator('input[type="password"]').count().catch(() => 0)) > 0;`,
+  `  const aria = hasPassword ? '(skipped: the page has a password field)' : await page.locator('body').ariaSnapshot({ timeout: 5000 }).catch(() => '');`,
+  `  const contextFile = testInfo.outputPath('context.json');`,
+  `  writeFileSync(contextFile, JSON.stringify({ url: bare(page.url()), pages: pages.map((p) => bare(p.url())), error: testInfo.error?.message?.slice(0, 2000), aria: aria.slice(0, 20000), consoleErrors: evidence.console.slice(-20), failedRequests: evidence.failed.slice(-20) }));`,
+  `  await testInfo.attach('context', { path: contextFile, contentType: 'application/json' });`,
+  `});`,
   '',
 ];
 
@@ -411,7 +458,7 @@ export function buildPlaywrightSpec(
   const coverage = computeCoverage(actions);
 
   const lines: string[] = [
-    regression ? `import { test, expect, type Page } from '@playwright/test';` : `import { test, expect } from '@playwright/test';`,
+    regression ? `import { test, expect, type Page } from '@playwright/test';\nimport { writeFileSync } from 'node:fs';` : `import { test, expect } from '@playwright/test';`,
     '',
     `const BASE_URL = process.env.BASE_URL ?? ${JSON.stringify(baseOrigin)};`,
     '',
@@ -421,6 +468,7 @@ export function buildPlaywrightSpec(
     `if (process.env.AUTH_STATE_PATH) test.use({ storageState: process.env.AUTH_STATE_PATH });`,
     '',
     ...testDataLines(session),
+    ...(regression ? evidenceHooks(actions) : []),
     ...gapWarningLines(session, ''),
     ...(session.aiSummary ? [`// ${session.aiSummary.summary.replace(/\s+/g, ' ')}`] : []),
     `test(${JSON.stringify(options.title ?? testTitle(session))}, ${testTagOption(session)}async ({ page }) => {`,

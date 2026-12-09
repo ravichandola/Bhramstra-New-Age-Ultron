@@ -1,8 +1,11 @@
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { join } from 'node:path';
 import type { SuiteRunRequest } from '../../../src/regression/protocol.ts';
 import { PayloadTooLargeError, readJsonBody, sendJson } from '../http.ts';
 import { replayOrigin } from '../replay.ts';
 import { type AuthStore, type LoginOnceManager, PROFILE_RE, profileForOrigin } from './auth.ts';
+import { buildBundle, readRunRecord, REPORT_FILES, resolveRunFile } from './reportFiles.ts';
 import { RunBusyError, type SuiteRunManager } from './runManager.ts';
 import { validateSuiteRunRequest } from './validate.ts';
 
@@ -35,7 +38,30 @@ export function originsOf(req: SuiteRunRequest): { origins: string[] } | { error
   return { origins: [...origins] };
 }
 
-const RUN_PATH = /^\/v1\/runs\/([A-Za-z0-9-]{8,64})(\/[a-z]+)?$/;
+const RUN_PATH = /^\/v1\/runs\/([A-Za-z0-9-]{8,64})(\/.*)?$/;
+
+const CONTENT_TYPES: Record<string, string> = {
+  html: 'text/html; charset=utf-8',
+  json: 'application/json; charset=utf-8',
+  xml: 'application/xml; charset=utf-8',
+  jpeg: 'image/jpeg',
+  jpg: 'image/jpeg',
+  png: 'image/png',
+  zip: 'application/zip',
+  webm: 'video/webm',
+};
+
+function sendFile(res: ServerResponse, file: string, contentType: string, download?: string): void {
+  const data = readFileSync(file);
+  res.writeHead(200, {
+    'Content-Type': contentType,
+    'Content-Length': data.length,
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    ...(download ? { 'Content-Disposition': `attachment; filename="${download}"` } : {}),
+  });
+  res.end(data);
+}
 
 /** Handles the regression routes. The pairing token and origin checks already ran in the companion. */
 export async function handleSuiteRoute(ctx: SuiteRouteContext): Promise<boolean> {
@@ -92,6 +118,51 @@ export async function handleSuiteRoute(ctx: SuiteRouteContext): Promise<boolean>
   const runId = match[1];
   const sub = match[2];
   const state = manager.get(runId);
+  const runDir = join(manager.runsDir, runId);
+
+  if (method === 'GET' && sub?.startsWith('/report.')) {
+    const ext = sub.slice('/report.'.length) as keyof typeof REPORT_FILES;
+    const name = REPORT_FILES[ext];
+    const file = name ? join(runDir, name) : null;
+    if (!file || !existsSync(file)) sendJson(res, 404, { error: 'Report not found. It is written when the run ends.' });
+    else sendFile(res, file, CONTENT_TYPES[ext] ?? 'application/octet-stream');
+    return true;
+  }
+
+  if (method === 'GET' && sub === '/bundle.zip') {
+    const zip = state?.phase === 'running' ? null : buildBundle(runDir);
+    if (!zip) {
+      sendJson(res, 404, { error: 'Bundle not found. It is available when the run has ended.' });
+      return true;
+    }
+    res.writeHead(200, { 'Content-Type': CONTENT_TYPES.zip!, 'Content-Length': zip.length, 'Cache-Control': 'no-store', 'Content-Disposition': `attachment; filename="regression-${runId.slice(0, 8)}.zip"` });
+    res.end(zip);
+    return true;
+  }
+
+  if (method === 'GET' && sub?.startsWith('/artifacts/')) {
+    let rel: string;
+    try {
+      rel = decodeURIComponent(sub.slice('/artifacts/'.length));
+    } catch {
+      sendJson(res, 400, { error: 'Bad path.' });
+      return true;
+    }
+    const file = resolveRunFile(runDir, `artifacts/${rel}`);
+    if (!file || !existsSync(file) || !statSync(file).isFile()) {
+      sendJson(res, 404, { error: 'Artifact not found.' });
+      return true;
+    }
+    sendFile(res, file, CONTENT_TYPES[file.split('.').pop()?.toLowerCase() ?? ''] ?? 'application/octet-stream');
+    return true;
+  }
+
+  if (method === 'GET' && sub === '/record') {
+    const record = readRunRecord(runDir);
+    if (!record) sendJson(res, 404, { error: 'Run not found' });
+    else sendJson(res, 200, { run: record });
+    return true;
+  }
 
   if (method === 'GET' && !sub) {
     if (!state) sendJson(res, 404, { error: 'Run not found' });
