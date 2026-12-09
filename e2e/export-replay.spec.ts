@@ -1,0 +1,250 @@
+import { test, expect } from '@playwright/test';
+import { createServer, type Server } from 'node:http';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { buildPlaywrightSpec } from '../src/services/exportService';
+
+// Replay verification: the exported spec must actually pass when run by Playwright.
+test.use({ headless: true });
+
+const run = promisify(execFile);
+
+const PAGE = `<!doctype html><title>t</title>
+<button data-testid="add">Add to cart</button>
+<p data-testid="total">Total: $5</p>
+<div role="alert" aria-label="Saved" style="display:none">Saved</div>
+<script>document.querySelector('[data-testid=add]').onclick=()=>{
+  history.pushState({}, '', '/cart?id=1.2');
+  document.querySelector('[role=alert]').style.display='block';
+};</script>`;
+
+const PAGE2 = `<!doctype html><title>t2</title>
+<a data-testid="go" href="/next?x=1">Next</a>
+<button data-testid="row">Row</button><p data-testid="dbl">0</p><p data-testid="ctx">no</p>
+<input type="file" data-testid="file"><p data-testid="fname">none</p>
+<a data-testid="docs" href="/popup" target="_blank">Docs</a>
+<script>
+let d=0;
+document.querySelector('[data-testid=row]').ondblclick=()=>{d++;document.querySelector('[data-testid=dbl]').textContent=String(d)};
+document.querySelector('[data-testid=row]').oncontextmenu=(e)=>{e.preventDefault();document.querySelector('[data-testid=ctx]').textContent='yes'};
+document.querySelector('[data-testid=file]').onchange=(e)=>{document.querySelector('[data-testid=fname]').textContent=e.target.files[0].name};
+</script>`;
+const NEXT = `<!doctype html><title>next</title><h1 data-testid="next">Next page</h1>`;
+const POPUP = `<!doctype html><title>popup</title><h1 data-testid="popup">Popup page</h1><button data-testid="popup-btn">Popup button</button>`;
+
+let server: Server;
+let baseUrl = '';
+test.beforeAll(async () => {
+  server = createServer((req, res) => {
+    const path = (req.url ?? '/').split('?')[0];
+    res.setHeader('content-type', 'text/html');
+    res.end(path === '/interactions' ? PAGE2 : path === '/next' ? NEXT : path === '/popup' ? POPUP : PAGE);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  baseUrl = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;
+});
+test.afterAll(() => { server.close();  });
+
+const plan = (steps: unknown[]) => ({
+  version: 1, selector: '', selectedId: 'c0', frames: [], documentId: 'd',
+  candidates: [{ id: 'c0', steps, matchCount: 1, fragile: false, reason: '' }],
+});
+
+async function runExported(spec: string, name: string, extraEnv: Record<string, string> = {}) {
+  const dir = join(process.cwd(), '.replay-tmp', name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'exported.spec.ts'), spec);
+  writeFileSync(join(dir, 'playwright.config.ts'), `import { defineConfig } from '@playwright/test'; export default defineConfig({ testDir: '.', timeout: 15000, use: { headless: true } });`);
+  try {
+    await run('pnpm', ['exec', 'playwright', 'test', '--config', join(dir, 'playwright.config.ts')], {
+      env: { ...process.env, BASE_URL: baseUrl, ...extraEnv }, encoding: 'utf8',
+    });
+    return { passed: true, output: '' };
+  } catch (error) {
+    const e = error as { stdout?: string; stderr?: string };
+    return { passed: false, output: `${e.stdout ?? ''}${e.stderr ?? ''}` };
+  }
+}
+
+const session: any = { id: 's', origin: baseUrl || 'http://127.0.0.1', targetLabel: 'Replay', entryRoute: '/' };
+const checkpoint = (id: string, kind: string, createdAt: number, extra: Record<string, unknown>): any => ({
+  id, sessionId: 's', kind, selector: '#legacy', expectedValue: '', actualValue: '', status: 'pass', createdAt, ...extra,
+});
+const cpAction = (step: number, c: any): any => ({
+  id: `cp${step}`, sessionId: 's', step, kind: 'checkpoint', label: 'cp', timestamp: c.createdAt, selector: c.selector, durationMs: 0, result: 'Passed',
+});
+
+test('exported spec with click + URL/text/visible checkpoints passes in a real browser', async () => {
+  const click: any = { id: 'a1', sessionId: 's', step: 1, kind: 'click', label: 'Add to cart', timestamp: 100, selector: '#x', durationMs: 0, result: 'Clicked', locator: plan([{ kind: 'testId', value: 'add' }]) };
+  const url = checkpoint('c1', 'url_matches', 200, { expectedValue: '/cart?id=1.2' });
+  const visible = checkpoint('c2', 'visible', 210, { locator: plan([{ kind: 'role', role: 'alert', name: 'Saved' }]) });
+  const text = checkpoint('c3', 'text_equals', 220, { expectedValue: 'Total: $5', locator: plan([{ kind: 'testId', value: 'total' }]) });
+  const spec = buildPlaywrightSpec({ ...session, origin: baseUrl }, [click, cpAction(2, url), cpAction(3, visible), cpAction(4, text)], [url, visible, text]);
+  const result = await runExported(spec, 'happy');
+  expect(result.output).toBe('');
+  expect(result.passed).toBe(true);
+});
+
+test('exported spec fails when a checkpoint no longer holds (assertions are real)', async () => {
+  const text = checkpoint('c1', 'text_equals', 200, { expectedValue: 'Total: $999', locator: plan([{ kind: 'testId', value: 'total' }]) });
+  const spec = buildPlaywrightSpec({ ...session, origin: baseUrl }, [cpAction(1, text)], [text]);
+  const result = await runExported(spec, 'negative');
+  expect(result.passed).toBe(false);
+  // Must fail because of the assertion itself, not because the harness broke.
+  expect(result.output).toContain('toHaveText');
+  expect(result.output).toContain('Total: $999');
+});
+
+test('exported spec replays dblclick, right-click, upload, click-navigation and new tab', async () => {
+  const at = (step: number, t: number, over: Record<string, unknown>): any => ({
+    id: `a${step}`, sessionId: 's', step, kind: 'click', label: `Click ${step}`, timestamp: t, selector: '#x', durationMs: 0, result: 'Clicked', ...over,
+  });
+  const loc = (value: string) => plan([{ kind: 'testId', value }]);
+  const actions = [
+    at(1, 1000, { locator: loc('row'), selector: '#row' }),
+    at(2, 1100, { locator: loc('row'), selector: '#row', label: 'Double-click on "Row" element', result: 'Double-clicked' }),
+    at(3, 3000, { locator: loc('row'), label: 'Right-click on "Row" element', result: 'Right-clicked' }),
+    at(4, 4000, { kind: 'input', elementType: 'file', inputValue: 'hello.txt', locator: loc('file'), label: 'Upload "hello.txt"' }),
+    at(5, 5000, { locator: loc('docs'), result: 'Clicked link "Docs" (opens in new tab)' }),
+    at(6, 5100, { kind: 'navigation', label: 'Navigate to /popup', result: 'Route changed → /popup' }),
+    at(7, 6000, { kind: 'checkpoint', label: 'cp', locator: loc('popup') }),
+  ];
+  const popupCheck = checkpoint('c1', 'visible', 6000, { selector: '#x', locator: loc('popup') });
+  actions[6].selector = '#x';
+  const spec = buildPlaywrightSpec({ ...session, origin: baseUrl, entryRoute: '/interactions' }, actions, [popupCheck]);
+  // Assertions on the interactions page are checked from the spec's own steps; add explicit expects
+  // for dblclick/context/upload by appending them to the generated test body.
+  const withChecks = spec.replace(
+    '  await test.step("Step 5',
+    `  await expect(page.getByTestId('dbl')).toHaveText('1');\n  await expect(page.getByTestId('ctx')).toHaveText('yes');\n  await expect(page.getByTestId('fname')).toHaveText('hello.txt');\n  await test.step("Step 5`
+  );
+  const dir = join(process.cwd(), '.replay-tmp', 'interactions');
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  const fixture = join(dir, 'hello.txt');
+  writeFileSync(fixture, 'hi');
+  const result = await runExported(withChecks, 'interactions', { UPLOAD_1: fixture });
+  expect(result.output).toBe('');
+  expect(result.passed).toBe(true);
+});
+
+test('exported spec returns to the original tab after working in a popup', async () => {
+  const at = (step: number, t: number, over: Record<string, unknown>): any => ({
+    id: `a${step}`, sessionId: 's', step, kind: 'click', label: `Click ${step}`, timestamp: t, selector: '#x', durationMs: 0, result: 'Clicked', ...over,
+  });
+  const loc = (value: string) => plan([{ kind: 'testId', value }]);
+  const actions = [
+    at(1, 1000, { sourceTabId: 10, locator: loc('docs'), result: 'Clicked link "Docs" (opens in new tab)' }),
+    at(2, 1100, { kind: 'navigation', label: 'Navigate to /popup', result: 'Route changed → /popup' }),
+    at(3, 2000, { sourceTabId: 20, locator: loc('popup-btn'), label: 'Click popup button' }),
+    // Recorded back in the ORIGINAL tab: replaying this inside the popup would fail.
+    at(4, 3000, { sourceTabId: 10, locator: loc('row'), label: 'Double-click on "Row" element', result: 'Double-clicked' }),
+  ];
+  const spec = buildPlaywrightSpec({ ...session, origin: baseUrl, entryRoute: '/interactions' }, actions, []);
+  const result = await runExported(spec, 'tabs');
+  expect(result.output).toBe('');
+  expect(result.passed).toBe(true);
+  // Prove the switch matters: without it the dblclick targets the popup and fails.
+  const broken = spec.replace('    page = pages[0];\n    await page.bringToFront();\n', '');
+  expect(broken).not.toBe(spec);
+  expect((await runExported(broken, 'tabs-broken')).passed).toBe(false);
+});
+
+test('companion /v1/replays runs the journey and reports green / red with step results', async () => {
+  const { startScanCompanionServer } = await import('../server/scan/companion');
+  const companion = await startScanCompanionServer({ port: 0, pairingToken: 'tok', extraAllowedOrigins: [baseUrl] });
+  const post = async (payload: unknown) => {
+    const res = await fetch(`${companion.baseUrl}/v1/replays`, {
+      method: 'POST', headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    });
+    return { status: res.status, body: await res.json() as any };
+  };
+  try {
+    const good = checkpoint('c1', 'text_equals', 200, { expectedValue: 'Total: $5', locator: plan([{ kind: 'testId', value: 'total' }]) });
+    const ok = await post({ session: { ...session, origin: baseUrl }, actions: [cpAction(1, good)], checkpoints: [good] });
+    expect(ok.status).toBe(200);
+    expect(ok.body.passed).toBe(true);
+    expect(ok.body.steps.length).toBeGreaterThan(0);
+
+    const bad = checkpoint('c2', 'text_equals', 200, { expectedValue: 'Total: $999', locator: plan([{ kind: 'testId', value: 'total' }]) });
+    const red = await post({ session: { ...session, origin: baseUrl }, actions: [cpAction(1, bad)], checkpoints: [bad] });
+    expect(red.body.passed).toBe(false);
+    expect(red.body.steps.some((s: any) => s.status === 'failed')).toBe(true);
+
+    const blocked = await post({ session: { ...session, origin: 'https://app.example.com' }, actions: [], checkpoints: [] });
+    expect(blocked.status).toBe(403);
+    expect(blocked.body.error).toContain('BHRAMASTRA_ALLOWED_ORIGIN=https://app.example.com');
+  } finally {
+    await companion.close();
+  }
+});
+
+const PAGE3 = `<!doctype html><title>t3</title>
+<button data-testid="ok">Pay now</button><button data-testid="off" disabled>Locked</button>
+<div data-testid="gone" style="display:none">secret</div>
+<p data-testid="order">Order   #42  confirmed</p>`;
+
+test('exported enabled / hidden / text-contains checkpoints pass, and fail when the page disagrees', async () => {
+  const server3 = createServer((_req, res) => { res.setHeader('content-type', 'text/html'); res.end(PAGE3); });
+  await new Promise<void>((r) => server3.listen(0, '127.0.0.1', r));
+  const origin = `http://127.0.0.1:${(server3.address() as { port: number }).port}`;
+  try {
+    const t = (value: string) => plan([{ kind: 'testId', value }]);
+    const build = (cps: any[]) => buildPlaywrightSpec({ ...session, origin }, cps.map((c, i) => cpAction(i + 1, c)), cps);
+    const good = [
+      checkpoint('c1', 'enabled', 100, { locator: t('ok') }),
+      checkpoint('c2', 'hidden', 110, { locator: t('gone') }),
+      checkpoint('c3', 'hidden', 120, { locator: t('never-rendered'), requireExists: false }),
+      checkpoint('c4', 'text_contains', 130, { expectedValue: 'Order #42', locator: t('order') }),
+    ];
+    const ok = await runExported(build(good), 'new-kinds-ok', { BASE_URL: origin });
+    expect(ok.output).toBe('');
+    expect(ok.passed).toBe(true);
+
+    const bad = [
+      checkpoint('c1', 'enabled', 100, { locator: t('off') }),
+    ];
+    const r1 = await runExported(build(bad), 'new-kinds-enabled-bad', { BASE_URL: origin });
+    expect(r1.passed).toBe(false);
+    expect(r1.output).toContain('toBeEnabled');
+    const r2 = await runExported(build([checkpoint('c1', 'hidden', 100, { locator: t('ok') })]), 'new-kinds-hidden-bad', { BASE_URL: origin });
+    expect(r2.passed).toBe(false);
+    expect(r2.output).toContain('toBeHidden');
+    // A stale/wrong locator on a default Hidden check must now turn the run red, not green.
+    const stale = await runExported(build([checkpoint('c1', 'hidden', 100, { locator: t('never-rendered') })]), 'new-kinds-hidden-stale', { BASE_URL: origin });
+    expect(stale.passed).toBe(false);
+    expect(stale.output).toContain('element must exist');
+    const r3 = await runExported(build([checkpoint('c1', 'text_contains', 100, { expectedValue: 'refunded', locator: t('order') })]), 'new-kinds-text-bad', { BASE_URL: origin });
+    expect(r3.passed).toBe(false);
+    expect(r3.output).toContain('toContainText');
+  } finally {
+    server3.close();
+  }
+});
+
+test('companion replays local dev origins without an allow-list but refuses public and metadata hosts', async () => {
+  const { startScanCompanionServer } = await import('../server/scan/companion');
+  const companion = await startScanCompanionServer({ port: 0, pairingToken: 'tok' });
+  const post = async (origin: string, steps: { actions: any[]; checkpoints: any[] }) => {
+    const res = await fetch(`${companion.baseUrl}/v1/replays`, {
+      method: 'POST', headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ session: { ...session, origin }, ...steps }),
+    });
+    return { status: res.status, body: await res.json() as any };
+  };
+  try {
+    const good = checkpoint('c1', 'text_equals', 200, { expectedValue: 'Total: $5', locator: plan([{ kind: 'testId', value: 'total' }]) });
+    const local = await post(baseUrl, { actions: [cpAction(1, good)], checkpoints: [good] });
+    expect(local.status).toBe(200);
+    expect(local.body.passed).toBe(true);
+    for (const origin of ['https://shop.example.com', 'http://169.254.169.254', 'http://metadata.google.internal', 'http://8.8.8.8', 'http://172.32.0.1']) {
+      const res = await post(origin, { actions: [], checkpoints: [] });
+      expect(res.status, origin).toBe(403);
+    }
+  } finally {
+    await companion.close();
+  }
+});

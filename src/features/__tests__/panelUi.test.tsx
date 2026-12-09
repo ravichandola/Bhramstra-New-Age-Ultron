@@ -217,7 +217,7 @@ describe('Bhramastra Side Panel UI', () => {
 
     // Start recording and add a checkpoint on Order page
     await user.click(screen.getByTestId('start-recording-btn'));
-    await user.click(screen.getByTestId('toggle-add-checkpoint'));
+    await user.click(await screen.findByTestId('toggle-add-checkpoint'));
     await user.click(screen.getByTestId('pick-element-btn'));
     await user.click(screen.getByTestId('submit-checkpoint-btn'));
 
@@ -227,7 +227,7 @@ describe('Bhramastra Side Panel UI', () => {
     await user.click(screen.getByTestId('save-page-btn'));
     expect(screen.getByTestId('page-select')).toHaveTextContent('Checkout page');
 
-    await user.click(screen.getByTestId('toggle-add-checkpoint'));
+    await user.click(await screen.findByTestId('toggle-add-checkpoint'));
     await user.click(screen.getByTestId('pick-element-btn'));
     await user.click(screen.getByTestId('submit-checkpoint-btn'));
 

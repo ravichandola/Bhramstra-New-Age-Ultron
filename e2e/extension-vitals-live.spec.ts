@@ -146,6 +146,9 @@ test('live built extension runs zero-setup Deep Scan and displays Web Vitals + C
     const domText = await panel.getByTestId('perf-dom-card').textContent();
     const memText = await panel.getByTestId('perf-memory-card').textContent();
     const covText = await panel.getByTestId('perf-coverage-card').textContent();
+    // Hot functions sit behind the "Functions" toggle (Scripts is the default view).
+    await panel.getByTestId('perf-cpu-profile-card').locator('summary').click();
+    await panel.getByTestId('perf-cpu-profile-card').getByRole('button', { name: /^Functions/ }).click();
     const cpuProfileText = await panel.getByTestId('perf-cpu-profile-card').textContent();
 
     expect(perfSource).toBe('CDP + Browser');

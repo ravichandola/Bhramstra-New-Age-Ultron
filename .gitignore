@@ -42,3 +42,6 @@ Thumbs.db
 .idea/
 *.swp
 *.swo
+
+# Temp dir used by e2e/export-replay.spec.ts
+.replay-tmp/

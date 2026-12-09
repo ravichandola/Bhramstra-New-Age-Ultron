@@ -9,6 +9,19 @@ import type {
 } from './contracts';
 import { validateScanRequest } from './validate';
 
+export interface ReplayPayload {
+  session: unknown;
+  actions: unknown[];
+  checkpoints: unknown[];
+}
+
+export interface ReplayResult {
+  passed: boolean;
+  durationMs: number;
+  steps: Array<{ title: string; status: 'passed' | 'failed' | 'skipped' }>;
+  error?: string;
+}
+
 export type ScanPanelToWorkerMessage =
   | { type: 'BHRAMASTRA_SCAN_START'; payload: ScanRequest }
   | { type: 'BHRAMASTRA_SCAN_GET'; runId?: string; windowId?: number; sinceSequence?: number }
@@ -16,7 +29,8 @@ export type ScanPanelToWorkerMessage =
   | { type: 'BHRAMASTRA_SCAN_CLEAR_ALL' }
   | { type: 'BHRAMASTRA_SCAN_GET_ACTIVE_TAB'; windowId?: number }
   | { type: 'BHRAMASTRA_SCAN_COMPANION_HEALTH' }
-  | { type: 'BHRAMASTRA_SCAN_SAVE_COMPANION_SETTINGS'; settings: CompanionSettings };
+  | { type: 'BHRAMASTRA_SCAN_SAVE_COMPANION_SETTINGS'; settings: CompanionSettings }
+  | { type: 'BHRAMASTRA_SCAN_REPLAY'; payload: ReplayPayload };
 
 export type ScanWorkerToContentMessage =
   | {
@@ -45,6 +59,7 @@ export interface ScanWorkerResponse {
   run?: ScanRun | null;
   activeTab?: ActiveTabInfo;
   health?: CompanionHealth;
+  replay?: ReplayResult;
 }
 
 export function isScanMessageType(type: unknown): boolean {
@@ -122,6 +137,15 @@ export function validateScanPanelMessage(
       return {
         type: 'BHRAMASTRA_SCAN_SAVE_COMPANION_SETTINGS',
         settings: { baseUrl, pairingToken },
+      };
+    }
+    case 'BHRAMASTRA_SCAN_REPLAY': {
+      const p = raw.payload;
+      if (!isPlainObject(p) || !isPlainObject(p.session)) return null;
+      if (!Array.isArray(p.actions) || !Array.isArray(p.checkpoints)) return null;
+      return {
+        type: 'BHRAMASTRA_SCAN_REPLAY',
+        payload: { session: p.session, actions: p.actions, checkpoints: p.checkpoints },
       };
     }
     default:

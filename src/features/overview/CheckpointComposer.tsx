@@ -1,7 +1,8 @@
 import { Crosshair } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { useSessionStore } from '../../store/useSessionStore';
-import type { CheckpointKind } from '../../types/session';
+import { CHECKPOINT_KIND_LABELS, CHECKPOINT_KINDS, kindNeedsValue } from '../../shared/checkpointKinds';
+import type { CheckpointKind, PickedElement } from '../../types/session';
 
 interface CheckpointComposerProps {
   onSubmitted: () => void;
@@ -10,17 +11,20 @@ interface CheckpointComposerProps {
 export function CheckpointComposer({ onSubmitted }: CheckpointComposerProps) {
   const [kind, setKind] = useState<CheckpointKind>('visible');
   const [selector, setSelector] = useState('');
+  const [picked, setPicked] = useState<PickedElement | null>(null);
   const [expectedValue, setExpectedValue] = useState('');
+  const [requireExists, setRequireExists] = useState(true);
 
   const pickElement = useSessionStore((state) => state.pickElement);
   const addCheckpoint = useSessionStore((state) => state.addCheckpoint);
 
   const handlePickElement = async () => {
-    const picked = await pickElement();
-    setSelector(picked.selector);
-    if (!expectedValue) {
+    const el = await pickElement();
+    setPicked(el);
+    setSelector(el.selector);
+    if (!expectedValue && kindNeedsValue(kind)) {
       setExpectedValue(
-        kind === 'url_matches' ? picked.currentUrl : picked.sampleText
+        kind === 'url_matches' ? el.currentUrl : el.sampleText
       );
     }
   };
@@ -30,10 +34,17 @@ export function CheckpointComposer({ onSubmitted }: CheckpointComposerProps) {
     await addCheckpoint({
       kind,
       selector,
-      expectedValue,
+      expectedValue: kindNeedsValue(kind) ? expectedValue : '',
+      ...(kind === 'hidden' ? { requireExists } : {}),
+      // Keep the stable locator and frame the tester actually picked.
+      locator: picked?.selector === selector ? picked.locator : undefined,
+      sourceTabId: picked?.selector === selector ? picked.sourceTabId : undefined,
+      sourceFrameId: picked?.selector === selector ? picked.sourceFrameId : undefined,
     });
     setExpectedValue('');
+    setRequireExists(true);
     setSelector('');
+    setPicked(null);
     onSubmitted();
   };
 
@@ -54,9 +65,9 @@ export function CheckpointComposer({ onSubmitted }: CheckpointComposerProps) {
           onChange={(e) => setKind(e.target.value as CheckpointKind)}
           className="min-h-[44px] rounded-[var(--radius-btn)] border border-line bg-bg px-3 text-[13px] text-text"
         >
-          <option value="visible">Visible</option>
-          <option value="text_equals">Text equals</option>
-          <option value="url_matches">URL matches</option>
+          {CHECKPOINT_KINDS.map((k) => (
+            <option key={k} value={k}>{CHECKPOINT_KIND_LABELS[k]}</option>
+          ))}
         </select>
       </div>
 
@@ -75,6 +86,7 @@ export function CheckpointComposer({ onSubmitted }: CheckpointComposerProps) {
         </span>
       </div>
 
+      {kindNeedsValue(kind) && (
       <div className="flex flex-col gap-1">
         <label htmlFor="cp-expected-input" className="text-[12px] font-medium text-muted">
           Expected value
@@ -89,6 +101,23 @@ export function CheckpointComposer({ onSubmitted }: CheckpointComposerProps) {
           className="min-h-[44px] rounded-[var(--radius-btn)] border border-line bg-bg px-3 text-[13px] text-text placeholder:text-muted"
         />
       </div>
+      )}
+
+      {kind === 'hidden' && (
+        <label className="flex items-start gap-2 text-[12px] text-muted">
+          <input
+            type="checkbox"
+            data-testid="cp-require-exists"
+            checked={requireExists}
+            onChange={(e) => setRequireExists(e.target.checked)}
+            className="mt-0.5"
+          />
+          <span>
+            Element must exist in the page (recommended). Untick only if it is removed from the page when hidden;
+            then a wrong locator would also pass.
+          </span>
+        </label>
+      )}
 
       <button
         type="submit"

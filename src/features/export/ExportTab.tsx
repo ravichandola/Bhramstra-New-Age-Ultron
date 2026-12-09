@@ -14,6 +14,7 @@ import { loadLatestScanReport } from '../../store/useScanStore';
 import { useSessionStore } from '../../store/useSessionStore';
 import { ExportPreview } from './ExportPreview';
 import { ExportSummary } from './ExportSummary';
+import { ReplayButton } from './ReplayButton';
 
 type ReportKind = 'scan' | 'functional';
 
@@ -167,6 +168,7 @@ function FunctionalReportExport() {
         checkpointsCount={checkpoints.length}
         activeDurationMs={activeDurationMs}
       />
+      <ReplayButton session={session} actions={actions} checkpoints={checkpoints} />
       <ReportDownload
         filenameBase={`bhramastra-session-${session.id.slice(0, 8)}`}
         formats={[

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const HOST_NAME = 'com.bhramastra.companion';
 
-function getTargetNativeHostDirs(): string[] {
+function getTargetNativeHostDirs() {
   const home = os.homedir();
   if (process.platform === 'darwin') {
     return [
@@ -24,7 +24,7 @@ function getTargetNativeHostDirs(): string[] {
   ];
 }
 
-async function main(): Promise<void> {
+async function main() {
   const rawArg = process.argv.slice(2).find((arg) => arg && arg !== '--');
   const extensionId = rawArg?.trim();
   if (!extensionId || !/^[a-p]{32}$/.test(extensionId)) {
@@ -54,7 +54,7 @@ async function main(): Promise<void> {
   };
 
   const candidateDirs = getTargetNativeHostDirs();
-  const installedPaths: string[] = [];
+  const installedPaths = [];
 
   for (const dir of candidateDirs) {
     const parent = path.dirname(dir);

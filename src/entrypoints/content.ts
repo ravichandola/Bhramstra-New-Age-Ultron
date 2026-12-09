@@ -1,15 +1,18 @@
 import { captureLocator, matchSteps } from '../locators/engine';
-import type { LocatorPlan } from '../locators/types';
+import type { LocatorPlan, LocatorStep } from '../locators/types';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 import { resolveTarget } from '../content/locators';
 import { buildUniqueCssPath, sanitizeDiagnosticText } from '../content/locatorUtils';
 import {
   applyFrameContext,
   formatClickStep,
+  formatContextClickStep,
+  formatDoubleClickStep,
   formatHoverStep,
   formatInputStep,
   formatKeyStep,
   formatSelectStep,
+  formatUploadStep,
   getCleanElementLabel,
 } from '../content/stepFormatter';
 import {
@@ -44,6 +47,7 @@ export interface LiveCapturedPayload {
   durationMs: number;
   result: string;
   timestamp: number;
+  externalOrigin?: string;
 }
 
 export default defineContentScript({
@@ -189,7 +193,8 @@ export default defineContentScript({
       selector: string | LocatorPlan,
       result: string,
       durationMs = 0,
-      inputValue?: string
+      inputValue?: string,
+      externalOrigin?: string
     ): void {
       if (!activeRecordingId) return;
       const frameCtx = resolveFrameContext();
@@ -213,10 +218,24 @@ export default defineContentScript({
         durationMs: Math.max(0, Math.round(durationMs)),
         result: sanitizeDiagnosticText(formatted.result),
         timestamp: Date.now(),
+        ...(externalOrigin ? { externalOrigin } : {}),
       };
       chrome.runtime
         .sendMessage({ type: 'BHRAMASTRA_CONTENT_ACTION', payload })
         .catch(() => {});
+    }
+
+    /** Origin of the off-app page a link click leads to, or undefined for same-origin / non-http links. */
+    function externalOriginOf(el: Element): string | undefined {
+      const href = el.closest('a[href]')?.getAttribute('href');
+      if (!href) return undefined;
+      try {
+        const url = new URL(href, location.href);
+        if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined;
+        return url.origin !== location.origin ? url.origin : undefined;
+      } catch {
+        return undefined;
+      }
     }
 
     function flushPendingInput(): void {
@@ -372,14 +391,12 @@ export default defineContentScript({
             return;
           }
           if (target.type === 'file') {
-            chrome.runtime
-              .sendMessage({
-                type: 'BHRAMASTRA_CONTENT_GAP',
-                recordingId: activeRecordingId,
-                reason: 'File input selection is not supported yet',
-                route: location.pathname || '/',
-              })
-              .catch(() => {});
+            flushPendingInput();
+            // Record file *names* only; contents never leave the page.
+            const names = Array.from(target.files ?? []).map((file) => file.name);
+            if (names.length === 0) return;
+            const step = formatUploadStep(target, names);
+            emitAction('input', step.elementType, step.label, pickSelector(target), step.result, 0, step.inputValue);
             return;
           }
         }
@@ -486,8 +503,10 @@ export default defineContentScript({
           e.preventDefault();
           e.stopPropagation();
           pickerMode = false;
+          const locator = pickSelector(rawTarget);
           const picked = {
-            selector: buildUniqueCssPath(rawTarget) ?? rawTarget.tagName.toLowerCase(),
+            selector: locator.selector || buildUniqueCssPath(rawTarget) || rawTarget.tagName.toLowerCase(),
+            locator,
             label: getCleanElementLabel(rawTarget, rawTarget.tagName.toLowerCase()),
             sampleText: sanitizeDiagnosticText((rawTarget.textContent ?? '').trim().slice(0, 80)),
             currentUrl: location.pathname || '/',
@@ -503,14 +522,40 @@ export default defineContentScript({
         if (!actionable) return;
 
         flushPendingInput();
-        const step = formatClickStep(actionable);
+        // The 2nd click of a double-click arrives with detail === 2. The 1st click was
+        // already recorded; the exporter collapses the pair into one dblclick().
+        const isCheckable = actionable instanceof HTMLInputElement;
+        const step =
+          e.detail === 2 && !isCheckable
+            ? formatDoubleClickStep(actionable)
+            : formatClickStep(actionable);
+        const opensNewTab =
+          actionable.closest('a[target="_blank"]') !== null &&
+          !(e.metaKey || e.ctrlKey || e.shiftKey);
         emitAction(
           'click',
           step.elementType,
           step.label,
           pickSelector(actionable),
-          step.result
+          opensNewTab ? `${step.result} (opens in new tab)` : step.result,
+          0,
+          undefined,
+          externalOriginOf(actionable)
         );
+      },
+      true
+    );
+
+    document.addEventListener(
+      'contextmenu',
+      (e) => {
+        if (!activeRecordingId || pickerMode) return;
+        const rawTarget = e.composedPath()[0] ?? e.target;
+        if (!(rawTarget instanceof Element)) return;
+        flushPendingInput();
+        const target = findClickableElement(rawTarget) ?? rawTarget;
+        const step = formatContextClickStep(target);
+        emitAction('click', step.elementType, step.label, pickSelector(target), step.result);
       },
       true
     );
@@ -546,9 +591,11 @@ export default defineContentScript({
       }
 
       if (msg?.type === 'BHRAMASTRA_EVALUATE_CHECKPOINT') {
-        const { kind, selector, expectedValue } = msg as {
+        const { kind, selector, expectedValue, steps, requireExists } = msg as {
           kind: CheckpointKind;
+          requireExists?: boolean;
           selector: string;
+          steps?: LocatorStep[];
   locator?: LocatorPlan;
   sourceTabId?: number;
   sourceFrameId?: number;
@@ -568,7 +615,13 @@ export default defineContentScript({
         }
 
         let el: Element | null = null;
-        if (selector) {
+        if (steps && steps.length > 0) {
+          try {
+            el = matchSteps(steps)[0] ?? null;
+          } catch {
+            el = null;
+          }
+        } else if (selector) {
           const roleMatch = selector.match(/^role=([a-z]+)\[name="(.+)"\]$/i);
           if (roleMatch?.[2]) {
             const name = roleMatch[2];
@@ -593,16 +646,47 @@ export default defineContentScript({
           }
         }
         if (!el) {
+          // Playwright's toBeHidden() also passes for a missing element, which would turn a wrong
+          // locator green. So Hidden needs the element to exist unless the tester opted out.
+          sendResponse(
+            kind === 'hidden' && requireExists === false
+              ? { status: 'pass', actualValue: 'Element not present' }
+              : kind === 'hidden'
+                ? { status: 'fail', actualValue: 'Element not found: nothing to be hidden. Check the locator, or allow a removed element.' }
+                : { status: 'fail', actualValue: 'Element not found' }
+          );
+          return true;
+        }
+
+        if (kind === 'enabled') {
+          // Same rule as toBeEnabled(): native :disabled, or aria-disabled on it / an ancestor.
+          const disabled = el.matches(':disabled') || el.closest('[aria-disabled="true"]') !== null;
           sendResponse({
-            status: 'fail',
-            actualValue: 'Element not found',
+            status: disabled ? 'fail' : 'pass',
+            actualValue: disabled ? 'Element disabled' : 'Element enabled',
+          });
+          return true;
+        }
+
+        if (kind === 'text_contains') {
+          const fullText = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+          const needle = expectedValue.replace(/\s+/g, ' ').trim();
+          sendResponse({
+            status: needle.length > 0 && fullText.includes(needle) ? 'pass' : 'fail',
+            actualValue: fullText.slice(0, 120) || '(empty)',
           });
           return true;
         }
 
         if (kind === 'text_equals') {
-          const actualText = (el.textContent ?? '').trim().slice(0, 120);
-          const passed = actualText === expectedValue || actualText.includes(expectedValue);
+          const fullText = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+          const actualText = fullText.slice(0, 120);
+          // Must agree with the exported assertion: exact text, or a prefix match when
+          // the picked sample was truncated to 120 characters.
+          const passed =
+            expectedValue.length >= 120
+              ? fullText.includes(expectedValue)
+              : fullText === expectedValue.replace(/\s+/g, ' ').trim();
           sendResponse({
             status: passed ? 'pass' : 'fail',
             actualValue: actualText || '(empty)',
@@ -610,10 +694,13 @@ export default defineContentScript({
           return true;
         }
 
+        // Same rule as toBeVisible(): non-empty box and not visibility:hidden.
         const rect = el.getBoundingClientRect();
-        const visible = rect.width > 0 && rect.height > 0;
+        const visible =
+          rect.width > 0 && rect.height > 0 && getComputedStyle(el).visibility !== 'hidden';
+        const wantHidden = kind === 'hidden';
         sendResponse({
-          status: visible ? 'pass' : 'fail',
+          status: visible !== wantHidden ? 'pass' : 'fail',
           actualValue: visible ? 'Visible in viewport' : 'Element hidden',
         });
         return true;

@@ -31,6 +31,10 @@ export interface CaptureGap {
   reason: string;
   route: string;
   timestamp: number;
+  /** Set when the gap is an off-app page or embedded frame; drives the always-visible warning. */
+  externalOrigin?: string;
+  /** The external origin is an iframe inside the app (recorded) rather than a page we left (not recorded). */
+  embedded?: boolean;
 }
 
 export interface RecordingSession {
@@ -38,6 +42,8 @@ export interface RecordingSession {
   targetId: string;
   targetLabel: string;
   origin: string;
+  /** Full origin incl. protocol (e.g. http://127.0.0.1:8099). Absent on sessions recorded before this field existed. */
+  baseUrl?: string;
   entryRoute: string;
   currentPageName?: string;
   pages?: string[];
@@ -94,9 +100,19 @@ export interface ActionItem {
   durationMs: number;
   result: string;
   verified?: boolean;
+  /** Origin of an off-app link this step follows (e.g. https://docs.example.com). */
+  externalOrigin?: string;
+  /** The external origin is loaded in an iframe inside the app rather than navigated to. */
+  externalEmbedded?: boolean;
 }
 
-export type CheckpointKind = 'visible' | 'text_equals' | 'url_matches';
+export type CheckpointKind =
+  | 'visible'
+  | 'hidden'
+  | 'enabled'
+  | 'text_equals'
+  | 'text_contains'
+  | 'url_matches';
 
 export type CheckpointStatus = 'pass' | 'fail';
 
@@ -113,6 +129,11 @@ export interface CheckpointItem {
   actualValue: string;
   status: CheckpointStatus;
   createdAt: number;
+  /**
+   * Hidden checkpoints only. Default (undefined/true): the element must exist and be hidden, so a
+   * wrong or outdated locator fails instead of staying green. false: a removed element also counts.
+   */
+  requireExists?: boolean;
 }
 
 export interface SessionSnapshot {
@@ -141,10 +162,13 @@ export interface NewCheckpointInput {
   sourceTabId?: number;
   sourceFrameId?: number;
   expectedValue: string;
+  requireExists?: boolean;
 }
 
 export interface MockStreamUpdate {
   action?: ActionItem;
+  /** Id of an earlier action this one supersedes (e.g. the click folded into a double-click). */
+  replacesActionId?: string;
   gap?: CaptureGap;
   stepVitals?: StepVitalsRecord[];
 }

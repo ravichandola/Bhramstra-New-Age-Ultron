@@ -13,6 +13,8 @@ import {
   isScanMessageType,
   validateScanPanelMessage,
   type ScanPanelToWorkerMessage,
+  type ReplayPayload,
+  type ReplayResult,
   type ScanWorkerResponse,
 } from './messages';
 import {
@@ -714,6 +716,30 @@ async function handleClearAllScans(): Promise<ScanWorkerResponse> {
   return { ok: true, run: null };
 }
 
+async function handleReplay(payload: ReplayPayload): Promise<ScanWorkerResponse> {
+  const body = JSON.stringify(payload);
+  const post = () =>
+    fetchCompanionJson<ReplayResult>('/v1/replays', { method: 'POST', body }, 100_000);
+  let res = await post();
+  if (!res.ok && (res.networkError || res.status === 0 || res.status === 401)) {
+    const launched = await ensureCompanionViaNativeHost();
+    if (launched.ok) res = await post();
+    else if (launched.installCommand) {
+      return {
+        ok: false,
+        code: 'companion_unavailable',
+        error: `Replay needs the local companion. Install it with: ${launched.installCommand}`,
+      };
+    }
+  }
+  if (res.ok && res.data) return { ok: true, replay: res.data };
+  return {
+    ok: false,
+    code: res.status === 403 ? 'origin_not_allowed' : 'companion_unavailable',
+    error: res.error ?? 'Replay failed.',
+  };
+}
+
 export async function dispatchScanPanelMessage(
   msg: ScanPanelToWorkerMessage
 ): Promise<ScanWorkerResponse> {
@@ -736,6 +762,8 @@ export async function dispatchScanPanelMessage(
         };
       }
     }
+    case 'BHRAMASTRA_SCAN_REPLAY':
+      return handleReplay(msg.payload);
     case 'BHRAMASTRA_SCAN_START':
       return handleStartScan(msg.payload);
     case 'BHRAMASTRA_SCAN_GET':

@@ -51,6 +51,15 @@ export function ActionRow({ action, expanded, onToggle }: ActionRowProps) {
           <span className="truncate text-[13px] font-medium text-text">
             {action.label}
           </span>
+          {action.externalOrigin && (
+            <span
+              data-testid={`action-external-${action.step}`}
+              title={`Leads outside the app: ${action.externalOrigin}`}
+              className="shrink-0 rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-[10.5px] font-medium text-text"
+            >
+              ⚠ External
+            </span>
+          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">

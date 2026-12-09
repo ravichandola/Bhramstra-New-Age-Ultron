@@ -137,6 +137,13 @@ export function buildTestStepsMarkdown(
     );
   }
 
+  const externalGaps = (session.gaps ?? []).filter((gap) => gap.externalOrigin);
+  if (externalGaps.length > 0) {
+    lines.push('');
+    lines.push('## Warnings');
+    for (const gap of externalGaps) lines.push(`- ⚠ ${escapeMarkdownCell(gap.reason)}`);
+  }
+
   if (checkpoints.length > 0) {
     lines.push('');
     lines.push('## Verification Checkpoints');
@@ -144,7 +151,7 @@ export function buildTestStepsMarkdown(
     lines.push('| --- | --- | --- | --- | --- | --- |');
     checkpoints.forEach((cp, index) => {
       lines.push(
-        `| ${index + 1} | ${escapeMarkdownCell(cp.pageName || '—')} | ${cp.kind} | \`${escapeMarkdownCell(cp.selector)}\` | ${escapeMarkdownCell(cp.expectedValue)} | ${cp.status.toUpperCase()} (${escapeMarkdownCell(cp.actualValue)}) |`
+        `| ${index + 1} | ${escapeMarkdownCell(cp.pageName || '—')} | ${cp.kind}${cp.kind === 'hidden' ? (cp.requireExists === false ? ' (⚠ passes if element is removed)' : ' (element must exist)') : ''} | \`${escapeMarkdownCell(cp.selector)}\` | ${escapeMarkdownCell(cp.expectedValue)} | ${cp.status.toUpperCase()} (${escapeMarkdownCell(cp.actualValue)}) |`
       );
     });
   }
@@ -167,9 +174,26 @@ function toPlaywrightLocator(selector: string, frameSelector?: string): string {
   return `${root}.locator(${JSON.stringify(selector)})`;
 }
 
-function locatorWarnings(action: ActionItem): string[] {
-  if (!action.locator || action.kind === 'navigation') return [];
+/** Off-app origins seen while recording: the test may be incomplete and the user must know. */
+function gapWarningLines(session: RecordingSession, indent: string): string[] {
+  const external = (session.gaps ?? []).filter((gap) => gap.externalOrigin);
+  if (external.length === 0) return [];
+  return [
+    ...external.map((gap) => `${indent}// WARNING: ${gap.reason.replace(/\s+/g, ' ')}`),
+    '',
+  ];
+}
+
+function locatorWarnings(action: Pick<ActionItem, 'locator' | 'kind' | 'externalOrigin' | 'externalEmbedded'>): string[] {
   const warnings: string[] = [];
+  if (action.externalOrigin) {
+    warnings.push(
+      action.externalEmbedded
+        ? `External origin: loads ${action.externalOrigin} in an embedded frame, outside the app under test. The result depends on a third-party page.`
+        : `External origin: opens ${action.externalOrigin}, outside the app under test. The replay leaves your app and the result depends on a third-party site.`
+    );
+  }
+  if (!action.locator || action.kind === 'navigation') return warnings;
   const review = renderLocator(action.locator).review;
   if (review) warnings.push(review);
   const selected = action.locator.candidates.find((c) => c.id === action.locator?.selectedId);
@@ -177,29 +201,136 @@ function locatorWarnings(action: ActionItem): string[] {
   return warnings;
 }
 
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function checkpointLines(cp: CheckpointItem, indent: string): string[] {
+  const lines: string[] = [];
+  if (cp.status === 'fail') {
+    lines.push(`${indent}// NOTE: this checkpoint FAILED when recorded (${cp.actualValue.replace(/\s+/g, ' ')}).`);
+  }
+  if (cp.kind === 'url_matches') {
+    // The recorded value is a literal path/query, so escape it before building a RegExp.
+    lines.push(`${indent}await expect(page).toHaveURL(new RegExp(${JSON.stringify(escapeRegExp(cp.expectedValue))}));`);
+    return lines;
+  }
+  const resolved = cp.locator ? renderLocator(cp.locator) : null;
+  for (const warning of locatorWarnings({ locator: cp.locator, kind: 'checkpoint' })) {
+    lines.push(`${indent}// WARNING: ${warning.replace(/\s+/g, ' ')}`);
+  }
+  const loc = resolved?.expression ?? toPlaywrightLocator(cp.selector);
+  if (cp.kind === 'text_equals') {
+    // Matches the live check: exact text, or contains when the sample was truncated at 120 chars.
+    const method = cp.expectedValue.length >= 120 ? 'toContainText' : 'toHaveText';
+    lines.push(`${indent}await expect(${loc}).${method}(${JSON.stringify(cp.expectedValue)});`);
+  } else if (cp.kind === 'text_contains') {
+    lines.push(`${indent}await expect(${loc}).toContainText(${JSON.stringify(cp.expectedValue)});`);
+  } else if (cp.kind === 'visible') {
+    lines.push(`${indent}await expect(${loc}).toBeVisible();`);
+  } else if (cp.kind === 'hidden') {
+    if (cp.requireExists !== false) {
+      // toBeHidden() alone passes for a missing element; prove it exists first so a stale locator fails.
+      lines.push(`${indent}await expect(${loc}, "Hidden check: element must exist in the page").not.toHaveCount(0);`);
+    } else {
+      lines.push(`${indent}// WARNING: also passes when the element is removed from the page; a wrong locator would stay green.`);
+    }
+    lines.push(`${indent}await expect(${loc}).toBeHidden();`);
+  } else if (cp.kind === 'enabled') {
+    lines.push(`${indent}await expect(${loc}).toBeEnabled();`);
+  } else {
+    lines.push(`${indent}// UNSUPPORTED checkpoint kind "${String(cp.kind)}" was not exported.`);
+  }
+  return lines;
+}
+
+/** A recorded double-click arrives as click + click(detail 2); replay it as one dblclick(). */
+function collapseDoubleClicks(actions: ActionItem[]): ActionItem[] {
+  const out: ActionItem[] = [];
+  for (const action of actions) {
+    const prev = out[out.length - 1];
+    if (
+      /^Double-click\b/.test(action.label) &&
+      prev &&
+      prev.kind === 'click' &&
+      prev.selector === action.selector &&
+      action.timestamp - prev.timestamp < 1000
+    ) {
+      out.pop();
+    }
+    out.push(action);
+  }
+  return out;
+}
+
+/** A navigation shortly after a click/keypress was caused by it: wait for it, don't reload. */
+function isCausedByPreviousStep(prev: ActionItem | undefined, nav: ActionItem): boolean {
+  return (
+    !!prev &&
+    (prev.kind === 'click' || prev.kind === 'input') &&
+    nav.timestamp - prev.timestamp >= 0 &&
+    nav.timestamp - prev.timestamp < 5000
+  );
+}
+
+/** Dev servers on loopback, private networks or .local/.localhost almost never serve https. */
+function isLocalHost(host: string): boolean {
+  const name = host.replace(/:\d+$/, '').toLowerCase();
+  return (
+    name === 'localhost' ||
+    name.endsWith('.localhost') ||
+    name.endsWith('.local') ||
+    name === '0.0.0.0' ||
+    name === '[::1]' ||
+    /^127\./.test(name) ||
+    /^10\./.test(name) ||
+    /^192\.168\./.test(name) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(name)
+  );
+}
+
+function resolveBaseOrigin(session: RecordingSession): string {
+  if (session.baseUrl) return session.baseUrl;
+  if (session.origin.startsWith('http')) return session.origin;
+  return `${isLocalHost(session.origin) ? 'http' : 'https'}://${session.origin}`;
+}
+
 export function buildPlaywrightSpec(
   session: RecordingSession,
   actions: ActionItem[],
   checkpoints: CheckpointItem[]
 ): string {
-  const baseOrigin = session.origin.startsWith('http')
-    ? session.origin
-    : session.origin.startsWith('localhost')
-      ? `http://${session.origin}`
-      : `https://${session.origin}`;
+  const baseOrigin = resolveBaseOrigin(session);
 
   const lines: string[] = [
     `import { test, expect } from '@playwright/test';`,
     '',
     `const BASE_URL = process.env.BASE_URL ?? ${JSON.stringify(baseOrigin)};`,
     '',
+    '// Logged-in app? Save a session once, then pass it in:',
+    '//   npx playwright codegen --save-storage=auth.json <url>   (log in, close the window)',
+    '//   AUTH_STATE_PATH=auth.json npx playwright test',
+    `if (process.env.AUTH_STATE_PATH) test.use({ storageState: process.env.AUTH_STATE_PATH });`,
+    '',
+    ...gapWarningLines(session, ''),
     `test(${JSON.stringify(`${session.targetLabel} journey`)}, async ({ page }) => {`,
     `  await page.goto(\`\${BASE_URL}${session.entryRoute}\`);`,
     '',
   ];
 
+  const unplaced = [...checkpoints].sort((a, b) => a.createdAt - b.createdAt);
+  const runtimeInputs: string[] = [];
   let inputCounter = 0;
-  for (const action of actions) {
+  let uploadCounter = 0;
+  const steps = collapseDoubleClicks(actions);
+  // Multi-tab journeys: map each recorded browser tab to an entry in `pages` so a step
+  // recorded in the original tab doesn't replay inside a popup (and vice versa).
+  const opensTab = (a: ActionItem) => /\(opens in new tab\)$/.test(a.result);
+  const usesPopups = steps.some(opensTab);
+  if (usesPopups) lines.push('  const pages = [page];');
+  const tabToPage = new Map<number, number>();
+  const pendingPopups: number[] = [];
+  let currentPage = 0;
+  let pageCount = 1;
+  for (const [index, action] of steps.entries()) {
     const baseLabel = action.pageName
       ? `[${action.pageName}] Step ${action.step}: ${action.label}`
       : `Step ${action.step}: ${action.label}`;
@@ -209,6 +340,20 @@ export function buildPlaywrightSpec(
     const resolved = action.locator ? renderLocator(action.locator) : null;
     const loc = resolved?.expression ?? toPlaywrightLocator(action.selector, action.frameSelector);
     for (const warning of warnings) lines.push(`    // WARNING: ${warning.replace(/\s+/g, ' ')}`);
+    if (usesPopups && typeof action.sourceTabId === 'number') {
+      let target = tabToPage.get(action.sourceTabId);
+      if (target === undefined) {
+        // First step seen from this tab: the newest popup (or the original tab, if none yet).
+        target = pendingPopups.length > 0 ? pendingPopups[pendingPopups.length - 1] : tabToPage.size === 0 ? 0 : undefined;
+        pendingPopups.length = 0;
+        if (target !== undefined) tabToPage.set(action.sourceTabId, target);
+      }
+      if (target !== undefined && target !== currentPage) {
+        lines.push(`    page = pages[${target}];`);
+        lines.push(`    await page.bringToFront();`);
+        currentPage = target;
+      }
+    }
     if (action.kind === 'hover') {
       lines.push(`    await ${loc}.hover();`);
     } else if (action.kind === 'click') {
@@ -218,46 +363,76 @@ export function buildPlaywrightSpec(
       } else if (action.elementType === 'checkbox') {
         const method = action.result === 'Unchecked' ? 'uncheck' : 'check';
         lines.push(`    await ${loc}.${method}();`);
+      } else if (/^Double-click\b/.test(action.label)) {
+        lines.push(`    await ${loc}.dblclick();`);
+      } else if (/^Right-click\b/.test(action.label)) {
+        lines.push(`    await ${loc}.click({ button: 'right' });`);
+      } else if (/\(opens in new tab\)$/.test(action.result)) {
+        // The click opens a new tab: follow it so later steps run in the right page.
+        lines.push(`    const [popup] = await Promise.all([page.context().waitForEvent('page'), ${loc}.click()]);`);
+        lines.push(`    await popup.waitForLoadState();`);
+        lines.push(`    pages.push(popup);`);
+        lines.push(`    page = popup;`);
+        currentPage = pageCount;
+        pendingPopups.push(pageCount);
+        pageCount += 1;
       } else {
         lines.push(`    await ${loc}.click();`);
       }
     } else if (action.kind === 'input') {
-      if (action.elementType === 'dropdown' && action.inputValue) {
+      if (action.elementType === 'file') {
+        uploadCounter += 1;
+        const name = `UPLOAD_${uploadCounter}`;
+        runtimeInputs.push(`${name}: path(s) of the file(s) to upload, comma-separated (recorded: ${(action.inputValue ?? '').replace(/\s+/g, ' ')})`);
+        lines.push(`    await ${loc}.setInputFiles((process.env.${name} ?? '').split(',').filter(Boolean));`);
+      } else if (action.elementType === 'dropdown' && action.inputValue) {
         lines.push(`    await ${loc}.selectOption({ label: ${JSON.stringify(action.inputValue)} });`);
       } else if (action.inputValue) {
         lines.push(`    await ${loc}.fill(${JSON.stringify(action.inputValue)});`);
       } else {
         inputCounter += 1;
+        runtimeInputs.push(`PARAM_${inputCounter}: value for "${action.label.replace(/\s+/g, ' ')}"`);
         lines.push(`    await ${loc}.fill(process.env.PARAM_${inputCounter} ?? '');`);
       }
     } else if (action.kind === 'navigation') {
       const routeMatch = action.result.match(/→\s*(\S+)/);
-      if (routeMatch?.[1]) {
+      if (routeMatch?.[1] && isCausedByPreviousStep(steps[index - 1], action)) {
+        // Caused by the previous click: wait for it instead of reloading the page.
+        const route = JSON.stringify(routeMatch[1]);
+        lines.push(`    await page.waitForURL((url) => url.pathname + url.search === ${route});`);
+      } else if (routeMatch?.[1]) {
         lines.push(`    await page.goto(\`\${BASE_URL}${routeMatch[1]}\`);`);
+      } else if (action.externalOrigin) {
+        lines.push(`    // Recorded: the browser left the app here (${action.externalOrigin}). Nothing to replay.`);
       } else {
         lines.push(`    await ${loc}.click();`);
       }
     } else if (action.kind === 'checkpoint') {
-      lines.push(`    await expect(${loc}).toBeVisible();`);
+      // A checkpoint is recorded as a timeline action too. Emit the real assertion
+      // (URL / text / visibility) here, at the point in the journey it was added.
+      const cp = unplaced.find(
+        (c) => c.createdAt === action.timestamp && c.selector === action.selector
+      );
+      if (cp) {
+        unplaced.splice(unplaced.indexOf(cp), 1);
+        lines.push(...checkpointLines(cp, '    '));
+      }
     }
     lines.push(`  });`);
   }
 
-  for (const cp of checkpoints) {
-    if (cp.pageName) {
-      lines.push(`  // Page: ${cp.pageName}`);
-    }
-    const loc = toPlaywrightLocator(cp.selector);
-    if (cp.kind === 'url_matches') {
-      lines.push(`  await expect(page).toHaveURL(new RegExp(${JSON.stringify(cp.expectedValue)}));`);
-    } else if (cp.kind === 'text_equals') {
-      lines.push(`  await expect(${loc}).toHaveText(${JSON.stringify(cp.expectedValue)});`);
-    } else {
-      lines.push(`  await expect(${loc}).toBeVisible();`);
-    }
+  // Checkpoints that have no matching timeline action (e.g. imported sessions) go last.
+  for (const cp of unplaced) {
+    lines.push(`  await test.step(${JSON.stringify(`Checkpoint: ${cp.kind} ${cp.expectedValue}`)}, async () => {`);
+    lines.push(...checkpointLines(cp, '    '));
+    lines.push(`  });`);
   }
 
   lines.push(`});`);
+  if (runtimeInputs.length > 0) {
+    const at = lines.indexOf('// Logged-in app? Save a session once, then pass it in:');
+    lines.splice(at, 0, '// Runtime inputs (set as environment variables):', ...runtimeInputs.map((r) => `//   ${r}`), '');
+  }
   return lines.join('\n');
 }
 

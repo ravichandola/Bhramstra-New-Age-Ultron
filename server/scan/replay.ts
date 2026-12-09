@@ -1,0 +1,140 @@
+import { execFile } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { buildPlaywrightSpec } from '../../src/services/exportService.ts';
+import type { ActionItem, CheckpointItem, RecordingSession } from '../../src/types/session.ts';
+
+export interface ReplayRequest {
+  session: RecordingSession;
+  actions: ActionItem[];
+  checkpoints: CheckpointItem[];
+}
+
+export interface ReplayStepResult {
+  title: string;
+  status: 'passed' | 'failed' | 'skipped';
+}
+
+export interface ReplayResult {
+  passed: boolean;
+  durationMs: number;
+  steps: ReplayStepResult[];
+  error?: string;
+}
+
+export const REPLAY_TIMEOUT_MS = 90_000;
+export const MAX_REPLAY_ITEMS = 2000;
+
+/** Structural check only: the companion builds the spec itself, it never executes caller-supplied code. */
+export function validateReplayRequest(raw: unknown): ReplayRequest | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const { session, actions, checkpoints } = raw as Record<string, unknown>;
+  if (!session || typeof session !== 'object') return null;
+  const s = session as Record<string, unknown>;
+  if (typeof s.origin !== 'string' || typeof s.entryRoute !== 'string' || typeof s.targetLabel !== 'string') return null;
+  if (!Array.isArray(actions) || !Array.isArray(checkpoints)) return null;
+  if (actions.length + checkpoints.length > MAX_REPLAY_ITEMS) return null;
+  return raw as ReplayRequest;
+}
+
+/** Origin the exported spec will navigate to (mirrors buildPlaywrightSpec's BASE_URL). */
+export function replayOrigin(session: RecordingSession): string | null {
+  const probe = buildPlaywrightSpec(session, [], []);
+  const m = probe.match(/process\.env\.BASE_URL \?\? ("(?:[^"\\]|\\.)*")/);
+  if (!m?.[1]) return null;
+  try {
+    return new URL(JSON.parse(m[1]) as string).origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Local development origins a user may replay without listing them: loopback, private LAN and
+ * .local hosts. Deliberately excludes link-local (169.254.x, cloud metadata) and public hosts,
+ * which still need an explicit BHRAMASTRA_ALLOWED_ORIGIN.
+ */
+export function isLocalDevOrigin(origin: string): boolean {
+  let host: string;
+  try {
+    host = new URL(origin).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host === '[::1]') return true;
+  const m = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  if (m.slice(1).some((part) => Number(part) > 255)) return false;
+  return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31);
+}
+
+function findPackageRoot(): string {
+  let dir = dirname(fileURLToPath(import.meta.url));
+  for (let i = 0; i < 6; i += 1) {
+    if (existsSync(join(dir, 'node_modules', '@playwright', 'test'))) return dir;
+    dir = resolve(dir, '..');
+  }
+  throw new Error('Playwright Test is not installed next to the companion.');
+}
+
+interface JsonSuite { specs?: Array<{ tests?: Array<{ results?: Array<{ status?: string; error?: { message?: string }; steps?: Array<{ title: string; error?: unknown }> }> }> }>; suites?: JsonSuite[] }
+
+function collectResults(suites: JsonSuite[] | undefined, out: Array<NonNullable<NonNullable<JsonSuite['specs']>[number]['tests']>[number]>): void {
+  for (const suite of suites ?? []) {
+    for (const spec of suite.specs ?? []) out.push(...(spec.tests ?? []));
+    collectResults(suite.suites, out);
+  }
+}
+
+const stripAnsi = (s: string) => s.replace(/\u001b\[[0-9;]*m/g, '');
+
+export async function runReplay(
+  req: ReplayRequest,
+  opts: { signal?: AbortSignal; headless?: boolean; storageStatePath?: string } = {}
+): Promise<ReplayResult> {
+  const started = Date.now();
+  const root = findPackageRoot();
+  const base = join(root, '.replay-tmp');
+  mkdirSync(base, { recursive: true });
+  const dir = mkdtempSync(join(base, 'run-'));
+  try {
+    writeFileSync(join(dir, 'exported.spec.ts'), buildPlaywrightSpec(req.session, req.actions, req.checkpoints));
+    writeFileSync(
+      join(dir, 'playwright.config.ts'),
+      `import { defineConfig } from '@playwright/test'; export default defineConfig({ testDir: '.', timeout: 60000, retries: 0, use: { headless: ${opts.headless ?? true} } });`
+    );
+    const env: NodeJS.ProcessEnv = { ...process.env };
+    if (opts.storageStatePath) env.AUTH_STATE_PATH = opts.storageStatePath;
+    const { stdout, stderr, code } = await new Promise<{ stdout: string; stderr: string; code: number }>((done) => {
+      execFile(
+        process.execPath,
+        [join(root, 'node_modules', '@playwright', 'test', 'cli.js'), 'test', '--config', join(dir, 'playwright.config.ts'), '--reporter=json'],
+        { cwd: dir, env, timeout: REPLAY_TIMEOUT_MS, maxBuffer: 8 * 1024 * 1024, signal: opts.signal },
+        (err, so, se) => done({ stdout: so, stderr: se, code: err ? ((err as { code?: number }).code ?? 1) : 0 })
+      );
+    });
+    const durationMs = Date.now() - started;
+    let report: { suites?: JsonSuite[] } | undefined;
+    try { report = JSON.parse(stdout); } catch { report = undefined; }
+    if (!report) {
+      return { passed: false, durationMs, steps: [], error: stripAnsi(stderr || 'Replay produced no report.').slice(0, 2000) };
+    }
+    const tests: Array<NonNullable<NonNullable<JsonSuite['specs']>[number]['tests']>[number]> = [];
+    collectResults(report.suites, tests);
+    const result = tests[0]?.results?.[0];
+    const steps: ReplayStepResult[] = (result?.steps ?? [])
+      .filter((s) => !/^(Before|After|Worker|Fixture|Attach)\b/i.test(s.title))
+      .map((s) => ({ title: s.title, status: s.error ? 'failed' : 'passed' }));
+    const passed = code === 0 && result?.status === 'passed';
+    return {
+      passed,
+      durationMs,
+      steps,
+      ...(passed ? {} : { error: stripAnsi(result?.error?.message ?? stderr ?? 'Replay failed.').slice(0, 2000) }),
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}

@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest';
+import { buildPlaywrightSpec } from '../exportService';
+
+const session: any = { id: 's', origin: 'x.test', targetLabel: 'T', entryRoute: '/' };
+const plan = (value: string): any => ({
+  version: 1, selector: '', selectedId: 'c0', frames: [], documentId: 'd',
+  candidates: [{ id: 'c0', steps: [{ kind: 'testId', value }], matchCount: 1, fragile: false, reason: '' }],
+});
+const act = (step: number, t: number, over: any): any => ({
+  id: `a${step}`, sessionId: 's', step, kind: 'click', label: `Click on "b${step}" button`, timestamp: t,
+  selector: `#b${step}`, durationMs: 0, result: 'Clicked', locator: plan(`b${step}`), ...over,
+});
+const nav = (step: number, t: number, route: string): any => ({
+  id: `n${step}`, sessionId: 's', step, kind: 'navigation', label: `Navigate to ${route}`, timestamp: t,
+  selector: 'window.location.pathname', durationMs: 0, result: `Route changed → ${route}`,
+});
+
+describe('interaction export', () => {
+  it('waits for navigation caused by a click, but reloads for a typed URL', () => {
+    const out = buildPlaywrightSpec(session, [act(1, 1000, {}), nav(2, 1500, '/cart?id=1'), nav(3, 60000, '/admin')], []);
+    expect(out).toContain('await page.waitForURL((url) => url.pathname + url.search === "/cart?id=1");');
+    expect(out).toContain('await page.goto(`${BASE_URL}/admin`);');
+    expect(out).not.toContain('goto(`${BASE_URL}/cart');
+  });
+
+  it('collapses click+click(detail 2) into one dblclick and supports right-click', () => {
+    const out = buildPlaywrightSpec(session, [
+      act(1, 1000, { selector: '#r' }),
+      act(2, 1100, { selector: '#r', label: 'Double-click on "row" element', result: 'Double-clicked element "row"' }),
+      act(3, 3000, { label: 'Right-click on "row" element', result: 'Right-clicked element "row"' }),
+    ], []);
+    expect(out.match(/dblclick\(\)/g)).toHaveLength(1);
+    expect(out).not.toContain('.click();');
+    expect(out).toContain("click({ button: 'right' })");
+  });
+
+  it('exports file uploads as a runtime input, never a hard-coded path', () => {
+    const out = buildPlaywrightSpec(session, [
+      act(1, 1000, { kind: 'input', elementType: 'file', inputValue: 'invoice.pdf', label: 'Upload "invoice.pdf" to "Invoice" file input' }),
+    ], []);
+    expect(out).toContain("setInputFiles((process.env.UPLOAD_1 ?? '').split(',').filter(Boolean))");
+    expect(out).toContain('//   UPLOAD_1: path(s) of the file(s) to upload, comma-separated (recorded: invoice.pdf)');
+  });
+
+  it('follows a click that opens a new tab', () => {
+    const out = buildPlaywrightSpec(session, [act(1, 1000, { result: 'Clicked link "Docs" (opens in new tab)' }), act(2, 2000, {})], []);
+    expect(out).toContain("page.context().waitForEvent('page')");
+    expect(out).toContain('page = popup;');
+  });
+
+  it('documents auth and runtime inputs in the header', () => {
+    const out = buildPlaywrightSpec(session, [act(1, 1000, { kind: 'input', label: 'Type in "Email" field', locator: plan('email') })], []);
+    expect(out).toContain('test.use({ storageState: process.env.AUTH_STATE_PATH })');
+    expect(out).toContain('//   PARAM_1: value for "Type in "Email" field"');
+  });
+
+  it('switches back to the original tab when a step was recorded there (real recorded flow)', () => {
+    const tab = (id: number) => ({ sourceTabId: id });
+    const popup = { result: 'Clicked link "Docs" (opens in new tab)' };
+    const out = buildPlaywrightSpec(session, [
+      act(1, 1000, tab(10)),
+      act(2, 2000, { ...tab(10), ...popup }),
+      nav(3, 2100, '/popup.html'),
+      act(4, 3000, tab(20)),
+      act(5, 4000, { ...tab(10), ...popup }),
+      nav(6, 4100, '/popup.html'),
+      act(7, 5000, tab(30)),
+      act(8, 6000, tab(10)),
+    ], []);
+    const stepStart = (n: number) => out.indexOf(`test.step("Step ${n}:`);
+    const section = (n: number) => out.slice(stepStart(n), stepStart(n + 1) === -1 ? undefined : stepStart(n + 1));
+    expect(out).toContain('const pages = [page];');
+    expect(section(4)).not.toContain('page = pages[');
+    expect(section(5)).toContain('page = pages[0];');
+    expect(section(7)).not.toContain('page = pages[');
+    expect(section(8)).toContain('page = pages[0];');
+    expect(section(5)).toContain('pages.push(popup)');
+  });
+
+  it('adds no tab switching for single-tab recordings', () => {
+    const out = buildPlaywrightSpec(session, [act(1, 1000, { sourceTabId: 10 }), act(2, 2000, { sourceTabId: 10 })], []);
+    expect(out).not.toContain('pages');
+  });
+
+  it('uses http for local dev hosts and the recorded origin when available', () => {
+    const base = (over: any) => buildPlaywrightSpec({ ...session, ...over }, [act(1, 1000, {})], []);
+    expect(base({ origin: '127.0.0.1:8099' })).toContain('"http://127.0.0.1:8099"');
+    expect(base({ origin: 'localhost:3000' })).toContain('"http://localhost:3000"');
+    expect(base({ origin: '192.168.1.20:8080' })).toContain('"http://192.168.1.20:8080"');
+    expect(base({ origin: 'shop.example.com' })).toContain('"https://shop.example.com"');
+    expect(base({ origin: 'shop.example.com', baseUrl: 'http://shop.example.com:81' })).toContain('"http://shop.example.com:81"');
+  });
+
+  it('accepts several files for one upload via comma-separated paths', () => {
+    const out = buildPlaywrightSpec(session, [
+      act(1, 1000, { kind: 'input', elementType: 'file', inputValue: 'a.txt, b.pdf', label: 'Upload "a.txt, b.pdf"' }),
+    ], []);
+    expect(out).toContain("(process.env.UPLOAD_1 ?? '').split(',').filter(Boolean)");
+  });
+});
