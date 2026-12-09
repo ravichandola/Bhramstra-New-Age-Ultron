@@ -134,13 +134,15 @@ export function formatScanCoverageForCopy(entry: ScanCoverageDetail): string {
   ].filter(Boolean).join('\n');
 }
 
-export function formatScanIssueForCopy(outcome: CheckOutcome): string {
+export function formatScanIssueForCopy(outcome: CheckOutcome & { affectedPages?: string[]; affectedPageCount?: number }): string {
   return [
     `Scan issue: ${scanCheckLabel(outcome.ruleId)}`,
     `Result: ${outcome.status}`,
     outcome.category && `Category: ${outcome.category}`,
     outcome.severity && `Severity: ${outcome.severity}`,
     `Page: ${outcome.pageUrl}`,
+    outcome.affectedPageCount && outcome.affectedPageCount > 1 &&
+      `Also on ${outcome.affectedPageCount - 1} other page(s): ${(outcome.affectedPages ?? []).filter((u) => u !== outcome.pageUrl).join(', ')}`,
     `Target: ${outcome.target}`,
     outcome.evidence.expected && `Expected: ${outcome.evidence.expected}`,
     outcome.evidence.observed && `Observed: ${outcome.evidence.observed}`,

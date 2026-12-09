@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { SCAN_SCHEMA_VERSION, type PageResult, type ScanRun } from '../contracts';
+import { SCAN_SCHEMA_VERSION, type CheckOutcome, type PageResult, type ScanRun } from '../contracts';
 import {
   buildScanReport,
+  describeIssuePages,
+  mergeIssuesAcrossPages,
   buildScanReportHtml,
   buildScanReportJson,
   buildScanReportMarkdown,
@@ -336,5 +338,71 @@ describe('scan report aggregation and serialization', () => {
     ]);
     expect(result.attempts.map(({ status }) => status)).toEqual(['Failed', 'Incomplete', 'In progress']);
     expect(result.summary).toBe('3 pages attempted · 0 inspected · 0 restricted · 1 redirected/failed · 1 incomplete · 1 in progress');
+  });
+});
+
+describe('cross-page issue merging', () => {
+  const fail = (pageId: string, over: Partial<CheckOutcome> = {}): CheckOutcome => ({
+    id: `${pageId}:sec`,
+    ruleId: 'security-header',
+    checkType: 'SecurityHeader',
+    status: 'FAIL',
+    category: 'SECURITY_HEADER',
+    severity: 'high',
+    pageId,
+    pageUrl: `http://x/${pageId}`,
+    target: 'Content-Security-Policy',
+    evidence: { expected: 'sends CSP', observed: 'Content-Security-Policy missing' },
+    occurrenceCount: 1,
+    ...over,
+  });
+
+  it('merges the same finding across pages into one issue that lists the pages', () => {
+    const merged = mergeIssuesAcrossPages([fail('a'), fail('b'), fail('c')]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0]).toMatchObject({ pageUrl: 'http://x/a', occurrenceCount: 3, affectedPageCount: 3 });
+    expect(merged[0]?.affectedPages).toEqual(['http://x/a', 'http://x/b', 'http://x/c']);
+    expect(describeIssuePages(merged[0]!)).toBe('http://x/a (+2 more pages)');
+  });
+
+  it('keeps findings apart when target, observation, severity or category differ', () => {
+    const merged = mergeIssuesAcrossPages([
+      fail('a'),
+      fail('b', { target: 'X-Content-Type-Options' }),
+      fail('c', { evidence: { expected: 'sends CSP', observed: 'something else' } }),
+      fail('d', { severity: 'low' }),
+    ]);
+    expect(merged).toHaveLength(4);
+    expect(merged.every((m) => m.affectedPageCount === undefined)).toBe(true);
+    expect(describeIssuePages(merged[0]!)).toBe('http://x/a');
+  });
+
+  it('does not inflate affected pages when the same page repeats a finding, and caps the listing', () => {
+    expect(mergeIssuesAcrossPages([fail('a'), fail('a', { id: 'again' })])[0]?.affectedPageCount).toBeUndefined();
+    const many = Array.from({ length: 30 }, (_, i) => fail(`p${String(i).padStart(2, '0')}`));
+    const m = mergeIssuesAcrossPages(many)[0]!;
+    expect(m.affectedPageCount).toBe(30);
+    expect(m.affectedPages).toHaveLength(20);
+  });
+
+  it('shows the merged issue once in the report while per-page counts stay per outcome', () => {
+    const page = (id: string): PageResult => ({
+      pageId: id, displayUrl: `http://x/${id}`, depth: 0, responseStatus: 200,
+      inspectionScope: 'rendered_page', durationMs: 1, startedAt: 1, coverageEvents: [], outcomes: [fail(id)],
+    });
+    const run: ScanRun = {
+      schemaVersion: SCAN_SCHEMA_VERSION, runId: 'r', requestId: 'q', mode: 'deep', sanitizedTarget: 'http://x/', origin: 'http://x',
+      domainProfileId: 'generic', domainProfileVersion: '1', status: 'completed', sequence: 1, startedAt: 1, updatedAt: 2,
+      deadlineAt: 99, finishedAt: 2,
+      progress: { attemptedPages: 3, maxPages: 5, probedLinks: 0, maxLinkProbes: 0, currentCheck: 'Done' },
+      pages: [page('a'), page('b'), page('c')], coverageEvents: [],
+    } as ScanRun;
+    const report = buildScanReport(run);
+    expect(report.issues).toHaveLength(1);
+    expect(report.summary.failedChecks).toBe(3);
+    expect(report.pages.every((p) => p.checkCounts.FAIL === 1)).toBe(true);
+    expect(buildScanReportMarkdown(report)).toContain('http://x/a \\(\\+2 more pages\\)');
+    expect(buildScanReportHtml(report)).toContain('(+2 more pages)');
+    expect(JSON.parse(buildScanReportJson(report)).issues[0].affectedPageCount).toBe(3);
   });
 });

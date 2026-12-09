@@ -237,6 +237,18 @@ export interface ScanCoverageDetail {
   count: number;
 }
 
+/**
+ * A report-level issue. When the same finding (same category, rule, target, expectation and
+ * observation) occurs on several pages, those occurrences are merged into one issue.
+ * `pageUrl` is the first affected page; per-page outcomes still hold every occurrence.
+ */
+export interface ScanIssue extends CheckOutcome {
+  /** Distinct affected page URLs (capped), present only when more than one page is affected. */
+  affectedPages?: string[];
+  /** Total number of distinct affected pages, present only when more than one is affected. */
+  affectedPageCount?: number;
+}
+
 export interface ScanReport {
   schemaVersion: number;
   generatedAt: number;
@@ -259,7 +271,7 @@ export interface ScanReport {
   };
   summary: ScanSummary;
   pages: ScanReportPage[];
-  issues: CheckOutcome[];
+  issues: ScanIssue[];
   coverageReasons: CoverageEvent[];
   coverageDetails: ScanCoverageDetail[];
 }

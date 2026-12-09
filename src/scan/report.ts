@@ -5,6 +5,7 @@ import {
   type CheckOutcome,
   type IssueSeverity,
   type ScanCompleteness,
+  type ScanIssue,
   type ScanReport,
   type ScanRun,
 } from './contracts';
@@ -19,6 +20,46 @@ import {
   scanPageKind,
   summarizeScanPageAttempts,
 } from './reportDetails';
+
+const MAX_LISTED_AFFECTED_PAGES = 20;
+
+/** Merges identical findings that occur on several pages into one issue that lists the pages. */
+export function mergeIssuesAcrossPages(outcomes: CheckOutcome[]): ScanIssue[] {
+  const groups = new Map<string, { issue: ScanIssue; urls: Set<string> }>();
+  for (const outcome of outcomes) {
+    const key = [
+      outcome.category ?? '',
+      outcome.ruleId,
+      outcome.severity ?? '',
+      outcome.target,
+      outcome.evidence.expected ?? '',
+      outcome.evidence.observed ?? '',
+      outcome.evidence.statusCode ?? '',
+      outcome.evidence.errorClass ?? '',
+    ].join('|');
+    const hit = groups.get(key);
+    if (hit) {
+      hit.issue.occurrenceCount += outcome.occurrenceCount;
+      hit.urls.add(outcome.pageUrl);
+    } else {
+      groups.set(key, { issue: { ...outcome }, urls: new Set([outcome.pageUrl]) });
+    }
+  }
+  return [...groups.values()].map(({ issue, urls }) => {
+    if (urls.size <= 1) return issue;
+    return {
+      ...issue,
+      affectedPageCount: urls.size,
+      affectedPages: [...urls].sort().slice(0, MAX_LISTED_AFFECTED_PAGES),
+    };
+  });
+}
+
+/** Short page label for text exports: the first page plus how many others share the issue. */
+export function describeIssuePages(issue: ScanIssue): string {
+  const more = (issue.affectedPageCount ?? 1) - 1;
+  return more > 0 ? `${issue.pageUrl} (+${more} more ${more === 1 ? 'page' : 'pages'})` : issue.pageUrl;
+}
 
 const SEVERITY_RANK: Record<IssueSeverity, number> = {
   high: 0,
@@ -52,7 +93,7 @@ export function buildScanReport(rawRun: ScanRun): ScanReport {
   let failedChecks = 0;
   let skippedChecks = 0;
   let restrictedChecks = 0;
-  const issues: CheckOutcome[] = [];
+  const failedOutcomes: CheckOutcome[] = [];
 
   const byPageId = new Map(run.pages.map((page) => [page.pageId, page]));
   const pages = run.pages.map((page) => {
@@ -86,7 +127,7 @@ export function buildScanReport(rawRun: ScanRun): ScanReport {
       if (outcome.status === 'PASS') passedChecks += 1;
       else if (outcome.status === 'FAIL') {
         failedChecks += 1;
-        issues.push(outcome);
+        failedOutcomes.push(outcome);
       } else if (outcome.status === 'SKIPPED') skippedChecks += 1;
       else if (outcome.status === 'RESTRICTED') restrictedChecks += 1;
     }
@@ -109,6 +150,7 @@ export function buildScanReport(rawRun: ScanRun): ScanReport {
     };
   });
 
+  const issues = mergeIssuesAcrossPages(failedOutcomes);
   issues.sort((a, b) => {
     const rankA = SEVERITY_RANK[a.severity ?? 'low'];
     const rankB = SEVERITY_RANK[b.severity ?? 'low'];
@@ -394,7 +436,7 @@ export function buildScanReportMarkdown(report: ScanReport): string {
       const sev = (issue.severity ?? 'low').toUpperCase();
       const cat = issue.category ?? 'DOMAIN_RULE_VIOLATION';
       lines.push(
-        `| ${sev} | ${cat} | ${escapeMarkdownText(issue.pageUrl)} | ${escapeMarkdownText(issue.target)} | ${formatMarkdownEvidence(issue.evidence)} | ${issue.occurrenceCount} |`
+        `| ${sev} | ${cat} | ${escapeMarkdownText(describeIssuePages(issue))} | ${escapeMarkdownText(issue.target)} | ${formatMarkdownEvidence(issue.evidence)} | ${issue.occurrenceCount} |`
       );
     }
   }
@@ -496,7 +538,7 @@ export function buildScanReportHtml(report: ScanReport): string {
             const detail = [issue.evidence.expected, issue.evidence.observed]
               .filter(Boolean)
               .join(' — ');
-            return `<tr><td>${escapeHtml((issue.severity ?? 'low').toUpperCase())}</td><td>${escapeHtml(issue.category ?? '')}</td><td>${escapeHtml(issue.pageUrl)}</td><td><code>${escapeHtml(issue.target)}</code></td><td>${escapeHtml(detail)}</td><td>${issue.occurrenceCount}</td></tr>`;
+            return `<tr><td>${escapeHtml((issue.severity ?? 'low').toUpperCase())}</td><td>${escapeHtml(issue.category ?? '')}</td><td>${escapeHtml(describeIssuePages(issue))}</td><td><code>${escapeHtml(issue.target)}</code></td><td>${escapeHtml(detail)}</td><td>${issue.occurrenceCount}</td></tr>`;
           })
           .join('')}</tbody></table>`;
 
