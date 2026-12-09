@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildPlaywrightSpec } from '../exportService';
+import { buildPlaywrightSpec, isConsentStep } from '../exportService';
 
 const session: any = { id: 's', origin: 'x.test', targetLabel: 'T', entryRoute: '/' };
 const plan = (value: string): any => ({
@@ -149,5 +149,20 @@ describe('native dialogs, downloads and permissions', () => {
   it('grants recorded permissions up front', () => {
     const out = buildPlaywrightSpec(session, [act(1, 1000, { permissions: ['geolocation', 'clipboard-read'] })], []);
     expect(out).toContain('test.use({ permissions: ["clipboard-read","clipboard-write","geolocation"], geolocation: { latitude: GEO_LAT || 0, longitude: GEO_LNG || 0 } });');
+  });
+});
+
+describe('cookie and consent banners', () => {
+  it('recognizes banner clicks by vendor or cookie naming, not every Accept button', () => {
+    expect(isConsentStep(act(1, 0, { label: 'Click on "Accept all" button', selector: '#onetrust-accept-btn-handler' }))).toBe(true);
+    expect(isConsentStep(act(1, 0, { label: 'Click on "Accept cookies" button' }))).toBe(true);
+    expect(isConsentStep(act(1, 0, { label: 'Click on "Accept invitation" button', selector: '#invite-accept' }))).toBe(false);
+    expect(isConsentStep(act(1, 0, { kind: 'input', label: 'Enter "cookie" in "Search" field' }))).toBe(false);
+  });
+
+  it('registers one banner handler and makes a recorded banner click optional', () => {
+    const out = buildPlaywrightSpec(session, [act(1, 1000, { label: 'Click on "Accept cookies" button' })], []);
+    expect(out).toContain('await p.addLocatorHandler(');
+    expect(out).toContain('await page.getByTestId("b1").click({ timeout: 3000 }).catch(() => {});');
   });
 });

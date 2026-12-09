@@ -31,6 +31,19 @@ document.querySelector('[data-testid=name]').onclick=()=>{ out.textContent = 'na
 document.querySelector('[data-testid=save]').onclick=()=>{ alert('Saved'); out.textContent = 'saved'; };
 document.querySelector('[data-testid=where]').onclick=()=>{ navigator.geolocation.getCurrentPosition((p)=>{ document.querySelector('[data-testid=geo]').textContent='lat:'+p.coords.latitude; }, ()=>{ document.querySelector('[data-testid=geo]').textContent='denied'; }); };
 </script>`,
+  // A consent banner that covers the whole page a moment after load, only when ?banner=1.
+  '/banner': `<!doctype html><title>banner</title>
+<button data-testid="buy">Buy</button><p data-testid="out">-</p>
+<script>
+document.querySelector('[data-testid=buy]').onclick=()=>{ document.querySelector('[data-testid=out]').textContent='bought'; };
+if (location.search.includes('banner=1')) (()=>{
+  const b=document.createElement('div'); b.id='cookie-notice';
+  b.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9';
+  b.innerHTML='<p>We use cookies</p><button>Accept all</button>';
+  b.querySelector('button').onclick=()=>b.remove();
+  document.body.appendChild(b);
+})();
+</script>`,
 };
 
 let server: Server;
@@ -124,4 +137,22 @@ test('a recorded dialog that no longer appears fails the step with a clear messa
   const result = await runExported(buildPlaywrightSpec(session('/dialogs'), actions, []), 'dialog-missing');
   expect(result.passed).toBe(false);
   expect(result.output).toContain('Expected the recorded dialog to appear');
+});
+
+test('a cookie banner that covers the page is dismissed, and a recorded banner click never fails when it does not show', async () => {
+  const bought = textCheck('c1', 3000, 'bought', 'out');
+  // Recorded on a run where the banner did not show: nothing in the steps knows about it.
+  const plain = [at(1, 1000, { locator: loc('buy') }), cpAction(2, bought)];
+  const covered = await runExported(buildPlaywrightSpec(session('/banner?banner=1'), plain, [bought]), 'banner-covers');
+  expect(covered.output).toBe('');
+  expect(covered.passed).toBe(true);
+  // Proof the handler is what made it pass: with it off, the banner intercepts the click.
+  const kept = await runExported(buildPlaywrightSpec(session('/banner?banner=1'), plain, [bought]), 'banner-kept', { KEEP_BANNERS: '1' });
+  expect(kept.passed).toBe(false);
+  // Recorded on a run where it did show and was clicked; replayed where it does not.
+  const consent = at(1, 500, { label: 'Click on "Accept all" button', selector: '#cookie-notice > button', locator: plan([{ kind: 'css', value: '#cookie-notice > button' }]) });
+  const withClick = [consent, { ...at(2, 1000, { locator: loc('buy') }) }, cpAction(3, bought)];
+  const absent = await runExported(buildPlaywrightSpec(session('/banner'), withClick, [bought]), 'banner-absent');
+  expect(absent.output).toBe('');
+  expect(absent.passed).toBe(true);
 });

@@ -411,6 +411,38 @@ function dialogStepLines(action: ActionItem, indent: string, promptInputs: { nex
   };
 }
 
+/** Cookie and consent banner vendors and naming that only such banners use. */
+const CONSENT_HINT = /cookie|consent|gdpr|onetrust|cookiebot|didomi|truste|usercentrics|\bcmp\b|\bcc-(allow|dismiss|btn)\b/i;
+const CONSENT_ACCEPT = /accept|allow|agree|got it|okay|\bok\b|i understand|continue/i;
+
+/**
+ * A click on a cookie or consent banner. Whether the banner shows depends on cookies left by earlier runs,
+ * so such a step must never be required: the banner is dismissed whenever it appears instead.
+ */
+export function isConsentStep(action: Pick<ActionItem, 'kind' | 'label' | 'selector' | 'locator'>): boolean {
+  if (action.kind !== 'click') return false;
+  const where = [action.selector, ...(action.locator?.candidates ?? []).flatMap((c) => c.steps.map((st) => ('value' in st ? st.value : st.name)))].join(' ');
+  return CONSENT_ACCEPT.test(action.label) && (CONSENT_HINT.test(action.label) || CONSENT_HINT.test(where));
+}
+
+/**
+ * Cookie and consent banners cover the page and intercept clicks, and appear only on some runs. Playwright
+ * dismisses them whenever one is visible before an action. Only buttons inside an element named for cookies
+ * or consent (or a known vendor's accept button) are clicked, never an app button that merely says "Accept".
+ */
+const consentHandlerLines = (): string[] => [
+  `  // Cookie or consent banners appear on some runs only: accept one whenever it shows. Set KEEP_BANNERS=1 to turn this off.`,
+  `  const dismissBanners = async (p: typeof page) => {`,
+  `    if (process.env.KEEP_BANNERS === '1') return;`,
+  `    const vendor = p.locator('#onetrust-accept-btn-handler, #CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll, #CybotCookiebotDialogBodyButtonAccept, #didomi-notice-agree-button, #truste-consent-button, .cc-allow, .cc-dismiss, .fc-cta-consent');`,
+  `    const named = p.locator('[id*="cookie" i], [class*="cookie" i], [id*="consent" i], [class*="consent" i], [aria-label*="cookie" i], [aria-label*="consent" i]').getByRole('button', { name: ${CONSENT_ACCEPT.toString()} });`,
+  `    await p.addLocatorHandler(vendor.or(named).first(), async (banner) => { await banner.click({ timeout: 5000 }).catch(() => {}); }, { noWaitAfter: true }).catch(() => {});`,
+  `  };`,
+  `  await dismissBanners(page);`,
+  `  page.context().on('page', (p) => void dismissBanners(p));`,
+  '',
+];
+
 const SAFETY_STEP_TITLE = 'Safety checks: no page error, no 5xx, no console error';
 
 /** The value a step used, in words a report can show. Never a secret: hidden fields and secrets say so. */
@@ -559,6 +591,7 @@ export function buildPlaywrightSpec(
           ...REGRESSION_GUARD('  '),
         ]
       : hasDialogs ? dialogHandlerLines(false) : []),
+    ...consentHandlerLines(),
     `  await page.goto(\`\${BASE_URL}${inTemplate(session.entryRoute)}\`);`,
     '',
   ];
@@ -637,7 +670,11 @@ export function buildPlaywrightSpec(
     }
     const dialogLines = dialogStepLines(action, '    ', promptInputs);
     lines.push(...dialogLines.before);
-    if (action.kind === 'hover') {
+    if (isConsentStep(action)) {
+      // Shown on some runs only (it depends on cookies from earlier runs); the banner handler above accepts it.
+      lines.push(`    // Cookie or consent banner: accepted whenever it appears, so this step never fails when it does not.`);
+      lines.push(`    await ${loc}.click({ timeout: 3000 }).catch(() => {});`);
+    } else if (action.kind === 'hover') {
       lines.push(`    await ${loc}.hover();`);
     } else if (action.kind === 'click') {
       const pressMatch = action.label.match(/^Press (Enter|Escape)\b/);
