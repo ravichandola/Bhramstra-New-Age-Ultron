@@ -19,12 +19,15 @@ export function classifyRisk(label: string): string | undefined {
   return undefined;
 }
 
-/** True when `url` stays on the origin the run started on. Non-http(s) targets are never in scope. */
-export function isInScope(url: string, scopeOrigin: string, base?: string): boolean {
+/**
+ * True when `url` stays on the origin the run started on, or on one of the extra origins the tester allowed (the
+ * sign-in provider's, for SSO). Non-http(s) targets are never in scope.
+ */
+export function isInScope(url: string, scopeOrigin: string, base?: string, extraOrigins: readonly string[] = []): boolean {
   try {
     const parsed = new URL(url, base);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
-    return parsed.origin === scopeOrigin;
+    return parsed.origin === scopeOrigin || extraOrigins.includes(parsed.origin);
   } catch {
     return false;
   }

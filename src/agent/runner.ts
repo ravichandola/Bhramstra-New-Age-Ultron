@@ -4,6 +4,7 @@ import type { TesterLevel } from './llm/connection';
 import { type PromptSize, type StepLogLine, stepPrompt, systemPrompt } from './playbook';
 import { humanStep, whatChanged } from './humanize';
 import { isInScope } from './safety';
+import { type SsoProvider, ssoOrigins } from './sso';
 import { validateAction } from './validateAction';
 import {
   AGENT_ACTION_SCHEMA,
@@ -20,7 +21,7 @@ export interface PageBridge {
   observe(opts: { secrets?: AgentSecrets; maxElements: number }): Promise<PageObservation>;
   act(
     action: AgentAction,
-    opts: { secrets?: AgentSecrets; scopeOrigin: string; approvedRiskyIds: number[] }
+    opts: { secrets?: AgentSecrets; scopeOrigin: string; extraOrigins?: string[]; approvedRiskyIds: number[] }
   ): Promise<ActionResult>;
 }
 
@@ -85,6 +86,8 @@ export interface RunDeps {
   page: PageBridge;
   askApproval(request: ApprovalRequest, signal?: AbortSignal): Promise<ApprovalDecision>;
   onEvent?(event: RunEvent): void;
+  /** New browser problems (console errors, failed requests...) since the last call. Shown to the model and kept as bug evidence. */
+  browserSignals?(): string[];
   sleep?(ms: number, signal?: AbortSignal): Promise<void>;
   now?(): number;
 }
@@ -94,6 +97,8 @@ export interface RunConfig {
   goal?: string;
   secrets?: AgentSecrets;
   scopeOrigin: string;
+  /** How the app signs in. Adds the provider's origins to the scope and teaches the model its sign-in pages. */
+  sso?: SsoProvider;
   maxSteps?: number;
   maxMinutes?: number;
   signal?: AbortSignal;
@@ -146,10 +151,14 @@ export async function runAgent(deps: RunDeps, config: RunConfig): Promise<RunRes
   const deadline = now() + (config.maxMinutes ?? 15) * 60_000;
   const { signal } = config;
   const emit = (e: RunEvent) => deps.onEvent?.(e);
+  const extraOrigins = config.sso ? ssoOrigins(config.sso) : [];
+  const inScope = (url: string) => isInScope(url, config.scopeOrigin, undefined, extraOrigins);
 
   const steps: StepRecord[] = [];
   const bugs: BugReport[] = [];
   const skipped: string[] = [];
+  /** Browser problems the model has been shown, kept so a bug report can cite them. */
+  const recentSignals: string[] = [];
   const visited = new Set<string>();
   let approxChars = 0;
   let currentPage = '';
@@ -199,15 +208,19 @@ export async function runAgent(deps: RunDeps, config: RunConfig): Promise<RunRes
       summary: `${s.label} -> ${s.result.message}`,
     }));
     const pendingNudge = nudge;
+    const signalsNow = deps.browserSignals?.() ?? [];
+    for (const line of signalsNow) if (recentSignals.length < 20) recentSignals.push(line);
     const build = (size: PromptSize) => stepPrompt({
       goal: config.goal,
       secrets: config.secrets,
+      sso: config.sso,
       observation: obs,
       recent,
       bugTitles: bugs.map((b) => b.title),
       skipped,
       stepsLeft: maxSteps - steps.length,
       nudge: pendingNudge,
+      browserSignals: signalsNow,
       size,
     });
     nudge = undefined;
@@ -294,7 +307,7 @@ export async function runAgent(deps: RunDeps, config: RunConfig): Promise<RunRes
   };
 
   const act = async (action: AgentAction, obs: PageObservation): Promise<ActionResult> => {
-    const opts = { secrets: config.secrets, scopeOrigin: config.scopeOrigin };
+    const opts = { secrets: config.secrets, scopeOrigin: config.scopeOrigin, extraOrigins };
     let result = await page.act(action, { ...opts, approvedRiskyIds: [] });
     if (result.status !== 'blocked-risky' || action.id === null) return result;
 
@@ -326,7 +339,7 @@ export async function runAgent(deps: RunDeps, config: RunConfig): Promise<RunRes
       url: obs.url,
       step: steps.length + 1,
       thought: action.thought,
-      evidence: [...obs.messages, ...steps.slice(-2).map((s) => `${s.label}: ${s.result.message}`)],
+      evidence: [...obs.messages, ...steps.slice(-2).map((s) => `${s.label}: ${s.result.message}`), ...recentSignals.slice(-3)],
     };
     bugs.push(bug);
     emit({ type: 'bug', bug });
@@ -352,7 +365,7 @@ export async function runAgent(deps: RunDeps, config: RunConfig): Promise<RunRes
         if (!visited.has(key)) emit({ type: 'page', url: obs.url });
         visited.add(key);
       }
-      if (!isInScope(obs.url, config.scopeOrigin)) {
+      if (!inScope(obs.url)) {
         return finish('stopped', 'The page left the site under test, so the run stopped.');
       }
 

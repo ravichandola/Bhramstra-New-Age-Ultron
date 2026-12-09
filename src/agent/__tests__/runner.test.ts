@@ -253,6 +253,26 @@ describe('runAgent', () => {
     expect(result.summary).toMatch(/left the site/);
   });
 
+  it('stays on the provider sign-in page when SSO is chosen, and still refuses other sites', async () => {
+    const idp = 'https://login.microsoftonline.com/oauth2/authorize';
+    const first = fakePage(obs(idp, [el(1, 'Next')]));
+    const ok1 = await run({ provider: scripted([A({ type: 'done', text: 'ok' })]).provider, page: first.page }, { sso: 'microsoft' });
+    expect(ok1.status).toBe('completed');
+
+    const wrong = fakePage(obs('https://accounts.google.com/signin', [el(1, 'Next')]));
+    const res = await run({ provider: scripted([]).provider, page: wrong.page }, { sso: 'microsoft' });
+    expect(res.status).toBe('stopped');
+  });
+
+  it('sends the provider origins to the page with every action and sign-in guidance to the model', async () => {
+    const { page } = fakePage(obs(`${ORIGIN}/`, [el(1, 'Sign in with GitHub')]));
+    const s = scripted([A({ type: 'click', id: 1 }), A({ type: 'done', text: 'ok' })]);
+    await run({ provider: s.provider, page }, { sso: 'github', secrets: SECRETS });
+    expect(page.act).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ extraOrigins: ['https://github.com'] }));
+    expect(s.prompts[0]).toContain('GitHub single sign-on');
+    expect(s.prompts.join('')).not.toContain('hunter2');
+  });
+
   it('survives a page that is briefly unreadable while it loads', async () => {
     let calls = 0;
     const page: PageBridge = {

@@ -34,6 +34,7 @@ export default defineContentScript({
       if (message?.type === AGENT_ACT) {
         void performAction(document, message.action, {
           scopeOrigin: message.scopeOrigin,
+          extraOrigins: message.extraOrigins,
           secrets: message.secrets,
           approvedRiskyIds: new Set(message.approvedRiskyIds ?? []),
         }).then((result) => sendResponse({ ok: true, result }));

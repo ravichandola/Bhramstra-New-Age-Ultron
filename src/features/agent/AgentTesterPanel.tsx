@@ -2,6 +2,8 @@ import { AlertTriangle, Bug, Check, KeyRound, Loader2, Play, ShieldAlert, Square
 import { useEffect, useState } from 'react';
 import { PROVIDER_LABEL, maskKey } from '../../agent/llm/detectKey';
 import type { RunStatus } from '../../agent/runner';
+import { SSO_LABEL, SSO_PROVIDERS } from '../../agent/sso';
+import { DiagnosticsSection } from './DiagnosticsSection';
 import { useAgentStore } from '../../store/useAgentStore';
 import { useSessionStore } from '../../store/useSessionStore';
 
@@ -99,6 +101,17 @@ export function AgentTesterPanel() {
       {s.level === 'experienced' && <KeyBox />}
 
       <fieldset disabled={running} className="m-0 flex flex-col gap-2 border-0 p-0">
+        <input
+          type="url"
+          inputMode="url"
+          value={s.targetUrl}
+          onChange={(e) => s.setField('targetUrl', e.target.value)}
+          placeholder="Web app address, e.g. https://app.example.com"
+          aria-label="Web app address"
+          autoComplete="off"
+          data-testid="agent-url"
+          className={field}
+        />
         <textarea
           value={s.goal}
           onChange={(e) => s.setField('goal', e.target.value)}
@@ -112,6 +125,34 @@ export function AgentTesterPanel() {
           <input value={s.username} onChange={(e) => s.setField('username', e.target.value)} placeholder="Username (optional)" aria-label="Username" autoComplete="off" data-testid="agent-username" className={field} />
           <input type="password" value={s.password} onChange={(e) => s.setField('password', e.target.value)} placeholder="Password (optional)" aria-label="Password" autoComplete="new-password" data-testid="agent-password" className={field} />
         </div>
+        <label className="flex cursor-pointer items-start gap-2.5 text-[12.5px] leading-snug text-text">
+          <input type="checkbox" checked={s.cleanBrowser} onChange={(e) => s.setCleanBrowser(e.target.checked)} data-testid="agent-clean" className="mt-0.5 size-4 shrink-0 accent-[var(--accent)]" />
+          <span>
+            Fresh browser: Incognito window with no cache, cookies or saved logins.
+            {!s.cleanBrowser && <span className="block text-warning">Your normal profile is used, so old logins and cached files can change the result.</span>}
+          </span>
+        </label>
+        <div role="group" aria-label="Sign-in method" className="grid grid-cols-4 gap-1.5">
+          {([null, ...SSO_PROVIDERS] as const).map((provider) => (
+            <button
+              key={provider ?? 'form'}
+              type="button"
+              aria-pressed={s.sso === provider}
+              data-testid={`agent-sso-${provider ?? 'form'}`}
+              onClick={() => s.setSso(provider)}
+              className={`rounded-[var(--radius-btn)] border px-1.5 py-2 text-[11.5px] font-semibold ${
+                s.sso === provider ? 'border-accent bg-accent/15 text-text' : 'border-line bg-bg text-muted hover:text-text'
+              }`}
+            >
+              {provider ? SSO_LABEL[provider] : 'Login form'}
+            </button>
+          ))}
+        </div>
+        {s.sso && (
+          <p data-testid="agent-sso-note" className="m-0 text-[11.5px] text-muted">
+            The username and password above are for the {SSO_LABEL[s.sso]} account. Two-step verification (codes, approvals) must be off for it; the agent will not enter a code.
+          </p>
+        )}
         <p className="m-0 text-[11.5px] text-muted">The AI only sees {'{{username}}'} and {'{{password}}'}. Real values are filled in by the extension and cleared after the run.</p>
       </fieldset>
 
@@ -124,11 +165,11 @@ export function AgentTesterPanel() {
           <Square size={14} aria-hidden="true" /> Stop
         </button>
       ) : (
-        <button type="button" onClick={() => void s.start()} disabled={needsKey} data-testid="agent-start" className={primaryBtn}>
+        <button type="button" onClick={() => void s.start()} disabled={needsKey || !s.targetUrl.trim()} data-testid="agent-start" className={primaryBtn}>
           <Play size={14} aria-hidden="true" /> Start agentic testing
         </button>
       )}
-      {!running && <p className="m-0 -mt-2 text-[11.5px] text-muted">Tests the open tab, stays on its site, up to {stepsLeftHint} steps. Keep this panel open while it runs.</p>}
+      {!running && <p className="m-0 -mt-2 text-[11.5px] text-muted">Opens its own fresh Chrome window for the address above, stays on that site (plus the sign-in provider), up to {stepsLeftHint} steps. Keep this panel open while it runs.</p>}
 
       {s.approval && (
         <div role="alertdialog" aria-label="Risky action" data-testid="agent-approval" className="rounded-[var(--radius-card)] border border-warning/50 bg-warning/10 p-3.5">
@@ -203,10 +244,14 @@ export function AgentTesterPanel() {
             {s.recordedActions > 0 && (
               <button type="button" onClick={() => useSessionStore.getState().setActiveTab('review')} data-testid="agent-open-review" className={ghostBtn}>Open draft test case</button>
             )}
+            {s.testWindow && (
+              <button type="button" onClick={() => void s.closeWindow()} data-testid="agent-close-window" className={ghostBtn}>Close test window</button>
+            )}
             <button type="button" onClick={s.reset} className={ghostBtn}>Clear results</button>
           </div>
         </section>
       )}
+      {s.diagnostics && <DiagnosticsSection report={s.diagnostics} />}
     </div>
   );
 }

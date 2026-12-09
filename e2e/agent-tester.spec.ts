@@ -101,6 +101,7 @@ test(`agent logs in, skips a risky delete, reports a bug, and hands a draft test
     await panel.getByTestId('agent-key-input').fill('sk-ant-fake-key-for-e2e');
     await panel.getByTestId('agent-key-connect').click();
     await expect(panel.getByTestId('agent-key-connected')).toContainText('Claude');
+    await panel.getByTestId('agent-url').fill(`${origin}/`);
     await panel.getByTestId('agent-goal').fill('Log in and look around');
     await panel.getByTestId('agent-username').fill('tester');
     await panel.getByTestId('agent-password').fill('secret-pw-123');

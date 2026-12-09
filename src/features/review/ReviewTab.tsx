@@ -155,7 +155,7 @@ function Decision({ testCase }: { testCase: TestCase }) {
         {confirmBox('tc-author-checked', !!testCase.authorChecked, (v) => void setChecked(testCase.id, 'author', v), 'I compared the expected results with the spec.')}
         <input className={field} placeholder="Your name" aria-label="Your name" value={author} data-testid="tc-author" onChange={(e) => setAuthor(e.target.value)} />
         <button type="button" className={primaryBtn} data-testid="tc-submit" onClick={() => void submit(testCase.id, author)}>
-          <ShieldCheck size={15} aria-hidden="true" /> Submit to test engineer
+          <ShieldCheck size={15} aria-hidden="true" /> Submit for authorization
         </button>
       </div>
     );
@@ -163,10 +163,10 @@ function Decision({ testCase }: { testCase: TestCase }) {
 
   if (testCase.status === 'submitted') {
     return (
-      <div className="flex flex-col gap-3" aria-label="Test engineer authorization">
+      <div className="flex flex-col gap-3" aria-label="Authorization">
         <p className="m-0 text-[12.5px] text-muted">Submitted by <span className="font-semibold text-text">{testCase.submittedBy}</span>. A different person must decide.</p>
         {confirmBox('tc-reviewer-checked', !!testCase.reviewerChecked, (v) => void setChecked(testCase.id, 'reviewer', v), 'I compared the expected results with the spec.')}
-        <input className={field} placeholder="Test engineer name" aria-label="Test engineer name" value={reviewer} data-testid="tc-reviewer" onChange={(e) => setReviewer(e.target.value)} />
+        <input className={field} placeholder="Authorized tester name" aria-label="Authorized tester name" value={reviewer} data-testid="tc-reviewer" onChange={(e) => setReviewer(e.target.value)} />
         <textarea className={`${area} min-h-[52px]`} placeholder="Comment (needed to reject)" aria-label="Comment" value={comment} data-testid="tc-comment" onChange={(e) => setComment(e.target.value)} />
         <div className="grid grid-cols-2 gap-2.5">
           <button type="button" className={ghostBtn} data-testid="tc-reject" onClick={() => void decide(testCase.id, reviewer, 'rejected', comment)}>
@@ -188,9 +188,7 @@ function Decision({ testCase }: { testCase: TestCase }) {
         {approved ? <CheckCircle2 size={16} className="text-success" aria-hidden="true" /> : <XCircle size={16} className="text-danger" aria-hidden="true" />}
         {approved ? 'Authorized' : 'Rejected'} by {testCase.reviewer}
       </p>
-      <p className="m-0 text-[12px] text-muted">
-        Submitted by {testCase.submittedBy}{testCase.decidedAt ? ` · ${new Date(testCase.decidedAt).toLocaleDateString()}` : ''}
-      </p>
+      {testCase.decidedAt && <p className="m-0 text-[12px] text-muted">{new Date(testCase.decidedAt).toLocaleDateString()}</p>}
       {testCase.reviewComment && <p className="m-0 text-[12.5px] text-text">“{testCase.reviewComment}”</p>}
       {!approved && <button type="button" className={ghostBtn} data-testid="tc-reopen" onClick={() => void reopen(testCase.id)}>Reopen to fix</button>}
     </div>

@@ -180,7 +180,7 @@ export class MockSessionService implements SessionService {
     };
   }
 
-  async startSession(target: TargetApp, pageName?: string): Promise<SessionSnapshot> {
+  async startSession(target: TargetApp, pageName?: string, _tabId?: number): Promise<SessionSnapshot> {
     await clearSessionDatabase();
     const now = Date.now();
     const normalizedPage = pageName?.trim() || undefined;
