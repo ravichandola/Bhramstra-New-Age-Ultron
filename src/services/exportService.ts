@@ -13,6 +13,11 @@ export interface ExportPayload {
   checkpoints: CheckpointItem[];
 }
 
+/** Route a navigation step went to, read from its result (`… → /path`). */
+export function navigationRoute(action: Pick<ActionItem, 'result'>): string | undefined {
+  return action.result.match(/→\s*(\S+)/)?.[1];
+}
+
 /** The one place that decides how a step is named in exports: AI rewrite when present, recorded label otherwise. */
 export function stepTitle(action: Pick<ActionItem, 'label' | 'aiLabel'>): string {
   return action.aiLabel || action.label;
@@ -443,13 +448,13 @@ export function buildPlaywrightSpec(
         lines.push(`    await ${loc}.fill(process.env.PARAM_${inputCounter} ?? '');`);
       }
     } else if (action.kind === 'navigation') {
-      const routeMatch = action.result.match(/→\s*(\S+)/);
-      if (routeMatch?.[1] && isCausedByPreviousStep(steps[index - 1], action)) {
+      const navRoute = navigationRoute(action);
+      if (navRoute && isCausedByPreviousStep(steps[index - 1], action)) {
         // Caused by the previous click: wait for it instead of reloading the page.
-        const route = JSON.stringify(routeMatch[1]);
+        const route = JSON.stringify(navRoute);
         lines.push(`    await page.waitForURL((url) => url.pathname + url.search === ${route});`);
-      } else if (routeMatch?.[1]) {
-        lines.push(`    await page.goto(\`\${BASE_URL}${routeMatch[1]}\`);`);
+      } else if (navRoute) {
+        lines.push(`    await page.goto(\`\${BASE_URL}${navRoute}\`);`);
       } else if (action.externalOrigin) {
         lines.push(`    // Recorded: the browser left the app here (${action.externalOrigin}). Nothing to replay.`);
       } else {

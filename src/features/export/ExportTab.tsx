@@ -16,11 +16,13 @@ import { applyTestData, applyTestVariables } from '../../testdata/plan';
 import { loadLatestScanReport } from '../../store/useScanStore';
 import { useSessionStore } from '../../store/useSessionStore';
 import { AiAssistSection } from './AiAssistSection';
+import { CleanupSection } from './CleanupSection';
 import { BugReportSection } from './BugReportSection';
 import { ExportSummary } from './ExportSummary';
 import { ReplayButton } from './ReplayButton';
 import { ReportDownload } from './ReportDownload';
 import { TestDataSection } from './TestDataSection';
+import { useCleanup } from './useCleanup';
 import { useTestData } from './useTestData';
 
 type ReportKind = 'scan' | 'functional';
@@ -78,9 +80,12 @@ function FunctionalReportExport() {
   const activeDurationMs = useSessionStore((state) => state.activeDurationMs);
   const aiLabels = useAiStore((state) => state.labels);
   const aiSummary = useAiStore((state) => state.summary);
-  const actions = useMemo(() => applyAiLabels(recordedActions, aiLabels), [recordedActions, aiLabels]);
+  // Steps the user accepted for removal are dropped first, so every export, replay and report agrees.
+  const cleanup = useCleanup(recordedActions, recordedSession?.entryRoute);
+  const workingActions = cleanup.actions;
+  const actions = useMemo(() => applyAiLabels(workingActions, aiLabels), [workingActions, aiLabels]);
   const session = useMemo(() => (recordedSession ? applyAiSummary(recordedSession, aiSummary) : null), [recordedSession, aiSummary]);
-  const testData = useTestData(recordedActions);
+  const testData = useTestData(workingActions);
   // Replay runs locally with the recorded values; downloads get the TEST_DATA-parameterized copy.
   const exportActions = useMemo(() => applyTestData(actions, testData.active), [actions, testData.active]);
   const exportSession = useMemo(() => (session ? applyTestVariables(session, testData.active) : null), [session, testData.active]);
@@ -101,10 +106,11 @@ function FunctionalReportExport() {
         checkpointsCount={checkpoints.length}
         activeDurationMs={activeDurationMs}
       />
+      <CleanupSection suggestions={cleanup.suggestions} recordedActions={recordedActions} />
       <ReplayButton session={session} actions={actions} checkpoints={checkpoints} />
       <TestDataSection testData={testData} />
       <BugReportSection session={session} actions={actions} checkpoints={checkpoints} variables={testData.detected} />
-      <AiAssistSection session={session} actions={recordedActions} checkpoints={checkpoints} />
+      <AiAssistSection session={session} actions={workingActions} checkpoints={checkpoints} />
       <ReportDownload
         filenameBase={`bhramastra-session-${session.id.slice(0, 8)}`}
         formats={[

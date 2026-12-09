@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { chromePromptProvider } from '../ai/chromePromptProvider';
+import { explainCleanup, type CleanupItem } from '../ai/cleanupExplainer';
 import { draftBugReport } from '../ai/bugReportDrafter';
 import { suggestVariableNames } from '../ai/variableNamer';
 import { summarizeSession } from '../ai/sessionSummarizer';
@@ -16,7 +17,7 @@ export function setAiProvider(next: AiProvider): void {
   provider = next;
 }
 
-export type AiTask = 'labels' | 'summary' | 'names' | 'bug';
+export type AiTask = 'labels' | 'summary' | 'names' | 'bug' | 'cleanup';
 export type AiStatus = 'idle' | 'downloading' | 'working' | 'error';
 export interface StoredAiSummary {
   sessionId: string;
@@ -37,6 +38,8 @@ interface AiState {
   variableNames: VariableNameOverrides;
   /** AI-worded bug report drafts, keyed by BugFailure.id. */
   bugDrafts: Record<string, BugDraft>;
+  /** AI-worded cleanup reasons, keyed by CleanupSuggestion.id. */
+  cleanupReasons: Record<string, string>;
   refreshAvailability: () => Promise<void>;
   generateLabels: (actions: readonly LabelableAction[]) => Promise<void>;
   generateSummary: (
@@ -46,11 +49,13 @@ interface AiState {
   ) => Promise<void>;
   generateVariableNames: (variables: readonly Pick<DetectedVariable, 'key' | 'kind' | 'fieldLabel'>[]) => Promise<void>;
   generateBugDraft: (failureId: string, facts: BugFacts) => Promise<void>;
+  generateCleanupReasons: (items: readonly CleanupItem[]) => Promise<void>;
   editSummary: (sessionId: string, value: SessionAiSummary) => void;
   clearLabels: () => void;
   clearSummary: () => void;
   clearVariableNames: () => void;
   clearBugDraft: (failureId: string) => void;
+  clearCleanupReasons: () => void;
 }
 
 const isBusy = (status: AiStatus) => status === 'downloading' || status === 'working';
@@ -86,6 +91,7 @@ export const useAiStore = create<AiState>((set, get) => {
     summary: null,
     variableNames: {},
     bugDrafts: {},
+    cleanupReasons: {},
 
     async refreshAvailability() {
       set({ availability: await provider.availability() });
@@ -121,6 +127,12 @@ export const useAiStore = create<AiState>((set, get) => {
         set((state) => ({ bugDrafts: { ...state.bugDrafts, [failureId]: draft } }));
       }),
 
+    generateCleanupReasons: (items) =>
+      runTask('cleanup', async () => {
+        const reasons = await explainCleanup(provider, items);
+        set((state) => ({ cleanupReasons: { ...state.cleanupReasons, ...reasons } }));
+      }),
+
     editSummary: (sessionId, value) => set({ summary: { sessionId, value } }),
     clearLabels: () => set({ labels: {}, status: 'idle', progress: 0, error: null }),
     clearSummary: () => set({ summary: null, status: 'idle', progress: 0, error: null }),
@@ -129,6 +141,7 @@ export const useAiStore = create<AiState>((set, get) => {
         const { [failureId]: _removed, ...rest } = state.bugDrafts;
         return { bugDrafts: rest, status: 'idle', progress: 0, error: null };
       }),
+    clearCleanupReasons: () => set({ cleanupReasons: {}, status: 'idle', progress: 0, error: null }),
     clearVariableNames: () => set({ variableNames: {}, status: 'idle', progress: 0, error: null }),
   };
 });
