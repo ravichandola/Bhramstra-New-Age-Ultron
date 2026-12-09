@@ -163,3 +163,45 @@ test('a drag on a board that follows the mouse is recorded with its drop point; 
     server.close();
   }
 });
+
+test('typing into a card field inside a cross-origin payment frame records a replayable frame path', async () => {
+  const provider = http.createServer((_req, res) => { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end('<input aria-label="Card number">'); });
+  await new Promise<void>((r) => provider.listen(0, '127.0.0.1', r));
+  const providerPort = (provider.address() as { port: number }).port;
+  // The app is on 127.0.0.1; the payment frame on localhost: another origin.
+  const app = http.createServer((_req, res) => { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(`<h1>Checkout</h1><iframe src="http://localhost:${providerPort}/card"></iframe><button>Pay</button>`); });
+  await new Promise<void>((r) => app.listen(0, '127.0.0.1', r));
+  const origin = `http://127.0.0.1:${(app.address() as { port: number }).port}`;
+  const context = await chromium.launchPersistentContext('', {
+    headless: false,
+    args: [`--disable-extensions-except=${EXTENSION_PATH}`, `--load-extension=${EXTENSION_PATH}`],
+  });
+  try {
+    let [sw] = context.serviceWorkers();
+    if (!sw) sw = await context.waitForEvent('serviceworker');
+    const page = await context.newPage();
+    await page.goto(`${origin}/`);
+    const tabId = await sw.evaluate(async (o) => (await chrome.tabs.query({ url: `${o}/*` }))[0]!.id!, origin);
+    await sw.evaluate(
+      async ({ key, tabId, origin }) => {
+        await chrome.storage.local.set({ [key]: { recordingId: 'rec1', tabId, sessionTabIds: [tabId], allowedOrigin: origin, status: 'recording', startedAt: 1 } });
+      },
+      { key: LIVE_KEY, tabId, origin }
+    );
+    await page.reload();
+    await page.waitForTimeout(800);
+    const card = page.frameLocator('iframe').getByLabel('Card number');
+    await card.fill('4242 4242 4242 4242');
+    await page.getByRole('button', { name: 'Pay' }).click();
+    const actions = async () => ((await sw.evaluate(async (key) => ((await chrome.storage.local.get(key))[key] as any[] | undefined) ?? [], PENDING_KEY)))
+      .filter((e) => e.kind === 'action').map((e) => e.payload);
+    await expect.poll(async () => (await actions()).some((a) => a.kind === 'input'), { timeout: 5000 }).toBe(true);
+    const typed = (await actions()).find((a) => a.kind === 'input');
+    expect(typed.locator.frames).toEqual([`iframe[src^="http://localhost:${providerPort}"] >> nth=0`]);
+    expect(typed.locator.unsupported).toBeUndefined();
+  } finally {
+    await context.close();
+    app.close();
+    provider.close();
+  }
+});

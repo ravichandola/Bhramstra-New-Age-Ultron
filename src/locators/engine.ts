@@ -60,6 +60,36 @@ function shadowScope(el: Element): LocatorStep[] {
   return [];
 }
 
+/**
+ * Selector for the <iframe> that holds `win`, written from inside it when the parent is another origin. A frame
+ * name without digits is used when there is one; otherwise the frame is the n-th <iframe> whose address starts
+ * with its origin (n counted among the parent's frames of that same origin, which are readable from here).
+ * Returns null when `win` itself cannot be read (an ancestor of another origin).
+ */
+export function crossOriginFrameSelector(win: Window): string | null {
+  let origin: string;
+  try {
+    origin = win.location.origin;
+  } catch {
+    return null;
+  }
+  if (!origin || origin === 'null') return null;
+  const name = win.name;
+  if (name && !/\d/.test(name) && name.length <= 80 && safe(name)) return `iframe[name="${CSS.escape(name)}"]`;
+  const parent = win.parent;
+  let nth = 0;
+  for (let i = 0; i < parent.frames.length; i += 1) {
+    const sibling = parent.frames[i];
+    if (sibling === win) return `iframe[src^="${origin}"] >> nth=${nth}`;
+    try {
+      if (sibling?.location.origin === origin) nth += 1;
+    } catch {
+      // Another origin: not counted, and not the frame we look for.
+    }
+  }
+  return null;
+}
+
 export function captureLocator(el: Element, documentId: string): LocatorPlan {
   const doc = el.ownerDocument;
   const candidates: LocatorOption[] = [];
@@ -109,11 +139,23 @@ export function captureLocator(el: Element, documentId: string): LocatorPlan {
   let win: Window | null = doc.defaultView;
   try {
     while (win && win !== win.top) {
-      const frame = win.frameElement;
-      if (!frame) { unsupported = 'Cross-origin frame ancestry cannot be verified. Review frame context before replay.'; break; }
-      const framePath = cssPath(frame);
-      if (frame.ownerDocument.querySelectorAll(framePath).length !== 1) { unsupported = 'Frame locator is ambiguous.'; break; }
-      frames.unshift(framePath);
+      let frame: Element | null = null;
+      try {
+        frame = win.frameElement;
+      } catch {
+        frame = null;
+      }
+      if (frame) {
+        const framePath = cssPath(frame);
+        if (frame.ownerDocument.querySelectorAll(framePath).length !== 1) { unsupported = 'Frame locator is ambiguous.'; break; }
+        frames.unshift(framePath);
+      } else {
+        // A cross-origin parent (a payment or sign-in widget in the app): its <iframe> element is out of reach,
+        // but the parent's frame list is readable, and so are the sibling frames of this frame's own origin.
+        const selector = crossOriginFrameSelector(win);
+        if (!selector) { unsupported = 'Cross-origin frame ancestry cannot be verified. Review frame context before replay.'; break; }
+        frames.unshift(selector);
+      }
       win = win.parent;
     }
   } catch { unsupported = 'Cross-origin frame ancestry cannot be verified.'; }
