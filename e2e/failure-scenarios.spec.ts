@@ -20,6 +20,17 @@ const PAGES: Record<string, string> = {
   '/report': `<!doctype html><title>report</title><h1>Report</h1>
 <button data-testid="done">Done</button>
 <script>document.querySelector('[data-testid=done]').onclick=()=>{ window.opener.document.querySelector('[data-testid=state]').textContent='done'; window.close(); };</script>`,
+  '/dialogs': `<!doctype html><title>dialogs</title>
+<button data-testid="del">Delete</button><button data-testid="name">Rename</button><button data-testid="save">Save</button>
+<a data-testid="dl" href="/file.csv" download="orders.csv">Export</a><button data-testid="where">Locate</button>
+<p data-testid="out">-</p><p data-testid="geo">-</p>
+<script>
+const out = document.querySelector('[data-testid=out]');
+document.querySelector('[data-testid=del]').onclick=()=>{ out.textContent = confirm('Delete order?') ? 'deleted' : 'kept'; };
+document.querySelector('[data-testid=name]').onclick=()=>{ out.textContent = 'name:' + prompt('New name?'); };
+document.querySelector('[data-testid=save]').onclick=()=>{ alert('Saved'); out.textContent = 'saved'; };
+document.querySelector('[data-testid=where]').onclick=()=>{ navigator.geolocation.getCurrentPosition((p)=>{ document.querySelector('[data-testid=geo]').textContent='lat:'+p.coords.latitude; }, ()=>{ document.querySelector('[data-testid=geo]').textContent='denied'; }); };
+</script>`,
 };
 
 let server: Server;
@@ -27,6 +38,11 @@ let baseUrl = '';
 test.beforeAll(async () => {
   server = createServer((req, res) => {
     const path = (req.url ?? '/').split('?')[0] ?? '/';
+    if (path === '/file.csv') {
+      res.setHeader('content-type', 'text/csv');
+      res.end('id,total\n1,5\n');
+      return;
+    }
     res.setHeader('content-type', 'text/html');
     res.end(PAGES[path] ?? '<!doctype html><title>404</title>not found');
   });
@@ -80,4 +96,32 @@ test('a tab opened by window.open is followed, and the replay returns to the ope
   const result = await runExported(spec, 'window-open');
   expect(result.output).toBe('');
   expect(result.passed).toBe(true);
+});
+
+test('native dialogs replay the recorded answers; downloads and permissions do not block the run', async () => {
+  const checks = [textCheck('c1', 1500, 'kept', 'out'), textCheck('c2', 2500, 'name:Asha', 'out'), textCheck('c3', 3500, 'saved', 'out'), textCheck('c4', 5500, 'lat:12.5', 'geo')];
+  const actions = [
+    at(1, 1000, { locator: loc('del'), dialogs: [{ type: 'confirm', message: 'Delete order?', accepted: false }] }),
+    cpAction(2, checks[0]),
+    at(3, 2000, { locator: loc('name'), dialogs: [{ type: 'prompt', message: 'New name?', accepted: true, promptText: 'Asha' }] }),
+    cpAction(4, checks[1]),
+    at(5, 3000, { locator: loc('save'), dialogs: [{ type: 'alert', message: 'Saved', accepted: true }] }),
+    cpAction(6, checks[2]),
+    at(7, 4000, { locator: loc('dl'), result: 'Clicked link "Export" (starts a download)' }),
+    at(8, 5000, { locator: loc('where'), permissions: ['geolocation'] }),
+    cpAction(9, checks[3]),
+  ];
+  for (const regression of [false, true]) {
+    const spec = buildPlaywrightSpec(session('/dialogs'), actions, checks, { regression });
+    const result = await runExported(spec, `dialogs-${regression}`, { GEOLOCATION: '12.5,77.1' });
+    expect(result.output).toBe('');
+    expect(result.passed).toBe(true);
+  }
+});
+
+test('a recorded dialog that no longer appears fails the step with a clear message', async () => {
+  const actions = [at(1, 1000, { locator: loc('save'), dialogs: [{ type: 'confirm', message: 'Are you sure?', accepted: true }, { type: 'alert', message: 'x', accepted: true }] })];
+  const result = await runExported(buildPlaywrightSpec(session('/dialogs'), actions, []), 'dialog-missing');
+  expect(result.passed).toBe(false);
+  expect(result.output).toContain('Expected the recorded dialog to appear');
 });

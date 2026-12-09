@@ -9,7 +9,7 @@ import {
 } from '../shared/sanitize';
 import { classifyNavigation } from '../shared/classifyNavigation';
 import type { VitalsEvent } from '../features/metrics/webVitalsTypes';
-import type { ActionKind, ActionOutcome } from '../types/session';
+import type { ActionKind, ActionOutcome, ActionPageEvent } from '../types/session';
 
 const LIVE_CAPTURE_KEY = 'bhramastra:liveCapture';
 const PENDING_EVENTS_KEY = 'bhramastra:pendingLiveEvents';
@@ -48,7 +48,8 @@ export type PendingLiveEvent =
   | { kind: 'gap'; recordingId: string; reason: string; route: string; timestamp: number }
   | { kind: 'external'; recordingId: string; origin: string; timestamp: number; frame?: boolean }
   | { kind: 'vitals'; recordingId: string; event: VitalsEvent }
-  | { kind: 'outcome'; recordingId: string; actionId: string; outcome: ActionOutcome };
+  | { kind: 'outcome'; recordingId: string; actionId: string; outcome: ActionOutcome }
+  | { kind: 'actionEvent'; recordingId: string; actionId: string; event: ActionPageEvent };
 
 let lastNavRecord: { tabId: number; route: string; at: number } | null = null;
 
@@ -286,6 +287,24 @@ export default defineBackground(() => {
               actionId: message.actionId,
               outcome,
             });
+          }
+          sendResponse({ ok: true });
+          return;
+        }
+
+        case 'BHRAMASTRA_CONTENT_ACTION_EVENT': {
+          const binding = await getBinding();
+          const event = message.event as ActionPageEvent | undefined;
+          if (
+            binding &&
+            (binding.status === 'recording' || binding.status === 'paused') &&
+            event &&
+            (event.kind === 'dialog' || event.kind === 'permission') &&
+            typeof message.actionId === 'string' &&
+            message.recordingId === binding.recordingId &&
+            isSessionTab(binding, sender.tab?.id)
+          ) {
+            await enqueuePendingEvent({ kind: 'actionEvent', recordingId: binding.recordingId, actionId: message.actionId, event });
           }
           sendResponse({ ok: true });
           return;

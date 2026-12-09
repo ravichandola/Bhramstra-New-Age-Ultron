@@ -113,3 +113,41 @@ describe('interaction export', () => {
     expect(out).toContain("(process.env.UPLOAD_1 ?? '').split(',').filter(Boolean)");
   });
 });
+
+describe('native dialogs, downloads and permissions', () => {
+  it('replays the recorded answers to confirm and prompt, and checks the dialogs appeared', () => {
+    const out = buildPlaywrightSpec(session, [
+      act(1, 1000, { dialogs: [{ type: 'confirm', message: 'Delete order?', accepted: false }] }),
+      act(2, 2000, { dialogs: [{ type: 'prompt', message: 'Reason?', accepted: true, promptText: 'duplicate' }] }),
+      act(3, 3000, { dialogs: [{ type: 'prompt', message: 'PIN?', accepted: true, promptSecret: true }] }),
+    ], []);
+    expect(out).toContain("import { test, expect, type Dialog } from '@playwright/test';");
+    expect(out).toContain("page.on('dialog', onDialog);");
+    expect(out).toContain('dialogPlan.push({ accept: false });');
+    expect(out).toContain('dialogPlan.push({ accept: true, promptText: "duplicate" });');
+    expect(out).toContain("dialogPlan.push({ accept: true, promptText: process.env.PROMPT_1 ?? '' });");
+    expect(out).toContain('//   PROMPT_1: text to type into a prompt dialog');
+    expect(out).toContain('await expect.poll(() => dialogPlan.length');
+  });
+
+  it('routes the regression safety net through the same dialog handler', () => {
+    const out = buildPlaywrightSpec(session, [act(1, 1000, {})], [], { regression: true });
+    expect(out).toContain("p.on('dialog', onDialog);");
+    expect(out.match(/on\('dialog'/g)).toHaveLength(1);
+  });
+
+  it('adds no dialog code to a plain export without dialogs', () => {
+    expect(buildPlaywrightSpec(session, [act(1, 1000, {})], [])).not.toContain('dialog');
+  });
+
+  it('waits for a download and checks it finished', () => {
+    const out = buildPlaywrightSpec(session, [act(1, 1000, { result: 'Clicked link "Invoice" (starts a download)' })], []);
+    expect(out).toContain("const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId(\"b1\").click()]);");
+    expect(out).toContain('expect(await download.failure()');
+  });
+
+  it('grants recorded permissions up front', () => {
+    const out = buildPlaywrightSpec(session, [act(1, 1000, { permissions: ['geolocation', 'clipboard-read'] })], []);
+    expect(out).toContain('test.use({ permissions: ["clipboard-read","clipboard-write","geolocation"], geolocation: { latitude: GEO_LAT || 0, longitude: GEO_LNG || 0 } });');
+  });
+});

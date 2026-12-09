@@ -23,9 +23,11 @@ import {
 } from '../scan/domSnapshotCollector';
 import { finalizeDomSnapshot } from '../scan/snapshot';
 import { NETWORK_EVENT } from '../collector/networkTracker';
+import { PAGE_EVENT, type PageHookEvent } from '../collector/pageHooks';
+import { classifyValue } from '../testdata/classify';
 import { VITALS_COLLECTOR_CHANNEL } from '../collector/vitalsCollector';
 import type { VitalsEvent } from '../features/metrics/webVitalsTypes';
-import type { ActionKind, CheckpointKind } from '../types/session';
+import type { ActionKind, ActionPageEvent, CheckpointKind } from '../types/session';
 
 /** The page counts as settled after this long without DOM changes; a hard cap avoids waiting forever. */
 const OUTCOME_QUIET_MS = 350;
@@ -236,7 +238,43 @@ export default defineContentScript({
         .sendMessage({ type: 'BHRAMASTRA_CONTENT_ACTION', payload })
         .catch(() => {});
       if (kind !== 'navigation') observeOutcome(payload.recordingId, payload.id, baseline);
+      if (kind !== 'navigation') lastAction = { recordingId: payload.recordingId, id: payload.id };
     }
+
+    /** The step a native dialog or permission request belongs to: the last one this frame recorded. */
+    let lastAction: { recordingId: string; id: string } | null = null;
+    document.addEventListener(PAGE_EVENT, (event) => {
+      if (!activeRecordingId || !lastAction || lastAction.recordingId !== activeRecordingId) return;
+      let data: PageHookEvent;
+      try {
+        data = JSON.parse(String((event as CustomEvent).detail)) as PageHookEvent;
+      } catch {
+        return;
+      }
+      let pageEvent: ActionPageEvent | null = null;
+      if (data.kind === 'permission') {
+        pageEvent = { kind: 'permission', permission: data.permission };
+      } else if (data.kind === 'dialog' && ['alert', 'confirm', 'prompt'].includes(data.type)) {
+        const message = sanitizeDiagnosticText(String(data.message ?? '').slice(0, 300));
+        const typed = typeof data.promptText === 'string' ? data.promptText : undefined;
+        // A prompt answer that looks like a password, OTP or token is never stored.
+        const secret = typed !== undefined && classifyValue(typed, message)?.secret === true;
+        pageEvent = {
+          kind: 'dialog',
+          dialog: {
+            type: data.type,
+            message,
+            accepted: data.accepted === true,
+            ...(typed !== undefined && !secret ? { promptText: sanitizeDiagnosticText(typed) } : {}),
+            ...(secret ? { promptSecret: true } : {}),
+          },
+        };
+      }
+      if (!pageEvent) return;
+      chrome.runtime
+        .sendMessage({ type: 'BHRAMASTRA_CONTENT_ACTION_EVENT', recordingId: lastAction.recordingId, actionId: lastAction.id, event: pageEvent })
+        .catch(() => {});
+    });
 
     /** fetch/XHR requests in this frame that have started and not finished, with their start time. */
     const inflightRequests = new Map<number, number>();
@@ -619,7 +657,10 @@ export default defineContentScript({
           e.detail === 2 && !isCheckable
             ? formatDoubleClickStep(actionable)
             : formatClickStep(actionable);
+        // A download link saves a file instead of navigating: the replay waits for the download.
+        const startsDownload = actionable.closest('a[download]') !== null;
         const opensNewTab =
+          !startsDownload &&
           actionable.closest('a[target="_blank"]') !== null &&
           !(e.metaKey || e.ctrlKey || e.shiftKey);
         emitAction(
@@ -627,7 +668,7 @@ export default defineContentScript({
           step.elementType,
           step.label,
           pickSelector(actionable),
-          opensNewTab ? `${step.result} (opens in new tab)` : step.result,
+          startsDownload ? `${step.result} (starts a download)` : opensNewTab ? `${step.result} (opens in new tab)` : step.result,
           0,
           undefined,
           externalOriginOf(actionable)

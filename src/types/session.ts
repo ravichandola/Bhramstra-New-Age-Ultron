@@ -156,7 +156,31 @@ export interface ActionItem {
   outcome?: ActionOutcome;
   /** Waits the replay should use instead of fixed sleeps. */
   waits?: ActionWaits;
+  /** Native dialogs (alert, confirm, prompt) this step opened, with the answer given while recording. */
+  dialogs?: RecordedDialog[];
+  /** Browser permissions the page asked for after this step (geolocation, notifications, camera...). */
+  permissions?: BrowserPermission[];
 }
+
+export type BrowserPermission = 'geolocation' | 'notifications' | 'camera' | 'microphone' | 'clipboard-read';
+
+/** A native dialog is not part of the page, so the replay must know in advance how to answer it. */
+export interface RecordedDialog {
+  type: 'alert' | 'confirm' | 'prompt';
+  /** Dialog text, sanitized. Shown in the spec and the report; never drives the answer. */
+  message: string;
+  /** OK (true) or Cancel (false). An alert is always accepted. */
+  accepted: boolean;
+  /** What was typed into a prompt. Absent when cancelled, or when the text looked secret. */
+  promptText?: string;
+  /** The typed prompt text looked like a secret and was not stored; the replay reads it from the environment. */
+  promptSecret?: boolean;
+}
+
+/** Something the page did after a step that the step's own record must carry (sent from the MAIN-world hooks). */
+export type ActionPageEvent =
+  | { kind: 'dialog'; dialog: RecordedDialog }
+  | { kind: 'permission'; permission: BrowserPermission };
 
 export type CheckpointKind =
   | 'visible'

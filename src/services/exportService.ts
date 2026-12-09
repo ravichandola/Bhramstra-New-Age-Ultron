@@ -364,6 +364,53 @@ export interface SpecOptions {
   stepExpected?: Record<number, string>;
 }
 
+/** Browser permissions a recording used, granted up front so no prompt blocks the replay. */
+function permissionLines(actions: ActionItem[]): string[] {
+  const perms = [...new Set(actions.flatMap((a) => a.permissions ?? []))].filter((p) => ['geolocation', 'notifications', 'camera', 'microphone', 'clipboard-read'].includes(p)).sort();
+  if (perms.length === 0) return [];
+  const playwrightNames = perms.flatMap((p) => (p === 'clipboard-read' ? ['clipboard-read', 'clipboard-write'] : [p]));
+  return [
+    `// The app asked for these browser permissions while recording. They are granted so no prompt blocks the run.`,
+    ...(perms.includes('geolocation') ? ['// Location: set GEOLOCATION="<latitude>,<longitude>" to replay from a specific place.', `const [GEO_LAT, GEO_LNG] = (process.env.GEOLOCATION ?? '0,0').split(',').map(Number);`] : []),
+    `test.use({ permissions: ${JSON.stringify(playwrightNames)}${perms.includes('geolocation') ? ', geolocation: { latitude: GEO_LAT || 0, longitude: GEO_LNG || 0 }' : ''} });`,
+    '',
+  ];
+}
+
+/**
+ * One dialog handler for the whole test. A step that opened a native dialog while recording queues the answer it
+ * got (OK, Cancel, the typed prompt text); any other dialog is accepted and noted. Without it Playwright would
+ * dismiss every dialog, so a recorded "OK" on confirm() would replay as Cancel.
+ */
+const dialogHandlerLines = (regression: boolean): string[] => [
+  `  // Native dialogs are answered the way they were answered while recording; any other dialog is accepted.`,
+  `  const dialogPlan: { accept: boolean; promptText?: string }[] = [];`,
+  `  const onDialog = (d: Dialog) => {`,
+  `    const planned = dialogPlan.shift();`,
+  `    test.info().annotations.push({ type: 'dialog', description: \`\${d.type()}: \${d.message()}\`.slice(0, 300) });`,
+  `    void (planned && !planned.accept ? d.dismiss() : d.accept(planned?.promptText)).catch(() => {});`,
+  `  };`,
+  ...(regression ? [] : [`  page.on('dialog', onDialog);`, `  page.context().on('page', (p) => p.on('dialog', onDialog));`]),
+  '',
+];
+
+/** Before a step: queue the recorded dialog answers. Returns the lines to put after it, which check they appeared. */
+function dialogStepLines(action: ActionItem, indent: string, promptInputs: { next: () => string }): { before: string[]; after: string[] } {
+  const dialogs = (action.dialogs ?? []).filter((d) => d && ['alert', 'confirm', 'prompt'].includes(d.type)).slice(0, 5);
+  if (dialogs.length === 0) return { before: [], after: [] };
+  const before = dialogs.map((d) => {
+    if (!d.accepted) return `${indent}dialogPlan.push({ accept: false });`;
+    if (d.type !== 'prompt') return `${indent}dialogPlan.push({ accept: true });`;
+    if (d.promptSecret) return `${indent}dialogPlan.push({ accept: true, promptText: process.env.${promptInputs.next()} ?? '' });`;
+    return `${indent}dialogPlan.push({ accept: true, promptText: ${JSON.stringify(d.promptText ?? '')} });`;
+  });
+  const what = dialogs.map((d) => `${d.type} "${redactSensitiveText(d.message).replace(/\s+/g, ' ').slice(0, 80)}"`).join(', ');
+  return {
+    before: [`${indent}// This step opened ${dialogs.length === 1 ? 'a native dialog' : 'native dialogs'} while recording: ${what.replace(/\*\//g, '* /')}`, ...before],
+    after: [`${indent}await expect.poll(() => dialogPlan.length, { message: ${JSON.stringify(`Expected the recorded dialog to appear: ${what}`)}, timeout: 10000 }).toBe(0);`],
+  };
+}
+
 const SAFETY_STEP_TITLE = 'Safety checks: no page error, no 5xx, no console error';
 
 /** The value a step used, in words a report can show. Never a secret: hidden fields and secrets say so. */
@@ -429,7 +476,7 @@ const REGRESSION_GUARD = (indent: string) => [
   `${indent}  p.on('console', (m) => { if (m.type() === 'error') { evidence.console.push(m.text().slice(0, 300)); if (!/^Failed to load resource/.test(m.text())) problems.push(\`Console error: \${m.text()}\`); } });`,
   `${indent}  p.on('requestfailed', (r) => evidence.failed.push(\`\${r.method()} \${new URL(r.url()).pathname} (\${r.failure()?.errorText ?? 'failed'})\`));`,
   `${indent}  p.on('response', (r) => { if (r.status() >= 400) evidence.failed.push(\`\${r.request().method()} \${new URL(r.url()).pathname} -> \${r.status()}\`); if (r.status() >= 500 && r.url().startsWith(appOrigin)) problems.push(\`\${r.status()} from \${r.request().method()} \${new URL(r.url()).pathname}\`); });`,
-  `${indent}  p.on('dialog', (d) => { test.info().annotations.push({ type: 'dialog', description: \`\${d.type()}: \${d.message()}\` }); void d.accept().catch(() => {}); });`,
+  `${indent}  p.on('dialog', onDialog);`,
   `${indent}};`,
   `${indent}watch(page);`,
   `${indent}page.context().on('page', watch);`,
@@ -477,9 +524,19 @@ export function buildPlaywrightSpec(
   /** What each step does and expects, for the regression report. Filled while the steps are written. */
   const stepDetails: StepDetail[] = [];
   const STEP_DETAILS_AT = '  // @@step-details@@';
+  const hasDialogs = actions.some((a) => (a.dialogs?.length ?? 0) > 0);
+  let promptCounter = 0;
+  const promptInputs = {
+    next: () => {
+      promptCounter += 1;
+      return `PROMPT_${promptCounter}`;
+    },
+  };
 
   const lines: string[] = [
-    regression ? `import { test, expect, type Page } from '@playwright/test';\nimport { writeFileSync } from 'node:fs';` : `import { test, expect } from '@playwright/test';`,
+    regression
+      ? `import { test, expect, type Dialog, type Page } from '@playwright/test';\nimport { writeFileSync } from 'node:fs';`
+      : `import { test, expect${hasDialogs ? ', type Dialog' : ''} } from '@playwright/test';`,
     '',
     `const BASE_URL = process.env.BASE_URL ?? ${JSON.stringify(baseOrigin)};`,
     '',
@@ -488,6 +545,7 @@ export function buildPlaywrightSpec(
     '//   AUTH_STATE_PATH=auth.json npx playwright test',
     `if (process.env.AUTH_STATE_PATH) test.use({ storageState: process.env.AUTH_STATE_PATH });`,
     '',
+    ...permissionLines(actions),
     ...testDataLines(session),
     ...(regression ? evidenceHooks(actions) : []),
     ...gapWarningLines(session, ''),
@@ -497,9 +555,10 @@ export function buildPlaywrightSpec(
       ? [
           `  test.info().annotations.push({ type: 'coverage', description: ${JSON.stringify(`${coverage.asserted}/${coverage.steps}`)} });`,
           STEP_DETAILS_AT,
+          ...dialogHandlerLines(true),
           ...REGRESSION_GUARD('  '),
         ]
-      : []),
+      : hasDialogs ? dialogHandlerLines(false) : []),
     `  await page.goto(\`\${BASE_URL}${inTemplate(session.entryRoute)}\`);`,
     '',
   ];
@@ -576,6 +635,8 @@ export function buildPlaywrightSpec(
         currentPage = target;
       }
     }
+    const dialogLines = dialogStepLines(action, '    ', promptInputs);
+    lines.push(...dialogLines.before);
     if (action.kind === 'hover') {
       lines.push(`    await ${loc}.hover();`);
     } else if (action.kind === 'click') {
@@ -589,6 +650,11 @@ export function buildPlaywrightSpec(
         lines.push(...waitedAction(`${loc}.dblclick()`, action, '    '));
       } else if (/^Right-click\b/.test(action.label)) {
         lines.push(...waitedAction(`${loc}.click({ button: 'right' })`, action, '    '));
+      } else if (/\(starts a download\)$/.test(action.result)) {
+        // The click saves a file: wait for it and check it finished, instead of a navigation.
+        lines.push(`    const [download] = await Promise.all([page.waitForEvent('download'), ${loc}.click()]);`);
+        lines.push(`    expect(await download.failure(), 'The download did not finish').toBeNull();`);
+        lines.push(`    test.info().annotations.push({ type: 'download', description: download.suggestedFilename() });`);
       } else if (/\(opens in new tab\)$/.test(action.result)) {
         // The click opens a new tab: follow it so later steps run in the right page.
         lines.push(`    const [popup] = await Promise.all([page.context().waitForEvent('page'), ${loc}.click()]);`);
@@ -645,6 +711,7 @@ export function buildPlaywrightSpec(
         lines.push(...checkpointLines(cp, '    '));
       }
     }
+    lines.push(...dialogLines.after);
     lines.push(`  });`);
   }
 
@@ -675,6 +742,7 @@ export function buildPlaywrightSpec(
     const details = stepDetails.slice(0, MAX_STEP_DETAILS).map(clampDetail);
     if (at !== -1) lines[at] = `  test.info().annotations.push({ type: ${JSON.stringify(STEP_DETAILS_ANNOTATION)}, description: ${JSON.stringify(JSON.stringify(details))} });`;
   }
+  for (let n = 1; n <= promptCounter; n += 1) runtimeInputs.push(`PROMPT_${n}: text to type into a prompt dialog (looked secret, not stored in this file)`);
   if (runtimeInputs.length > 0) {
     const at = lines.indexOf('// Logged-in app? Save a session once, then pass it in:');
     lines.splice(at, 0, '// Runtime inputs (set as environment variables):', ...runtimeInputs.map((r) => `//   ${r}`), '');

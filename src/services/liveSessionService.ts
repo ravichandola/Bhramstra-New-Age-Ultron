@@ -10,6 +10,7 @@ import { clearSessionDatabase, db } from '../storage/db';
 import type {
   ActionItem,
   ActionOutcome,
+  ActionPageEvent,
   CaptureGap,
   CheckpointItem,
   MockStreamUpdate,
@@ -76,12 +77,30 @@ interface PendingLiveOutcome {
   outcome: ActionOutcome;
 }
 
+interface PendingLiveActionEvent {
+  kind: 'actionEvent';
+  recordingId: string;
+  actionId: string;
+  event: ActionPageEvent;
+}
+
 type PendingLiveEvent =
+  | PendingLiveActionEvent
   | PendingLiveAction
   | PendingLiveGap
   | PendingLiveVitals
   | PendingLiveExternal
   | PendingLiveOutcome;
+
+/** A step's record with a native dialog or permission request added. Bounded, so a page that loops on alert() cannot grow it. */
+export function withPageEvent(action: ActionItem, event: ActionPageEvent): ActionItem {
+  if (event.kind === 'dialog') {
+    if ((action.dialogs?.length ?? 0) >= 5) return action;
+    return { ...action, dialogs: [...(action.dialogs ?? []), event.dialog] };
+  }
+  if (action.permissions?.includes(event.permission)) return action;
+  return { ...action, permissions: [...(action.permissions ?? []), event.permission] };
+}
 
 /** A navigation off the app within this window is blamed on the step just before it. */
 const EXTERNAL_ATTRIBUTION_WINDOW_MS = 10_000;
@@ -318,6 +337,14 @@ export class LiveSessionService extends MockSessionService {
             const target = await db.actions.get(item.actionId);
             if (!target) continue;
             const updated: ActionItem = { ...target, outcome: item.outcome };
+            await db.actions.put(updated);
+            onUpdate?.({ action: updated, replacesActionId: target.id });
+          } else if (item.kind === 'actionEvent') {
+            if (item.recordingId !== session.id) continue;
+            const target = await db.actions.get(item.actionId);
+            if (!target) continue;
+            const updated = withPageEvent(target, item.event);
+            if (updated === target) continue;
             await db.actions.put(updated);
             onUpdate?.({ action: updated, replacesActionId: target.id });
           } else if (item.kind === 'gap') {

@@ -1,0 +1,67 @@
+import { describe, expect, it, vi } from 'vitest';
+import { installPageHooks, PAGE_EVENT, type PageHookEvent } from '../pageHooks';
+import { withPageEvent } from '../../services/liveSessionService';
+
+function fakeWindow(answers: { confirm?: boolean; prompt?: string | null }) {
+  const doc = document.implementation.createHTMLDocument('t');
+  const events: PageHookEvent[] = [];
+  doc.addEventListener(PAGE_EVENT, (e) => events.push(JSON.parse(String((e as CustomEvent).detail))));
+  const getCurrentPosition = vi.fn();
+  const win: any = {
+    document: doc,
+    alert: vi.fn(),
+    confirm: vi.fn(() => answers.confirm ?? true),
+    prompt: vi.fn(() => (answers.prompt === undefined ? 'typed' : answers.prompt)),
+    navigator: { geolocation: { getCurrentPosition, watchPosition: vi.fn() }, mediaDevices: { getUserMedia: vi.fn() } },
+    Notification: Object.assign(function Notification() {}, { requestPermission: vi.fn() }),
+  };
+  installPageHooks(win);
+  return { win, events, getCurrentPosition };
+}
+
+describe('page hooks', () => {
+  it('reports each native dialog with the answer the user gave, and keeps the page result', () => {
+    const { win, events } = fakeWindow({ confirm: false, prompt: 'Ravi' });
+    expect(win.confirm('Delete?')).toBe(false);
+    expect(win.prompt('Name?')).toBe('Ravi');
+    win.alert('Saved');
+    expect(events).toEqual([
+      { kind: 'dialog', type: 'confirm', message: 'Delete?', accepted: false },
+      { kind: 'dialog', type: 'prompt', message: 'Name?', accepted: true, promptText: 'Ravi' },
+      { kind: 'dialog', type: 'alert', message: 'Saved', accepted: true },
+    ]);
+  });
+
+  it('reports a cancelled prompt without text', () => {
+    const { win, events } = fakeWindow({ prompt: null });
+    expect(win.prompt('Name?')).toBeNull();
+    expect(events[0]).toEqual({ kind: 'dialog', type: 'prompt', message: 'Name?', accepted: false });
+  });
+
+  it('reports permission requests and still calls the browser API', () => {
+    const { win, events, getCurrentPosition } = fakeWindow({});
+    win.navigator.geolocation.getCurrentPosition(() => {});
+    win.navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+    win.Notification.requestPermission();
+    expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+    expect(events.map((e) => (e.kind === 'permission' ? e.permission : ''))).toEqual(['geolocation', 'camera', 'microphone', 'notifications']);
+  });
+
+  it('installs once', () => {
+    const { win, events } = fakeWindow({});
+    installPageHooks(win);
+    win.alert('x');
+    expect(events).toHaveLength(1);
+  });
+});
+
+describe('withPageEvent', () => {
+  const action: any = { id: 'a', kind: 'click' };
+  it('adds dialogs in order, bounded, and permissions once', () => {
+    let a = action;
+    for (let i = 0; i < 7; i += 1) a = withPageEvent(a, { kind: 'dialog', dialog: { type: 'alert', message: String(i), accepted: true } });
+    expect(a.dialogs.map((d: any) => d.message)).toEqual(['0', '1', '2', '3', '4']);
+    a = withPageEvent(a, { kind: 'permission', permission: 'geolocation' });
+    expect(withPageEvent(a, { kind: 'permission', permission: 'geolocation' })).toBe(a);
+  });
+});
