@@ -1,10 +1,9 @@
+import { smallBtn } from '../ui/Button';
 import { ShieldAlert, X } from 'lucide-react';
 import { useState } from 'react';
 import { blockedOriginOf } from '../../regression/protocol';
 import { useRegressionStore } from '../../store/useRegressionStore';
 
-const smallBtn =
-  'inline-flex min-h-[36px] items-center justify-center rounded-[var(--radius-btn)] border border-line bg-bg px-3 text-[12.5px] font-semibold text-text hover:border-accent disabled:opacity-50';
 
 /**
  * Shown instead of the plain error when the companion refused a public address. Allowing it is a

@@ -1,3 +1,4 @@
+import { buttonClass } from '../ui/Button';
 import { ArrowRight, CheckCircle2, ClipboardCheck, ListChecks } from 'lucide-react';
 import { useSessionStore } from '../../store/useSessionStore';
 
@@ -27,7 +28,7 @@ export function NextStepCard({ actionCount, checkpointCount }: { actionCount: nu
           type="button"
           data-testid="next-steps-btn"
           onClick={() => setActiveTab('actions')}
-          className="btn-ghost inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-btn)] border border-line bg-bg px-3 text-[13px] font-semibold text-text hover:border-accent"
+          className={buttonClass('ghost', 'default', false)}
         >
           <ListChecks size={15} aria-hidden="true" /> See steps
         </button>
@@ -35,7 +36,7 @@ export function NextStepCard({ actionCount, checkpointCount }: { actionCount: nu
           type="button"
           data-testid="next-review-btn"
           onClick={() => setActiveTab('review')}
-          className="btn-primary inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-btn)] px-3 text-[13px] font-semibold"
+          className={buttonClass('primary', 'default', false)}
         >
           <ClipboardCheck size={15} aria-hidden="true" /> Review test case <ArrowRight size={14} aria-hidden="true" />
         </button>

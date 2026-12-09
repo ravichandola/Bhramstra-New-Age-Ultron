@@ -1,3 +1,4 @@
+import { primaryBtn, ghostBtn } from '../ui/Button';
 import { AlertTriangle, Download, ArrowDown, ArrowUp, KeyRound, Loader2, Play, RotateCcw, ShieldCheck, Square, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { buildCiProject } from '../../regression/ciExport';
@@ -15,10 +16,6 @@ import { blockedOriginOf } from '../../regression/protocol';
 
 const field =
   'w-full min-w-0 rounded-[var(--radius-btn)] border border-line bg-bg px-3 py-2 text-[13px] text-text outline-none transition-colors placeholder:text-muted focus:border-accent disabled:opacity-70';
-const primaryBtn =
-  'btn-primary inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[var(--radius-btn)] px-4 text-[13px] font-semibold disabled:opacity-50';
-const ghostBtn =
-  'btn-ghost inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[var(--radius-btn)] border border-line bg-bg px-4 text-[13px] font-semibold text-text hover:border-accent disabled:opacity-50';
 
 const STATUS_TEXT: Record<RowStatus | 'idle', { text: string; tone: string }> = {
   idle: { text: 'Ready', tone: 'bg-accent/12 text-accent-text' },

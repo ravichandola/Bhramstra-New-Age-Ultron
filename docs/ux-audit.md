@@ -11,7 +11,7 @@ Complaints: people forget the flow, test cases are messy, alerts are easy to mis
 | 5 | The error banner was the first item inside the scrolling page, so it scrolled away, and it could not be dismissed. | Banner sits outside the scroll area, always visible, with a dismiss button. | Done |
 | 6 | One toast style (success only), no button, same 3.6 s for everything. | Error, warning and info tones; optional follow-up button; problems stay 10 s. | Done |
 | 7 | Three designs for an empty page; page titles in 15, 18 and 20 px. | Shared `EmptyState` and `PAGE_TITLE` / `PAGE_SUBTITLE`. | Done |
-| 8 | 137 raw `<button>` elements, styled by local class strings; no shared Button. | A shared Button component and replacing the local styles. | Not done (large, low risk each, best as its own PR) |
+| 8 | The same button style was copy-pasted in 5 files and had drifted; main buttons came in 40, 44, 46, 48 and 52 px. | One `Button` module (`src/features/ui/Button.tsx`): primary / ghost / danger, sizes 52 / 44 / 40 / 36. The 5 copies now import it, and the main buttons on Record, Scan, Export, Next step and the empty states use it. | Mostly done: about 120 small icon, chip and row buttons still use their own classes and move over as those screens are touched |
 | 9 | Messages from the page itself (alerts, toasts the page shows) are not the extension's; the extension cannot restyle them. | Nothing to change. Panel messages are in the panel; page messages are recorded as steps. | n/a |
 
 Not measured: whether any of this changes sign-ups or sales. That needs analytics on the first-run funnel (start recording, stop, authorize, export), which the panel does not collect today.

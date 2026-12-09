@@ -1,3 +1,4 @@
+import { buttonClass } from '../ui/Button';
 import { Circle, Pause, Play, Square } from 'lucide-react';
 import { formatDurationMmSs } from '../../store/timer';
 import { useSessionStore } from '../../store/useSessionStore';
@@ -75,7 +76,7 @@ export function OverviewTab() {
               disabled={isBusy}
               data-testid="pause-btn"
               onClick={() => void pauseRecording()}
-              className="btn-ghost inline-flex min-h-[48px] items-center justify-center gap-2 rounded-[var(--radius-btn)] border border-line bg-card px-4 text-[13px] font-semibold text-text hover:border-accent disabled:opacity-50"
+              className={buttonClass('ghost', 'default', false)}
             >
               <Pause size={15} aria-hidden="true" />
               <span>Pause</span>
@@ -86,7 +87,7 @@ export function OverviewTab() {
               disabled={isBusy}
               data-testid="resume-btn"
               onClick={() => void resumeRecording()}
-              className="btn-primary inline-flex min-h-[48px] items-center justify-center gap-2 rounded-[var(--radius-btn)] px-4 text-[13px] font-semibold disabled:opacity-50"
+              className={buttonClass('primary', 'default', false)}
             >
               <Play size={15} aria-hidden="true" />
               <span>Resume</span>
@@ -98,7 +99,7 @@ export function OverviewTab() {
             disabled={isBusy}
             data-testid="stop-btn"
             onClick={() => void stopRecording()}
-            className="btn-ghost inline-flex min-h-[48px] items-center justify-center gap-2 rounded-[var(--radius-btn)] border border-danger/40 bg-danger/10 px-4 text-[13px] font-semibold text-danger hover:bg-danger/20 disabled:opacity-50"
+            className={buttonClass('danger', 'default', false)}
           >
             <Square size={14} aria-hidden="true" />
             <span>Stop</span>
@@ -157,7 +158,7 @@ export function OverviewTab() {
         disabled={!selectedTarget || isBusy}
         data-testid="start-recording-btn"
         onClick={() => void startRecording()}
-        className="btn-primary inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-[var(--radius-btn)] px-4 text-[15px] font-semibold disabled:cursor-not-allowed disabled:opacity-45"
+        className={`${buttonClass('primary', 'large')} disabled:cursor-not-allowed disabled:opacity-45`}
       >
         <Circle size={14} strokeWidth={2.5} aria-hidden="true" />
         <span>{hasFinished ? 'Record a new session' : 'Start recording'}</span>

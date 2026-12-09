@@ -1,3 +1,4 @@
+import { buttonClass } from './Button';
 import type { LucideIcon } from 'lucide-react';
 
 /** Title and subtitle every tab uses, so a page title is the same size wherever you are. */
@@ -26,7 +27,7 @@ export function EmptyState({ testId, icon: Icon, title, hint, action }: EmptySta
         <button
           type="button"
           onClick={action.onClick}
-          className="btn-primary mt-2 inline-flex min-h-[40px] items-center rounded-[var(--radius-btn)] px-4 text-[13px] font-semibold"
+          className={`${buttonClass('primary')} mt-2`}
         >
           {action.label}
         </button>
