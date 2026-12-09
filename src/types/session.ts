@@ -156,10 +156,19 @@ export interface ActionItem {
   outcome?: ActionOutcome;
   /** Waits the replay should use instead of fixed sleeps. */
   waits?: ActionWaits;
+  /** Drag-and-drop: where the dragged element (`selector`/`locator`) was dropped. */
+  dropTarget?: DropTarget;
   /** Native dialogs (alert, confirm, prompt) this step opened, with the answer given while recording. */
   dialogs?: RecordedDialog[];
   /** Browser permissions the page asked for after this step (geolocation, notifications, camera...). */
   permissions?: BrowserPermission[];
+}
+
+export interface DropTarget {
+  selector: string;
+  locator?: LocatorPlan;
+  /** Readable name of the drop zone. */
+  label: string;
 }
 
 export type BrowserPermission = 'geolocation' | 'notifications' | 'camera' | 'microphone' | 'clipboard-read';

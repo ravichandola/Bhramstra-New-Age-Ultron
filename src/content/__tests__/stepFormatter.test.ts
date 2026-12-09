@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  shortcutFor,
   applyFrameContext,
   classifyElement,
   formatClickStep,
@@ -219,5 +220,34 @@ describe('stepFormatter element rules and test-step exports', () => {
     const iframeMd = buildTestStepsMarkdown(session, iframeActions, []);
     expect(iframeMd).toContain('(in iframe: Payment)');
     expect(iframeMd).toContain('`iframe#payment-frame >> role=button[name="Pay Now"]`');
+  });
+});
+
+describe('shortcutFor', () => {
+  const key = (k: string, mods: Partial<KeyboardEvent> = {}) => ({ key: k, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, repeat: false, ...mods });
+  const field = () => document.createElement('input');
+  const plain = () => document.createElement('div');
+
+  it('records Enter and Escape anywhere, arrows only inside selection widgets', () => {
+    expect(shortcutFor(key('Enter'), field())).toBe('Enter');
+    expect(shortcutFor(key('ArrowDown'), plain())).toBeNull();
+    const combo = document.createElement('input');
+    combo.setAttribute('role', 'combobox');
+    expect(shortcutFor(key('ArrowDown'), combo)).toBe('ArrowDown');
+    expect(shortcutFor(key('a'), field())).toBeNull();
+  });
+
+  it('records app shortcuts as ControlOrMeta so a Mac recording replays elsewhere', () => {
+    expect(shortcutFor(key('k', { metaKey: true }), plain())).toBe('ControlOrMeta+K');
+    expect(shortcutFor(key('s', { ctrlKey: true, shiftKey: true }), plain())).toBe('ControlOrMeta+Shift+S');
+    expect(shortcutFor(key('n', { altKey: true }), plain())).toBe('Alt+N');
+  });
+
+  it('skips text editing shortcuts in fields, key repeats and modifier keys alone', () => {
+    expect(shortcutFor(key('v', { metaKey: true }), field())).toBeNull();
+    expect(shortcutFor(key('a', { ctrlKey: true }), field())).toBeNull();
+    expect(shortcutFor(key('v', { metaKey: true }), plain())).toBe('ControlOrMeta+V');
+    expect(shortcutFor(key('Enter', { repeat: true }), field())).toBeNull();
+    expect(shortcutFor(key('Control', { ctrlKey: true }), plain())).toBeNull();
   });
 });

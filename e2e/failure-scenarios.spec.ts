@@ -44,6 +44,24 @@ if (location.search.includes('banner=1')) (()=>{
   document.body.appendChild(b);
 })();
 </script>`,
+  '/board': `<!doctype html><title>board</title>
+<div data-testid="todo" style="min-height:60px;border:1px solid"><div data-testid="card" draggable="true">Fix login</div></div>
+<div data-testid="done" style="min-height:60px;border:1px solid"></div>
+<input data-testid="search" role="combobox" aria-autocomplete="list"><ul data-testid="opts"><li>Alpha</li><li>Beta</li></ul>
+<p data-testid="out">-</p><p data-testid="pick">-</p>
+<script>
+const card = document.querySelector('[data-testid=card]');
+card.addEventListener('dragstart', (e) => e.dataTransfer.setData('text/plain', 'card'));
+const done = document.querySelector('[data-testid=done]');
+done.addEventListener('dragover', (e) => e.preventDefault());
+done.addEventListener('drop', (e) => { e.preventDefault(); done.appendChild(card); });
+document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); document.querySelector('[data-testid=out]').textContent = 'palette'; } });
+let i = -1; const items = [...document.querySelectorAll('[data-testid=opts] li')];
+document.querySelector('[data-testid=search]').addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown') i = Math.min(i + 1, items.length - 1);
+  if (e.key === 'Enter') document.querySelector('[data-testid=pick]').textContent = items[i]?.textContent ?? 'none';
+});
+</script>`,
 };
 
 let server: Server;
@@ -155,4 +173,22 @@ test('a cookie banner that covers the page is dismissed, and a recorded banner c
   const absent = await runExported(buildPlaywrightSpec(session('/banner'), withClick, [bought]), 'banner-absent');
   expect(absent.output).toBe('');
   expect(absent.passed).toBe(true);
+});
+
+test('drag and drop, a Cmd/Ctrl shortcut and arrow-key selection replay', async () => {
+  const inDone = { id: 'c1', sessionId: 's', kind: 'count', selector: '#x', locator: plan([{ kind: 'testId', value: 'done' }, { kind: 'testId', value: 'card' }]), expectedValue: '1', actualValue: '1', status: 'pass', createdAt: 1500 };
+  const checks = [inDone, textCheck('c2', 2500, 'palette', 'out'), textCheck('c3', 4500, 'Beta', 'pick')];
+  const actions = [
+    at(1, 1000, { locator: loc('card'), label: 'Drag "Fix login" element to "done"', dropTarget: { selector: '#x', locator: loc('done'), label: 'done' } }),
+    cpAction(2, checks[0]),
+    at(3, 2000, { locator: loc('out'), label: 'Press ControlOrMeta+K in "out" element' }),
+    cpAction(4, checks[1]),
+    at(5, 3000, { locator: loc('search'), label: 'Press ArrowDown in "search" field' }),
+    at(6, 3100, { locator: loc('search'), label: 'Press ArrowDown in "search" field' }),
+    at(7, 3200, { locator: loc('search'), label: 'Press Enter in "search" field' }),
+    cpAction(8, checks[2]),
+  ];
+  const result = await runExported(buildPlaywrightSpec(session('/board'), actions, checks), 'drag-keys');
+  expect(result.output).toBe('');
+  expect(result.passed).toBe(true);
 });

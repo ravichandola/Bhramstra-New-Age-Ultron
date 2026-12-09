@@ -9,7 +9,7 @@ import {
 } from '../shared/sanitize';
 import { classifyNavigation } from '../shared/classifyNavigation';
 import type { VitalsEvent } from '../features/metrics/webVitalsTypes';
-import type { ActionKind, ActionOutcome, ActionPageEvent } from '../types/session';
+import type { ActionKind, ActionOutcome, ActionPageEvent, DropTarget } from '../types/session';
 
 const LIVE_CAPTURE_KEY = 'bhramastra:liveCapture';
 const PENDING_EVENTS_KEY = 'bhramastra:pendingLiveEvents';
@@ -41,6 +41,7 @@ export interface LiveCapturedActionPayload {
   result: string;
   timestamp: number;
   externalOrigin?: string;
+  dropTarget?: DropTarget;
 }
 
 export type PendingLiveEvent =

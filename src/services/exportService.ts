@@ -678,8 +678,12 @@ export function buildPlaywrightSpec(
       lines.push(`    await ${loc}.click({ timeout: 3000 }).catch(() => {});`);
     } else if (action.kind === 'hover') {
       lines.push(`    await ${loc}.hover();`);
+    } else if (action.kind === 'click' && action.dropTarget) {
+      const target = action.dropTarget.locator ? renderLocator(action.dropTarget.locator).expression : toPlaywrightLocator(action.dropTarget.selector, action.frameSelector);
+      lines.push(...waitedAction(`${loc}.dragTo(${target})`, action, '    '));
     } else if (action.kind === 'click') {
-      const pressMatch = action.label.match(/^Press (Enter|Escape)\b/);
+      // A recorded key in Playwright's press() syntax: Enter, ArrowDown, ControlOrMeta+K, Alt+Shift+N...
+      const pressMatch = action.label.match(/^Press ((?:(?:ControlOrMeta|Control|Meta|Alt|Shift)\+)*(?:Enter|Escape|Tab|Backspace|Delete|Home|End|PageUp|PageDown|Space|Arrow(?:Up|Down|Left|Right)|F\d{1,2}|[A-Z0-9])) in "/);
       if (pressMatch?.[1]) {
         lines.push(...waitedAction(`${loc}.press(${JSON.stringify(pressMatch[1])})`, action, '    '));
       } else if (action.elementType === 'checkbox') {

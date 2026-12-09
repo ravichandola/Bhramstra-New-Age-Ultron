@@ -11,10 +11,12 @@ import {
   formatDoubleClickStep,
   formatHoverStep,
   formatInputStep,
+  formatDragStep,
   formatKeyStep,
   formatSelectStep,
   formatUploadStep,
   getCleanElementLabel,
+  shortcutFor,
 } from '../content/stepFormatter';
 import {
   collectDomSnapshotInPage,
@@ -27,7 +29,7 @@ import { PAGE_EVENT, PAGE_HOOKS_SWITCH, type PageHookEvent } from '../collector/
 import { classifyValue } from '../testdata/classify';
 import { VITALS_COLLECTOR_CHANNEL } from '../collector/vitalsCollector';
 import type { VitalsEvent } from '../features/metrics/webVitalsTypes';
-import type { ActionKind, ActionPageEvent, CheckpointKind } from '../types/session';
+import type { ActionKind, ActionPageEvent, CheckpointKind, DropTarget } from '../types/session';
 
 /** The page counts as settled after this long without DOM changes; a hard cap avoids waiting forever. */
 const OUTCOME_QUIET_MS = 350;
@@ -59,6 +61,7 @@ export interface LiveCapturedPayload {
   result: string;
   timestamp: number;
   externalOrigin?: string;
+  dropTarget?: DropTarget;
 }
 
 export default defineContentScript({
@@ -205,7 +208,8 @@ export default defineContentScript({
       result: string,
       durationMs = 0,
       inputValue?: string,
-      externalOrigin?: string
+      externalOrigin?: string,
+      dropTarget?: DropTarget
     ): void {
       if (!activeRecordingId) return;
       const frameCtx = resolveFrameContext();
@@ -230,6 +234,7 @@ export default defineContentScript({
         result: sanitizeDiagnosticText(formatted.result),
         timestamp: Date.now(),
         ...(externalOrigin ? { externalOrigin } : {}),
+        ...(dropTarget ? { dropTarget } : {}),
       };
       // Close earlier observations at the current state; it is also this action's starting point.
       const baseline = takeSnapshot();
@@ -567,10 +572,12 @@ export default defineContentScript({
       'keydown',
       (e) => {
         if (!activeRecordingId) return;
-        if (e.key !== 'Enter' && e.key !== 'Escape') return;
+        const rawTarget = e.composedPath()[0] ?? e.target;
+        const target = rawTarget instanceof Element ? rawTarget : document.body;
+        const key = shortcutFor(e, target);
+        if (!key) return;
         flushPendingInput();
-        const target = e.target instanceof Element ? e.target : document.body;
-        const step = formatKeyStep(target, e.key);
+        const step = formatKeyStep(target, key);
         emitAction('click', step.elementType, step.label, pickSelector(target), step.result);
       },
       true
@@ -681,6 +688,41 @@ export default defineContentScript({
       },
       true
     );
+
+    // HTML5 drag and drop: the dragged element and where it landed become one step (replayed with dragTo).
+    let dragSource: Element | null = null;
+    document.addEventListener(
+      'dragstart',
+      (e) => {
+        if (!activeRecordingId || pickerMode) return;
+        const rawTarget = e.composedPath()[0] ?? e.target;
+        if (!(rawTarget instanceof Element)) return;
+        flushPendingInput();
+        dragSource = rawTarget.closest('[draggable="true"]') ?? rawTarget;
+      },
+      true
+    );
+    document.addEventListener(
+      'drop',
+      (e) => {
+        const source = dragSource;
+        dragSource = null;
+        if (!activeRecordingId || !source) return;
+        const rawTarget = e.composedPath()[0] ?? e.target;
+        if (!(rawTarget instanceof Element) || source.contains(rawTarget)) return;
+        // The drop zone is the nearest element a person (and a locator) would name, not an inner text node wrapper.
+        const zone = rawTarget.closest('[data-testid], [role], [aria-label], [id], li, td, section') ?? rawTarget;
+        const step = formatDragStep(source, zone);
+        const zoneLocator = pickSelector(zone);
+        emitAction('click', step.elementType, step.label, pickSelector(source), step.result, 0, undefined, undefined, {
+          selector: zoneLocator.selector,
+          locator: zoneLocator,
+          label: sanitizeDiagnosticText(step.targetName),
+        });
+      },
+      true
+    );
+    document.addEventListener('dragend', () => { dragSource = null; }, true);
 
     document.addEventListener(
       'contextmenu',

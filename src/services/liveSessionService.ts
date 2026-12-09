@@ -45,6 +45,7 @@ interface PendingLiveAction {
     result: string;
     timestamp: number;
     externalOrigin?: string;
+    dropTarget?: ActionItem['dropTarget'];
   };
 }
 
@@ -268,6 +269,7 @@ export class LiveSessionService extends MockSessionService {
               durationMs: item.payload.durationMs,
               result: item.payload.result,
               ...(item.payload.externalOrigin ? { externalOrigin: item.payload.externalOrigin } : {}),
+              ...(item.payload.dropTarget ? { dropTarget: item.payload.dropTarget } : {}),
             };
             await db.actions.put(action);
             vitalsChanged = true;
