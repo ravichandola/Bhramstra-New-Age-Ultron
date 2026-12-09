@@ -2,6 +2,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect, test } from '@playwright/test';
+import { KANBAN } from './fixtures-kanban';
 
 // Live extension: what the recorder captures beyond plain clicks. Native dialogs are recorded with the user's answer, and the page keeps its own
 // alert/confirm whenever Bhramastra is not recording. Needs `pnpm build` (loads ../dist).
@@ -102,6 +103,61 @@ test('a drag and drop and a Cmd/Ctrl shortcut are recorded as replayable steps',
     expect(drag.label).toMatch(/^Drag "Fix login"/);
     expect(drag.locator.candidates.find((c: any) => c.id === drag.locator.selectedId).steps).toEqual([{ kind: 'testId', value: 'card' }]);
     expect(drag.dropTarget.locator.candidates.find((c: any) => c.id === drag.dropTarget.locator.selectedId).steps).toEqual([{ kind: 'testId', value: 'done' }]);
+  } finally {
+    await context.close();
+    server.close();
+  }
+});
+
+test('a drag on a board that follows the mouse is recorded with its drop point; selecting text is not a drag', async () => {
+  const page2 = KANBAN.replace('<p data-testid="order">-</p>', '<p data-testid="order">-</p><p id="prose">Some plain text to select with the mouse</p>');
+  const server = http.createServer((_req, res) => { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(page2); });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const context = await chromium.launchPersistentContext('', {
+    headless: false,
+    args: [`--disable-extensions-except=${EXTENSION_PATH}`, `--load-extension=${EXTENSION_PATH}`],
+  });
+  try {
+    let [sw] = context.serviceWorkers();
+    if (!sw) sw = await context.waitForEvent('serviceworker');
+    const page = await context.newPage();
+    await page.goto(`${origin}/`);
+    const tabId = await sw.evaluate(async (o) => (await chrome.tabs.query({ url: `${o}/*` }))[0]!.id!, origin);
+    await sw.evaluate(
+      async ({ key, tabId, origin }) => {
+        await chrome.storage.local.set({ [key]: { recordingId: 'rec1', tabId, sessionTabIds: [tabId], allowedOrigin: origin, status: 'recording', startedAt: 1 } });
+      },
+      { key: LIVE_KEY, tabId, origin }
+    );
+    await page.reload();
+    await page.waitForTimeout(500);
+    // A hand: press on "Fix login", move, release on the top part of "Ship".
+    const from = (await page.getByTestId('card-b').boundingBox())!;
+    const to = (await page.getByTestId('card-c').boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height * 0.25, { steps: 15 });
+    await page.mouse.up();
+    await expect(page.getByTestId('order')).toHaveText('Fix login > Ship');
+    // Selecting text by dragging is not a drag step.
+    const prose = (await page.locator('#prose').boundingBox())!;
+    await page.mouse.move(prose.x + 2, prose.y + prose.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(prose.x + prose.width - 2, prose.y + prose.height / 2, { steps: 10 });
+    await page.mouse.up();
+    await page.waitForTimeout(500);
+
+    const actions = ((await sw.evaluate(async (key) => ((await chrome.storage.local.get(key))[key] as any[] | undefined) ?? [], PENDING_KEY)))
+      .filter((e) => e.kind === 'action').map((e) => e.payload);
+    const drags = actions.filter((a) => a.dropTarget);
+    expect(drags).toHaveLength(1);
+    expect(drags[0].dropTarget.mode).toBe('mouse');
+    expect(drags[0].locator.candidates.find((c: any) => c.id === drags[0].locator.selectedId).steps).toEqual([{ kind: 'testId', value: 'card-b' }]);
+    expect(drags[0].dropTarget.locator.candidates.find((c: any) => c.id === drags[0].dropTarget.locator.selectedId).steps).toEqual([{ kind: 'testId', value: 'card-c' }]);
+    expect(drags[0].dropTarget.position.y).toBeLessThan(0.5);
+    // The browser's follow-up click is not a separate step.
+    expect(actions.filter((a) => a.kind === 'click' && !a.dropTarget)).toHaveLength(0);
   } finally {
     await context.close();
     server.close();

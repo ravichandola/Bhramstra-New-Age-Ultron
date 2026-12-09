@@ -181,6 +181,13 @@ export interface DropTarget {
   locator?: LocatorPlan;
   /** Readable name of the drop zone. */
   label: string;
+  /**
+   * html5: the page uses native drag events (draggable=true). mouse: a library that follows the pointer
+   * (dnd-kit, react-beautiful-dnd, SortableJS fallback, kanban boards); replayed with real mouse moves.
+   */
+  mode?: 'html5' | 'mouse';
+  /** Where in the drop zone the pointer was released, as a fraction of its width and height (0..1). */
+  position?: { x: number; y: number };
 }
 
 export type BrowserPermission = 'geolocation' | 'notifications' | 'camera' | 'microphone' | 'clipboard-read';

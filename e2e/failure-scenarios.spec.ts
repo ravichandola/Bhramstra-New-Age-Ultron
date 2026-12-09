@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildPlaywrightSpec } from '../src/services/exportService';
+import { KANBAN } from './fixtures-kanban';
 
 // Each automation failure scenario, replayed for real: the exported spec must pass against a page that
 // behaves the way real apps do (script popups, native dialogs, banners, dynamic data...).
@@ -121,6 +122,7 @@ document.querySelector('[data-testid=pay]').onclick = () => {
 </script>`,
 };
 
+PAGES['/kanban'] = KANBAN;
 const greeted: string[] = [];
 const registered = new Set<string>();
 let server: Server;
@@ -370,4 +372,18 @@ test('a prompt shown to some accounts only is handled when it shows and skipped 
     expect(result.output).toBe('');
     expect(result.passed).toBe(true);
   }
+});
+
+test('a board that drags with the mouse (no HTML5 drag events) replays at the recorded drop point', async () => {
+  // Card "Fix login" was dropped on the top half of "Ship": it goes before it.
+  const ordered = textCheck('c1', 2000, 'Fix login > Ship', 'order');
+  const drag = (position: { x: number; y: number }) => [
+    at(1, 1000, { locator: loc('card-b'), label: 'Drag "Fix login" element to "Ship"', dropTarget: { selector: '#x', locator: loc('card-c'), label: 'Ship', mode: 'mouse', position } }),
+    cpAction(2, ordered),
+  ];
+  const result = await runExported(buildPlaywrightSpec(session('/kanban'), drag({ x: 0.5, y: 0.2 }), [ordered]), 'kanban');
+  expect(result.output).toBe('');
+  expect(result.passed).toBe(true);
+  // The drop point matters: on the bottom half the card lands after "Ship" and the check fails.
+  expect((await runExported(buildPlaywrightSpec(session('/kanban'), drag({ x: 0.5, y: 0.9 }), [ordered]), 'kanban-bottom')).passed).toBe(false);
 });
