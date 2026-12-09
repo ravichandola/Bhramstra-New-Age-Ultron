@@ -10,7 +10,7 @@ import {
   runAgent,
   type StepRecord,
 } from '../agent/runner';
-import { createTabBridge } from '../agent/tabBridge';
+import { createTabBridge, ensureAgentScript } from '../agent/tabBridge';
 import type { AgentSecrets } from '../agent/types';
 import { useSessionStore } from './useSessionStore';
 
@@ -111,6 +111,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       // The panel can itself be a tab (or the active tab may be a chrome:// page), so fall back to any web tab here.
       const tab = isWeb(active) ? active : (await chrome.tabs.query({ currentWindow: true })).find(isWeb);
       if (!tab?.id || !tab.url) throw new Error('Open the http(s) page you want to test, then start.');
+      await ensureAgentScript(tab.id);
       // The recorder watches the agent exactly like a person, so a recording is what turns its clicks into a test case.
       if (session.session?.status !== 'recording') {
         await session.startRecording();

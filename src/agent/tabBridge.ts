@@ -27,3 +27,16 @@ export function createTabBridge(tabId: number, send: SendToTab = defaultSend): P
     },
   };
 }
+
+/**
+ * Tabs that were open before the extension was installed or reloaded have no agent script yet. Injecting is safe to
+ * repeat: the script ignores a second load. Pages the browser forbids (chrome://, the Web Store) still fail, loudly.
+ */
+export async function ensureAgentScript(tabId: number): Promise<void> {
+  try {
+    await chrome.scripting.executeScript({ target: { tabId }, files: ['content-scripts/agent.js'] });
+  } catch (err) {
+    const why = err instanceof Error ? err.message : 'unknown error';
+    throw new Error(`Could not attach the tester to this page (${why}). Open a normal http(s) page and try again.`);
+  }
+}
