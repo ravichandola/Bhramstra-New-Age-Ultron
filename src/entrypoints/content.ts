@@ -22,6 +22,7 @@ import {
   type FixtureActionEvaluationArgs,
 } from '../scan/domSnapshotCollector';
 import { finalizeDomSnapshot } from '../scan/snapshot';
+import { NETWORK_EVENT } from '../collector/networkTracker';
 import { VITALS_COLLECTOR_CHANNEL } from '../collector/vitalsCollector';
 import type { VitalsEvent } from '../features/metrics/webVitalsTypes';
 import type { ActionKind, CheckpointKind } from '../types/session';
@@ -30,6 +31,8 @@ import type { ActionKind, CheckpointKind } from '../types/session';
 const OUTCOME_QUIET_MS = 350;
 const OUTCOME_MIN_MS = 250;
 const OUTCOME_MAX_MS = 5000;
+/** Upper bound while a request that started after the action is still in flight. */
+const OUTCOME_HARD_MAX_MS = 30_000;
 
 declare global {
   interface Window {
@@ -235,6 +238,23 @@ export default defineContentScript({
       if (kind !== 'navigation') observeOutcome(payload.recordingId, payload.id, baseline);
     }
 
+    /** fetch/XHR requests in this frame that have started and not finished, with their start time. */
+    const inflightRequests = new Map<number, number>();
+    document.addEventListener(NETWORK_EVENT, (event) => {
+      try {
+        const data = JSON.parse(String((event as CustomEvent).detail)) as { type: string; id: number; t: number };
+        if (data.type === 'start') inflightRequests.set(data.id, data.t);
+        else inflightRequests.delete(data.id);
+      } catch {
+        // ignore malformed events
+      }
+    });
+    /** A request started after the action (give or take clock jitter) is probably its consequence. */
+    const hasRequestSince = (since: number): boolean => {
+      for (const startedAt of inflightRequests.values()) if (startedAt >= since - 50) return true;
+      return false;
+    };
+
     /** Observations still waiting for the page to settle, keyed by action id. */
     const pendingOutcomes = new Map<string, { recordingId: string; baseline: PageSnapshot; cancel: () => void }>();
 
@@ -276,15 +296,19 @@ export default defineContentScript({
           current?.cancel();
         },
       });
-      // Close once the page is quiet AND something changed. A slow API call leaves the page quiet
-      // for a while with nothing to see, so an empty diff keeps waiting, up to the cap.
+      // Close once the page is quiet AND something changed, and no request this action started is
+      // still running. A slow API call leaves the page quiet with nothing to see, so an empty diff
+      // keeps waiting (up to 5s, or 30s while its request is in flight).
       const step = (): void => {
         const quiet = waitForQuiet(document, { quietMs: OUTCOME_QUIET_MS, minMs: OUTCOME_MIN_MS, maxMs: OUTCOME_MAX_MS });
         current = quiet;
         void quiet.done.then(() => {
           if (cancelled || !pendingOutcomes.has(actionId)) return;
+          const elapsed = Date.now() - started;
+          // The action's own request is still running: its response may still change the page.
+          if (hasRequestSince(started) && elapsed < OUTCOME_HARD_MAX_MS) return step();
           const changed = diffSnapshots(baseline, takeSnapshot()) !== null;
-          if (changed || Date.now() - started >= OUTCOME_MAX_MS) void finalizeOutcome(actionId);
+          if (changed || elapsed >= OUTCOME_MAX_MS) void finalizeOutcome(actionId);
           else step();
         });
       };
