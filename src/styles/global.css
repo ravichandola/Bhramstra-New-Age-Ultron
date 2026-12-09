@@ -178,7 +178,8 @@ body {
 .btn-primary {
   background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 70%, #fbbf24));
   color: var(--accent-ink);
-  box-shadow: var(--shadow-glow);
+  /* One soft lift, not a halo: a page can have a main button without it shouting over everything else. */
+  box-shadow: 0 6px 16px -10px color-mix(in srgb, var(--accent) 70%, transparent);
   transition: transform 150ms ease, filter 150ms ease, box-shadow 150ms ease;
 }
 .btn-primary:hover:not(:disabled) { filter: brightness(1.08); transform: translateY(-1px); }

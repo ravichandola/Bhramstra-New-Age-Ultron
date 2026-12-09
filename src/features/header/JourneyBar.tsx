@@ -11,8 +11,10 @@ const STAGES: ReadonlyArray<{ id: JourneyStage; label: string; tab: TabId }> = [
 ];
 
 /** The journey stage a tab belongs to, or null for the side tools (Repository, Scan, Metrics) that are not part of it. */
-export function stageOfTab(tab: TabId): JourneyStage | null {
+export function stageOfTab(tab: TabId, sessionStatus?: string, actionCount = 0): JourneyStage | null {
   switch (tab) {
+    case 'overview':
+      return sessionStatus === 'recording' || sessionStatus === 'paused' ? 'record' : sessionStatus === 'stopped' && actionCount > 0 ? 'review' : 'setup';
     case 'review': return 'review';
     case 'export': return 'export';
     default: return null;

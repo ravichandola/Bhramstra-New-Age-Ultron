@@ -3,8 +3,7 @@ import { ArrowUpDown, MousePointerClick, Trash2 } from 'lucide-react';
 import { confirmAndDelete } from '../../shared/confirm';
 import { useMemo, useState } from 'react';
 import { useSessionStore } from '../../store/useSessionStore';
-import type { ActionKind, CaptureGap } from '../../types/session';
-import { ExternalOriginBanner } from '../overview/ExternalOriginBanner';
+import type { ActionKind } from '../../types/session';
 import { ActionRow } from './ActionRow';
 import { VirtualizedActionList } from './VirtualizedActionList';
 
@@ -12,7 +11,6 @@ type FilterKind = 'all' | ActionKind;
 type SortOrder = 'oldest' | 'newest';
 
 const VIRTUALIZE_THRESHOLD = 200;
-const EMPTY_GAPS: CaptureGap[] = [];
 
 /** The recorded steps, shown inside the Record tab: live while recording, and as the finished list after Stop. */
 export function StepsPanel() {
@@ -20,7 +18,6 @@ export function StepsPanel() {
   const resetSession = useSessionStore((state) => state.resetSession);
   const checkpointCount = useSessionStore((state) => state.checkpoints.length);
   const live = useSessionStore((state) => state.session?.status === 'recording' || state.session?.status === 'paused');
-  const gaps = useSessionStore((state) => state.session?.gaps ?? EMPTY_GAPS);
   const [filterKind, setFilterKind] = useState<FilterKind>('all');
   const [sortOrder, setSortOrder] = useState<SortOrder>('oldest');
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
@@ -72,8 +69,6 @@ export function StepsPanel() {
           </button>
         )}
       </div>
-
-      <ExternalOriginBanner gaps={gaps} />
 
       <div className="flex items-center gap-2">
         <label htmlFor="action-filter-select" className="sr-only">

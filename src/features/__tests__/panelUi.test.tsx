@@ -34,14 +34,8 @@ describe('Bhramastra Side Panel UI', () => {
     await waitFor(() => {
       expect(screen.getByTestId('start-recording-btn')).toBeDisabled();
     });
-    expect(screen.getByTestId('detail-duration')).toHaveTextContent('00:00');
-    expect(screen.getByTestId('detail-collector')).toHaveTextContent('Idle');
-
-    // Expand capture gaps collapsible to confirm zero state
-    await user.click(screen.getByTestId('capture-gaps-collapsible'));
-    expect(screen.getByTestId('gaps-zero-state')).toHaveTextContent(
-      'No coverage gaps recorded'
-    );
+    // Nothing recorded yet: just the setup and the one button, no empty sections.
+    expect(screen.queryByTestId('record-sections')).not.toBeInTheDocument();
 
     // Metrics empty + export collapsibles state
     await user.click(screen.getByTestId('tab-metrics'));
@@ -90,10 +84,10 @@ describe('Bhramastra Side Panel UI', () => {
     expect(record).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('shows the journey bar on Review and Export but not on the side tools, and each step is one tap away', async () => {
+  it('shows the journey bar on Record, Review and Export but not on the side tools, and each step is one tap away', async () => {
     const user = userEvent.setup();
     render(<App />);
-    expect(screen.queryByTestId('journey-bar')).not.toBeInTheDocument();
+    expect(screen.getByTestId('journey-setup').closest('li')).toHaveAttribute('aria-current', 'step');
     await user.click(screen.getByRole('tab', { name: 'Review' }));
     expect(screen.getByTestId('journey-bar')).toBeVisible();
     expect(screen.getByTestId('journey-review').closest('li')).toHaveAttribute('aria-current', 'step');
@@ -111,10 +105,16 @@ describe('Bhramastra Side Panel UI', () => {
     const ids: Record<string, string> = { steps: 'section-steps', checkpoints: 'checkpoints-collapsible', gaps: 'capture-gaps-collapsible' };
     const open = (id: string) => screen.getByTestId(ids[id]!).getAttribute('aria-expanded') === 'true';
 
-    // After a recording the steps are what you want first, everything else is folded.
+    // After Stop everything is folded; the strip says it is saved and has one main button.
+    expect(screen.getByTestId('next-review-btn')).toBeVisible();
+    expect(['steps', 'checkpoints', 'gaps'].some(open)).toBe(false);
+
+    // A button that shows something also hides it again.
+    await user.click(screen.getByTestId('next-steps-btn'));
     expect(open('steps')).toBe(true);
-    expect(open('checkpoints')).toBe(false);
-    expect(open('gaps')).toBe(false);
+    expect(screen.getByTestId('next-steps-btn')).toHaveTextContent('Hide steps');
+    await user.click(screen.getByTestId('next-steps-btn'));
+    expect(open('steps')).toBe(false);
 
     await user.click(screen.getByTestId('checkpoints-collapsible'));
     expect(screen.getByTestId('checkpoints-collapsible')).toHaveAttribute('aria-expanded', 'true');
@@ -160,6 +160,7 @@ describe('Bhramastra Side Panel UI', () => {
       result: `Completed ${i + 1}`,
     }));
 
+    await act(() => useSessionStore.getState().loadDemoSession());
     act(() => {
       useSessionStore.setState({
         actions: manyActions,
@@ -167,6 +168,7 @@ describe('Bhramastra Side Panel UI', () => {
       });
     });
 
+    await user.click(await screen.findByTestId('section-steps'));
     expect(screen.getByTestId('virtualized-actions-list')).toBeInTheDocument();
 
     // Filter down to inputs (102 items -> non-virtualized list, expandable)
