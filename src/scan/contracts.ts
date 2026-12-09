@@ -33,6 +33,7 @@ export type CheckType =
   | 'NetworkBudget'
   | 'SecurityHeader'
   | 'Accessibility'
+  | 'FaultInjection'
   | 'LinkProbe';
 
 export type IssueSeverity = 'high' | 'medium' | 'low';
@@ -47,7 +48,8 @@ export type IssueCategory =
   | 'BROWSER_ISSUE'
   | 'NETWORK_BUDGET'
   | 'SECURITY_HEADER'
-  | 'A11Y_VIOLATION';
+  | 'A11Y_VIOLATION'
+  | 'FAULT_HANDLING';
 
 export type CoverageReasonCode =
   | 'unsupported_tab'
@@ -81,7 +83,9 @@ export type CoverageReasonCode =
   | 'probe_restricted'
   | 'missing_target_rule'
   | 'cdp_unavailable'
-  | 'cdp_domain_unsupported';
+  | 'cdp_domain_unsupported'
+  | 'resilience_skipped'
+  | 'resilience_unavailable';
 
 /**
  * Browser diagnostics that Deep scan can add on top of the DOM and HTTP checks. Each flag turns off
@@ -115,6 +119,23 @@ export function resolveScanDiagnostics(input?: Partial<ScanDiagnostics> | null):
   };
 }
 
+/**
+ * Failures the Deep scan can simulate for a first-party API request while reloading a page.
+ * Both work without a real response, so nothing reaches the server and the GET/HEAD-only
+ * network policy is untouched. More kinds (timeout, empty body, slow) can be added later.
+ */
+export type FaultKind = 'http_500' | 'network_error';
+
+export const FAULT_KINDS: readonly FaultKind[] = ['http_500', 'network_error'];
+
+/** Opt-in resilience testing. Absent or an empty `faults` list means it is off. */
+export interface ScanResilience {
+  faults: FaultKind[];
+}
+
+/** Extra time a Deep scan gets when resilience testing is on: it reloads pages with simulated failures. */
+export const RESILIENCE_EXTRA_DEADLINE_MS = 30_000;
+
 export interface ScanRequest {
   requestId: string;
   mode: ScanMode;
@@ -128,6 +149,7 @@ export interface ScanRequest {
   maxDepth?: number;
   checkInteractions?: boolean;
   diagnostics?: Partial<ScanDiagnostics>;
+  resilience?: ScanResilience;
   windowId?: number;
 }
 
@@ -522,6 +544,8 @@ export function clampScanBudgets(request: ScanRequest): NormalizedScanBudgets {
     maxPages,
     maxDepth,
     maxLinkProbes: 0,
-    deadlineMs: DEEP_DEFAULT_DEADLINE_MS,
+    deadlineMs:
+      DEEP_DEFAULT_DEADLINE_MS +
+      ((request.resilience?.faults.length ?? 0) > 0 ? RESILIENCE_EXTRA_DEADLINE_MS : 0),
   };
 }

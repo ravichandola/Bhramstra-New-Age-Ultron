@@ -1,4 +1,12 @@
-import type { DomainProfileId, ScanDiagnostics, ScanMode, ScanRequest } from './contracts';
+import {
+  FAULT_KINDS,
+  type DomainProfileId,
+  type FaultKind,
+  type ScanDiagnostics,
+  type ScanMode,
+  type ScanRequest,
+  type ScanResilience,
+} from './contracts';
 
 const VALID_MODES = new Set<ScanMode>(['quick', 'deep']);
 const VALID_DOMAINS = new Set<DomainProfileId>(['generic', 'ecommerce', 'banking']);
@@ -22,6 +30,13 @@ function parseDiagnostics(raw: unknown): Partial<ScanDiagnostics> | undefined {
     if (typeof raw[key] === 'boolean') out[key] = raw[key] as boolean;
   }
   return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/** Keeps only known fault kinds, once each. An empty result means resilience testing stays off. */
+function parseResilience(raw: unknown): ScanResilience | undefined {
+  if (!isPlainObject(raw) || !Array.isArray(raw.faults)) return undefined;
+  const faults = FAULT_KINDS.filter((kind: FaultKind) => (raw.faults as unknown[]).includes(kind));
+  return faults.length > 0 ? { faults } : undefined;
 }
 
 export function validateScanRequest(raw: unknown): ScanRequest | null {
@@ -79,6 +94,7 @@ export function validateScanRequest(raw: unknown): ScanRequest | null {
     maxDepth,
     checkInteractions: raw.checkInteractions === true,
     diagnostics: parseDiagnostics(raw.diagnostics),
+    resilience: parseResilience(raw.resilience),
     windowId,
   };
 }

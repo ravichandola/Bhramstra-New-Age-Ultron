@@ -277,6 +277,15 @@ export async function runBrowserDeepCrawl(
   const deadlineAt = Date.now() + budgets.deadlineMs;
   const recordedPages: PageResult[] = [];
   const topCoverageEvents: CoverageEvent[] = [];
+  if ((request.resilience?.faults.length ?? 0) > 0) {
+    // Failure simulation reloads pages through Playwright's request routing, which the in-browser
+    // runtime does not have. Say so instead of silently skipping the tester's opt-in.
+    topCoverageEvents.push({
+      code: 'resilience_unavailable',
+      message: 'Failure simulation needs the local Playwright companion; this in-browser Deep scan skipped it',
+      count: 1,
+    });
+  }
   const queuedOrVisited = new Set<string>([seedKey]);
   const queue: Array<{ url: string; canonicalKey: string; depth: number; sourcePageId?: string }> =
     [{ url: request.targetUrl, canonicalKey: seedKey, depth: 0 }];
