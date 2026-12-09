@@ -177,6 +177,29 @@ The repository includes target profiles for the local reference fixture. For a d
 
 [Domain profiles](../src/scan/profiles/domains.ts) · [Target profiles](../src/scan/profiles/targets.ts)
 
+## Browser diagnostics (Deep)
+
+Alongside the DOM and HTTP checks, Deep reads what Chrome itself knows about each page over the Chrome DevTools Protocol. Four groups can be switched off under **Scan → Deep scan → Browser diagnostics**, or with `--skip-diagnostics` on the CLI. A group that is off adds no findings and no coverage notes, and its data is not collected.
+
+| Group (CLI name) | Findings it adds | Category |
+| --- | --- | --- |
+| Performance budgets (`performance`) | DOM size, event listener count, unused JavaScript and CSS, and Cumulative Layout Shift with the element that shifted most | `PERFORMANCE_BUDGET` |
+| Browser-reported issues (`browser-issues`) | CSP violations, mixed content, cookie and CORS problems, deprecations | `BROWSER_ISSUE` |
+| Network and security headers (`network`) | Missing CSP, `X-Content-Type-Options`, clickjacking protection, and HSTS on HTTPS; heavy, uncompressed, uncached or slow responses | `SECURITY_HEADER`, `NETWORK_BUDGET` |
+| Accessibility (`accessibility`) | Unnamed buttons and links, images without alt text, empty or skipped headings, duplicate landmarks | `A11Y_VIOLATION` |
+
+Console errors and uncaught exceptions (including unhandled promise rejections) are always on. They report the script location as `at /path/app.js:12:5` and never the page's message text.
+
+```bash
+pnpm scan:cli --url http://127.0.0.1:4174/ --skip-diagnostics performance,a11y
+```
+
+Thresholds live on each domain profile's `perfBudget`. Each group lists at most 10 findings per page and notes any overflow under **Coverage & Restrictions**. The same finding on several pages appears once in **Issues Detected**, with the affected pages listed. Per-page results still show every occurrence.
+
+Deep runs in two runtimes. The Playwright companion supports every group. The in-browser Deep runtime cannot yet read Audits, network responses, the accessibility tree or JavaScript coverage, so it reports those as unavailable under Coverage rather than passing them.
+
+[CDP evaluators](../src/scan/checks/cdpEvaluators.ts) · [CDP collectors](../src/scan/cdp/) · [Telemetry attach](../server/scan/cdpTelemetry.ts)
+
 ## Read and act on the report
 
 The three report sections answer different questions about the same run.

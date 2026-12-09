@@ -1,4 +1,10 @@
 import type { CDPSession, Page } from 'playwright';
+import { resolveScanDiagnostics, type ScanDiagnostics } from '../../src/scan/contracts.ts';
+import { startAuditsCollector, type AuditsCollector } from '../../src/scan/cdp/auditsCollector.ts';
+import { collectAxObservations } from '../../src/scan/cdp/axCollector.ts';
+import type { CdpTransport } from '../../src/scan/cdp/transport.ts';
+import { startNetworkCollector, type NetworkCollector } from '../../src/scan/cdp/networkCollector.ts';
+import { createPlaywrightTransport } from './cdpPlaywrightTransport.ts';
 import {
   buildCdpCollectedTelemetry,
   type CdpCollectedTelemetry,
@@ -14,16 +20,27 @@ export interface CdpTelemetrySession {
   dispose: () => Promise<void>;
 }
 
-export async function attachCdpTelemetry(page: Page): Promise<CdpTelemetrySession> {
+export async function attachCdpTelemetry(
+  page: Page,
+  diagnostics?: Partial<ScanDiagnostics>
+): Promise<CdpTelemetrySession> {
+  const enabled = resolveScanDiagnostics(diagnostics);
   let client: CDPSession | null = null;
   let profilerActive = false;
   let cpuProfilerActive = false;
   let cssTrackingActive = false;
+  let audits: AuditsCollector | null = null;
+  let network: NetworkCollector | null = null;
+  let transport: CdpTransport | null = null;
   const cssSheetLengths = new Map<string, number>();
 
   try {
     client = await page.context().newCDPSession(page);
     await client.send('Performance.enable').catch(() => {});
+    transport = createPlaywrightTransport(client);
+    // Only start the collectors the user left enabled; each one costs time inside the scan budget.
+    if (enabled.browserIssues) audits = await startAuditsCollector(transport).catch(() => null);
+    if (enabled.network) network = await startNetworkCollector(transport).catch(() => null);
 
     await client.send('Profiler.enable').catch(() => {});
     await client.send('Profiler.setSamplingInterval', { interval: 200 }).catch(() => {});
@@ -80,6 +97,9 @@ export async function attachCdpTelemetry(page: Page): Promise<CdpTelemetrySessio
         | { documents?: number; nodes?: number; jsEventListeners?: number }
         | null;
 
+      // Read the AX tree while the page is still attached, before profilers are stopped.
+      const ax = transport && enabled.accessibility ? await collectAxObservations(transport) : undefined;
+
       let jsCoverage: V8ScriptCoverage[] | undefined;
       if (profilerActive) {
         const covRes = (await client
@@ -106,7 +126,7 @@ export async function attachCdpTelemetry(page: Page): Promise<CdpTelemetrySessio
         cssRuleUsage = cssRes?.ruleUsage;
       }
 
-      return buildCdpCollectedTelemetry({
+      const telemetry = buildCdpCollectedTelemetry({
         perfMetrics: perfRes?.metrics,
         domCounters,
         jsCoverage,
@@ -114,6 +134,14 @@ export async function attachCdpTelemetry(page: Page): Promise<CdpTelemetrySessio
         cssSheetLengths,
         cpuProfile,
       });
+      const auditsCollector = audits as AuditsCollector | null;
+      const networkCollector = network as NetworkCollector | null;
+      return {
+        ...telemetry,
+        ...(auditsCollector?.supported ? { auditIssues: auditsCollector.collect() } : {}),
+        ...(networkCollector?.supported ? { network: networkCollector.collect() } : {}),
+        ...(ax ? { ax } : {}),
+      };
     } finally {
       await dispose();
     }

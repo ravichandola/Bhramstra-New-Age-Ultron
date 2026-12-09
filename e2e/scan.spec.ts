@@ -359,6 +359,227 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
     }
   });
 
+  test('Deep scan surfaces Chrome-reported issues (CDP Audits) and perf telemetry as findings', async () => {
+    const fixture = await startScanFixtureServer({ port: 0 });
+    try {
+      const run = await runDeepCrawl(
+        {
+          requestId: 'e2e-deep-audits',
+          mode: 'deep',
+          targetUrl: `${fixture.origin}/browser-issues`,
+          domainProfileId: 'generic',
+          targetProfileId: 'local-fixture-generic',
+          maxPages: 1,
+          checkInteractions: false,
+        },
+        { extraAllowedOrigins: [fixture.origin], headless: true }
+      );
+      expect(run.status).toBe('completed');
+      const outcomes = run.pages.flatMap((p) => p.outcomes);
+      const audits = outcomes.filter((o) => o.category === 'BROWSER_ISSUE');
+      expect(audits.some((o) => o.severity === 'high' && /CSP violation.*inline content/.test(o.evidence.observed ?? ''))).toBe(true);
+      // CDP telemetry is evaluated into PerformanceBudget outcomes (PASS on this tiny page).
+      expect(outcomes.some((o) => o.checkType === 'PerformanceBudget' && o.status === 'PASS')).toBe(true);
+      // No query strings or secrets leak through audit evidence.
+      expect(JSON.stringify(audits)).not.toMatch(/token=|secret/i);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test('Deep scan flags missing security headers and heavy network assets, and passes a hardened page', async () => {
+    const fixture = await startScanFixtureServer({ port: 0 });
+    const scan = (route: string) =>
+      runDeepCrawl(
+        {
+          requestId: `e2e-deep-net-${route}`,
+          mode: 'deep',
+          targetUrl: `${fixture.origin}/${route}`,
+          domainProfileId: 'generic',
+          targetProfileId: 'local-fixture-generic',
+          maxPages: 1,
+          checkInteractions: false,
+        },
+        { extraAllowedOrigins: [fixture.origin], headless: true }
+      ).then((run) => run.pages.flatMap((p) => p.outcomes));
+    try {
+      const bad = await scan('network-issues');
+      const headerFails = bad.filter((o) => o.category === 'SECURITY_HEADER');
+      // http fixture: HSTS not applicable, so CSP, nosniff and clickjacking protection fail.
+      expect(headerFails.map((o) => o.target).sort()).toEqual([
+        'Clickjacking protection',
+        'Content-Security-Policy',
+        'X-Content-Type-Options',
+      ]);
+      expect(headerFails.every((o) => o.severity === 'high')).toBe(true);
+      const net = bad.filter((o) => o.category === 'NETWORK_BUDGET').map((o) => o.evidence.observed ?? '');
+      expect(net.some((t) => /transferred 1,1\d\d KB/.test(t))).toBe(true);
+      expect(net.some((t) => /without Content-Encoding/.test(t))).toBe(true);
+      expect(net.some((t) => /no cache headers/.test(t))).toBe(true);
+
+      const good = await scan('secure-headers');
+      const goodHeaders = good.filter((o) => o.checkType === 'SecurityHeader');
+      expect(goodHeaders).toHaveLength(3);
+      expect(goodHeaders.every((o) => o.status === 'PASS')).toBe(true);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test('Deep scan reads the accessibility tree and flags unnamed controls, missing alt, headings and landmarks', async () => {
+    const fixture = await startScanFixtureServer({ port: 0 });
+    try {
+      const run = await runDeepCrawl(
+        {
+          requestId: 'e2e-deep-a11y',
+          mode: 'deep',
+          targetUrl: `${fixture.origin}/a11y-issues`,
+          domainProfileId: 'generic',
+          targetProfileId: 'local-fixture-generic',
+          maxPages: 1,
+          checkInteractions: false,
+        },
+        { extraAllowedOrigins: [fixture.origin], headless: true }
+      );
+      const a11y = run.pages.flatMap((p) => p.outcomes).filter((o) => o.category === 'A11Y_VIOLATION');
+      const summary = a11y.map((o) => `${o.ruleId}|${o.severity}|${o.target}|${o.evidence.observed}`);
+      console.log('A11Y', JSON.stringify(summary));
+      expect(summary.some((t) => /^ax-name\|medium\|button\[data-testid="icon-btn"\]/.test(t))).toBe(true);
+      expect(summary.some((t) => /^ax-name\|medium\|a\[data-testid="icon-link"\]/.test(t))).toBe(true);
+      expect(summary.some((t) => /^ax-image-alt\|medium\|img\[data-testid="no-alt-img"\]/.test(t))).toBe(true);
+      expect(summary.some((t) => /^ax-heading\|low\|.*h1 is followed by h3/.test(t))).toBe(true);
+      expect(summary.some((t) => /^ax-landmark\|medium\|.*2 main landmarks/.test(t))).toBe(true);
+      expect(summary.some((t) => /^ax-landmark\|low\|.*navigation landmarks share no label/.test(t))).toBe(true);
+      // The named button must not be reported.
+      expect(summary.join('\n')).not.toContain('named-btn');
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test('Deep scan reports runtime errors with a source location, never the message, and caps floods', async () => {
+    const fixture = await startScanFixtureServer({ port: 0 });
+    try {
+      const run = await runDeepCrawl(
+        {
+          requestId: 'e2e-deep-runtime',
+          mode: 'deep',
+          targetUrl: `${fixture.origin}/runtime-locations`,
+          domainProfileId: 'generic',
+          targetProfileId: 'local-fixture-generic',
+          maxPages: 1,
+          checkInteractions: false,
+        },
+        { extraAllowedOrigins: [fixture.origin], headless: true }
+      );
+      const page = run.pages[0]!;
+      const runtime = page.outcomes.filter((o) => o.category === 'CONSOLE_ERROR' && o.status === 'FAIL');
+      console.log('RUNTIME', JSON.stringify(runtime.map((o) => [o.id.split(':')[1], o.evidence.errorClass, o.evidence.detail, o.occurrenceCount])));
+      const exceptions = runtime.filter((o) => o.id.includes(':pageerror:'));
+      // Unhandled rejection (Error) and thrown TypeError, each tied to the external script.
+      expect(exceptions.map((o) => o.evidence.errorClass).sort()).toEqual(['Error', 'TypeError']);
+      expect(exceptions.every((o) => /^at \/assets\/runtime-boom\.js:\d+:\d+$/.test(o.evidence.detail ?? ''))).toBe(true);
+      // 15 distinct console locations were raised; at most 10 console findings are kept, and the
+      // flood does not displace the two exceptions.
+      expect(runtime.filter((o) => o.id.includes(':console-error:')).length).toBe(10);
+      expect(runtime.some((o) => o.id.includes(':console-error:') && /^at \/assets\/runtime-boom\.js:\d+:\d+$/.test(o.evidence.detail ?? ''))).toBe(true);
+      expect(page.coverageEvents.some((c) => c.code === 'collection_limit' && /further console or exception/.test(c.message))).toBe(true);
+      // Neither the message text nor the query string may reach the report.
+      expect(JSON.stringify(run)).not.toMatch(/secret|Bearer|token123/i);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test('Deep scan skips the diagnostic groups that were turned off and keeps the rest', async () => {
+    const fixture = await startScanFixtureServer({ port: 0 });
+    const scan = async (route: string, diagnostics?: ScanRequest['diagnostics']) => {
+      const run = await runDeepCrawl(
+        {
+          requestId: `e2e-deep-toggle-${route}`,
+          mode: 'deep',
+          targetUrl: `${fixture.origin}/${route}`,
+          domainProfileId: 'generic',
+          targetProfileId: 'local-fixture-generic',
+          maxPages: 1,
+          checkInteractions: false,
+          diagnostics,
+        },
+        { extraAllowedOrigins: [fixture.origin], headless: true }
+      );
+      const outcomes = run.pages.flatMap((p) => p.outcomes);
+      const cats = new Set(outcomes.map((o) => o.category).filter(Boolean));
+      const types = new Set(outcomes.map((o) => o.checkType));
+      return { cats, types, coverage: run.pages.flatMap((p) => p.coverageEvents).map((c) => c.message) };
+    };
+    try {
+      // Accessibility off: its findings and its tree read disappear; headers still reported.
+      const noA11y = await scan('a11y-issues', { accessibility: false });
+      expect(noA11y.cats.has('A11Y_VIOLATION')).toBe(false);
+      expect(noA11y.types.has('Accessibility')).toBe(false);
+      expect(noA11y.cats.has('SECURITY_HEADER')).toBe(true);
+      const withA11y = await scan('a11y-issues');
+      expect(withA11y.cats.has('A11Y_VIOLATION')).toBe(true);
+
+      // Network off: no security-header or asset findings, and no network coverage note either.
+      const noNet = await scan('network-issues', { network: false });
+      expect(noNet.cats.has('SECURITY_HEADER')).toBe(false);
+      expect(noNet.cats.has('NETWORK_BUDGET')).toBe(false);
+      expect(noNet.coverage.join('|')).not.toMatch(/security-header|Network/i);
+
+      // Browser issues off: CSP violation no longer surfaces, other groups still do.
+      const noAudits = await scan('browser-issues', { browserIssues: false });
+      expect(noAudits.cats.has('BROWSER_ISSUE')).toBe(false);
+      expect(noAudits.types.has('PerformanceBudget')).toBe(true);
+      expect((await scan('browser-issues')).cats.has('BROWSER_ISSUE')).toBe(true);
+
+      // Everything off: no CDP-derived outcomes at all.
+      const none = await scan('a11y-issues', { performance: false, browserIssues: false, network: false, accessibility: false });
+      for (const t of ['PerformanceBudget', 'BrowserIssue', 'NetworkBudget', 'SecurityHeader', 'Accessibility']) {
+        expect(none.types.has(t as never)).toBe(false);
+      }
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test('Deep scan reports Cumulative Layout Shift with the element that shifted most', async () => {
+    const fixture = await startScanFixtureServer({ port: 0 });
+    const outcomesFor = async (route: string, diagnostics?: ScanRequest['diagnostics']) => {
+      const run = await runDeepCrawl(
+        {
+          requestId: `e2e-deep-cls-${route}`,
+          mode: 'deep',
+          targetUrl: `${fixture.origin}/${route}`,
+          domainProfileId: 'generic',
+          targetProfileId: 'local-fixture-generic',
+          maxPages: 1,
+          checkInteractions: false,
+          diagnostics,
+        },
+        { extraAllowedOrigins: [fixture.origin], headless: true }
+      );
+      return run.pages.flatMap((p) => p.outcomes).filter((o) => o.ruleId === 'perf-layout-shift');
+    };
+    try {
+      const shifty = await outcomesFor('layout-shift');
+      console.log('CLS', JSON.stringify(shifty.map((o) => [o.status, o.severity, o.target, o.evidence.observed])));
+      expect(shifty).toHaveLength(1);
+      expect(shifty[0]).toMatchObject({ status: 'FAIL', category: 'PERFORMANCE_BUDGET' });
+      expect(shifty[0]?.evidence.observed).toMatch(/^CLS \d/);
+      // The tall block moved the most, so it is blamed rather than the small paragraph.
+      expect(shifty[0]?.target).toBe('section[data-testid="shifted-block"]');
+
+      const stable = await outcomesFor('about');
+      expect(stable).toHaveLength(1);
+      expect(stable[0]).toMatchObject({ status: 'PASS', target: 'document' });
+
+      expect(await outcomesFor('layout-shift', { performance: false })).toEqual([]);
+    } finally {
+      await fixture.close();
+    }
+  });
+
   test('Deep crawler detects HTTP/runtime/domain/control findings, skips/restricts safely, enforces zero banned writes, and passes E-commerce/Banking/auth/redaction checks', async () => {
     const fixture = await startScanFixtureServer({ port: 0 });
     try {

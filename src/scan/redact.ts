@@ -112,6 +112,50 @@ export function sanitizeScanDisplayUrl(
   }
 }
 
+export interface RawSourceLocation {
+  url: string;
+  line: number;
+  column: number;
+}
+
+/** First `http(s)://…:line:col` frame of a JavaScript stack trace (1-based line and column). */
+export function parseFirstStackFrame(stack: string | undefined): RawSourceLocation | undefined {
+  for (const raw of (stack ?? '').split('\n')) {
+    const m = /^\s*at\s.*?\(?(https?:\/\/[^\s)]+?):(\d+):(\d+)\)?\s*$/.exec(raw);
+    if (m) return { url: m[1]!, line: Number(m[2]), column: Number(m[3]) };
+  }
+  return undefined;
+}
+
+/**
+ * Describes where a script error came from as `at /path/app.js:12:5`. Query strings, hashes and
+ * identifier-like path segments are redacted; the origin appears only for third-party scripts.
+ * Line and column must already be 1-based.
+ */
+export function sanitizeSourceLocation(
+  loc: RawSourceLocation,
+  pageOrigin?: string
+): string | undefined {
+  if (!Number.isInteger(loc.line) || !Number.isInteger(loc.column) || loc.line < 1 || loc.column < 1) {
+    return undefined;
+  }
+  let sameOrigin = false;
+  try {
+    sameOrigin = !!pageOrigin && new URL(loc.url).origin === pageOrigin;
+  } catch {
+    return undefined;
+  }
+  const where = sanitizeScanDisplayUrl(loc.url, { includeOrigin: !sameOrigin });
+  if (where.startsWith('[')) return undefined;
+  return `at ${where}:${loc.line}:${loc.column}`;
+}
+
+const SAFE_SOURCE_LOCATION = /^at [^\s?#]+:\d+:\d+$/;
+
+export function isSafeSourceLocation(text: string | undefined): text is string {
+  return typeof text === 'string' && text.length <= 200 && SAFE_SOURCE_LOCATION.test(text);
+}
+
 export function sanitizeScanPath(rawUrlOrPath: string): string {
   return sanitizeScanDisplayUrl(rawUrlOrPath, { includeOrigin: false });
 }
@@ -240,15 +284,21 @@ export function sanitizeCheckOutcome(outcome: CheckOutcome): CheckOutcome {
   if (outcome.checkType === 'RuntimeTelemetry' && outcome.category === 'CONSOLE_ERROR') {
     // Older scan records may contain page-provided exception or console messages.
     const isException = outcome.id.includes(':pageerror:');
+    // Page-authored message text never survives; a strictly shaped source location may.
+    const location = isSafeSourceLocation(outcome.evidence.detail)
+      ? { detail: outcome.evidence.detail }
+      : {};
     evidence = isException
       ? {
           expected: 'Zero uncaught page exceptions',
           observed: 'Uncaught page exception',
           errorClass: sanitizeRuntimeErrorClass(outcome.evidence.errorClass ?? ''),
+          ...location,
         }
       : {
           expected: 'No console error events',
           observed: 'Browser reported a console error',
+          ...location,
         };
   }
   return {

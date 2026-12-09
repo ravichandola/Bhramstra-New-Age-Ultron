@@ -16,7 +16,38 @@ export type CheckRuleId =
   | 'expected-ui-state'
   | 'runtime-console-error'
   | 'runtime-http-error'
-  | 'link-probe';
+  | 'link-probe'
+  | 'perf-dom-size'
+  | 'perf-event-listeners'
+  | 'perf-unused-js'
+  | 'perf-unused-css'
+  | 'perf-layout-shift'
+  | 'browser-audit-issue'
+  | 'network-asset-budget'
+  | 'security-header'
+  | 'ax-name'
+  | 'ax-image-alt'
+  | 'ax-heading'
+  | 'ax-landmark';
+
+/** Thresholds for CDP-derived performance checks. `warn` yields a low finding, `fail` a domain-severity finding. */
+export interface PerfBudget {
+  domNodes: { warn: number; fail: number };
+  jsEventListeners: { fail: number };
+  /** Percent (0-100) of unused bytes; only evaluated when total bytes >= minBytes. */
+  unusedJsPercent: { fail: number; minBytes: number };
+  unusedCssPercent: { fail: number; minBytes: number };
+  /** Transfer size above which a single response is flagged as heavy. */
+  heavyAssetBytes: number;
+  /** Text responses at least this large must be compressed. */
+  uncompressedTextBytes: number;
+  /** Static assets at least this large must carry cache headers. */
+  uncachedStaticBytes: number;
+  /** Cumulative Layout Shift: warn at the "needs improvement" line, fail at "poor". */
+  cumulativeLayoutShift: { warn: number; fail: number };
+  /** Request duration (start to finish) above which a response is flagged slow. */
+  slowRequestMs: number;
+}
 
 export interface DomainProfile {
   id: DomainProfileId;
@@ -27,6 +58,7 @@ export interface DomainProfile {
   severityDefaults: Record<IssueCategory, IssueSeverity>;
   blockedConcepts: string[];
   requireFormLabels: boolean;
+  perfBudget: PerfBudget;
 }
 
 export interface RouteRule {

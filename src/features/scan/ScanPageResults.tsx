@@ -1,6 +1,6 @@
 import { ArrowRight, ChevronDown } from 'lucide-react';
 import { useState } from 'react';
-import type { CheckOutcome, CheckStatus, ScanReportPage } from '../../scan/contracts';
+import type { CheckOutcome, CheckStatus, ScanIssue, ScanReportPage } from '../../scan/contracts';
 import { formatScanIssueForCopy, INSPECTION_LABELS, scanCheckLabel } from '../../scan/reportDetails';
 import { useScanStore } from '../../store/useScanStore';
 import { useSessionStore } from '../../store/useSessionStore';
@@ -31,7 +31,7 @@ const OUTCOME_COLOR: Record<CheckStatus, string> = {
 };
 
 export function ScanCheckResult({ outcome, issue = false }: {
-  outcome: CheckOutcome;
+  outcome: CheckOutcome | ScanIssue;
   issue?: boolean;
 }) {
   const { evidence } = outcome;
@@ -62,7 +62,26 @@ export function ScanCheckResult({ outcome, issue = false }: {
         )}
       </div>
       <dl className="mb-0 mt-2 grid grid-cols-[4rem_minmax(0,1fr)] gap-x-2 gap-y-1 text-[11px]">
-        {issue && <><dt className="text-muted">Page</dt><dd className="m-0">{outcome.pageUrl}</dd></>}
+        {issue && (
+          <>
+            <dt className="text-muted">Page</dt>
+            <dd className="m-0">
+              {outcome.pageUrl}
+              {'affectedPages' in outcome && outcome.affectedPageCount && outcome.affectedPageCount > 1 && (
+                <details data-testid="scan-issue-affected-pages" className="mt-1">
+                  <summary className="cursor-pointer text-muted">
+                    +{outcome.affectedPageCount - 1} more {outcome.affectedPageCount - 1 === 1 ? 'page' : 'pages'}
+                  </summary>
+                  <ul className="m-0 mt-1 list-none p-0">
+                    {(outcome.affectedPages ?? []).filter((url) => url !== outcome.pageUrl).map((url) => (
+                      <li key={url}>{url}</li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </dd>
+          </>
+        )}
         <dt className="text-muted">Target</dt><dd className="m-0"><code>{outcome.target}</code></dd>
       </dl>
       {(evidence.expected || evidence.observed || details.length > 0) && (

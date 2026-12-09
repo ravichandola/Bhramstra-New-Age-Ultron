@@ -28,6 +28,11 @@ export type CheckType =
   | 'TextMatches'
   | 'ExpectedUiState'
   | 'RuntimeTelemetry'
+  | 'PerformanceBudget'
+  | 'BrowserIssue'
+  | 'NetworkBudget'
+  | 'SecurityHeader'
+  | 'Accessibility'
   | 'LinkProbe';
 
 export type IssueSeverity = 'high' | 'medium' | 'low';
@@ -37,7 +42,12 @@ export type IssueCategory =
   | 'CONSOLE_ERROR'
   | 'BROKEN_IMAGE'
   | 'DEAD_BUTTON'
-  | 'DOMAIN_RULE_VIOLATION';
+  | 'DOMAIN_RULE_VIOLATION'
+  | 'PERFORMANCE_BUDGET'
+  | 'BROWSER_ISSUE'
+  | 'NETWORK_BUDGET'
+  | 'SECURITY_HEADER'
+  | 'A11Y_VIOLATION';
 
 export type CoverageReasonCode =
   | 'unsupported_tab'
@@ -69,7 +79,41 @@ export type CoverageReasonCode =
   | 'blocked_request'
   | 'probe_head_fallback_disabled'
   | 'probe_restricted'
-  | 'missing_target_rule';
+  | 'missing_target_rule'
+  | 'cdp_unavailable'
+  | 'cdp_domain_unsupported';
+
+/**
+ * Browser diagnostics that Deep scan can add on top of the DOM and HTTP checks. Each flag turns off
+ * one group of CDP-based checks (and their data collection). Console and exception findings are
+ * always on. Omitted flags default to enabled so older requests keep working.
+ */
+export interface ScanDiagnostics {
+  /** DOM size, event listeners and unused JS/CSS budgets. */
+  performance: boolean;
+  /** Issues Chrome itself reports: CSP, mixed content, cookies, CORS, deprecations. */
+  browserIssues: boolean;
+  /** Security response headers and heavy, uncompressed, uncached or slow responses. */
+  network: boolean;
+  /** Accessibility tree: names, alt text, headings and landmarks. */
+  accessibility: boolean;
+}
+
+export const DEFAULT_SCAN_DIAGNOSTICS: ScanDiagnostics = {
+  performance: true,
+  browserIssues: true,
+  network: true,
+  accessibility: true,
+};
+
+export function resolveScanDiagnostics(input?: Partial<ScanDiagnostics> | null): ScanDiagnostics {
+  return {
+    performance: input?.performance !== false,
+    browserIssues: input?.browserIssues !== false,
+    network: input?.network !== false,
+    accessibility: input?.accessibility !== false,
+  };
+}
 
 export interface ScanRequest {
   requestId: string;
@@ -83,6 +127,7 @@ export interface ScanRequest {
   maxPages?: number;
   maxDepth?: number;
   checkInteractions?: boolean;
+  diagnostics?: Partial<ScanDiagnostics>;
   windowId?: number;
 }
 
@@ -225,6 +270,18 @@ export interface ScanCoverageDetail {
   count: number;
 }
 
+/**
+ * A report-level issue. When the same finding (same category, rule, target, expectation and
+ * observation) occurs on several pages, those occurrences are merged into one issue.
+ * `pageUrl` is the first affected page; per-page outcomes still hold every occurrence.
+ */
+export interface ScanIssue extends CheckOutcome {
+  /** Distinct affected page URLs (capped), present only when more than one page is affected. */
+  affectedPages?: string[];
+  /** Total number of distinct affected pages, present only when more than one is affected. */
+  affectedPageCount?: number;
+}
+
 export interface ScanReport {
   schemaVersion: number;
   generatedAt: number;
@@ -247,7 +304,7 @@ export interface ScanReport {
   };
   summary: ScanSummary;
   pages: ScanReportPage[];
-  issues: CheckOutcome[];
+  issues: ScanIssue[];
   coverageReasons: CoverageEvent[];
   coverageDetails: ScanCoverageDetail[];
 }

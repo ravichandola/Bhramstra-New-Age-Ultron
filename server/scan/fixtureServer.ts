@@ -378,6 +378,140 @@ export async function startScanFixtureServer(options?: {
       return;
     }
 
+    // Not linked from `/`. A tall content block is pushed down by a banner inserted 100 ms after load,
+    // and a small sibling shifts too: the big block must be blamed, not the small one.
+    if (pathname === '/layout-shift') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(
+        method === 'HEAD'
+          ? undefined
+          : renderHtml(
+              'Layout Shift Probe',
+              `
+          <div id="slot"></div>
+          <p data-testid="small-note" style="margin:0">A small line of text.</p>
+          <section data-testid="shifted-block" style="height:520px;background:#e8eef9">Tall content that gets pushed down.</section>
+          <script>
+            setTimeout(() => {
+              const banner = document.createElement('div');
+              banner.style.cssText = 'height:300px;background:#fde8e8';
+              banner.textContent = 'Late banner';
+              document.getElementById('slot').appendChild(banner);
+            }, 100);
+          </script>
+          `
+            )
+      );
+      return;
+    }
+
+    // External script so runtime errors carry a real source location. Raises an unhandled promise
+    // rejection, a thrown TypeError, a console error carrying a secret-looking message, and a flood of
+    // 14 distinct console errors (one per line) to exercise the per-page cap.
+    if (pathname === '/assets/runtime-boom.js') {
+      const flood = Array.from({ length: 14 }, (_, i) => `  console.error('flood ${i}');`).join('\n');
+      res.writeHead(200, { 'Content-Type': 'application/javascript' });
+      res.end(
+        method === 'HEAD'
+          ? undefined
+          : `window.addEventListener('load', () => {
+  console.error('Bearer eyJsecret.payload.sig leaked in message');
+  Promise.reject(new Error('rejected secret-value'));
+  setTimeout(() => { throw new TypeError('thrown secret-value'); }, 10);
+${flood}
+});`
+      );
+      return;
+    }
+
+    if (pathname === '/runtime-locations') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(
+        method === 'HEAD'
+          ? undefined
+          : renderHtml('Runtime Locations Probe', '<p>Raises errors from an external script.</p><script src="/assets/runtime-boom.js?v=token123"></script>')
+      );
+      return;
+    }
+
+    // Not linked from `/`. Unnamed icon controls, an image with no alt, a skipped heading level,
+    // a second <main> and two unlabeled <nav> landmarks.
+    if (pathname === '/a11y-issues') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(
+        method === 'HEAD'
+          ? undefined
+          : renderHtml(
+              'Accessibility Issues Probe',
+              `
+          <h1>Accessibility probe</h1>
+          <h3>Skipped a level</h3>
+          <button data-testid="icon-btn"><span style="display:inline-block;width:16px;height:16px;background:#999"></span></button>
+          <a href="/about" data-testid="icon-link"><span style="display:inline-block;width:16px;height:16px;background:#999"></span></a>
+          <img data-testid="no-alt-img" src="/assets/ok.svg" width="40" height="40">
+          <button data-testid="named-btn">Named button</button>
+          <nav><a href="/about">About</a></nav>
+          <nav><a href="/">Home</a></nav>
+          <main><p>A second main landmark.</p></main>
+          `
+            )
+      );
+      return;
+    }
+
+    // ~1.2 MB JavaScript with no Content-Encoding and no cache headers: trips the heavy,
+    // uncompressed and uncached network checks.
+    if (pathname === '/assets/heavy.js') {
+      res.writeHead(200, { 'Content-Type': 'application/javascript' });
+      res.end(method === 'HEAD' ? undefined : '/*' + 'x'.repeat(1_200_000) + '*/');
+      return;
+    }
+
+    // Not linked from `/`. Sends none of the security headers (the default for every other fixture page).
+    if (pathname === '/network-issues') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(
+        method === 'HEAD'
+          ? undefined
+          : renderHtml('Network Issues Probe', '<p>Loads a heavy asset.</p><script src="/assets/heavy.js"></script>')
+      );
+      return;
+    }
+
+    // Not linked from `/`. Sends the full set of hardening headers.
+    if (pathname === '/secure-headers') {
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+        'X-Content-Type-Options': 'nosniff',
+      });
+      res.end(method === 'HEAD' ? undefined : renderHtml('Secure Headers Probe', '<p>Hardened response.</p>'));
+      return;
+    }
+
+    // Deliberately trips Chrome's own issue reporter (CDP Audits): an inline script blocked by CSP.
+    // Not linked from `/` so other crawls are unaffected.
+    if (pathname === '/browser-issues') {
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Security-Policy': "script-src 'self'",
+      });
+      if (method === 'HEAD') {
+        res.end();
+        return;
+      }
+      res.end(
+        renderHtml(
+          'Browser Issues Probe',
+          `
+          <p>Triggers a CSP violation reported by Chrome.</p>
+          <script>document.title = 'blocked by CSP';</script>
+          `
+        )
+      );
+      return;
+    }
+
     if (pathname === '/runtime-error') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       if (method === 'HEAD') {

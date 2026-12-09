@@ -426,6 +426,9 @@ export function installVitalsCollectorInPage(
     // 4. CLS (session windowing: max 5s window, 1s gap)
     let clsMaxValue = 0;
     let clsLargestTarget: string | undefined;
+    // The single biggest shift of the current session window, and the element behind it.
+    let sessionLargestEntryValue = 0;
+    let sessionTarget: string | undefined;
     let sessionValue = 0;
     let sessionEntries: Array<{ startTime: number; value: number }> = [];
 
@@ -435,7 +438,11 @@ export function installVitalsCollectorInPage(
           const entry = rawEntry as PerformanceEntry & {
             value?: number;
             hadRecentInput?: boolean;
-            sources?: Array<{ node?: Node | null }>;
+            sources?: Array<{
+              node?: Node | null;
+              previousRect?: { width: number; height: number };
+              currentRect?: { width: number; height: number };
+            }>;
           };
           if (entry.hadRecentInput || typeof entry.value !== 'number') continue;
           layoutShiftCount += 1;
@@ -453,12 +460,29 @@ export function installVitalsCollectorInPage(
           } else {
             sessionValue = entry.value;
             sessionEntries = [{ startTime: entry.startTime, value: entry.value }];
+            sessionLargestEntryValue = 0;
+            sessionTarget = undefined;
+          }
+
+          // Blame the largest shift of the session, and within it the node that covers the most area.
+          if (entry.value >= sessionLargestEntryValue) {
+            sessionLargestEntryValue = entry.value;
+            const area = (r?: { width: number; height: number }) => (r ? r.width * r.height : 0);
+            let best: Node | null | undefined;
+            let bestArea = -1;
+            for (const src of entry.sources ?? []) {
+              const a = Math.max(area(src.previousRect), area(src.currentRect));
+              if (src.node && a > bestArea) {
+                bestArea = a;
+                best = src.node;
+              }
+            }
+            sessionTarget = describeElement(best) ?? sessionTarget;
           }
 
           if (sessionValue >= clsMaxValue) {
             clsMaxValue = sessionValue;
-            const srcNode = entry.sources?.[0]?.node;
-            clsLargestTarget = describeElement(srcNode) ?? clsLargestTarget;
+            clsLargestTarget = sessionTarget ?? clsLargestTarget;
             emitMetric('CLS', clsMaxValue, currentNavType, {
               largestShiftTarget: clsLargestTarget,
             });

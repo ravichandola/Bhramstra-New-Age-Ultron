@@ -666,6 +666,7 @@ export function mergeDuplicateOutcomes(outcomes: CheckOutcome[]): CheckOutcome[]
       outcome.category ?? '',
       outcome.target,
       outcome.evidence.observed ?? '',
+      outcome.evidence.detail ?? '',
     ].join('|');
     const existing = map.get(key);
     if (existing) {

@@ -6,6 +6,8 @@ import {
   type CompanionHealth,
   type CompanionSettings,
   type DeepPageBudget,
+  type ScanDiagnostics,
+  DEFAULT_SCAN_DIAGNOSTICS,
   type DomainProfileId,
   type QuickPreset,
   type ScanMode,
@@ -60,6 +62,7 @@ export interface ScanStoreState {
   checkFixtureControl: boolean;
   deepTargetUrl: string;
   deepMaxPages: DeepPageBudget;
+  diagnostics: ScanDiagnostics;
   activeTabInfo: ActiveTabInfo | null;
   companionHealth: CompanionHealth | null;
   companionSettings: CompanionSettings;
@@ -84,6 +87,7 @@ export interface ScanStoreState {
   setCheckFixtureControl: (enabled: boolean) => void;
   setDeepTargetUrl: (url: string) => void;
   setDeepMaxPages: (pages: DeepPageBudget) => void;
+  setDiagnostic: (key: keyof ScanDiagnostics, enabled: boolean) => void;
   startScan: () => Promise<void>;
   cancelScan: () => Promise<void>;
   clearAllScans: () => Promise<void>;
@@ -148,6 +152,7 @@ export const useScanStore = create<ScanStoreState>((set, get) => ({
   checkFixtureControl: false,
   deepTargetUrl: '',
   deepMaxPages: 5,
+  diagnostics: { ...DEFAULT_SCAN_DIAGNOSTICS },
   activeTabInfo: null,
   companionHealth: null,
   companionSettings: {
@@ -312,6 +317,8 @@ export const useScanStore = create<ScanStoreState>((set, get) => ({
   setDeepTargetUrl: (deepTargetUrl) => set({ deepTargetUrl, error: null }),
 
   setDeepMaxPages: (deepMaxPages) => set({ deepMaxPages, error: null }),
+  setDiagnostic: (key, enabled) =>
+    set((state) => ({ diagnostics: { ...state.diagnostics, [key]: enabled }, error: null })),
 
   startScan: async () => {
     const state = get();
@@ -364,6 +371,7 @@ export const useScanStore = create<ScanStoreState>((set, get) => ({
         maxPages: state.mode === 'deep' ? state.deepMaxPages : 1,
         maxDepth: state.mode === 'deep' ? 3 : 0,
         checkInteractions: state.mode === 'deep' ? true : undefined,
+        diagnostics: state.mode === 'deep' ? { ...state.diagnostics } : undefined,
         windowId: tabInfo?.windowId,
       };
 

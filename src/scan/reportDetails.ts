@@ -23,6 +23,18 @@ const CHECK_LABELS: Record<string, string> = {
   'runtime-http-error': 'First-party request health',
   'banking-auth-telemetry': 'Expected endpoint authorization',
   'expected-ui-state': 'Expected UI behavior',
+  'perf-dom-size': 'DOM size budget',
+  'perf-event-listeners': 'Event listener budget',
+  'perf-unused-js': 'Unused JavaScript',
+  'perf-unused-css': 'Unused CSS',
+  'perf-layout-shift': 'Layout stability (CLS)',
+  'browser-audit-issue': 'Browser-reported issues',
+  'network-asset-budget': 'Network asset budget',
+  'security-header': 'Security response headers',
+  'ax-name': 'Accessible names of controls',
+  'ax-image-alt': 'Image text alternatives',
+  'ax-heading': 'Heading structure',
+  'ax-landmark': 'Page landmarks',
 };
 
 const COVERAGE_LABELS: Record<CoverageReasonCode, string> = {
@@ -56,6 +68,8 @@ const COVERAGE_LABELS: Record<CoverageReasonCode, string> = {
   unconfigured_control: 'Control check could not run',
   ambiguous_selector: 'More than one element matched',
   detached_element: 'The element was removed during the check',
+  cdp_unavailable: 'Browser diagnostics unavailable',
+  cdp_domain_unsupported: 'Some browser diagnostics unsupported here',
 };
 
 const RESTRICTION_REASONS = new Set<CoverageReasonCode>([
@@ -121,13 +135,15 @@ export function formatScanCoverageForCopy(entry: ScanCoverageDetail): string {
   ].filter(Boolean).join('\n');
 }
 
-export function formatScanIssueForCopy(outcome: CheckOutcome): string {
+export function formatScanIssueForCopy(outcome: CheckOutcome & { affectedPages?: string[]; affectedPageCount?: number }): string {
   return [
     `Scan issue: ${scanCheckLabel(outcome.ruleId)}`,
     `Result: ${outcome.status}`,
     outcome.category && `Category: ${outcome.category}`,
     outcome.severity && `Severity: ${outcome.severity}`,
     `Page: ${outcome.pageUrl}`,
+    outcome.affectedPageCount && outcome.affectedPageCount > 1 &&
+      `Also on ${outcome.affectedPageCount - 1} other page(s): ${(outcome.affectedPages ?? []).filter((u) => u !== outcome.pageUrl).join(', ')}`,
     `Target: ${outcome.target}`,
     outcome.evidence.expected && `Expected: ${outcome.evidence.expected}`,
     outcome.evidence.observed && `Observed: ${outcome.evidence.observed}`,
