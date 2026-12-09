@@ -88,6 +88,8 @@ export interface ActionItem {
   kind: ActionKind;
   elementType?: string;
   label: string;
+  /** Optional plain-English rewrite of `label` (on-device AI). Display/export only; `label` still drives replay logic. */
+  aiLabel?: string;
   pageName?: string;
   frameLabel?: string;
   frameSelector?: string;

@@ -1,6 +1,7 @@
 import * as Collapsible from '@radix-ui/react-collapsible';
 import { ChevronDown, Download } from 'lucide-react';
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { applyAiLabels } from '../../ai/stepLabeler';
 import type { ScanReport } from '../../scan/contracts';
 import { buildScanReportHtml, buildScanReportJson, buildScanReportMarkdown } from '../../scan/report';
 import {
@@ -10,8 +11,10 @@ import {
   buildTestStepsMarkdown,
   downloadFile,
 } from '../../services/exportService';
+import { useAiLabelStore } from '../../store/useAiLabelStore';
 import { loadLatestScanReport } from '../../store/useScanStore';
 import { useSessionStore } from '../../store/useSessionStore';
+import { AiStepNamesPanel } from './AiStepNamesPanel';
 import { ExportPreview } from './ExportPreview';
 import { ExportSummary } from './ExportSummary';
 import { ReplayButton } from './ReplayButton';
@@ -148,9 +151,11 @@ function ScanReportExport() {
 
 function FunctionalReportExport() {
   const session = useSessionStore((state) => state.session);
-  const actions = useSessionStore((state) => state.actions);
+  const recordedActions = useSessionStore((state) => state.actions);
   const checkpoints = useSessionStore((state) => state.checkpoints);
   const activeDurationMs = useSessionStore((state) => state.activeDurationMs);
+  const aiLabels = useAiLabelStore((state) => state.labels);
+  const actions = useMemo(() => applyAiLabels(recordedActions, aiLabels), [recordedActions, aiLabels]);
 
   if (!session || (actions.length === 0 && checkpoints.length === 0)) {
     return (
@@ -169,6 +174,7 @@ function FunctionalReportExport() {
         activeDurationMs={activeDurationMs}
       />
       <ReplayButton session={session} actions={actions} checkpoints={checkpoints} />
+      <AiStepNamesPanel actions={recordedActions} />
       <ReportDownload
         filenameBase={`bhramastra-session-${session.id.slice(0, 8)}`}
         formats={[

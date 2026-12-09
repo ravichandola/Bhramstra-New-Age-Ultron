@@ -13,6 +13,11 @@ export interface ExportPayload {
   checkpoints: CheckpointItem[];
 }
 
+/** The one place that decides how a step is named in exports: AI rewrite when present, recorded label otherwise. */
+export function stepTitle(action: Pick<ActionItem, 'label' | 'aiLabel'>): string {
+  return action.aiLabel || action.label;
+}
+
 export function buildSessionJson(
   session: RecordingSession,
   actions: ActionItem[],
@@ -64,7 +69,7 @@ export function buildSessionCsv(
       action.step,
       action.pageName ?? '',
       action.frameLabel ?? '',
-      action.label,
+      stepTitle(action),
       action.kind,
       action.elementType ?? '',
       action.inputValue ?? '',
@@ -131,7 +136,8 @@ export function buildTestStepsMarkdown(
       ? `${action.frameSelector} >> ${action.selector}`
       : action.selector;
     const warning = locatorWarnings(action).join(' ');
-    const label = warning ? `⚠ ${action.label} (${warning})` : action.label;
+    const title = stepTitle(action);
+    const label = warning ? `⚠ ${title} (${warning})` : title;
     lines.push(
       `| ${action.step} | ${escapeMarkdownCell(action.pageName || '—')} | ${escapeMarkdownCell(label)} | ${escapeMarkdownCell(action.elementType || action.kind)} | \`${escapeMarkdownCell(fullSelector)}\` | ${escapeMarkdownCell(action.result)} |`
     );
@@ -332,8 +338,8 @@ export function buildPlaywrightSpec(
   let pageCount = 1;
   for (const [index, action] of steps.entries()) {
     const baseLabel = action.pageName
-      ? `[${action.pageName}] Step ${action.step}: ${action.label}`
-      : `Step ${action.step}: ${action.label}`;
+      ? `[${action.pageName}] Step ${action.step}: ${stepTitle(action)}`
+      : `Step ${action.step}: ${stepTitle(action)}`;
     const warnings = locatorWarnings(action);
     const stepLabel = warnings.length > 0 ? `⚠ ${baseLabel}` : baseLabel;
     lines.push(`  await test.step(${JSON.stringify(stepLabel)}, async () => {`);

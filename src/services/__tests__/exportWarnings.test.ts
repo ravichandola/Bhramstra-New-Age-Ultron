@@ -50,3 +50,16 @@ describe('external-origin warning', () => {
     expect(buildTestStepsMarkdown(session, actions, [])).toContain('External origin: opens https://docs.other.com');
   });
 });
+
+describe('AI step names', () => {
+  it('uses aiLabel in every export while the recorded label keeps driving the code', () => {
+    const base = { ...act(1, plan(1)), label: 'Double-click on "Row" element', aiLabel: 'Open the first order' };
+    const pw = buildPlaywrightSpec(session, [base], []);
+    expect(pw).toContain('test.step("Step 1: Open the first order"');
+    expect(buildTestStepsMarkdown(session, [base], [])).toContain('| Open the first order |');
+  });
+
+  it('falls back to the recorded label when there is no aiLabel', () => {
+    expect(buildPlaywrightSpec(session, [act(1, plan(1))], [])).toContain('test.step("Step 1: Click 1"');
+  });
+});
