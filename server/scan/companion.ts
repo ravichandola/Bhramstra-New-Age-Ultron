@@ -29,6 +29,7 @@ import { runDeepCrawl } from './crawler.ts';
 import { readJsonBody as readJson, sendJson } from './http.ts';
 import { isLocalDevOrigin, replayOrigin, runReplay, validateReplayRequest } from './replay.ts';
 import { AuthStore, LoginOnceManager, type LoginLauncher } from './suite/auth.ts';
+import { humanLoginLauncher } from './suite/humanBrowser.ts';
 import { SuiteRunManager, type SuiteRunner } from './suite/runManager.ts';
 import { handleSuiteRoute } from './suite/routes.ts';
 import { AllowedOriginStore } from './allowedOrigins.ts';
@@ -142,10 +143,8 @@ export async function startScanCompanionServer(
   let replayActive = false;
   const authStore = new AuthStore(options.authDir);
   const suiteManager = new SuiteRunManager({ runsDir: options.runsDir, runner: options.suiteRunner, authStore });
-  const defaultLauncher: LoginLauncher = async ({ headless }) => {
-    const { chromium } = await import('playwright');
-    return (await chromium.launch({ headless })) as unknown as Awaited<ReturnType<LoginLauncher>>;
-  };
+  // A person signs in here, so the window is real Chrome without the automation switches (see humanBrowser.ts).
+  const defaultLauncher: LoginLauncher = humanLoginLauncher();
   const loginOnce = new LoginOnceManager(authStore, options.loginLauncher ?? defaultLauncher, options.loginHeadless ?? false);
   /** One policy for every test run: local development addresses, or an origin listed with BHRAMASTRA_ALLOWED_ORIGIN. */
   const originError = (origin: string): string | null =>

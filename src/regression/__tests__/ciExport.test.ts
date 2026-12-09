@@ -29,6 +29,7 @@ describe('buildCiProject', () => {
       'tests/001-load-the-shop.spec.ts',
       'package.json',
       'playwright.config.ts',
+      'login.mjs',
       '.github/workflows/regression.yml',
       '.gitignore',
       'environments/example.json',
@@ -102,5 +103,22 @@ describe('data files and environments', () => {
   it('loads TEST_ENV files in the config, without overriding real environment variables', () => {
     expect(get('playwright.config.ts')).toContain('process.env[key] ??= String(value);');
     expect(JSON.parse(get('environments/example.json'))).toEqual({ BASE_URL: 'https://qa.example.com' });
+  });
+});
+
+describe('login helper', () => {
+  const { files } = buildCiProject(syncSuiteItems(addItems(newSuite(), [approved.id]), [approved]), [approved]);
+  const get = (p: string) => files.find((f) => f.path === p)?.content ?? '';
+  it('opens installed Chrome without the automation switches in a fresh profile each time', () => {
+    const script = get('login.mjs');
+    expect(script).toContain("ignoreDefaultArgs: ['--enable-automation']");
+    expect(script).toContain("'--disable-blink-features=AutomationControlled'");
+    expect(script).toContain("['chrome', 'msedge', undefined]");
+    expect(script).toContain("storageState({ path: 'auth.json' })");
+    expect(script).toContain("mkdtempSync(join(tmpdir(), 'bhramastra-login-'))");
+    expect(script).toContain('rmSync(profile, { recursive: true, force: true })');
+    expect(get('.gitignore')).not.toContain('login-profile');
+    expect(JSON.parse(get('package.json')).scripts.login).toBe('node login.mjs');
+    expect(get('README.md')).toContain('node login.mjs');
   });
 });
