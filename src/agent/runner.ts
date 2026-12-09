@@ -1,12 +1,13 @@
 import type { AiProvider } from '../ai/types';
 import { AgentLlmError } from './llm/errors';
 import type { TesterLevel } from './llm/connection';
-import { type StepLogLine, stepPrompt, systemPrompt } from './playbook';
+import { type PromptSize, type StepLogLine, stepPrompt, systemPrompt } from './playbook';
 import { humanStep, whatChanged } from './humanize';
 import { isInScope } from './safety';
 import { validateAction } from './validateAction';
 import {
   AGENT_ACTION_SCHEMA,
+  AGENT_ACTION_SCHEMA_SIMPLE,
   type ActionResult,
   type AgentAction,
   type AgentSecrets,
@@ -156,6 +157,8 @@ export async function runAgent(deps: RunDeps, config: RunConfig): Promise<RunRes
   let lastKey = '';
   let repeats = 0;
   let invalidInARow = 0;
+  /** The latest reason a model answer was rejected, so a failed run can say why instead of only that it failed. */
+  let lastProblem = '';
   let nudge: string | undefined;
   let summary = '';
   /** The last page step and the page as it looked when taken, so the next look can say what changed. */
@@ -195,7 +198,8 @@ export async function runAgent(deps: RunDeps, config: RunConfig): Promise<RunRes
       n: s.n,
       summary: `${s.label} -> ${s.result.message}`,
     }));
-    const base = stepPrompt({
+    const pendingNudge = nudge;
+    const build = (size: PromptSize) => stepPrompt({
       goal: config.goal,
       secrets: config.secrets,
       observation: obs,
@@ -203,30 +207,36 @@ export async function runAgent(deps: RunDeps, config: RunConfig): Promise<RunRes
       bugTitles: bugs.map((b) => b.title),
       skipped,
       stepsLeft: maxSteps - steps.length,
-      nudge,
+      nudge: pendingNudge,
+      size,
     });
     nudge = undefined;
 
     let hint = '';
+    const schema = (config.level === 'junior' ? AGENT_ACTION_SCHEMA_SIMPLE : AGENT_ACTION_SCHEMA) as unknown as Record<string, unknown>;
     for (let attempt = 0; attempt < 2; attempt++) {
       if (signal?.aborted) throw new Fatal('stopped');
+      // The small on-device model gets a short page description, and an even shorter one on the second try.
+      const size: PromptSize = config.level === 'junior' ? (attempt === 0 ? 'compact' : 'tiny') : 'full';
+      const base = build(size);
       const prompt = hint ? `${base}\n\nYour last answer was unusable: ${hint} Try again.` : base;
       const system = systemPrompt(config.level);
       approxChars += system.length + prompt.length;
       let raw: unknown;
       try {
-        raw = await provider.generateJson({ system, prompt, schema: AGENT_ACTION_SCHEMA as unknown as Record<string, unknown>, signal });
+        raw = await provider.generateJson({ system, prompt, schema, signal });
       } catch (err) {
         if (signal?.aborted) throw new Fatal('stopped');
         if (err instanceof AgentLlmError) {
           if (err.kind === 'bad-output') {
             hint = err.message;
+            lastProblem = hint;
             continue;
           }
           if (err.kind === 'rate-limit' || err.kind === 'server' || err.kind === 'network') {
             await sleep(2500, signal);
             try {
-              raw = await provider.generateJson({ system, prompt, schema: AGENT_ACTION_SCHEMA as unknown as Record<string, unknown>, signal });
+              raw = await provider.generateJson({ system, prompt, schema, signal });
             } catch (retryErr) {
               throw new Fatal(retryErr instanceof Error ? retryErr.message : err.message);
             }
@@ -235,6 +245,12 @@ export async function runAgent(deps: RunDeps, config: RunConfig): Promise<RunRes
           }
         } else if (err instanceof SyntaxError) {
           hint = 'It was not valid JSON.';
+          lastProblem = hint;
+          continue;
+        } else if (err instanceof Error && err.name === 'QuotaExceededError' && attempt === 0) {
+          // The page description was too big for the on-device window. The next attempt sends a much smaller one.
+          hint = '';
+          lastProblem = 'the page was too large for the on-device model';
           continue;
         } else {
           throw new Fatal(err instanceof Error ? err.message : 'The AI model failed.');
@@ -245,6 +261,7 @@ export async function runAgent(deps: RunDeps, config: RunConfig): Promise<RunRes
         return validateAction(raw);
       } catch (err) {
         hint = err instanceof Error ? err.message : 'Wrong shape.';
+        lastProblem = hint;
       }
     }
     throw new Error('invalid');
@@ -363,7 +380,7 @@ export async function runAgent(deps: RunDeps, config: RunConfig): Promise<RunRes
         }
         invalidInARow++;
         if (invalidInARow >= MAX_INVALID_IN_A_ROW) {
-          return finish('error', 'The AI model kept giving unusable answers. Try the other tester level or a different model.');
+          return finish('error', `The AI model kept giving unusable answers${lastProblem ? ` (last problem: ${lastProblem})` : ''}. Try the other tester level or a different model.`);
         }
         nudge = 'Your previous answers could not be used. Answer with a single valid step.';
         await sleep(300, signal);

@@ -90,7 +90,16 @@ export interface StepPromptInput {
   stepsLeft: number;
   /** One-off hints from the runner, e.g. "you are repeating yourself". */
   nudge?: string;
+  /** How much of the page to describe. The on-device model has a small window, so it gets less. */
+  size?: PromptSize;
 }
+
+export type PromptSize = 'full' | 'compact' | 'tiny';
+const LIMITS: Record<PromptSize, { elements: number; content: number; headings: number; excerpt: boolean }> = {
+  full: { elements: 1000, content: 1000, headings: 8, excerpt: true },
+  compact: { elements: 20, content: 6, headings: 4, excerpt: false },
+  tiny: { elements: 10, content: 0, headings: 2, excerpt: false },
+};
 
 export function credentialsLine(secrets?: AgentSecrets): string {
   const have = [
@@ -104,7 +113,9 @@ export function credentialsLine(secrets?: AgentSecrets): string {
 
 /** What the model sees each turn. Contains placeholders only, never a credential value. */
 export function stepPrompt(input: StepPromptInput): string {
-  const { observation: o } = input;
+  const { observation: full } = input;
+  const lim = LIMITS[input.size ?? 'full'];
+  const o = { ...full, elements: full.elements.slice(0, lim.elements), headings: full.headings.slice(0, lim.headings), content: full.content.slice(0, lim.content), truncated: full.truncated || full.elements.length > lim.elements };
   const lines: string[] = [];
   if (input.goal) lines.push(`GOAL: ${input.goal}`);
   lines.push(`CREDENTIALS: ${credentialsLine(input.secrets)}`);
@@ -115,7 +126,7 @@ export function stepPrompt(input: StepPromptInput): string {
   lines.push('CONTROLS:');
   lines.push(...(o.elements.length ? o.elements.map((e) => `  ${formatElement(e)}`) : ['  (none visible)']));
   if (o.truncated) lines.push('  (more controls exist; scroll to see them)');
-  if (o.textExcerpt) lines.push(`PAGE TEXT: ${quote(o.textExcerpt)}`);
+  if (lim.excerpt && o.textExcerpt) lines.push(`PAGE TEXT: ${quote(o.textExcerpt)}`);
   if (input.recent.length) {
     lines.push('YOUR RECENT STEPS:');
     lines.push(...input.recent.map((r) => `  ${r.n}. ${r.summary}`));

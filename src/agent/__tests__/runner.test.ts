@@ -326,3 +326,44 @@ describe('createTabBridge', () => {
     await expect(broken.observe({ maxElements: 5 })).rejects.toThrow('boom');
   });
 });
+
+describe('junior (on-device) tester', () => {
+  const bigPage = () =>
+    obs('http://app.test/', Array.from({ length: 40 }, (_, i) => el(i + 1, `Item ${i + 1}`)), {
+      content: Array.from({ length: 30 }, (_, i) => `Title number ${i + 1}`),
+      textExcerpt: 'long page text',
+    });
+
+  it('sends a short page description and the plain schema, and accepts 0 / empty as "unused"', async () => {
+    const { provider, prompts } = scripted([{ thought: 't', type: 'click', id: 2, text: '', expected: '', severity: 'none' }]);
+    const { page, state } = fakePage(bigPage());
+    await run({ provider, page }, { level: 'junior', maxSteps: 1 });
+    expect(prompts[0]).toContain('Item 20');
+    expect(prompts[0]).not.toContain('Item 21');
+    expect(prompts[0]).not.toContain('PAGE TEXT');
+    const schema = (provider.generateJson as ReturnType<typeof vi.fn>).mock.calls[0]![0].schema;
+    expect(JSON.stringify(schema)).not.toContain('"null"');
+    expect(state.acts[0]).toMatchObject({ type: 'click', id: 2, text: null, severity: null });
+  });
+
+  it('retries with a tiny page when the model says the input is too large', async () => {
+    const tooBig = Object.assign(new Error('too big'), { name: 'QuotaExceededError' });
+    const { provider, prompts } = scripted([tooBig, A({ type: 'done', text: 'ok' })]);
+    const { page } = fakePage(bigPage());
+    const result = await run({ provider, page }, { level: 'junior' });
+    expect(result.status).toBe('completed');
+    expect(prompts).toHaveLength(2); // the compact prompt that was too big, then the tiny one
+    expect(prompts[1]).toContain('Item 10');
+    expect(prompts[1]).not.toContain('Item 11');
+  });
+
+  it('says why it gave up when every answer is unusable', async () => {
+    const junk = { type: 'dance' };
+    const { provider } = scripted(Array.from({ length: 12 }, () => junk));
+    const { page } = fakePage(bigPage());
+    const result = await run({ provider, page }, { level: 'junior' });
+    expect(result.status).toBe('error');
+    expect(result.summary).toMatch(/last problem: "type" must be one of/);
+    expect(result.approxTokens).toBeGreaterThan(0);
+  });
+});

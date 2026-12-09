@@ -48,6 +48,24 @@ export const AGENT_ACTION_SCHEMA = {
   additionalProperties: false,
 } as const;
 
+/**
+ * The same step with no nullable unions: the small on-device model follows plain types far more reliably. A 0 id, an
+ * empty string and the severity "none" all mean "not used"; `validateAction` turns them back into null.
+ */
+export const AGENT_ACTION_SCHEMA_SIMPLE = {
+  type: 'object',
+  properties: {
+    thought: { type: 'string', description: 'One short sentence: why this step.' },
+    type: { type: 'string', enum: [...AGENT_ACTION_TYPES] },
+    id: { type: 'integer', description: 'Element number from the list. 0 when the step needs none.' },
+    text: { type: 'string', description: 'Text to type, option, key, scroll direction, URL or bug title. Empty when unused.' },
+    expected: { type: 'string', description: 'report_bug only: what should have happened. Empty otherwise.' },
+    severity: { type: 'string', enum: ['low', 'medium', 'high', 'none'] },
+  },
+  required: ['thought', 'type', 'id', 'text', 'expected', 'severity'],
+  additionalProperties: false,
+} as const;
+
 /** Credentials the tester typed in. They live only in the extension and are swapped in at fill time. */
 export interface AgentSecrets {
   username?: string;

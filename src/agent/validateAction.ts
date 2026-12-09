@@ -17,12 +17,14 @@ export function validateAction(raw: unknown): AgentAction {
   }
 
   let id: number | null = null;
-  if (r.id !== null && r.id !== undefined && r.id !== '') {
+  if (r.id !== null && r.id !== undefined && r.id !== '' && r.id !== 0 && r.id !== '0') {
     const n = typeof r.id === 'number' ? r.id : Number(r.id);
     if (!Number.isInteger(n) || n < 1) throw new Error('"id" must be an element number from the list, or null.');
     id = n;
   }
-  const text = typeof r.text === 'string' ? r.text : r.text == null ? null : String(r.text);
+  const rawText = typeof r.text === 'string' ? r.text : r.text == null ? null : String(r.text);
+  // The simple schema has no null, so an unused text arrives as "". Typing an empty string is the one real use of it.
+  const text = rawText === '' && type !== 'type' ? null : rawText;
 
   if (NEEDS_ID.has(type) && id === null) throw new Error(`"${type}" needs an element "id" from the list.`);
   if (NEEDS_TEXT.has(type) && (text === null || text === '') && !(type === 'type' && text === '')) {
@@ -37,7 +39,7 @@ export function validateAction(raw: unknown): AgentAction {
     type,
     id,
     text,
-    expected: typeof r.expected === 'string' ? r.expected : null,
+    expected: typeof r.expected === 'string' && r.expected ? r.expected : null,
     severity: type === 'report_bug' ? severity ?? 'medium' : null,
   };
 }
