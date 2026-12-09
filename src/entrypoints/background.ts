@@ -1,3 +1,4 @@
+import { createPendingQueue } from '../shared/pendingQueue';
 import type { LocatorPlan } from '../locators/types';
 import { defineBackground } from 'wxt/utils/define-background';
 import { handleScanRuntimeMessage } from '../scan/extensionWorker';
@@ -49,23 +50,20 @@ export type PendingLiveEvent =
   | { kind: 'vitals'; recordingId: string; event: VitalsEvent }
   | { kind: 'outcome'; recordingId: string; actionId: string; outcome: ActionOutcome };
 
-let eventQueueLock: Promise<void> = Promise.resolve();
 let lastNavRecord: { tabId: number; route: string; at: number } | null = null;
 
-function enqueuePendingEvent(event: PendingLiveEvent): Promise<void> {
-  eventQueueLock = eventQueueLock
-    .then(async () => {
-      const result = await chrome.storage.local.get(PENDING_EVENTS_KEY);
-      const existing = Array.isArray(result[PENDING_EVENTS_KEY])
-        ? (result[PENDING_EVENTS_KEY] as PendingLiveEvent[])
-        : [];
-      await chrome.storage.local.set({
-        [PENDING_EVENTS_KEY]: [...existing, event],
-      });
-    })
-    .catch(() => {});
-  return eventQueueLock;
-}
+/** The only place the pending-event list is changed. The panel empties it by asking us (BHRAMASTRA_TAKE_PENDING). */
+let queue: ReturnType<typeof createPendingQueue<PendingLiveEvent>> | null = null;
+/** Created on first use: `chrome` does not exist while the build inspects this file. */
+const pendingQueue = {
+  get q() {
+    return (queue ??= createPendingQueue<PendingLiveEvent>(chrome.storage.local, PENDING_EVENTS_KEY));
+  },
+  append: (e: PendingLiveEvent) => pendingQueue.q.append(e),
+  take: () => pendingQueue.q.take(),
+  clear: () => pendingQueue.q.clear(),
+};
+const enqueuePendingEvent = (event: PendingLiveEvent): Promise<void> => pendingQueue.append(event).catch(() => {});
 
 async function getBinding(): Promise<LiveCaptureBinding | null> {
   try {
@@ -93,28 +91,31 @@ async function ensureContentScriptAndState(
   recordingId: string | null
 ): Promise<void> {
   try {
-    await chrome.tabs.sendMessage(tabId, {
+    const ack = (await chrome.tabs.sendMessage(tabId, {
       type: 'BHRAMASTRA_SET_RECORDING',
       recordingId,
-    });
-    return;
+    })) as { ok?: boolean } | undefined;
+    // Only the recorder's own reply counts. sendMessage also resolves (with undefined) when some OTHER script of this
+    // extension is listening in the tab, such as the AI tester's, and that used to hide a missing recorder.
+    if (ack?.ok) return;
   } catch {
     // Content script not yet injected on an already-open tab; inject now if recording
   }
 
   if (!recordingId || !chrome.scripting?.executeScript) return;
-  try {
-    await chrome.scripting.executeScript({
-      target: { tabId, allFrames: true },
-      files: ['content-scripts/content.js'],
-    });
-    await chrome.tabs.sendMessage(tabId, {
-      type: 'BHRAMASTRA_SET_RECORDING',
-      recordingId,
-    });
-  } catch {
-    // Tab may not allow scripting (e.g. restricted page)
-  }
+  // One frame the browser refuses (ads, embeds, error pages) rejects an allFrames call for every frame, which left
+  // busy sites like YouTube with no recorder at all. So the top frame goes first and alone, then the rest.
+  const inject = (target: chrome.scripting.InjectionTarget) =>
+    chrome.scripting
+      .executeScript({ target, files: ['content-scripts/content.js'] })
+      .then(() => true)
+      .catch(() => false);
+  const topOk = await inject({ tabId });
+  await inject({ tabId, allFrames: true });
+  if (!topOk) return; // Restricted page: nothing can record here.
+  await chrome.tabs
+    .sendMessage(tabId, { type: 'BHRAMASTRA_SET_RECORDING', recordingId })
+    .catch(() => {});
 }
 
 export default defineBackground(() => {
@@ -151,10 +152,8 @@ export default defineBackground(() => {
             startedAt: Date.now(),
             status: 'recording',
           };
-          await chrome.storage.local.set({
-            [LIVE_CAPTURE_KEY]: binding,
-            [PENDING_EVENTS_KEY]: [],
-          });
+          await pendingQueue.clear();
+          await chrome.storage.local.set({ [LIVE_CAPTURE_KEY]: binding });
           await ensureContentScriptAndState(binding.tabId, binding.recordingId);
           sendResponse({ ok: true });
           return;
@@ -187,7 +186,8 @@ export default defineBackground(() => {
               )
             );
           }
-          await chrome.storage.local.remove([LIVE_CAPTURE_KEY, PENDING_EVENTS_KEY]);
+          await pendingQueue.clear();
+          await chrome.storage.local.remove([LIVE_CAPTURE_KEY]);
           sendResponse({ ok: true });
           return;
         }
@@ -241,6 +241,11 @@ export default defineBackground(() => {
             await enqueuePendingEvent({ kind: 'action', payload: { ...enrichedPayload, sourceTabId: sender.tab?.id, sourceFrameId: sender.frameId } });
           }
           sendResponse({ ok: true });
+          return;
+        }
+
+        case 'BHRAMASTRA_TAKE_PENDING': {
+          sendResponse({ ok: true, events: await pendingQueue.take() });
           return;
         }
 

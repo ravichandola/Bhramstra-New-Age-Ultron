@@ -175,13 +175,13 @@ export class LiveSessionService extends MockSessionService {
   ): Promise<void> {
     this.drainLock = this.drainLock
       .then(async () => {
-        const result = await chrome.storage.local.get(PENDING_EVENTS_KEY);
-        const queue = Array.isArray(result[PENDING_EVENTS_KEY])
-          ? (result[PENDING_EVENTS_KEY] as PendingLiveEvent[])
-          : [];
+        // The background owns the list, so taking events is one atomic step there. Reading and clearing it from
+        // here let an event that arrived in between be erased, which dropped most of a fast agent's clicks.
+        const reply = (await chrome.runtime
+          .sendMessage({ type: 'BHRAMASTRA_TAKE_PENDING' })
+          .catch(() => null)) as { events?: PendingLiveEvent[] } | null;
+        const queue = Array.isArray(reply?.events) ? reply.events : [];
         if (queue.length === 0) return;
-
-        await chrome.storage.local.set({ [PENDING_EVENTS_KEY]: [] });
 
         const sessions = await db.sessions.orderBy('startedAt').reverse().toArray();
         const session = expectedSessionId

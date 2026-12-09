@@ -31,6 +31,19 @@ function toAvailability(raw: string): AiAvailability {
   return raw === 'available' || raw === 'downloadable' || raw === 'downloading' ? raw : 'unavailable';
 }
 
+/** The small model sometimes wraps its answer in ```json fences or adds a sentence around it. Take the object out. */
+export function parseModelJson(text: string): unknown {
+  const trimmed = text.trim();
+  try {
+    return JSON.parse(trimmed) as unknown;
+  } catch {
+    const start = trimmed.indexOf('{');
+    const end = trimmed.lastIndexOf('}');
+    if (start >= 0 && end > start) return JSON.parse(trimmed.slice(start, end + 1)) as unknown;
+    throw new SyntaxError('The on-device model did not return JSON.');
+  }
+}
+
 export const chromePromptProvider: AiProvider = {
   async availability() {
     const api = languageModel();
@@ -63,7 +76,7 @@ export const chromePromptProvider: AiProvider = {
     const session = await api.create({ ...IO, initialPrompts: [{ role: 'system', content: system }], signal });
     try {
       const text = await session.prompt(prompt, { responseConstraint: schema, signal });
-      return JSON.parse(text) as unknown;
+      return parseModelJson(text);
     } finally {
       session.destroy();
     }
