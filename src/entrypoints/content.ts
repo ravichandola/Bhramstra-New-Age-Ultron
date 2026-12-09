@@ -6,10 +6,13 @@ import { buildUniqueCssPath, sanitizeDiagnosticText } from '../content/locatorUt
 import {
   applyFrameContext,
   formatClickStep,
+  formatContextClickStep,
+  formatDoubleClickStep,
   formatHoverStep,
   formatInputStep,
   formatKeyStep,
   formatSelectStep,
+  formatUploadStep,
   getCleanElementLabel,
 } from '../content/stepFormatter';
 import {
@@ -372,14 +375,12 @@ export default defineContentScript({
             return;
           }
           if (target.type === 'file') {
-            chrome.runtime
-              .sendMessage({
-                type: 'BHRAMASTRA_CONTENT_GAP',
-                recordingId: activeRecordingId,
-                reason: 'File input selection is not supported yet',
-                route: location.pathname || '/',
-              })
-              .catch(() => {});
+            flushPendingInput();
+            // Record file *names* only; contents never leave the page.
+            const names = Array.from(target.files ?? []).map((file) => file.name);
+            if (names.length === 0) return;
+            const step = formatUploadStep(target, names);
+            emitAction('input', step.elementType, step.label, pickSelector(target), step.result, 0, step.inputValue);
             return;
           }
         }
@@ -486,8 +487,10 @@ export default defineContentScript({
           e.preventDefault();
           e.stopPropagation();
           pickerMode = false;
+          const locator = pickSelector(rawTarget);
           const picked = {
-            selector: buildUniqueCssPath(rawTarget) ?? rawTarget.tagName.toLowerCase(),
+            selector: locator.selector || buildUniqueCssPath(rawTarget) || rawTarget.tagName.toLowerCase(),
+            locator,
             label: getCleanElementLabel(rawTarget, rawTarget.tagName.toLowerCase()),
             sampleText: sanitizeDiagnosticText((rawTarget.textContent ?? '').trim().slice(0, 80)),
             currentUrl: location.pathname || '/',
@@ -503,14 +506,37 @@ export default defineContentScript({
         if (!actionable) return;
 
         flushPendingInput();
-        const step = formatClickStep(actionable);
+        // The 2nd click of a double-click arrives with detail === 2. The 1st click was
+        // already recorded; the exporter collapses the pair into one dblclick().
+        const isCheckable = actionable instanceof HTMLInputElement;
+        const step =
+          e.detail === 2 && !isCheckable
+            ? formatDoubleClickStep(actionable)
+            : formatClickStep(actionable);
+        const opensNewTab =
+          actionable.closest('a[target="_blank"]') !== null &&
+          !(e.metaKey || e.ctrlKey || e.shiftKey);
         emitAction(
           'click',
           step.elementType,
           step.label,
           pickSelector(actionable),
-          step.result
+          opensNewTab ? `${step.result} (opens in new tab)` : step.result
         );
+      },
+      true
+    );
+
+    document.addEventListener(
+      'contextmenu',
+      (e) => {
+        if (!activeRecordingId || pickerMode) return;
+        const rawTarget = e.composedPath()[0] ?? e.target;
+        if (!(rawTarget instanceof Element)) return;
+        flushPendingInput();
+        const target = findClickableElement(rawTarget) ?? rawTarget;
+        const step = formatContextClickStep(target);
+        emitAction('click', step.elementType, step.label, pickSelector(target), step.result);
       },
       true
     );

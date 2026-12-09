@@ -331,12 +331,21 @@ export class LiveSessionService extends MockSessionService {
         void super.pickElement(target).then(resolve);
       }, 15_000);
 
-      const listener = (msg: { type?: string; picked?: PickedElement }) => {
+      const listener = (
+        msg: { type?: string; picked?: PickedElement },
+        sender?: chrome.runtime.MessageSender
+      ) => {
         if (msg?.type === 'BHRAMASTRA_ELEMENT_PICKED' && msg.picked && !settled) {
           settled = true;
           clearTimeout(timer);
           chrome.runtime.onMessage.removeListener(listener);
-          resolve(msg.picked);
+          // The sender tells us which tab/frame the element lives in, so the
+          // checkpoint can be evaluated and replayed in the right frame.
+          resolve({
+            ...msg.picked,
+            sourceTabId: sender?.tab?.id ?? tabId,
+            sourceFrameId: sender?.frameId ?? 0,
+          });
         }
       };
 

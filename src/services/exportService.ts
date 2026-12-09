@@ -206,6 +206,35 @@ function checkpointLines(cp: CheckpointItem, indent: string): string[] {
   return lines;
 }
 
+/** A recorded double-click arrives as click + click(detail 2); replay it as one dblclick(). */
+function collapseDoubleClicks(actions: ActionItem[]): ActionItem[] {
+  const out: ActionItem[] = [];
+  for (const action of actions) {
+    const prev = out[out.length - 1];
+    if (
+      /^Double-click\b/.test(action.label) &&
+      prev &&
+      prev.kind === 'click' &&
+      prev.selector === action.selector &&
+      action.timestamp - prev.timestamp < 1000
+    ) {
+      out.pop();
+    }
+    out.push(action);
+  }
+  return out;
+}
+
+/** A navigation shortly after a click/keypress was caused by it: wait for it, don't reload. */
+function isCausedByPreviousStep(prev: ActionItem | undefined, nav: ActionItem): boolean {
+  return (
+    !!prev &&
+    (prev.kind === 'click' || prev.kind === 'input') &&
+    nav.timestamp - prev.timestamp >= 0 &&
+    nav.timestamp - prev.timestamp < 5000
+  );
+}
+
 export function buildPlaywrightSpec(
   session: RecordingSession,
   actions: ActionItem[],
@@ -222,14 +251,22 @@ export function buildPlaywrightSpec(
     '',
     `const BASE_URL = process.env.BASE_URL ?? ${JSON.stringify(baseOrigin)};`,
     '',
+    '// Logged-in app? Save a session once, then pass it in:',
+    '//   npx playwright codegen --save-storage=auth.json <url>   (log in, close the window)',
+    '//   AUTH_STATE_PATH=auth.json npx playwright test',
+    `if (process.env.AUTH_STATE_PATH) test.use({ storageState: process.env.AUTH_STATE_PATH });`,
+    '',
     `test(${JSON.stringify(`${session.targetLabel} journey`)}, async ({ page }) => {`,
     `  await page.goto(\`\${BASE_URL}${session.entryRoute}\`);`,
     '',
   ];
 
   const unplaced = [...checkpoints].sort((a, b) => a.createdAt - b.createdAt);
+  const runtimeInputs: string[] = [];
   let inputCounter = 0;
-  for (const action of actions) {
+  let uploadCounter = 0;
+  const steps = collapseDoubleClicks(actions);
+  for (const [index, action] of steps.entries()) {
     const baseLabel = action.pageName
       ? `[${action.pageName}] Step ${action.step}: ${action.label}`
       : `Step ${action.step}: ${action.label}`;
@@ -248,21 +285,40 @@ export function buildPlaywrightSpec(
       } else if (action.elementType === 'checkbox') {
         const method = action.result === 'Unchecked' ? 'uncheck' : 'check';
         lines.push(`    await ${loc}.${method}();`);
+      } else if (/^Double-click\b/.test(action.label)) {
+        lines.push(`    await ${loc}.dblclick();`);
+      } else if (/^Right-click\b/.test(action.label)) {
+        lines.push(`    await ${loc}.click({ button: 'right' });`);
+      } else if (/\(opens in new tab\)$/.test(action.result)) {
+        // The click opens a new tab: follow it so later steps run in the right page.
+        lines.push(`    const [popup] = await Promise.all([page.context().waitForEvent('page'), ${loc}.click()]);`);
+        lines.push(`    await popup.waitForLoadState();`);
+        lines.push(`    page = popup;`);
       } else {
         lines.push(`    await ${loc}.click();`);
       }
     } else if (action.kind === 'input') {
-      if (action.elementType === 'dropdown' && action.inputValue) {
+      if (action.elementType === 'file') {
+        uploadCounter += 1;
+        const name = `UPLOAD_${uploadCounter}`;
+        runtimeInputs.push(`${name}: path to the file to upload (recorded: ${(action.inputValue ?? '').replace(/\s+/g, ' ')})`);
+        lines.push(`    await ${loc}.setInputFiles(process.env.${name} ?? []);`);
+      } else if (action.elementType === 'dropdown' && action.inputValue) {
         lines.push(`    await ${loc}.selectOption({ label: ${JSON.stringify(action.inputValue)} });`);
       } else if (action.inputValue) {
         lines.push(`    await ${loc}.fill(${JSON.stringify(action.inputValue)});`);
       } else {
         inputCounter += 1;
+        runtimeInputs.push(`PARAM_${inputCounter}: value for "${action.label.replace(/\s+/g, ' ')}"`);
         lines.push(`    await ${loc}.fill(process.env.PARAM_${inputCounter} ?? '');`);
       }
     } else if (action.kind === 'navigation') {
       const routeMatch = action.result.match(/→\s*(\S+)/);
-      if (routeMatch?.[1]) {
+      if (routeMatch?.[1] && isCausedByPreviousStep(steps[index - 1], action)) {
+        // Caused by the previous click: wait for it instead of reloading the page.
+        const route = JSON.stringify(routeMatch[1]);
+        lines.push(`    await page.waitForURL((url) => url.pathname + url.search === ${route});`);
+      } else if (routeMatch?.[1]) {
         lines.push(`    await page.goto(\`\${BASE_URL}${routeMatch[1]}\`);`);
       } else {
         lines.push(`    await ${loc}.click();`);
@@ -289,6 +345,10 @@ export function buildPlaywrightSpec(
   }
 
   lines.push(`});`);
+  if (runtimeInputs.length > 0) {
+    const at = lines.indexOf('// Logged-in app? Save a session once, then pass it in:');
+    lines.splice(at, 0, '// Runtime inputs (set as environment variables):', ...runtimeInputs.map((r) => `//   ${r}`), '');
+  }
   return lines.join('\n');
 }
 

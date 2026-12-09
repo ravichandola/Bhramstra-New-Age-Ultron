@@ -252,6 +252,37 @@ export function formatClickStep(el: Element, checkedState?: boolean): FormattedS
   };
 }
 
+export function formatDoubleClickStep(el: Element): FormattedStep {
+  const elementType = CATEGORY_DISPLAY_NAME[classifyElement(el)];
+  const name = getCleanElementLabel(el, elementType);
+  return {
+    elementType,
+    label: `Double-click on "${name}" ${elementType}`,
+    result: `Double-clicked ${elementType} "${name}"`,
+  };
+}
+
+export function formatContextClickStep(el: Element): FormattedStep {
+  const elementType = CATEGORY_DISPLAY_NAME[classifyElement(el)];
+  const name = getCleanElementLabel(el, elementType);
+  return {
+    elementType,
+    label: `Right-click on "${name}" ${elementType}`,
+    result: `Right-clicked ${elementType} "${name}"`,
+  };
+}
+
+export function formatUploadStep(el: Element, fileNames: string[]): FormattedStep {
+  const name = getCleanElementLabel(el, 'file input');
+  const shown = fileNames.join(', ');
+  return {
+    elementType: 'file',
+    label: `Upload "${shown}" to "${name}" file input`,
+    result: `Selected file${fileNames.length > 1 ? 's' : ''} "${shown}"`,
+    inputValue: shown,
+  };
+}
+
 export function formatInputStep(
   el: Element,
   rawValue: string,

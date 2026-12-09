@@ -20,30 +20,47 @@ const PAGE = `<!doctype html><title>t</title>
   document.querySelector('[role=alert]').style.display='block';
 };</script>`;
 
+const PAGE2 = `<!doctype html><title>t2</title>
+<a data-testid="go" href="/next?x=1">Next</a>
+<button data-testid="row">Row</button><p data-testid="dbl">0</p><p data-testid="ctx">no</p>
+<input type="file" data-testid="file"><p data-testid="fname">none</p>
+<a data-testid="docs" href="/popup" target="_blank">Docs</a>
+<script>
+let d=0;
+document.querySelector('[data-testid=row]').ondblclick=()=>{d++;document.querySelector('[data-testid=dbl]').textContent=String(d)};
+document.querySelector('[data-testid=row]').oncontextmenu=(e)=>{e.preventDefault();document.querySelector('[data-testid=ctx]').textContent='yes'};
+document.querySelector('[data-testid=file]').onchange=(e)=>{document.querySelector('[data-testid=fname]').textContent=e.target.files[0].name};
+</script>`;
+const NEXT = `<!doctype html><title>next</title><h1 data-testid="next">Next page</h1>`;
+const POPUP = `<!doctype html><title>popup</title><h1 data-testid="popup">Popup page</h1>`;
+
 let server: Server;
 let baseUrl = '';
 test.beforeAll(async () => {
-  server = createServer((_req, res) => { res.setHeader('content-type', 'text/html'); res.end(PAGE); });
+  server = createServer((req, res) => {
+    const path = (req.url ?? '/').split('?')[0];
+    res.setHeader('content-type', 'text/html');
+    res.end(path === '/interactions' ? PAGE2 : path === '/next' ? NEXT : path === '/popup' ? POPUP : PAGE);
+  });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const addr = server.address();
   baseUrl = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;
 });
-test.afterAll(() => { server.close(); rmSync(join(process.cwd(), '.replay-tmp'), { recursive: true, force: true }); });
+test.afterAll(() => { server.close();  });
 
 const plan = (steps: unknown[]) => ({
   version: 1, selector: '', selectedId: 'c0', frames: [], documentId: 'd',
   candidates: [{ id: 'c0', steps, matchCount: 1, fragile: false, reason: '' }],
 });
 
-async function runExported(spec: string, name: string) {
+async function runExported(spec: string, name: string, extraEnv: Record<string, string> = {}) {
   const dir = join(process.cwd(), '.replay-tmp', name);
-  rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'exported.spec.ts'), spec);
   writeFileSync(join(dir, 'playwright.config.ts'), `import { defineConfig } from '@playwright/test'; export default defineConfig({ testDir: '.', timeout: 15000, use: { headless: true } });`);
   try {
     await run('pnpm', ['exec', 'playwright', 'test', '--config', join(dir, 'playwright.config.ts')], {
-      env: { ...process.env, BASE_URL: baseUrl }, encoding: 'utf8',
+      env: { ...process.env, BASE_URL: baseUrl, ...extraEnv }, encoding: 'utf8',
     });
     return { passed: true, output: '' };
   } catch (error) {
@@ -79,4 +96,37 @@ test('exported spec fails when a checkpoint no longer holds (assertions are real
   // Must fail because of the assertion itself, not because the harness broke.
   expect(result.output).toContain('toHaveText');
   expect(result.output).toContain('Total: $999');
+});
+
+test('exported spec replays dblclick, right-click, upload, click-navigation and new tab', async () => {
+  const at = (step: number, t: number, over: Record<string, unknown>): any => ({
+    id: `a${step}`, sessionId: 's', step, kind: 'click', label: `Click ${step}`, timestamp: t, selector: '#x', durationMs: 0, result: 'Clicked', ...over,
+  });
+  const loc = (value: string) => plan([{ kind: 'testId', value }]);
+  const actions = [
+    at(1, 1000, { locator: loc('row'), selector: '#row' }),
+    at(2, 1100, { locator: loc('row'), selector: '#row', label: 'Double-click on "Row" element', result: 'Double-clicked' }),
+    at(3, 3000, { locator: loc('row'), label: 'Right-click on "Row" element', result: 'Right-clicked' }),
+    at(4, 4000, { kind: 'input', elementType: 'file', inputValue: 'hello.txt', locator: loc('file'), label: 'Upload "hello.txt"' }),
+    at(5, 5000, { locator: loc('docs'), result: 'Clicked link "Docs" (opens in new tab)' }),
+    at(6, 5100, { kind: 'navigation', label: 'Navigate to /popup', result: 'Route changed → /popup' }),
+    at(7, 6000, { kind: 'checkpoint', label: 'cp', locator: loc('popup') }),
+  ];
+  const popupCheck = checkpoint('c1', 'visible', 6000, { selector: '#x', locator: loc('popup') });
+  actions[6].selector = '#x';
+  const spec = buildPlaywrightSpec({ ...session, origin: baseUrl, entryRoute: '/interactions' }, actions, [popupCheck]);
+  // Assertions on the interactions page are checked from the spec's own steps; add explicit expects
+  // for dblclick/context/upload by appending them to the generated test body.
+  const withChecks = spec.replace(
+    '  await test.step("Step 5',
+    `  await expect(page.getByTestId('dbl')).toHaveText('1');\n  await expect(page.getByTestId('ctx')).toHaveText('yes');\n  await expect(page.getByTestId('fname')).toHaveText('hello.txt');\n  await test.step("Step 5`
+  );
+  const dir = join(process.cwd(), '.replay-tmp', 'interactions');
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  const fixture = join(dir, 'hello.txt');
+  writeFileSync(fixture, 'hi');
+  const result = await runExported(withChecks, 'interactions', { UPLOAD_1: fixture });
+  expect(result.output).toBe('');
+  expect(result.passed).toBe(true);
 });
