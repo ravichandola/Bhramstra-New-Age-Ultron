@@ -28,7 +28,7 @@ describe('evaluateFaultRun', () => {
     const r = evalRun(run({ newExceptions: [{ errorClass: 'TypeError', where: 'at /assets/app.js:12:5' }] }));
     expect(r.outcomes).toHaveLength(1);
     expect(r.outcomes[0]).toMatchObject({ status: 'FAIL', ruleId: 'fault-exception', category: 'FAULT_HANDLING', severity: 'medium' });
-    expect(r.outcomes[0]?.evidence.observed).toBe('When GET /api/products returns HTTP 500: uncaught TypeError at /assets/app.js:12:5');
+    expect(r.outcomes[0]?.evidence.observed).toBe('When GET /api/products returns HTTP 500: possible problem, uncaught TypeError at /assets/app.js:12:5');
   });
 
   it('caps exceptions per run', () => {

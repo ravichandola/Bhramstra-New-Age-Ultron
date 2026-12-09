@@ -60,7 +60,7 @@ The question "was that handled well?" has no certain answer, so the rules are co
 | An error message appeared (alert, live region, error-sounding short text) | PASS `fault-handled` |
 | Content kept and nothing thrown (the failing call did not matter) | PASS `fault-handled` |
 
-The content comparison needs at least 200 characters of baseline text; smaller pages are only checked for exceptions. The probe (`src/scan/resilienceProbe.ts`) returns counts only (text length, interactive elements, error UI, busy indicators). Page text never leaves the browser, and evidence names only the redacted API path, for example `When GET /api/products returns HTTP 500: uncaught TypeError at /assets/app.js:12:5`.
+The content comparison needs at least 200 characters of baseline text; smaller pages are only checked for exceptions. The probe (`src/scan/resilienceProbe.ts`) returns counts only (text length, interactive elements, error UI, busy indicators). Page text never leaves the browser, and evidence names only the redacted API path, for example `When GET /api/products returns HTTP 500: possible problem, uncaught TypeError at /assets/app.js:12:5`.
 
 ## Code
 

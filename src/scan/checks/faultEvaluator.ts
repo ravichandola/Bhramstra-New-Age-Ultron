@@ -94,7 +94,7 @@ export function evaluateFaultRun(input: FaultEvaluationInput): FaultEvaluationRe
       evidence: {
         expected,
         observed: sanitizeEvidenceText(
-          `${when}: uncaught ${e.errorClass}${e.where ? ` ${e.where}` : ''}`,
+          `${when}: possible problem, uncaught ${e.errorClass}${e.where ? ` ${e.where}` : ''}`,
           160
         ),
       },
@@ -113,7 +113,7 @@ export function evaluateFaultRun(input: FaultEvaluationInput): FaultEvaluationRe
         severity: lost >= CONTENT_LOSS_HIGH ? 'high' : input.failSeverity,
         evidence: {
           expected,
-          observed: `${when}: ${Math.round(lost * 100)}% of the visible content disappeared and no error message appeared`,
+          observed: `${when}: possible problem, ${Math.round(lost * 100)}% of the visible content disappeared and no error message appeared`,
         },
       });
     }

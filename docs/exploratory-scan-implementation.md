@@ -212,7 +212,7 @@ After the normal crawl, Deep reloads each page once per first-party GET API call
 | Most of the visible content disappeared and no error message appeared | Issue: content lost when an API fails (High if 90% or more is gone) |
 | An error message appeared, or the page was unaffected | Passed |
 
-Failures are simulated inside the browser, so nothing faulted reaches the site and Deep stays read-only. Findings name the API path, for example `When GET /api/products returns HTTP 500: uncaught TypeError at /assets/app.js:12:5`; page text is never reported. At most 3 APIs per page and 12 page loads per run are tried, and the report says when the budget cut the pass short.
+Failures are simulated inside the browser, so nothing faulted reaches the site and Deep stays read-only. Findings name the API path, for example `When GET /api/products returns HTTP 500: possible problem, uncaught TypeError at /assets/app.js:12:5`; page text is never reported. Treat every FAIL as a possible problem worth checking by hand, not a confirmed bug: the rules are heuristics and cannot tell whether the failing call matters to real users. At most 3 APIs per page and 12 page loads per run are tried, and the report says when the budget cut the pass short.
 
 This needs the local companion; the in-browser scan reports that it skipped it. Failures behind a POST (checkout, for example) cannot be tested, because Deep never sends writes. See the [design notes](./fault-injection-design.md) for the rules and their limits.
 

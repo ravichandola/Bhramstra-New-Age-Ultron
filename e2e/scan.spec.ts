@@ -611,8 +611,8 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
       const summary = fragile.faultOutcomes.map((o) => `${o.status}|${o.ruleId}|${o.severity ?? '-'}|${o.evidence.observed}`);
       console.log('FAULT fragile', JSON.stringify(summary));
       expect(fragile.faultOutcomes.every((o) => o.target === 'GET /api/products')).toBe(true);
-      expect(summary.filter((t) => t.startsWith('FAIL|fault-exception|medium|When GET /api/products returns HTTP 500: uncaught TypeError at /fragile:'))).toHaveLength(1);
-      expect(summary.some((t) => /^FAIL\|fault-content-loss\|high\|When GET \/api\/products returns HTTP 500: \d+% of the visible content disappeared and no error message appeared/.test(t))).toBe(true);
+      expect(summary.filter((t) => t.startsWith('FAIL|fault-exception|medium|When GET /api/products returns HTTP 500: possible problem, uncaught TypeError at /fragile:'))).toHaveLength(1);
+      expect(summary.some((t) => /^FAIL\|fault-content-loss\|high\|When GET \/api\/products returns HTTP 500: possible problem, \d+% of the visible content disappeared and no error message appeared/.test(t))).toBe(true);
       expect(summary.some((t) => /^FAIL\|fault-content-loss\|high\|When GET \/api\/products fails with a network error/.test(t))).toBe(true);
       // Faulted requests are answered inside the browser: only the baseline visit reached the server.
       expect(fixture.getCounters().productsApiHits).toBe(1);
