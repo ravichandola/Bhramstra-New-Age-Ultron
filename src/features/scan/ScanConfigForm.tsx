@@ -1,4 +1,4 @@
-import { RefreshCw, Settings2, ShieldAlert } from 'lucide-react';
+import { ChevronDown, RefreshCw, ScanLine, Settings2, ShieldAlert } from 'lucide-react';
 import { useState } from 'react';
 import { CopyTextButton } from '../export/CopyTextButton';
 import {
@@ -70,6 +70,7 @@ export function ScanConfigForm({
   const [showCompanionSettings, setShowCompanionSettings] = useState(false);
   const [draftUrl, setDraftUrl] = useState(companionSettings.baseUrl);
   const [draftToken, setDraftToken] = useState(companionSettings.pairingToken);
+  const [advancedOpenState, setAdvancedOpen] = useState<boolean | null>(null);
 
   const domains = listDomainProfiles();
   const targets = listTargetProfiles();
@@ -99,6 +100,8 @@ export function ScanConfigForm({
       isApprovedOrigin(activeTabInfo.origin, selectedTarget)
   );
 
+  const advancedOpen = advancedOpenState ?? targetMismatch;
+
   const fixtureRule =
     mode === 'quick' &&
     activeOriginMatchesTarget &&
@@ -110,11 +113,11 @@ export function ScanConfigForm({
   return (
     <section
       aria-label="Scan configuration"
-      className="theme-surface flex flex-col gap-3 rounded-[var(--radius-card)] border border-line bg-card p-3.5"
+      className="surface flex flex-col gap-4 p-4"
     >
       <fieldset className="m-0 border-0 p-0">
         <legend className="mb-1.5 text-[12.5px] font-medium text-muted">
-          Scan mode
+          What do you want to scan?
         </legend>
         <div className="grid grid-cols-2 gap-2">
           <button
@@ -123,14 +126,14 @@ export function ScanConfigForm({
             data-testid="scan-mode-quick"
             aria-pressed={mode === 'quick'}
             onClick={() => onModeChange('quick')}
-            className={`theme-surface flex min-h-[44px] flex-col items-start justify-center rounded-[var(--radius-btn)] border px-3 py-1.5 text-left transition-colors ${
+            className={`theme-surface flex min-h-[56px] flex-col items-start justify-center rounded-[var(--radius-btn)] border px-3 py-2 text-left transition-all duration-200 ${
               mode === 'quick'
                 ? 'border-accent bg-accent/15 text-text'
                 : 'border-line bg-bg text-muted hover:text-text'
             }`}
           >
-            <span className="text-[13px] font-semibold">Quick audit</span>
-            <span className="text-[11px] opacity-80">Active Chrome tab</span>
+            <span className="text-[13px] font-semibold">This page</span>
+            <span className="text-[11px] opacity-80">Quick audit of your open tab</span>
           </button>
 
           <button
@@ -139,14 +142,14 @@ export function ScanConfigForm({
             data-testid="scan-mode-deep"
             aria-pressed={mode === 'deep'}
             onClick={() => onModeChange('deep')}
-            className={`theme-surface flex min-h-[44px] flex-col items-start justify-center rounded-[var(--radius-btn)] border px-3 py-1.5 text-left transition-colors ${
+            className={`theme-surface flex min-h-[56px] flex-col items-start justify-center rounded-[var(--radius-btn)] border px-3 py-2 text-left transition-all duration-200 ${
               mode === 'deep'
                 ? 'border-accent bg-accent/15 text-text'
                 : 'border-line bg-bg text-muted hover:text-text'
             }`}
           >
-            <span className="text-[13px] font-semibold">Deep scan</span>
-            <span className="text-[11px] opacity-80">Playwright runner</span>
+            <span className="text-[13px] font-semibold">Whole site</span>
+            <span className="text-[11px] opacity-80">Deep scan, follows links</span>
           </button>
         </div>
       </fieldset>
@@ -155,7 +158,7 @@ export function ScanConfigForm({
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[12.5px] font-medium text-muted">
-              Active tab target
+              Page to scan
             </span>
             <button
               type="button"
@@ -188,7 +191,7 @@ export function ScanConfigForm({
               htmlFor="scan-target-url"
               className="text-[12.5px] font-medium text-muted"
             >
-              Target seed URL
+              Website address to start from
             </label>
             <button
               type="button"
@@ -217,13 +220,28 @@ export function ScanConfigForm({
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-3">
+      <div className="flex flex-col gap-3">
+        <button
+          type="button"
+          data-testid="scan-advanced-toggle"
+          aria-expanded={advancedOpen}
+          aria-controls="scan-advanced-panel"
+          onClick={() => setAdvancedOpen(!advancedOpen)}
+          className="btn-ghost flex min-h-[40px] items-center justify-between rounded-[var(--radius-btn)] px-1 text-[12.5px] font-semibold text-accent-text"
+        >
+          <span>Advanced options <span className="font-normal text-muted">· site type, approved target</span></span>
+          <ChevronDown size={15} aria-hidden="true" className={`transition-transform duration-200 ${advancedOpen ? 'rotate-180' : ''}`} />
+        </button>
+      </div>
+
+      {advancedOpen && (
+      <div id="scan-advanced-panel" className="animate-fade-up grid grid-cols-1 gap-3 rounded-[var(--radius-btn)] border border-line bg-bg p-3">
         <div className="flex flex-col gap-1.5">
           <label
             htmlFor="scan-domain-select"
             className="text-[12.5px] font-medium text-muted"
           >
-            Domain profile
+            Type of site
           </label>
           <select
             id="scan-domain-select"
@@ -246,7 +264,7 @@ export function ScanConfigForm({
             htmlFor="scan-target-profile-select"
             className="text-[12.5px] font-medium text-muted"
           >
-            Configured target {mode === 'quick' ? '(optional for current page)' : ''}
+            Approved target {mode === 'quick' ? '(optional for current page)' : ''}
           </label>
           <select
             id="scan-target-profile-select"
@@ -287,6 +305,7 @@ export function ScanConfigForm({
           )}
         </div>
       </div>
+      )}
 
       {mode === 'quick' ? (
         <div className="flex flex-col gap-2.5">
@@ -464,9 +483,10 @@ export function ScanConfigForm({
         disabled={disabled}
         data-testid="start-scan-btn"
         onClick={onStartScan}
-        className="theme-surface inline-flex min-h-[44px] w-full items-center justify-center rounded-[var(--radius-btn)] bg-accent px-4 text-[13.5px] font-semibold text-accent-ink hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-45"
+        className="btn-primary inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-[var(--radius-btn)] px-4 text-[15px] font-semibold disabled:cursor-not-allowed disabled:opacity-45"
       >
-        Start Exploratory Scan
+        <ScanLine size={16} aria-hidden="true" />
+        {mode === 'quick' ? 'Scan this page' : 'Start site scan'}
       </button>
     </section>
   );

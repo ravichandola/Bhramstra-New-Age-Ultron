@@ -1,5 +1,5 @@
 import * as Collapsible from '@radix-ui/react-collapsible';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, FileCode2, ScanSearch, type LucideIcon } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { applyAiSummary } from '../../ai/sessionSummarizer';
 import { applyAiLabels } from '../../ai/stepLabeler';
@@ -93,7 +93,7 @@ function FunctionalReportExport() {
   if (!session || !exportSession || (actions.length === 0 && checkpoints.length === 0)) {
     return (
       <p data-testid="export-empty-notice" className="m-0 text-[12px] text-muted">
-        Record at least one action or checkpoint to generate a Functional Report.
+        Nothing to export yet. Record at least one step on the Record tab, then come back here.
       </p>
     );
   }
@@ -124,9 +124,11 @@ function FunctionalReportExport() {
   );
 }
 
-function ReportSection({ kind, title, open, onOpen, children }: {
+function ReportSection({ kind, title, subtitle, icon: Icon, open, onOpen, children }: {
   kind: ReportKind;
   title: string;
+  subtitle: string;
+  icon: LucideIcon;
   open: boolean;
   onOpen: (open: boolean) => void;
   children: ReactNode;
@@ -135,14 +137,22 @@ function ReportSection({ kind, title, open, onOpen, children }: {
     <Collapsible.Root
       open={open}
       onOpenChange={onOpen}
-      className="theme-surface min-w-0 rounded-[var(--radius-card)] border border-line bg-card"
+      className="surface surface-interactive min-w-0"
     >
       <h2 className="m-0">
         <Collapsible.Trigger
           data-testid={`export-${kind}-toggle`}
-          className="group flex min-h-[48px] w-full items-center justify-between gap-2 rounded-[var(--radius-card)] px-3.5 py-2.5 text-left text-[14px] font-semibold text-text hover:text-accent-text focus-visible:outline focus-visible:outline-accent"
+          className="group flex min-h-[64px] w-full items-center justify-between gap-2 rounded-[var(--radius-card)] px-3.5 py-3 text-left text-[14px] font-semibold text-text hover:text-accent-text focus-visible:outline focus-visible:outline-accent"
         >
-          {title}
+          <span className="flex min-w-0 items-center gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-btn)] bg-accent/15 text-accent-text">
+              <Icon size={18} aria-hidden="true" />
+            </span>
+            <span className="flex min-w-0 flex-col">
+              <span>{title}</span>
+              <span className="text-[11.5px] font-normal text-muted">{subtitle}</span>
+            </span>
+          </span>
           <ChevronDown size={16} className="shrink-0 -rotate-90 text-muted transition-transform group-data-[state=open]:rotate-0" aria-hidden="true" />
         </Collapsible.Trigger>
       </h2>
@@ -169,10 +179,10 @@ export function ReportsExportSection({ showHeading = true }: { showHeading?: boo
           Exports &amp; Reports
         </h2>
       )}
-      <ReportSection kind="scan" title="Scan Report" open={openReport === 'scan'} onOpen={(open) => setOpenReport(open ? 'scan' : null)}>
+      <ReportSection kind="scan" title="Scan report" subtitle="Issues found by your latest audit" icon={ScanSearch} open={openReport === 'scan'} onOpen={(open) => setOpenReport(open ? 'scan' : null)}>
         <ScanReportExport />
       </ReportSection>
-      <ReportSection kind="functional" title="Functional Report" open={openReport === 'functional'} onOpen={(open) => setOpenReport(open ? 'functional' : null)}>
+      <ReportSection kind="functional" title="Test script &amp; steps" subtitle="Playwright, Markdown, JSON or CSV from your recording" icon={FileCode2} open={openReport === 'functional'} onOpen={(open) => setOpenReport(open ? 'functional' : null)}>
         <FunctionalReportExport />
       </ReportSection>
     </section>
@@ -182,7 +192,12 @@ export function ReportsExportSection({ showHeading = true }: { showHeading?: boo
 export function ExportTab() {
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <h1 className="m-0 text-[18px] font-bold tracking-tight text-text">Export</h1>
+      <div>
+        <h1 className="m-0 text-[20px] font-bold tracking-tight text-text">Export</h1>
+        <p className="mt-1 text-[13px] text-muted">
+          Choose what you want to take with you. Tap a card to see formats and download.
+        </p>
+      </div>
       <ReportsExportSection showHeading={false} />
     </div>
   );

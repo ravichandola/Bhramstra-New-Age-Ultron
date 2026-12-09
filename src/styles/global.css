@@ -124,3 +124,89 @@ body {
   background-color: var(--line);
   border-radius: 999px;
 }
+
+/* ───────── Premium motion & surface system ───────── */
+
+@theme {
+  --animate-fade-up: fade-up 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-fade-in: fade-in 260ms ease-out both;
+  --animate-pop: pop 320ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  --animate-ring: ring 1.8s ease-out infinite;
+  --animate-shimmer: shimmer 2.4s linear infinite;
+  --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.08), 0 8px 24px -12px rgb(0 0 0 / 0.35);
+  --shadow-glow: 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent),
+    0 10px 30px -10px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes pop {
+  from { opacity: 0; transform: scale(0.92); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ring {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--danger) 55%, transparent); }
+  100% { box-shadow: 0 0 0 14px transparent; }
+}
+@keyframes shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+/* Cards: soft depth, lift on hover */
+.surface {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--card) 100%, white 3%), var(--card));
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-soft);
+}
+.surface-interactive {
+  transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+.surface-interactive:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+}
+
+/* Primary button: gradient, glow, tactile press */
+.btn-primary {
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 70%, #ff7ad9));
+  color: var(--accent-ink);
+  box-shadow: var(--shadow-glow);
+  transition: transform 150ms ease, filter 150ms ease, box-shadow 150ms ease;
+}
+.btn-primary:hover:not(:disabled) { filter: brightness(1.08); transform: translateY(-1px); }
+.btn-primary:active:not(:disabled) { transform: scale(0.98); }
+.btn-primary:disabled { box-shadow: none; }
+
+.btn-ghost { transition: transform 150ms ease, background-color 150ms ease, border-color 150ms ease; }
+.btn-ghost:active:not(:disabled) { transform: scale(0.98); }
+
+/* Page transition for the main panel */
+.page-enter { animation: var(--animate-fade-up); }
+.page-enter > * { animation: var(--animate-fade-up); }
+.page-enter > *:nth-child(2) { animation-delay: 50ms; }
+.page-enter > *:nth-child(3) { animation-delay: 100ms; }
+.page-enter > *:nth-child(4) { animation-delay: 150ms; }
+.page-enter > *:nth-child(n + 5) { animation-delay: 200ms; }
+
+/* Bottom navigation sliding indicator */
+.nav-indicator {
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.recording-ring { animation: var(--animate-ring); }
+
+@media (prefers-reduced-motion: reduce) {
+  .page-enter, .page-enter > *, .recording-ring,
+  .surface-interactive, .btn-primary, .btn-ghost, .nav-indicator {
+    animation: none !important;
+    transition: none !important;
+  }
+}

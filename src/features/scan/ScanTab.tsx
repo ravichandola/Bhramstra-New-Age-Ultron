@@ -55,10 +55,10 @@ export function ScanTab() {
       <div className="flex items-start justify-between gap-2">
         <div>
           <h1 className="m-0 text-[18px] font-bold tracking-tight text-text">
-            Exploratory Scan
+            Scan your app
           </h1>
           <p className="mt-0.5 text-[12.5px] text-muted">
-            Domain-aware Quick active-tab audit and Deep Playwright crawl.
+            Pick a page or a whole site, press scan, and get a clear list of problems.
           </p>
         </div>
         <button

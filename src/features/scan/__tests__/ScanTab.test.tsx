@@ -222,6 +222,7 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
         'http://127.0.0.1:4174/'
       );
     });
+    await user.click(screen.getByTestId('scan-advanced-toggle'));
     expect(screen.getByTestId('scan-domain-select')).toHaveValue('generic');
     expect(screen.getByTestId('quick-fixture-checkbox')).toBeInTheDocument();
     await user.click(screen.getByTestId('quick-fixture-checkbox'));
@@ -269,7 +270,7 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
     expect(await navigator.clipboard.readText()).toContain('Page: http://127.0.0.1:4174/');
 
     await act(() => useSessionStore.getState().loadDemoSession());
-    await user.click(screen.getByTestId('tab-metrics'));
+    await user.click(screen.getByTestId('tab-export'));
     await user.click(screen.getByTestId('export-scan-toggle'));
     const format = await screen.findByTestId('export-format');
     expect(screen.getByTestId('export-preview')).toHaveTextContent('# Bhramastra Exploratory Scan Report');
@@ -351,6 +352,7 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
     // Selecting a fixture target while seed URL is an external site shows mismatch hint and lets user switch back to read-only
     await user.clear(screen.getByTestId('scan-target-url-input'));
     await user.type(screen.getByTestId('scan-target-url-input'), 'https://www.amazon.in/');
+    await user.click(screen.getByTestId('scan-advanced-toggle'));
     await user.selectOptions(
       screen.getByTestId('scan-target-profile-select'),
       'local-fixture-ecommerce'

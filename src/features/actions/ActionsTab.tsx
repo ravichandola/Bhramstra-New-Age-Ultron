@@ -44,10 +44,10 @@ export function ActionsTab() {
       <div className="flex items-center justify-between gap-2">
         <div>
           <h1 className="m-0 text-[18px] font-bold tracking-tight text-text">
-            Actions
+            Recorded steps
           </h1>
           <p className="mt-0.5 text-[12.5px] text-muted">
-            {visibleActions.length} of {actions.length} captured steps
+            {visibleActions.length} of {actions.length} steps shown — tap a step to see details
           </p>
         </div>
       </div>
@@ -89,7 +89,7 @@ export function ActionsTab() {
       {visibleActions.length === 0 ? (
         <div
           data-testid="actions-empty"
-          className="theme-surface flex flex-col items-center gap-2 rounded-[var(--radius-card)] border border-line bg-card px-4 py-8 text-center"
+          className="surface flex flex-col items-center gap-2 px-4 py-8 text-center"
         >
           <MousePointerClick size={22} className="text-muted" aria-hidden="true" />
           <p className="m-0 text-[14px] font-semibold text-text">
@@ -97,9 +97,18 @@ export function ActionsTab() {
           </p>
           <p className="m-0 text-[12.5px] text-muted">
             {actions.length === 0
-              ? 'Start recording a session to capture clicks, inputs, and navigations.'
-              : 'No actions match the selected filter.'}
+              ? 'Record a session and your clicks, typing and page changes will show up here.'
+              : 'No steps match the selected filter.'}
           </p>
+          {actions.length === 0 && (
+            <button
+              type="button"
+              onClick={() => useSessionStore.getState().setActiveTab('overview')}
+              className="btn-primary mt-2 inline-flex min-h-[40px] items-center rounded-[var(--radius-btn)] px-4 text-[13px] font-semibold"
+            >
+              Go to Record
+            </button>
+          )}
         </div>
       ) : visibleActions.length > VIRTUALIZE_THRESHOLD ? (
         <VirtualizedActionList
