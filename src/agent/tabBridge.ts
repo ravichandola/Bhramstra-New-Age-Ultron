@@ -15,8 +15,8 @@ export function createTabBridge(tabId: number, send: SendToTab = defaultSend): P
       if (!('observation' in res)) throw new Error('Unexpected answer from the page.');
       return res.observation;
     },
-    async act(action, { secrets, scopeOrigin, approvedRiskyIds }) {
-      const res = await send(tabId, { type: AGENT_ACT, action, scopeOrigin, secrets, approvedRiskyIds });
+    async act(action, { secrets, scopeOrigin, extraOrigins, approvedRiskyIds }) {
+      const res = await send(tabId, { type: AGENT_ACT, action, scopeOrigin, extraOrigins, secrets, approvedRiskyIds });
       if (!res) {
         // A click that navigates tears the page down before it can answer. That is success, not failure.
         return { ok: true, status: 'done', message: 'The page changed before it could answer (likely navigated).' };

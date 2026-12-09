@@ -84,3 +84,17 @@ Use **Quick audit** for the active page or **Deep scan** for approved routes in 
 ## Header controls and keyboard navigation
 
 The Record header shows recording status and a menu with **Load demo session**, **Copy session ID**, and **Clear session**. An active or paused recording remains visible when you switch tools. Record reopens the last recording view you used in the current panel. Use Left and Right Arrow to move within the focused tab row and Home or End to jump to its first or last tab. The theme button is available in each tool. [Theme guide](./theming-and-design-tokens.md) · [Header](../src/features/header/PanelHeader.tsx) · [Tab bar](../src/features/header/TabBar.tsx)
+
+## AI Tester: address, sign-in and test window
+
+Open **Scan → AI Tester**.
+
+- **Web app address** is required. The tester opens it in its own Chrome window, so your own tabs are never driven or recorded. The scope is that site only. Close the window from the summary card with **Close test window**.
+- **Username and password** are optional. The model only sees `{{username}}` and `{{password}}`.
+- **Sign-in method** is *Login form*, *Microsoft*, *GitHub* or *Google*. For SSO, the provider's sign-in origins are allowed for the run, the model is told how that provider's pages work, and the credentials are the provider account's. Two-step verification (codes, approvals, passkeys, CAPTCHA) must be off for that account. If a second factor appears, the agent reports it once and stops instead of guessing.
+
+Known limit: if the address redirects straight to the provider before the page loads, the recorder's entry origin is the provider's. The agent's scope still uses the address you typed.
+
+## Authorization in Review
+
+A test case shows one name: the **authorized tester** who signed it off. Exports say `Authorized by <name> on <date>` and do not list the submitter. The submitter still cannot authorize their own test case.

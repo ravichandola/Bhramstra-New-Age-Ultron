@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { useAgentStore } from '../../../store/useAgentStore';
 import { AgentTesterPanel } from '../AgentTesterPanel';
 
-const baseState = { phase: 'idle' as const, steps: [], bugs: [], pages: [], approval: null, result: null, recordedActions: 0, error: null, keyConfig: null, level: 'experienced' as const };
+const baseState = { phase: 'idle' as const, steps: [], bugs: [], pages: [], approval: null, result: null, recordedActions: 0, error: null, keyConfig: null, level: 'experienced' as const, targetUrl: '', sso: null, testWindow: null };
 
 describe('AgentTesterPanel', () => {
   beforeEach(() => {
@@ -17,8 +17,26 @@ describe('AgentTesterPanel', () => {
     render(<AgentTesterPanel />);
     expect(screen.getByTestId('agent-start')).toBeDisabled();
     await user.click(screen.getByTestId('agent-level-junior'));
+    await user.type(screen.getByTestId('agent-url'), 'https://app.test');
     expect(screen.getByTestId('agent-start')).toBeEnabled();
     expect(screen.queryByTestId('agent-key-input')).toBeNull();
+  });
+
+  it('will not start without an address to test', async () => {
+    useAgentStore.setState({ level: 'junior' });
+    render(<AgentTesterPanel />);
+    expect(screen.getByTestId('agent-start')).toBeDisabled();
+  });
+
+  it('lets the tester pick a single sign-in provider and explains what it needs', async () => {
+    const user = userEvent.setup();
+    render(<AgentTesterPanel />);
+    expect(screen.queryByTestId('agent-sso-note')).toBeNull();
+    await user.click(screen.getByTestId('agent-sso-github'));
+    expect(useAgentStore.getState().sso).toBe('github');
+    expect(screen.getByTestId('agent-sso-note')).toHaveTextContent('GitHub');
+    await user.click(screen.getByTestId('agent-sso-form'));
+    expect(useAgentStore.getState().sso).toBeNull();
   });
 
   it('shows a risky action card and passes the decision on', async () => {

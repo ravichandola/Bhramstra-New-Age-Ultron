@@ -1,4 +1,5 @@
 import type { TesterLevel } from './llm/connection';
+import { type SsoProvider, ssoGuidance } from './sso';
 import type { AgentSecrets, ObservedElement, PageObservation } from './types';
 import { SECRET_PLACEHOLDERS } from './types';
 
@@ -17,7 +18,7 @@ Steps you can take (type):
 - select: pick a dropdown option (id, text = option label).
 - press: press a key such as Enter or Escape (text, id optional).
 - scroll: text = up | down | top | bottom.
-- navigate: open a URL on this same site (text).
+- navigate: open a URL on this same site (text). Sign-in provider pages are reached by clicking, never by navigate.
 - wait: give the page a moment to finish.
 - report_bug: record a defect you saw (text = short title, expected = what should have happened, severity = low | medium | high).
 - done: you have covered what you can (text = one-sentence summary).
@@ -83,6 +84,7 @@ export interface StepLogLine {
 export interface StepPromptInput {
   goal?: string;
   secrets?: AgentSecrets;
+  sso?: SsoProvider;
   observation: PageObservation;
   recent: StepLogLine[];
   bugTitles: string[];
@@ -119,6 +121,7 @@ export function stepPrompt(input: StepPromptInput): string {
   const lines: string[] = [];
   if (input.goal) lines.push(`GOAL: ${input.goal}`);
   lines.push(`CREDENTIALS: ${credentialsLine(input.secrets)}`);
+  if (input.sso) lines.push(ssoGuidance(input.sso, input.secrets));
   lines.push(`PAGE: ${o.title || '(untitled)'} - ${o.url}`);
   if (o.headings.length) lines.push(`HEADINGS: ${o.headings.join(' | ')}`);
   if (o.messages.length) lines.push(`MESSAGES ON SCREEN: ${o.messages.map(quote).join(' | ')}`);

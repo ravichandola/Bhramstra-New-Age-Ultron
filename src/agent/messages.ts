@@ -13,6 +13,8 @@ export interface AgentActRequest {
   action: AgentAction;
   /** Origin the run started on. The page refuses to leave it. */
   scopeOrigin: string;
+  /** Sign-in provider origins that count as in scope too (SSO). */
+  extraOrigins?: string[];
   secrets?: AgentSecrets;
   /** Element ids the tester explicitly allowed even though they look risky. */
   approvedRiskyIds?: number[];

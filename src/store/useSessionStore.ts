@@ -62,7 +62,8 @@ interface SessionStoreState {
   addCustomEnvironment: (name: string) => Promise<TargetApp | null>;
   selectPage: (pageName: string | null) => Promise<void>;
   addPage: (name: string) => Promise<string | null>;
-  startRecording: () => Promise<void>;
+  /** `tabId` records that tab instead of the one the person is looking at. */
+  startRecording: (tabId?: number) => Promise<void>;
   pauseRecording: () => Promise<void>;
   resumeRecording: () => Promise<void>;
   stopRecording: () => Promise<void>;
@@ -343,7 +344,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
     return trimmed;
   },
 
-  startRecording: async () => {
+  startRecording: async (tabId) => {
     const { targets, selectedTargetId, currentPageName } = get();
     const target = targets.find((t) => t.id === selectedTargetId);
     if (!target) {
@@ -355,7 +356,8 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
     try {
       const snapshot = await activeService.startSession(
         target,
-        currentPageName ?? undefined
+        currentPageName ?? undefined,
+        tabId
       );
       set({
         session: snapshot.session,

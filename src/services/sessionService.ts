@@ -16,7 +16,8 @@ import type { VitalsEvent } from '../features/metrics/webVitalsTypes';
 export interface SessionService {
   getTargets(): Promise<TargetApp[]>;
   getCurrentSession(): Promise<SessionSnapshot>;
-  startSession(target: TargetApp, pageName?: string): Promise<SessionSnapshot>;
+  /** `tabId` pins the recording to a specific tab (the AI tester's own window) instead of the one the person is on. */
+  startSession(target: TargetApp, pageName?: string, tabId?: number): Promise<SessionSnapshot>;
   setSessionPage(sessionId: string, pageName: string | null): Promise<SessionSnapshot>;
   pauseSession(sessionId: string): Promise<SessionSnapshot>;
   resumeSession(sessionId: string): Promise<SessionSnapshot>;

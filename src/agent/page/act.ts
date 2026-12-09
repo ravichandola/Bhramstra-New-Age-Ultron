@@ -4,6 +4,7 @@ import { lookupElement } from './registry';
 
 export interface ActContext {
   scopeOrigin: string;
+  extraOrigins?: readonly string[];
   secrets?: AgentSecrets;
   approvedRiskyIds?: ReadonlySet<number>;
   win?: Window;
@@ -53,7 +54,7 @@ function doClick(el: Element, ctx: ActContext, id: number): ActionResult {
     return result('blocked-risky', `"${name.slice(0, 40)}" ${risky}. Needs the tester's approval, skipped.`);
   }
   const anchor = el.closest('a[href]');
-  if (anchor && !isInScope(anchor.getAttribute('href') ?? '', ctx.scopeOrigin, el.ownerDocument.location?.href)) {
+  if (anchor && !isInScope(anchor.getAttribute('href') ?? '', ctx.scopeOrigin, el.ownerDocument.location?.href, ctx.extraOrigins)) {
     return result('blocked-scope', `"${name.slice(0, 40)}" leaves the site under test, not followed.`);
   }
   el.scrollIntoView?.({ block: 'center' });
@@ -138,7 +139,7 @@ export async function performAction(doc: Document, action: AgentAction, ctx: Act
 
       case 'navigate': {
         const target = (action.text ?? '').trim();
-        if (!isInScope(target, ctx.scopeOrigin, doc.location?.href)) {
+        if (!isInScope(target, ctx.scopeOrigin, doc.location?.href, ctx.extraOrigins)) {
           return result('blocked-scope', `"${target.slice(0, 60)}" is outside the site under test, not opened.`);
         }
         const url = new URL(target, doc.location?.href).href;

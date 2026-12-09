@@ -10,7 +10,9 @@ import {
   runAgent,
   type StepRecord,
 } from '../agent/runner';
+import type { SsoProvider } from '../agent/sso';
 import { createTabBridge, ensureAgentScript } from '../agent/tabBridge';
+import { closeTestWindow, normalizeTargetUrl, openTestWindow, type TestWindow } from '../agent/testWindow';
 import type { AgentSecrets } from '../agent/types';
 import { useTestCaseStore } from './useTestCaseStore';
 import { useSessionStore } from './useSessionStore';
@@ -24,6 +26,12 @@ interface AgentState {
   level: TesterLevel;
   keyConfig: AgentLlmConfig | null;
   keyBusy: boolean;
+  /** Address of the app to test. The tester opens it in its own window. */
+  targetUrl: string;
+  /** Single sign-on provider the app uses, or null for a plain login form (or none). */
+  sso: SsoProvider | null;
+  /** The window the current or last run worked in, until it is closed. */
+  testWindow: TestWindow | null;
   goal: string;
   username: string;
   password: string;
@@ -39,7 +47,9 @@ interface AgentState {
 
   hydrate: () => Promise<void>;
   setLevel: (level: TesterLevel) => void;
-  setField: (field: 'goal' | 'username' | 'password', value: string) => void;
+  setField: (field: 'targetUrl' | 'goal' | 'username' | 'password', value: string) => void;
+  setSso: (sso: SsoProvider | null) => void;
+  closeWindow: () => Promise<void>;
   connectKey: (rawKey: string, forceProvider?: CloudProviderId) => Promise<boolean>;
   forgetKey: () => Promise<void>;
   start: () => Promise<void>;
@@ -59,6 +69,9 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   level: 'experienced',
   keyConfig: null,
   keyBusy: false,
+  targetUrl: '',
+  sso: null,
+  testWindow: null,
   goal: '',
   username: '',
   password: '',
@@ -81,6 +94,13 @@ export const useAgentStore = create<AgentState>((set, get) => ({
 
   setLevel: (level) => set({ level, error: null }),
   setField: (field, value) => set({ [field]: value } as Pick<AgentState, typeof field>),
+  setSso: (sso) => set({ sso }),
+
+  closeWindow: async () => {
+    const win = get().testWindow;
+    set({ testWindow: null });
+    if (win) await closeTestWindow(win.windowId);
+  },
 
   connectKey: async (rawKey, forceProvider) => {
     set({ keyBusy: true, error: null });
@@ -99,7 +119,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   },
 
   start: async () => {
-    const { level, goal, username, password, phase } = get();
+    const { level, goal, username, password, phase, targetUrl, sso } = get();
     if (phase === 'running') return;
     set({ phase: 'running', steps: [], bugs: [], pages: [], approval: null, result: null, recordedActions: 0, error: null });
     controller = new AbortController();
@@ -108,18 +128,19 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     let runFacts: { steps: RunResult['steps']; goal?: string; summary: string } | null = null;
     try {
       const provider = await resolveProvider(level, chromeKeyStore);
-      const isWeb = (t?: chrome.tabs.Tab) => Boolean(t?.id && t.url && /^https?:/.test(t.url));
-      const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
-      // The panel can itself be a tab (or the active tab may be a chrome:// page), so fall back to any web tab here.
-      const tab = isWeb(active) ? active : (await chrome.tabs.query({ currentWindow: true })).find(isWeb);
-      if (!tab?.id || !tab.url) throw new Error('Open the http(s) page you want to test, then start.');
-      await ensureAgentScript(tab.id);
+      const entryUrl = normalizeTargetUrl(targetUrl);
+      if (session.session?.status === 'recording' || session.session?.status === 'paused') {
+        throw new Error('A recording is already running. Stop it in Record first, then start the AI tester.');
+      }
+      // A fresh Chrome window per run: the tester's own tabs are never driven or recorded.
+      await get().closeWindow();
+      const tab = await openTestWindow(entryUrl);
+      set({ testWindow: tab });
+      await ensureAgentScript(tab.tabId);
       // The recorder watches the agent exactly like a person, so a recording is what turns its clicks into a test case.
-      if (session.session?.status !== 'recording') {
-        await session.startRecording();
-        if (useSessionStore.getState().session?.status !== 'recording') {
-          throw new Error(useSessionStore.getState().error ?? 'Choose an environment in Record first, then start the AI tester.');
-        }
+      await session.startRecording(tab.tabId);
+      if (useSessionStore.getState().session?.status !== 'recording') {
+        throw new Error(useSessionStore.getState().error ?? 'Choose an environment in Record first, then start the AI tester.');
       }
       recording = true;
       const secrets: AgentSecrets = {
@@ -135,7 +156,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       const result = await runAgent(
         {
           provider,
-          page: createTabBridge(tab.id),
+          page: createTabBridge(tab.tabId),
           onEvent,
           askApproval: (request, signal) =>
             new Promise<ApprovalDecision>((resolve) => {
@@ -147,12 +168,13 @@ export const useAgentStore = create<AgentState>((set, get) => ({
               set({ approval: null });
             }),
         },
-        { level, goal: goal.trim() || undefined, secrets, scopeOrigin: new URL(tab.url).origin, signal: controller.signal }
+        { level, goal: goal.trim() || undefined, secrets, scopeOrigin: new URL(entryUrl).origin, sso: sso ?? undefined, signal: controller.signal }
       );
       set({ result, phase: 'finished' });
       runFacts = { steps: result.steps, goal: goal.trim() || undefined, summary: result.summary };
     } catch (e) {
       set({ phase: 'idle', error: message(e, 'The AI tester could not start.') });
+      await get().closeWindow();
     } finally {
       controller = null;
       if (recording) {

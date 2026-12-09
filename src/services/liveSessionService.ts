@@ -102,7 +102,12 @@ export function isLiveChromeExtensionRuntime(): boolean {
   );
 }
 
-async function resolveTargetTab(): Promise<chrome.tabs.Tab> {
+async function resolveTargetTab(pinnedTabId?: number): Promise<chrome.tabs.Tab> {
+  if (pinnedTabId !== undefined) {
+    const pinned = await chrome.tabs.get(pinnedTabId);
+    if (pinned.id && isSupportedPageUrl(pinned.url)) return pinned;
+    throw new Error('The test window is not on an http or https page.');
+  }
   const activeInCurrent = await chrome.tabs.query({
     active: true,
     currentWindow: true,
@@ -377,9 +382,10 @@ export class LiveSessionService extends MockSessionService {
 
   override async startSession(
     target: TargetApp,
-    pageName?: string
+    pageName?: string,
+    pinnedTabId?: number
   ): Promise<SessionSnapshot> {
-    const tab = await resolveTargetTab();
+    const tab = await resolveTargetTab(pinnedTabId);
     const tabId = tab.id!;
     const tabUrl = tab.url!;
     const allowedOrigin = getOrigin(tabUrl);
