@@ -438,14 +438,14 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
     });
 
     await user.click(screen.getByTestId('tab-scan'));
-    const confirmation = vi.spyOn(window, 'confirm').mockReturnValue(false);
     await user.click(screen.getByTestId('scan-clear-all-btn'));
-    expect(confirmation).toHaveBeenCalledWith(expect.stringContaining('open Metrics'));
+    expect(await screen.findByTestId('confirm-dialog')).toHaveTextContent('Delete all scans?');
+    await user.click(screen.getByTestId('confirm-cancel'));
+    await waitFor(() => expect(screen.queryByTestId('confirm-dialog')).not.toBeInTheDocument());
     expect(screen.getByTestId('scan-report-view')).toBeInTheDocument();
     expect(await listScanRuns()).toHaveLength(1);
-    confirmation.mockReturnValue(true);
     await user.click(screen.getByTestId('scan-clear-all-btn'));
-    confirmation.mockRestore();
+    await user.click(await screen.findByTestId('confirm-accept'));
 
     await waitFor(() => {
       expect(screen.queryByTestId('scan-report-view')).not.toBeInTheDocument();

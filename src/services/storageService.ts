@@ -278,3 +278,25 @@ export async function saveCurrentPage(pageName: string | null): Promise<void> {
     }
   }
 }
+
+/**
+ * Remove saved environments, page labels and the last selection. Theme and
+ * companion pairing are settings, not data, so they stay.
+ */
+export async function clearUserPreferences(): Promise<void> {
+  const keys = [LAST_TARGET_KEY, CUSTOM_ENVIRONMENTS_KEY, SAVED_PAGES_KEY, CURRENT_PAGE_KEY];
+  for (const key of keys) {
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+      // Ignore storage error
+    }
+  }
+  if (hasChromeStorage()) {
+    try {
+      await chrome.storage.local.remove([...keys, 'bhramastra:liveCapture', 'bhramastra:pendingLiveEvents']);
+    } catch {
+      // Ignore storage error
+    }
+  }
+}

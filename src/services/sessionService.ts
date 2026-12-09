@@ -25,6 +25,9 @@ export interface SessionService {
   loadDemoSession(target?: TargetApp): Promise<SessionSnapshot>;
   pickElement(target?: TargetApp): Promise<PickedElement>;
   addCheckpoint(input: NewCheckpointInput): Promise<CheckpointItem>;
+  deleteAction?(actionId: string): Promise<SessionSnapshot>;
+  deleteCheckpoint?(checkpointId: string): Promise<SessionSnapshot>;
+  clearRunHistory?(): Promise<void>;
   getRunHistory?(): Promise<RecordingRunSnapshot[]>;
   getVitalsEvents?(sessionId: string): Promise<VitalsEvent[]>;
   updateVitalsSettleWindow?(sessionId: string, settleWindowMs: number): Promise<SessionSnapshot>;

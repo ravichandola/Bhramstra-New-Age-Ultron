@@ -1,3 +1,5 @@
+import { confirmAndDelete } from '../../shared/confirm';
+import { useSessionStore } from '../../store/useSessionStore';
 import { SelectableAddField } from './SelectableAddField';
 
 interface PageSelectorProps {
@@ -24,6 +26,7 @@ export function PageSelector({
   onSelect,
   onAddPage,
 }: PageSelectorProps) {
+  const deletePage = useSessionStore((state) => state.deletePage);
   return (
     <SelectableAddField
       idPrefix="page"
@@ -48,6 +51,13 @@ export function PageSelector({
       inputTestId="custom-page-input"
       saveTestId="save-page-btn"
       cancelTestId="cancel-page-btn"
+      onRemoveSelected={selectedPageName ? () => void confirmAndDelete({
+        title: `Delete page label "${selectedPageName}"?`,
+        description: 'The label is removed from the saved list. Steps already tagged with it keep their tag.',
+        confirmLabel: 'Delete label',
+      }, () => deletePage(selectedPageName), 'Page label deleted') : undefined}
+      removeLabel="Delete selected page label"
+      removeTestId="remove-page-btn"
       onSelect={onSelect}
       onAdd={async (name) => Boolean(await onAddPage(name))}
     />

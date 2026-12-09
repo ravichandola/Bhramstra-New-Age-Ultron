@@ -7,8 +7,11 @@ import {
   Keyboard,
   MousePointer,
   MousePointerClick,
+  Trash2,
 } from 'lucide-react';
+import { confirmAndDelete } from '../../shared/confirm';
 import { formatClockTime } from '../../store/timer';
+import { useSessionStore } from '../../store/useSessionStore';
 import type { ActionItem, ActionKind } from '../../types/session';
 
 interface ActionRowProps {
@@ -34,6 +37,9 @@ function ActionTypeIcon({ kind }: { kind: ActionKind }) {
 }
 
 export function ActionRow({ action, expanded, onToggle }: ActionRowProps) {
+  const deleteAction = useSessionStore((state) => state.deleteAction);
+  const status = useSessionStore((state) => state.session?.status);
+  const live = status === 'recording';
   return (
     <div className="theme-surface rounded-[var(--radius-card)] border border-line bg-card">
       <button
@@ -119,6 +125,24 @@ export function ActionRow({ action, expanded, onToggle }: ActionRowProps) {
           <dd className="m-0 font-mono text-text">{action.durationMs} ms</dd>
           <dt className="text-muted">Result</dt>
           <dd className="m-0 text-text">{action.result}</dd>
+          <dd className="col-span-2 m-0 mt-1 flex justify-end">
+            <button
+              type="button"
+              disabled={live}
+              data-testid={`action-delete-${action.step}`}
+              title={live ? 'Pause or stop recording to delete steps' : undefined}
+              onClick={() => void confirmAndDelete({
+                title: `Delete step #${action.step}?`,
+                description: 'This step is removed and the steps after it are renumbered.',
+                details: [action.label],
+                confirmLabel: 'Delete step',
+              }, () => deleteAction(action.id), `Step #${action.step} deleted`)}
+              className="btn-ghost inline-flex min-h-[36px] items-center gap-1.5 rounded-[var(--radius-btn)] border border-danger/30 px-3 text-[12px] font-semibold text-danger hover:bg-danger/10 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Trash2 size={13} aria-hidden="true" />
+              {live ? 'Pause to delete' : 'Delete step'}
+            </button>
+          </dd>
         </dl>
       )}
     </div>

@@ -86,3 +86,21 @@ export async function clearSessionRunsHistory(): Promise<void> {
 export async function clearScanDatabase(): Promise<void> {
   await db.scanRuns.clear();
 }
+
+/** Wipe every table this extension owns. Used by "Delete all data". */
+export async function clearAllDatabases(): Promise<void> {
+  await db.transaction(
+    'rw',
+    [db.sessions, db.actions, db.checkpoints, db.vitalsEvents, db.sessionRuns, db.scanRuns],
+    async () => {
+      await Promise.all([
+        db.sessions.clear(),
+        db.actions.clear(),
+        db.checkpoints.clear(),
+        db.vitalsEvents.clear(),
+        db.sessionRuns.clear(),
+        db.scanRuns.clear(),
+      ]);
+    }
+  );
+}

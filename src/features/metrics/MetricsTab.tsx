@@ -1,4 +1,4 @@
-import { confirmDeletion } from '../../shared/confirmDeletion';
+import { confirmAndDelete } from '../../shared/confirm';
 import { Activity, BarChart3, Download, GitCompareArrows, ListFilter, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ScanRun } from '../../scan/contracts';
@@ -91,15 +91,25 @@ export function MetricsTab() {
   }, [activeScanRun?.runId, activeScanRun?.status, activeScanRun?.mode, session, deepHistoryLimit]);
 
   const handleClearDeepScans = async () => {
-    if (!confirmDeletion('scans')) return;
-    userPickedSourceRef.current = false;
-    await useScanStore.getState().clearAllScans();
-    setDeepScanRuns([]);
-    setTotalDeepRuns(0);
-    setDeepHistoryLimit(INITIAL_DEEP_HISTORY_LIMIT);
-    setSelectedRecord(null);
-    setSource('recording');
-    setExportStatus('');
+    await confirmAndDelete(
+      {
+        title: 'Delete all Deep Scan history?',
+        description: 'Saved scans, reports and Deep Scan measurements are removed.',
+        details: [`${totalDeepRuns} saved Deep Scan ${totalDeepRuns === 1 ? 'run' : 'runs'}`],
+        confirmLabel: 'Delete scans',
+      },
+      async () => {
+        userPickedSourceRef.current = false;
+        await useScanStore.getState().clearAllScans();
+        setDeepScanRuns([]);
+        setTotalDeepRuns(0);
+        setDeepHistoryLimit(INITIAL_DEEP_HISTORY_LIMIT);
+        setSelectedRecord(null);
+        setSource('recording');
+        setExportStatus('');
+      },
+      'Deep Scan history deleted'
+    );
   };
 
   const effectiveDeepRuns = useMemo(() => {
@@ -579,6 +589,22 @@ export function MetricsTab() {
             <Download size={12} aria-hidden="true" />
             CSV
           </button>
+          {source === 'recording' && runHistory.length > 0 && (
+            <button
+              type="button"
+              data-testid="metrics-clear-history-btn"
+              onClick={() => void confirmAndDelete({
+                title: 'Delete recording history?',
+                description: 'Past recordings used for the Compare view are removed. Your current session stays.',
+                details: [`${runHistory.length} saved ${runHistory.length === 1 ? 'recording' : 'recordings'}`],
+                confirmLabel: 'Delete history',
+              }, () => useSessionStore.getState().clearRunHistory(), 'Recording history deleted')}
+              className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-line bg-bg px-2 py-1 text-[11px] font-medium text-muted hover:border-danger/50 hover:text-danger"
+            >
+              <Trash2 size={12} aria-hidden="true" />
+              Clear history
+            </button>
+          )}
           {source === 'deep-scan' && effectiveDeepRuns.length > 0 && (
             <button
               type="button"

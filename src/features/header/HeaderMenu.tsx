@@ -1,6 +1,7 @@
-import { confirmDeletion } from '../../shared/confirmDeletion';
+import { confirmAndDelete } from '../../shared/confirm';
+import { requestDeleteEverything } from '../feedback/deleteEverythingFlow';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Copy, MoreVertical, RotateCcw, Sparkles } from 'lucide-react';
+import { Copy, MoreVertical, RotateCcw, Sparkles, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useSessionStore } from '../../store/useSessionStore';
 
@@ -8,6 +9,8 @@ export function HeaderMenu() {
   const session = useSessionStore((state) => state.session);
   const resetSession = useSessionStore((state) => state.resetSession);
   const loadDemoSession = useSessionStore((state) => state.loadDemoSession);
+  const actionCount = useSessionStore((state) => state.actions.length);
+  const checkpointCount = useSessionStore((state) => state.checkpoints.length);
   const [copied, setCopied] = useState(false);
 
   const isActive =
@@ -65,11 +68,25 @@ export function HeaderMenu() {
 
           <DropdownMenu.Item
             disabled={!session || isActive}
-            onSelect={() => { if (confirmDeletion('session')) void resetSession(); }}
+            onSelect={() => void confirmAndDelete({
+              title: 'Clear this session?',
+              description: 'The current recording is removed from this panel.',
+              details: [`${actionCount} recorded ${actionCount === 1 ? 'step' : 'steps'} and ${checkpointCount} ${checkpointCount === 1 ? 'checkpoint' : 'checkpoints'}`, 'Its performance measurements'],
+              confirmLabel: 'Clear session',
+            }, resetSession, 'Session cleared')}
             className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[var(--radius-btn)] px-3 text-[13px] text-danger outline-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 data-[highlighted]:bg-bg"
           >
             <RotateCcw size={15} aria-hidden="true" />
             <span>Clear session</span>
+          </DropdownMenu.Item>
+
+          <DropdownMenu.Item
+            data-testid="delete-all-menu-item"
+            onSelect={() => void requestDeleteEverything()}
+            className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[var(--radius-btn)] px-3 text-[13px] font-semibold text-danger outline-none data-[highlighted]:bg-danger/10"
+          >
+            <Trash2 size={15} aria-hidden="true" />
+            <span>Delete all data…</span>
           </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>

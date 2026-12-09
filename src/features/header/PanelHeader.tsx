@@ -48,7 +48,7 @@ export function PanelHeader() {
         </span>}
 
         <ThemeToggleButton />
-        {inRecord && <HeaderMenu />}
+        <HeaderMenu />
       </div>
     </header>
   );

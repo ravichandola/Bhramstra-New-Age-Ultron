@@ -1,5 +1,5 @@
 import * as Select from '@radix-ui/react-select';
-import { Check, ChevronDown, Plus, X } from 'lucide-react';
+import { Check, ChevronDown, Plus, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 import { InlineNameForm } from './InlineNameForm';
 
@@ -30,6 +30,10 @@ interface SelectableAddFieldProps {
   cancelTestId: string;
   onSelect: (value: string) => void;
   onAdd: (name: string) => Promise<boolean>;
+  /** When provided, a trash button removes the currently selected item. */
+  onRemoveSelected?: () => void;
+  removeLabel?: string;
+  removeTestId?: string;
 }
 
 export function SelectableAddField({
@@ -53,6 +57,9 @@ export function SelectableAddField({
   cancelTestId,
   onSelect,
   onAdd,
+  onRemoveSelected,
+  removeLabel = 'Remove selected',
+  removeTestId,
 }: SelectableAddFieldProps) {
   const [isAdding, setIsAdding] = useState(false);
 
@@ -130,6 +137,19 @@ export function SelectableAddField({
           </Select.Portal>
         </Select.Root>
 
+        {onRemoveSelected && selectedValue && (
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={onRemoveSelected}
+            aria-label={removeLabel}
+            title={removeLabel}
+            data-testid={removeTestId}
+            className="btn-ghost animate-pop inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[var(--radius-btn)] border border-line bg-card text-muted hover:border-danger/60 hover:text-danger disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Trash2 size={16} aria-hidden="true" />
+          </button>
+        )}
         <button
           type="button"
           disabled={disabled}

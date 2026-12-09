@@ -1,4 +1,4 @@
-import { confirmDeletion } from '../../shared/confirmDeletion';
+import { confirmAndDelete } from '../../shared/confirm';
 import { Trash2 } from 'lucide-react';
 import { useEffect } from 'react';
 import { isTerminalScanStatus } from '../../scan/contracts';
@@ -65,7 +65,12 @@ export function ScanTab() {
           type="button"
           data-testid="scan-clear-all-btn"
           disabled={isStarting || isRunning}
-          onClick={() => { if (confirmDeletion('scans')) void clearAllScans(); }}
+          onClick={() => void confirmAndDelete({
+            title: 'Delete all scans?',
+            description: 'Every saved scan, report and Deep Scan measurement is removed.',
+            details: ['Scan reports shown here', 'Deep Scan history used in Metrics'],
+            confirmLabel: 'Delete scans',
+          }, clearAllScans, 'All scans deleted')}
           title="Clear all saved scans and Deep Scan metrics history"
           className="theme-surface inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-[var(--radius-btn)] border border-line bg-bg px-2.5 text-[11.5px] font-semibold text-muted hover:border-danger/50 hover:text-danger disabled:cursor-not-allowed disabled:opacity-45"
         >

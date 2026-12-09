@@ -1,4 +1,5 @@
-import { ArrowUpDown, MousePointerClick } from 'lucide-react';
+import { ArrowUpDown, MousePointerClick, Trash2 } from 'lucide-react';
+import { confirmAndDelete } from '../../shared/confirm';
 import { useMemo, useState } from 'react';
 import { useSessionStore } from '../../store/useSessionStore';
 import type { ActionKind, CaptureGap } from '../../types/session';
@@ -14,6 +15,9 @@ const EMPTY_GAPS: CaptureGap[] = [];
 
 export function ActionsTab() {
   const actions = useSessionStore((state) => state.actions);
+  const resetSession = useSessionStore((state) => state.resetSession);
+  const checkpointCount = useSessionStore((state) => state.checkpoints.length);
+  const live = useSessionStore((state) => state.session?.status === 'recording' || state.session?.status === 'paused');
   const gaps = useSessionStore((state) => state.session?.gaps ?? EMPTY_GAPS);
   const [filterKind, setFilterKind] = useState<FilterKind>('all');
   const [sortOrder, setSortOrder] = useState<SortOrder>('oldest');
@@ -50,6 +54,24 @@ export function ActionsTab() {
             {visibleActions.length} of {actions.length} steps shown — tap a step to see details
           </p>
         </div>
+        {actions.length > 0 && (
+          <button
+            type="button"
+            disabled={live}
+            data-testid="actions-clear-all"
+            title={live ? 'Stop recording to clear the session' : 'Delete every step in this session'}
+            onClick={() => void confirmAndDelete({
+              title: 'Delete all steps?',
+              description: 'The whole recorded session is cleared.',
+              details: [`${actions.length} recorded ${actions.length === 1 ? 'step' : 'steps'}`, `${checkpointCount} ${checkpointCount === 1 ? 'checkpoint' : 'checkpoints'}`],
+              confirmLabel: 'Delete all steps',
+            }, resetSession, 'All steps deleted')}
+            className="btn-ghost inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-[var(--radius-btn)] border border-line bg-bg px-2.5 text-[11.5px] font-semibold text-muted hover:border-danger/50 hover:text-danger disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            <Trash2 size={13} aria-hidden="true" />
+            Clear all
+          </button>
+        )}
       </div>
 
       <ExternalOriginBanner gaps={gaps} />

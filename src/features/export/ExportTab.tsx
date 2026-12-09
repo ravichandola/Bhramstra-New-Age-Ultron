@@ -1,5 +1,5 @@
 import * as Collapsible from '@radix-ui/react-collapsible';
-import { ChevronDown, FileCode2, ScanSearch, type LucideIcon } from 'lucide-react';
+import { ChevronDown, FileCode2, ScanSearch, ShieldAlert, Trash2, type LucideIcon } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { applyAiSummary } from '../../ai/sessionSummarizer';
 import { applyAiLabels } from '../../ai/stepLabeler';
@@ -11,6 +11,7 @@ import {
   buildSessionJson,
   buildTestStepsMarkdown,
 } from '../../services/exportService';
+import { requestDeleteEverything } from '../feedback/deleteEverythingFlow';
 import { useAiStore } from '../../store/useAiStore';
 import { applyTestData, applyTestVariables } from '../../testdata/plan';
 import { loadLatestScanReport } from '../../store/useScanStore';
@@ -189,6 +190,35 @@ export function ReportsExportSection({ showHeading = true }: { showHeading?: boo
   );
 }
 
+function DangerZone() {
+  return (
+    <section
+      aria-labelledby="danger-zone-heading"
+      data-testid="danger-zone"
+      className="surface mt-2 flex flex-col gap-3 border-danger/30 p-4"
+    >
+      <div className="flex items-start gap-3">
+        <ShieldAlert size={18} className="mt-0.5 shrink-0 text-danger" aria-hidden="true" />
+        <div className="min-w-0">
+          <h2 id="danger-zone-heading" className="m-0 text-[13.5px] font-bold text-text">Delete all data</h2>
+          <p className="m-0 mt-0.5 text-[12px] text-muted">
+            Removes recordings, steps, checkpoints, scans, reports, metrics history and saved environments or page labels from every tab. Download what you need first.
+          </p>
+        </div>
+      </div>
+      <button
+        type="button"
+        data-testid="delete-all-btn"
+        onClick={() => void requestDeleteEverything()}
+        className="btn-ghost inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-[var(--radius-btn)] border border-danger/50 bg-danger/10 px-4 text-[13px] font-bold text-danger hover:bg-danger/20"
+      >
+        <Trash2 size={15} aria-hidden="true" />
+        Delete all data…
+      </button>
+    </section>
+  );
+}
+
 export function ExportTab() {
   return (
     <div className="flex min-w-0 flex-col gap-3">
@@ -199,6 +229,7 @@ export function ExportTab() {
         </p>
       </div>
       <ReportsExportSection showHeading={false} />
+      <DangerZone />
     </div>
   );
 }

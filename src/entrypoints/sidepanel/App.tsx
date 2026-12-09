@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { BarChart3, CircleDot, Download, ListChecks, ScanLine } from 'lucide-react';
 import { ActionsTab } from '../../features/actions/ActionsTab';
 import { PanelHeader } from '../../features/header/PanelHeader';
+import { ConfirmHost } from '../../features/feedback/ConfirmHost';
 import { BottomNav } from '../../features/header/BottomNav';
 import { ExportTab } from '../../features/export/ExportTab';
 import { MetricsTab } from '../../features/metrics/MetricsTab';
@@ -83,6 +84,7 @@ export function App() {
         {activeTab === 'scan' && <ScanTab />}
       </main>
 
+      <ConfirmHost />
       <BottomNav items={navItems} selected={activeTab} onSelect={setActiveTab} />
     </div>
   );
