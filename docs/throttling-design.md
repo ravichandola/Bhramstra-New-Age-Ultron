@@ -1,6 +1,6 @@
 # Slow network and CPU pass for Deep scan
 
-Status: design; steps 1 (the `chrome.debugger` check), 2 (contracts) and 3 (evaluator) are done. The pass itself is not implemented yet.
+Status: design; steps 1 to 4 are done for the companion (the pass, its wiring and a first e2e). The in-browser runtime, UI and CLI are not. The pass itself is not implemented yet.
 
 ## Goal
 
@@ -59,6 +59,17 @@ The same page through `chrome.debugger`, run inside the built extension's servic
 
 So both runtimes can do it, and resetting restores normal speed on the reused tab. The in-browser Deep scan reuses one background tab, so it must always reset in a `finally` before the next page.
 
+## Companion: how the network is slowed
+
+The first plan used CDP `Network.emulateNetworkConditions` on both runtimes. A spike showed that it does nothing in the companion: Deep scan answers every browser request through its own policy handler (`route.fetch`, then `route.fulfill`), so the response never goes through the browser's network stack (39 ms without and 14 ms with the setting). The companion therefore holds each response back inside that handler instead (`server/scan/networkShaper.ts`):
+
+- All responses share one pipe, so bytes queue at the profile's throughput; each response also pays the latency once, in parallel with the others.
+- It is switched on only while a throttled load runs (`setNetworkShaping`) and is never active for the crawl or the failure pass.
+- CPU slowdown still comes from CDP (`Emulation.setCPUThrottlingRate`) and is reset before the page is probed.
+- The in-browser runtime has no such handler, so it keeps using the CDP network command that step 1 verified.
+
+The pass loads each page twice, a normal load and a throttled one, both fresh and measured the same way (navigation start until the network is quiet, capped), rather than comparing against the timing of the crawl visit. A throttled load that cannot start within 15 s is reported as `throttling_skipped`, not as a slow page.
+
 ## What it reports
 
 Rules are deliberately few and relative to the baseline, so a slow scan machine does not create findings on its own.
@@ -85,8 +96,8 @@ Page text never leaves the browser; probes return counts only, as in failure sim
 1. ~~Live check of both CDP commands through `chrome.debugger`~~ Done, see Verified.
 2. ~~Contracts, validation, budget clamp, coverage codes.~~ Done: `ScanThrottling`, `THROTTLE_PROFILES`, `parseThrottling`, `SLOW_NETWORK` severity in every profile, rule ids and report labels, with tests in `throttlingRequest.test.ts`.
 3. ~~Pure evaluator `src/scan/checks/throttleEvaluator.ts` with unit tests for every rule and for the PASS case.~~ Done: `evaluateThrottleRun` takes a baseline and a throttled `LoadSample` (load ms, probe counts, CLS and its target) plus the slowest request; a page that could not be inspected gives `throttling_skipped` instead of a result. A busy indicator that is still showing also counts as `slow-stuck`, and content loss of 90% or more is `high`.
-4. `server/scan/throttlePass.ts` and the crawler wiring, after the failure pass.
-5. Fixture routes (`/heavy`, `/spinner-forever`, `/fast`) and a Playwright e2e: heavy and stuck pages fail, the fast page passes.
+4. ~~`server/scan/throttlePass.ts` and the crawler wiring, after the failure pass.~~ Done, with one change to the plan described under "Companion: how the network is slowed".
+5. Fixture routes (`/heavy` exists; `/spinner-forever` and a layout-shift page still to add) and a Playwright e2e: `/heavy` fails and `/resilient` passes today; stuck and shifting pages still to cover.
 6. Form checkbox, store field, CLI flag, docs section in `exploratory-scan-implementation.md`.
 7. Real-site trial on the same demo sites, reported honestly with the noise we see.
 

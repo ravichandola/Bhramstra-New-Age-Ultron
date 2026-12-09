@@ -540,6 +540,27 @@ ${flood}
       return;
     }
 
+    // Fast to load normally, but pulls a large image-like asset: on a slow connection the page takes seconds.
+    if (pathname === '/heavy') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(
+        method === 'HEAD'
+          ? undefined
+          : renderHtml(
+              'Heavy Page',
+              `<p>${'A page that looks fine on a fast connection but ships a large asset. '.repeat(6)}</p>
+          <script src="/assets/heavy-bundle.js"></script>`
+            )
+      );
+      return;
+    }
+
+    if (pathname === '/assets/heavy-bundle.js') {
+      res.writeHead(200, { 'Content-Type': 'application/javascript' });
+      res.end(method === 'HEAD' ? undefined : `/*${'x'.repeat(500_000)}*/`);
+      return;
+    }
+
     if (pathname === '/non-critical') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(

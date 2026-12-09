@@ -98,7 +98,7 @@ export function evaluateThrottleRun(input: ThrottleEvaluationInput): ThrottleEva
 
   if (throttled.loadMs > baseline.loadMs * SLOW_LOAD_RATIO && throttled.loadMs > SLOW_LOAD_FLOOR_MS) {
     const slowest = run.slowest
-      ? `; slowest request ${sanitizeScanPath(run.slowest.url)} (${kb(run.slowest.bytes)})`
+      ? `; slowest: ${sanitizeScanPath(run.slowest.url)} (${kb(run.slowest.bytes)})`
       : '';
     outcomes.push({
       ...base,
@@ -110,8 +110,8 @@ export function evaluateThrottleRun(input: ThrottleEvaluationInput): ThrottleEva
       evidence: {
         expected: `The page loads in a reasonable time on ${where}`,
         observed: sanitizeEvidenceText(
-          `On ${where} the page took ${seconds(throttled.loadMs)} to load, against ${seconds(baseline.loadMs)} normally; possible problem${slowest}`,
-          200
+          `On ${where} the page took ${seconds(throttled.loadMs)} to load (${seconds(baseline.loadMs)} normally); possible problem${slowest}`,
+          240
         ),
       },
     });
