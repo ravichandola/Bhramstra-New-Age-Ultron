@@ -1,5 +1,12 @@
 import type { DomainProfileId } from '../contracts';
-import type { DomainProfile } from './types';
+import type { DomainProfile, PerfBudget } from './types';
+
+export const DEFAULT_PERF_BUDGET: PerfBudget = {
+  domNodes: { warn: 1500, fail: 3000 },
+  jsEventListeners: { fail: 1000 },
+  unusedJsPercent: { fail: 60, minBytes: 100_000 },
+  unusedCssPercent: { fail: 70, minBytes: 50_000 },
+};
 
 export const GENERIC_DOMAIN_PROFILE: DomainProfile = {
   id: 'generic',
@@ -23,6 +30,8 @@ export const GENERIC_DOMAIN_PROFILE: DomainProfile = {
     BROKEN_IMAGE: 'low',
     DEAD_BUTTON: 'medium',
     DOMAIN_RULE_VIOLATION: 'medium',
+    PERFORMANCE_BUDGET: 'medium',
+    BROWSER_ISSUE: 'medium',
   },
   blockedConcepts: [
     'sign-out',
@@ -37,6 +46,7 @@ export const GENERIC_DOMAIN_PROFILE: DomainProfile = {
     'submit',
   ],
   requireFormLabels: true,
+  perfBudget: DEFAULT_PERF_BUDGET,
 };
 
 export const ECOMMERCE_DOMAIN_PROFILE: DomainProfile = {
@@ -63,6 +73,8 @@ export const ECOMMERCE_DOMAIN_PROFILE: DomainProfile = {
     BROKEN_IMAGE: 'medium',
     DEAD_BUTTON: 'medium',
     DOMAIN_RULE_VIOLATION: 'medium',
+    PERFORMANCE_BUDGET: 'medium',
+    BROWSER_ISSUE: 'medium',
   },
   blockedConcepts: [
     'checkout',
@@ -80,6 +92,7 @@ export const ECOMMERCE_DOMAIN_PROFILE: DomainProfile = {
     'logout',
   ],
   requireFormLabels: true,
+  perfBudget: DEFAULT_PERF_BUDGET,
 };
 
 export const BANKING_DOMAIN_PROFILE: DomainProfile = {
@@ -105,6 +118,8 @@ export const BANKING_DOMAIN_PROFILE: DomainProfile = {
     BROKEN_IMAGE: 'low',
     DEAD_BUTTON: 'medium',
     DOMAIN_RULE_VIOLATION: 'medium',
+    PERFORMANCE_BUDGET: 'medium',
+    BROWSER_ISSUE: 'medium',
   },
   blockedConcepts: [
     'transfer',
@@ -125,6 +140,7 @@ export const BANKING_DOMAIN_PROFILE: DomainProfile = {
     'logout',
   ],
   requireFormLabels: true,
+  perfBudget: DEFAULT_PERF_BUDGET,
 };
 
 export const DOMAIN_PROFILES: Record<DomainProfileId, DomainProfile> = {

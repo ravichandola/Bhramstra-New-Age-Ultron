@@ -1,3 +1,4 @@
+import type { RawAuditIssue } from '../scan/cdp/auditsCollector';
 import type {
   ClientPerfTelemetry,
   CpuHotFunctionEntry,
@@ -13,6 +14,8 @@ export interface CdpCollectedTelemetry {
   memory?: ClientPerfTelemetry['memory'];
   coverage?: ClientPerfTelemetry['coverage'];
   cpuProfile?: CpuProfileSummary;
+  /** Raw browser-reported issues; `undefined` means Audits was unavailable, `[]` means none. */
+  auditIssues?: RawAuditIssue[];
 }
 
 export interface RawCpuProfileCallFrame {

@@ -27,6 +27,7 @@ export const LOCAL_FIXTURE_GENERIC_TARGET: TargetProfile = {
     { pattern: '/auth-loop', pageType: 'auth-loop-probe' },
     { pattern: '/auth-loop-step', pageType: 'auth-loop-probe' },
     { pattern: '/runtime-error', pageType: 'runtime-error-probe' },
+    { pattern: '/browser-issues', pageType: 'browser-issues-probe' },
     { pattern: '/sensitive-leak', pageType: 'redaction-probe' },
     { pattern: '/bench/*', pageType: 'benchmark' },
   ],

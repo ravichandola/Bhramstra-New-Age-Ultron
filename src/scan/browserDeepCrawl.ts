@@ -8,6 +8,7 @@ import {
 import { updateScanRunMonotonic } from '../storage/scanStore';
 import { attachBrowserCdpSession, type BrowserCdpSession } from './browserCdpTelemetry';
 import { evaluateDomSnapshotChecks, mergeDuplicateOutcomes } from './checks/evaluators';
+import { evaluateCdpTelemetry } from './checks/cdpEvaluators';
 import {
   clampScanBudgets,
   SCAN_SCHEMA_VERSION,
@@ -482,9 +483,16 @@ export async function runBrowserDeepCrawl(
         responseStatus: null,
       });
 
-      const pageOutcomes: CheckOutcome[] = [...evalRes.outcomes];
+      const cdpEval = evaluateCdpTelemetry({
+        pageId,
+        pageUrl: finalDisplayUrl,
+        domainProfile,
+        telemetry: cdpCollected,
+        runtime: 'chrome-debugger',
+      });
+      const pageOutcomes: CheckOutcome[] = [...evalRes.outcomes, ...cdpEval.outcomes];
       record.outcomes = mergeDuplicateOutcomes(pageOutcomes);
-      record.coverageEvents = evalRes.coverageEvents;
+      record.coverageEvents = [...evalRes.coverageEvents, ...cdpEval.coverageEvents];
       record.inspectionScope = 'dom_snapshot';
       record.durationMs = Math.max(0, Date.now() - pageStartedAt);
 

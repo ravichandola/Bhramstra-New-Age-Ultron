@@ -15,6 +15,7 @@ import {
   evaluateDomSnapshotChecks,
   mergeDuplicateOutcomes,
 } from '../../src/scan/checks/evaluators.ts';
+import { evaluateCdpTelemetry } from '../../src/scan/checks/cdpEvaluators.ts';
 import { collectDomSnapshotInPage } from '../../src/scan/domSnapshotCollector.ts';
 import {
   createReadonlySeedTargetProfile,
@@ -1254,6 +1255,15 @@ export async function runDeepCrawl(
         const cdpCollected = cdpTelemetry
           ? await cdpTelemetry.collect().catch(() => undefined)
           : undefined;
+        const cdpEval = evaluateCdpTelemetry({
+          pageId,
+          pageUrl: finalDisplayUrl,
+          domainProfile,
+          telemetry: cdpCollected,
+          runtime: 'playwright',
+        });
+        pageOutcomes.push(...cdpEval.outcomes);
+        pageCoverage.push(...cdpEval.coverageEvents);
         const pageVitals = buildPageVitalsFromSnapshot(
           pageId,
           finalDisplayUrl,

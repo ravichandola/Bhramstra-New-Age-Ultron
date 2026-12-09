@@ -359,6 +359,34 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
     }
   });
 
+  test('Deep scan surfaces Chrome-reported issues (CDP Audits) and perf telemetry as findings', async () => {
+    const fixture = await startScanFixtureServer({ port: 0 });
+    try {
+      const run = await runDeepCrawl(
+        {
+          requestId: 'e2e-deep-audits',
+          mode: 'deep',
+          targetUrl: `${fixture.origin}/browser-issues`,
+          domainProfileId: 'generic',
+          targetProfileId: 'local-fixture-generic',
+          maxPages: 1,
+          checkInteractions: false,
+        },
+        { extraAllowedOrigins: [fixture.origin], headless: true }
+      );
+      expect(run.status).toBe('completed');
+      const outcomes = run.pages.flatMap((p) => p.outcomes);
+      const audits = outcomes.filter((o) => o.category === 'BROWSER_ISSUE');
+      expect(audits.some((o) => o.severity === 'high' && /CSP violation.*inline content/.test(o.evidence.observed ?? ''))).toBe(true);
+      // CDP telemetry is evaluated into PerformanceBudget outcomes (PASS on this tiny page).
+      expect(outcomes.some((o) => o.checkType === 'PerformanceBudget' && o.status === 'PASS')).toBe(true);
+      // No query strings or secrets leak through audit evidence.
+      expect(JSON.stringify(audits)).not.toMatch(/token=|secret/i);
+    } finally {
+      await fixture.close();
+    }
+  });
+
   test('Deep crawler detects HTTP/runtime/domain/control findings, skips/restricts safely, enforces zero banned writes, and passes E-commerce/Banking/auth/redaction checks', async () => {
     const fixture = await startScanFixtureServer({ port: 0 });
     try {

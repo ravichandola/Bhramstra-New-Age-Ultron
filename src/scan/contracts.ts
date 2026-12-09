@@ -28,6 +28,8 @@ export type CheckType =
   | 'TextMatches'
   | 'ExpectedUiState'
   | 'RuntimeTelemetry'
+  | 'PerformanceBudget'
+  | 'BrowserIssue'
   | 'LinkProbe';
 
 export type IssueSeverity = 'high' | 'medium' | 'low';
@@ -37,7 +39,9 @@ export type IssueCategory =
   | 'CONSOLE_ERROR'
   | 'BROKEN_IMAGE'
   | 'DEAD_BUTTON'
-  | 'DOMAIN_RULE_VIOLATION';
+  | 'DOMAIN_RULE_VIOLATION'
+  | 'PERFORMANCE_BUDGET'
+  | 'BROWSER_ISSUE';
 
 export type CoverageReasonCode =
   | 'unsupported_tab'
@@ -69,7 +73,9 @@ export type CoverageReasonCode =
   | 'blocked_request'
   | 'probe_head_fallback_disabled'
   | 'probe_restricted'
-  | 'missing_target_rule';
+  | 'missing_target_rule'
+  | 'cdp_unavailable'
+  | 'cdp_domain_unsupported';
 
 export interface ScanRequest {
   requestId: string;

@@ -378,6 +378,29 @@ export async function startScanFixtureServer(options?: {
       return;
     }
 
+    // Deliberately trips Chrome's own issue reporter (CDP Audits): an inline script blocked by CSP.
+    // Not linked from `/` so other crawls are unaffected.
+    if (pathname === '/browser-issues') {
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Security-Policy': "script-src 'self'",
+      });
+      if (method === 'HEAD') {
+        res.end();
+        return;
+      }
+      res.end(
+        renderHtml(
+          'Browser Issues Probe',
+          `
+          <p>Triggers a CSP violation reported by Chrome.</p>
+          <script>document.title = 'blocked by CSP';</script>
+          `
+        )
+      );
+      return;
+    }
+
     if (pathname === '/runtime-error') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       if (method === 'HEAD') {

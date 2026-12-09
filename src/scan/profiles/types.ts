@@ -16,7 +16,21 @@ export type CheckRuleId =
   | 'expected-ui-state'
   | 'runtime-console-error'
   | 'runtime-http-error'
-  | 'link-probe';
+  | 'link-probe'
+  | 'perf-dom-size'
+  | 'perf-event-listeners'
+  | 'perf-unused-js'
+  | 'perf-unused-css'
+  | 'browser-audit-issue';
+
+/** Thresholds for CDP-derived performance checks. `warn` yields a low finding, `fail` a domain-severity finding. */
+export interface PerfBudget {
+  domNodes: { warn: number; fail: number };
+  jsEventListeners: { fail: number };
+  /** Percent (0-100) of unused bytes; only evaluated when total bytes >= minBytes. */
+  unusedJsPercent: { fail: number; minBytes: number };
+  unusedCssPercent: { fail: number; minBytes: number };
+}
 
 export interface DomainProfile {
   id: DomainProfileId;
@@ -27,6 +41,7 @@ export interface DomainProfile {
   severityDefaults: Record<IssueCategory, IssueSeverity>;
   blockedConcepts: string[];
   requireFormLabels: boolean;
+  perfBudget: PerfBudget;
 }
 
 export interface RouteRule {
