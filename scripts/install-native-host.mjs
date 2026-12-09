@@ -3,7 +3,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { buildWrapper, parseInstallArgs, readWrapperOrigins } from './nativeHostWrapper.mjs';
+
 const HOST_NAME = 'com.bhramastra.companion';
+const USAGE = `Usage: pnpm run companion:install-host -- <32-letter-extension-id> [--allow-origin <address>]... [--clear-allowed-origins]
+  --allow-origin <address>    let the companion run tests against this address (repeatable, or comma separated)
+  --clear-allowed-origins     remove every address allowed by an earlier install
+  With neither option, addresses allowed by an earlier install are kept.`;
 
 function getTargetNativeHostDirs() {
   const home = os.homedir();
@@ -25,15 +31,16 @@ function getTargetNativeHostDirs() {
 }
 
 async function main() {
-  const rawArg = process.argv.slice(2).find((arg) => arg && arg !== '--');
-  const extensionId = rawArg?.trim();
-  if (!extensionId || !/^[a-p]{32}$/.test(extensionId)) {
-    console.error(
-      'Usage: pnpm run companion:install-host -- <32-char-chrome-extension-id>'
-    );
+  let parsed;
+  try {
+    parsed = parseInstallArgs(process.argv.slice(2));
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    console.error(USAGE);
     process.exitCode = 1;
     return;
   }
+  const { extensionId } = parsed;
 
   const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const distServerDir = path.join(rootDir, 'dist-server');
@@ -41,7 +48,10 @@ async function main() {
   const wrapperPath = path.join(distServerDir, 'bhramastra-native-host.sh');
 
   await fs.mkdir(distServerDir, { recursive: true });
-  const wrapperContent = `#!/bin/sh\nexec "${process.execPath}" "${nativeHostJs}" "$@"\n`;
+  // No flag: keep the origins an earlier install allowed. --clear-allowed-origins removes them.
+  const existing = await fs.readFile(wrapperPath, 'utf8').catch(() => '');
+  const allowOrigins = parsed.allowOrigins ?? readWrapperOrigins(existing);
+  const wrapperContent = buildWrapper({ nodePath: process.execPath, nativeHostPath: nativeHostJs, allowOrigins });
   await fs.writeFile(wrapperPath, wrapperContent, { encoding: 'utf8', mode: 0o755 });
   await fs.chmod(wrapperPath, 0o755);
 
@@ -73,6 +83,12 @@ async function main() {
   for (const filePath of installedPaths) {
     console.log(`  - ${filePath}`);
   }
+  console.log(
+    allowOrigins.length > 0
+      ? `Companion may test: local addresses and ${allowOrigins.join(', ')}`
+      : 'Companion may test: local addresses only (add more with --allow-origin <address>)'
+  );
+  console.log('Stop a companion that is already running so the next one starts with these settings.');
 }
 
 void main();

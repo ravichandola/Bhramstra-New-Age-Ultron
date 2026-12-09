@@ -47,7 +47,7 @@ const formatMs = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixe
 
 function describeError(message: string, code?: string): string {
   if (code === 'origin_not_allowed') {
-    return `${message} Local addresses are allowed by default. For a staging or public address, restart the companion with BHRAMASTRA_ALLOWED_ORIGIN set to that address.`;
+    return `${message} Local addresses are allowed by default. For a staging or public address, install the companion again with: pnpm run companion:install-host -- <extension-id> --allow-origin <that address>, or restart it with BHRAMASTRA_ALLOWED_ORIGIN set to that address.`;
   }
   if (code === 'companion_unavailable' || code === 'unavailable') {
     return `The local companion is not running, so tests cannot be replayed. ${message}`;
