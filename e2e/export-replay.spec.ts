@@ -174,8 +174,9 @@ test('companion /v1/replays runs the journey and reports green / red with step r
     expect(red.body.passed).toBe(false);
     expect(red.body.steps.some((s: any) => s.status === 'failed')).toBe(true);
 
-    const blocked = await post({ session: { ...session, origin: 'http://127.0.0.1:1' }, actions: [], checkpoints: [] });
+    const blocked = await post({ session: { ...session, origin: 'https://app.example.com' }, actions: [], checkpoints: [] });
     expect(blocked.status).toBe(403);
+    expect(blocked.body.error).toContain('BHRAMASTRA_ALLOWED_ORIGIN=https://app.example.com');
   } finally {
     await companion.close();
   }
@@ -221,5 +222,29 @@ test('exported enabled / hidden / text-contains checkpoints pass, and fail when 
     expect(r3.output).toContain('toContainText');
   } finally {
     server3.close();
+  }
+});
+
+test('companion replays local dev origins without an allow-list but refuses public and metadata hosts', async () => {
+  const { startScanCompanionServer } = await import('../server/scan/companion');
+  const companion = await startScanCompanionServer({ port: 0, pairingToken: 'tok' });
+  const post = async (origin: string, steps: { actions: any[]; checkpoints: any[] }) => {
+    const res = await fetch(`${companion.baseUrl}/v1/replays`, {
+      method: 'POST', headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ session: { ...session, origin }, ...steps }),
+    });
+    return { status: res.status, body: await res.json() as any };
+  };
+  try {
+    const good = checkpoint('c1', 'text_equals', 200, { expectedValue: 'Total: $5', locator: plan([{ kind: 'testId', value: 'total' }]) });
+    const local = await post(baseUrl, { actions: [cpAction(1, good)], checkpoints: [good] });
+    expect(local.status).toBe(200);
+    expect(local.body.passed).toBe(true);
+    for (const origin of ['https://shop.example.com', 'http://169.254.169.254', 'http://metadata.google.internal', 'http://8.8.8.8', 'http://172.32.0.1']) {
+      const res = await post(origin, { actions: [], checkpoints: [] });
+      expect(res.status, origin).toBe(403);
+    }
+  } finally {
+    await companion.close();
   }
 });

@@ -50,6 +50,26 @@ export function replayOrigin(session: RecordingSession): string | null {
   }
 }
 
+/**
+ * Local development origins a user may replay without listing them: loopback, private LAN and
+ * .local hosts. Deliberately excludes link-local (169.254.x, cloud metadata) and public hosts,
+ * which still need an explicit BHRAMASTRA_ALLOWED_ORIGIN.
+ */
+export function isLocalDevOrigin(origin: string): boolean {
+  let host: string;
+  try {
+    host = new URL(origin).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host === '[::1]') return true;
+  const m = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  if (m.slice(1).some((part) => Number(part) > 255)) return false;
+  return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31);
+}
+
 function findPackageRoot(): string {
   let dir = dirname(fileURLToPath(import.meta.url));
   for (let i = 0; i < 6; i += 1) {

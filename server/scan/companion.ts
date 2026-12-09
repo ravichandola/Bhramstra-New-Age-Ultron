@@ -26,7 +26,7 @@ import {
 } from '../../src/scan/redact.ts';
 import { validateScanRequest } from '../../src/scan/validate.ts';
 import { runDeepCrawl } from './crawler.ts';
-import { replayOrigin, runReplay, validateReplayRequest } from './replay.ts';
+import { isLocalDevOrigin, replayOrigin, runReplay, validateReplayRequest } from './replay.ts';
 
 export interface CompanionServerOptions {
   host?: string;
@@ -242,9 +242,9 @@ export async function startScanCompanionServer(
         sendJson(res, 400, { error: 'Replay target must use http or https' });
         return;
       }
-      if (!configuredAllowedOrigins.includes(origin)) {
+      if (!isLocalDevOrigin(origin) && !configuredAllowedOrigins.includes(origin)) {
         sendJson(res, 403, {
-          error: `Origin ${origin} is not permitted by server policy. Launch companion with BHRAMASTRA_ALLOWED_ORIGIN=${origin}.`,
+          error: `Origin ${origin} is not a local development address, so it must be allowed explicitly. Launch companion with BHRAMASTRA_ALLOWED_ORIGIN=${origin}.`,
         });
         return;
       }
