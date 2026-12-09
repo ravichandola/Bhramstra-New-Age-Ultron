@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { SuiteRunRequest } from '../../../src/regression/protocol.ts';
 import { PayloadTooLargeError, readJsonBody, sendJson } from '../http.ts';
 import { replayOrigin } from '../replay.ts';
+import { type AuthStore, type LoginOnceManager, PROFILE_RE, profileForOrigin } from './auth.ts';
 import { RunBusyError, type SuiteRunManager } from './runManager.ts';
 import { validateSuiteRunRequest } from './validate.ts';
 
@@ -18,6 +19,8 @@ export interface SuiteRouteContext {
   originError: (origin: string) => string | null;
   /** A single replay (POST /v1/replays) is running; only one browser job at a time. */
   replayBusy: () => boolean;
+  authStore: AuthStore;
+  loginOnce: LoginOnceManager;
 }
 
 /** Every origin the run would navigate to: the override alone, else each recording's own address. */
@@ -82,6 +85,8 @@ export async function handleSuiteRoute(ctx: SuiteRouteContext): Promise<boolean>
     return true;
   }
 
+  if (pathname.startsWith('/v1/auth/')) return handleAuthRoute(ctx);
+
   const match = RUN_PATH.exec(pathname);
   if (!match?.[1]) return false;
   const runId = match[1];
@@ -132,6 +137,91 @@ export async function handleSuiteRoute(ctx: SuiteRouteContext): Promise<boolean>
     }
     await manager.stop(runId);
     sendJson(res, 200, { snapshot: manager.snapshot(state) });
+    return true;
+  }
+
+  return false;
+}
+
+const LOGIN_PATH_RE = /^\/[^\s\u0000-\u001f]{0,299}$/;
+
+async function handleAuthRoute(ctx: SuiteRouteContext): Promise<boolean> {
+  const { req, res, method, pathname, authStore, loginOnce } = ctx;
+
+  if (method === 'GET' && pathname === '/v1/auth/status') {
+    const profile = new URL(req.url ?? '/', 'http://x').searchParams.get('profile') ?? '';
+    if (!PROFILE_RE.test(profile)) {
+      sendJson(res, 400, { error: 'profile is invalid.' });
+      return true;
+    }
+    sendJson(res, 200, authStore.info(profile));
+    return true;
+  }
+
+  const body = async (): Promise<Record<string, unknown> | null> => {
+    try {
+      const raw = await readJsonBody(req, 16 * 1024);
+      return raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
+    } catch {
+      return null;
+    }
+  };
+
+  if (method === 'POST' && pathname === '/v1/auth/login-once') {
+    const b = await body();
+    const baseUrl = typeof b?.baseUrl === 'string' ? b.baseUrl : '';
+    let origin: string;
+    try {
+      const url = new URL(baseUrl);
+      if (!/^https?:$/.test(url.protocol) || url.username || url.password) throw new Error('bad');
+      origin = url.origin;
+    } catch {
+      sendJson(res, 400, { error: 'baseUrl must be an http or https address.' });
+      return true;
+    }
+    const loginPath = b?.loginPath === undefined ? '/' : b.loginPath;
+    if (typeof loginPath !== 'string' || !LOGIN_PATH_RE.test(loginPath)) {
+      sendJson(res, 400, { error: 'loginPath must be a path that starts with /.' });
+      return true;
+    }
+    const profile = b?.profile === undefined ? profileForOrigin(origin) : b.profile;
+    if (typeof profile !== 'string' || !PROFILE_RE.test(profile)) {
+      sendJson(res, 400, { error: 'profile is invalid.' });
+      return true;
+    }
+    const blocked = ctx.originError(origin);
+    if (blocked) {
+      sendJson(res, 403, { error: blocked });
+      return true;
+    }
+    if (loginOnce.active) {
+      sendJson(res, 409, { error: 'A login window is already open.' });
+      return true;
+    }
+    try {
+      const loginId = await loginOnce.start(profile, `${origin}${loginPath}`);
+      sendJson(res, 202, { loginId, profile });
+    } catch {
+      sendJson(res, 500, { error: 'Could not open the login window.' });
+    }
+    return true;
+  }
+
+  const finish = /^\/v1\/auth\/login-once\/([A-Za-z0-9-]{8,64})\/finish$/.exec(pathname);
+  if (method === 'POST' && finish?.[1]) {
+    const saved = await loginOnce.finish(finish[1]);
+    sendJson(res, saved ? 200 : 404, saved ? { saved: true } : { error: 'No login window is open for that request, or nothing was saved.' });
+    return true;
+  }
+
+  if (method === 'POST' && pathname === '/v1/auth/forget') {
+    const b = await body();
+    if (typeof b?.profile !== 'string' || !PROFILE_RE.test(b.profile)) {
+      sendJson(res, 400, { error: 'profile is invalid.' });
+      return true;
+    }
+    authStore.remove(b.profile);
+    sendJson(res, 200, { removed: true });
     return true;
   }
 

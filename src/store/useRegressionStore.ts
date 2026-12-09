@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { RunSnapshot } from '../regression/protocol';
+import { profileForOrigin, suiteOrigin } from '../regression/auth';
 import { buildSuiteRequest, failedTestCaseIds, toRegressionRun } from '../regression/runModel';
 import type { RegressionResult, ResultStatus } from '../regression/types';
 import { chromeRegressionClient, RegressionError, type RegressionClient } from '../services/regressionService';
@@ -20,6 +21,20 @@ interface RegressionState {
   results: Record<string, RegressionResult>;
   headed: boolean;
   error: { message: string; code?: string } | null;
+  /** Typed for runs only. Kept in memory, never stored, cleared with the panel. */
+  credentials: { username: string; password: string };
+  /** Whether a login is saved in the companion for the suite's address. */
+  savedLogin: { exists: boolean; savedAt?: number } | null;
+  /** idle, or the window is open and waiting for the person to sign in and press Done. */
+  loginPhase: 'idle' | 'opening' | 'waiting' | 'saving';
+  loginId: string | null;
+  setCredentials: (c: Partial<{ username: string; password: string }>) => void;
+  /** Mark the suite as needing a login (creates the profile name from its address) or clear it. */
+  setNeedsLogin: (needs: boolean) => Promise<void>;
+  refreshLogin: () => Promise<void>;
+  startLogin: () => Promise<void>;
+  finishLogin: () => Promise<void>;
+  forgetLogin: () => Promise<void>;
   setHeaded: (headed: boolean) => void;
   /** Run the suite (or only `only` when re-running failed tests). */
   start: (opts?: { only?: ReadonlySet<string> }) => Promise<void>;
@@ -91,8 +106,84 @@ export const useRegressionStore = create<RegressionState>((set, get) => {
     results: {},
     headed: false,
     error: null,
+    credentials: { username: '', password: '' },
+    savedLogin: null,
+    loginPhase: 'idle',
+    loginId: null,
 
     setHeaded: (headed) => set({ headed }),
+    setCredentials: (c) => set((state) => ({ credentials: { ...state.credentials, ...c } })),
+
+    setNeedsLogin: async (needs) => {
+      const suites = useSuiteStore.getState();
+      const suite = suites.suite;
+      if (!suite) return;
+      if (!needs) {
+        await suites.setAuthProfile(undefined);
+        set({ savedLogin: null });
+        return;
+      }
+      const origin = suiteOrigin(suite, useTestCaseStore.getState().testCases);
+      const profile = origin ? profileForOrigin(origin) : null;
+      if (!profile) {
+        set({ error: { message: 'Enter the address to test first, so the login can be saved for it.' } });
+        return;
+      }
+      await suites.setAuthProfile(profile);
+      await get().refreshLogin();
+    },
+
+    refreshLogin: async () => {
+      const profile = useSuiteStore.getState().suite?.authProfile;
+      if (!profile) return set({ savedLogin: null });
+      try {
+        set({ savedLogin: await client.authStatus(profile) });
+      } catch {
+        set({ savedLogin: null });
+      }
+    },
+
+    startLogin: async () => {
+      const suite = useSuiteStore.getState().suite;
+      const origin = suite ? suiteOrigin(suite, useTestCaseStore.getState().testCases) : null;
+      const profile = suite?.authProfile ?? (origin ? profileForOrigin(origin) : null);
+      if (!suite || !origin || !profile) {
+        set({ error: { message: 'Enter the address to test first, then log in.' } });
+        return;
+      }
+      set({ loginPhase: 'opening', error: null });
+      try {
+        const started = await client.loginStart({ baseUrl: origin, loginPath: suite.login?.loginPath || '/', profile });
+        if (!suite.authProfile) await useSuiteStore.getState().setAuthProfile(started.profile);
+        set({ loginPhase: 'waiting', loginId: started.loginId });
+      } catch (e) {
+        set({ loginPhase: 'idle', error: { message: messageOf(e), code: codeOf(e) } });
+      }
+    },
+
+    finishLogin: async () => {
+      const { loginId } = get();
+      if (!loginId) return;
+      set({ loginPhase: 'saving' });
+      try {
+        await client.loginFinish(loginId);
+        set({ loginPhase: 'idle', loginId: null });
+        await get().refreshLogin();
+      } catch (e) {
+        set({ loginPhase: 'waiting', error: { message: messageOf(e), code: codeOf(e) } });
+      }
+    },
+
+    forgetLogin: async () => {
+      const profile = useSuiteStore.getState().suite?.authProfile;
+      if (!profile) return;
+      try {
+        await client.forget(profile);
+      } catch (e) {
+        set({ error: { message: messageOf(e), code: codeOf(e) } });
+      }
+      await get().refreshLogin();
+    },
 
     start: async (opts) => {
       const { phase, headed } = get();
@@ -102,7 +193,7 @@ export const useRegressionStore = create<RegressionState>((set, get) => {
         set({ error: { message: 'The suite is still loading.' } });
         return;
       }
-      const built = buildSuiteRequest(suite, useTestCaseStore.getState().testCases, { headed, only: opts?.only });
+      const built = buildSuiteRequest(suite, useTestCaseStore.getState().testCases, { headed, only: opts?.only, credentials: get().credentials });
       if (!built.ok) {
         set({ error: { message: built.error } });
         return;
@@ -144,7 +235,7 @@ export const useRegressionStore = create<RegressionState>((set, get) => {
 
     reset: () => {
       clearTimer();
-      set({ phase: 'idle', runId: null, statuses: {}, results: {}, error: null });
+      set({ phase: 'idle', runId: null, statuses: {}, results: {}, error: null, credentials: { username: '', password: '' }, savedLogin: null, loginPhase: 'idle', loginId: null });
     },
   };
 });

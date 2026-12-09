@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowDown, ArrowUp, Loader2, Play, RotateCcw, ShieldCheck, Square } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, KeyRound, Loader2, Play, RotateCcw, ShieldCheck, Square } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { enabledItems, isRunnable } from '../../regression/suite';
 import type { ResultStatus } from '../../regression/types';
@@ -58,12 +58,26 @@ export function RegressionPanel() {
   const start = useRegressionStore((s) => s.start);
   const stop = useRegressionStore((s) => s.stop);
   const rerunFailed = useRegressionStore((s) => s.rerunFailed);
+  const credentials = useRegressionStore((s) => s.credentials);
+  const savedLogin = useRegressionStore((s) => s.savedLogin);
+  const loginPhase = useRegressionStore((s) => s.loginPhase);
+  const setCredentials = useRegressionStore((s) => s.setCredentials);
+  const setNeedsLogin = useRegressionStore((s) => s.setNeedsLogin);
+  const refreshLogin = useRegressionStore((s) => s.refreshLogin);
+  const startLogin = useRegressionStore((s) => s.startLogin);
+  const finishLogin = useRegressionStore((s) => s.finishLogin);
+  const forgetLogin = useRegressionStore((s) => s.forgetLogin);
+  const setLogin = useSuiteStore((s) => s.setLogin);
+  const needsLogin = !!suite?.authProfile;
 
   const [address, setAddress] = useState('');
   useEffect(() => {
     void sync(testCases);
   }, [testCases, sync]);
   useEffect(() => setAddress(suite?.baseUrl ?? ''), [suite?.baseUrl]);
+  useEffect(() => {
+    if (suite?.authProfile) void refreshLogin();
+  }, [suite?.authProfile, refreshLogin]);
 
   const byId = useMemo(() => new Map(testCases.map((t) => [t.id, t])), [testCases]);
   const items = useMemo(() => (suite ? [...suite.items].sort((a, b) => a.order - b.order) : []), [suite]);
@@ -114,6 +128,50 @@ export function RegressionPanel() {
         <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={headed} disabled={busy} data-testid="reg-headed" onChange={(e) => setHeaded(e.target.checked)} />
         Show browser while the tests run
       </label>
+
+      <div className="flex flex-col gap-2.5 rounded-[var(--radius-btn)] border border-line bg-bg/40 p-3" data-testid="reg-login">
+        <label className="flex cursor-pointer items-center gap-2.5 text-[12.5px] text-text">
+          <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={needsLogin} disabled={busy} data-testid="reg-login-toggle" onChange={(e) => void setNeedsLogin(e.target.checked)} />
+          <KeyRound size={13} aria-hidden="true" /> This app needs a login
+        </label>
+        {needsLogin && (
+          <>
+            <p data-testid="reg-login-status" className="m-0 text-[12px] text-muted">
+              {savedLogin?.exists ? `Saved login found${savedLogin.savedAt ? ` (${new Date(savedLogin.savedAt).toLocaleString()})` : ''}. It is checked before every run.` : 'No saved login yet. Log in once, or enter a username and password below for the next run.'}
+            </p>
+            <div className="grid grid-cols-2 gap-2.5">
+              <label className="flex flex-col gap-1 text-[12px] font-medium text-muted">
+                Sign-in page
+                <input className={field} value={suite.login?.loginPath ?? ''} placeholder="/login" data-testid="reg-login-path" disabled={busy} onChange={(e) => void setLogin({ ...suite.login, loginPath: e.target.value || undefined })} />
+              </label>
+              <label className="flex flex-col gap-1 text-[12px] font-medium text-muted">
+                Sign-in type
+                <select className={field} value={suite.login?.provider ?? 'form'} data-testid="reg-login-provider" disabled={busy} onChange={(e) => void setLogin({ ...suite.login, provider: e.target.value as 'form' })}>
+                  <option value="form">Username and password</option>
+                  <option value="github">GitHub</option>
+                  <option value="microsoft">Microsoft</option>
+                  <option value="google">Google</option>
+                </select>
+              </label>
+              <input className={field} placeholder="Username (this run only)" aria-label="Username" autoComplete="off" value={credentials.username} data-testid="reg-login-user" disabled={busy} onChange={(e) => setCredentials({ username: e.target.value })} />
+              <input className={field} type="password" placeholder="Password (this run only)" aria-label="Password" autoComplete="new-password" value={credentials.password} data-testid="reg-login-pass" disabled={busy} onChange={(e) => setCredentials({ password: e.target.value })} />
+            </div>
+            <p className="m-0 text-[11.5px] text-muted">The password is kept in memory for this panel only. It is never stored or written to a file. For two-step verification, use Log in once.</p>
+            {loginPhase === 'waiting' || loginPhase === 'saving' ? (
+              <button type="button" className={primaryBtn} data-testid="reg-login-done" disabled={loginPhase === 'saving'} onClick={() => void finishLogin()}>
+                {loginPhase === 'saving' ? 'Saving...' : "Done, I'm signed in"}
+              </button>
+            ) : (
+              <button type="button" className={ghostBtn} data-testid="reg-login-once" disabled={busy || loginPhase === 'opening'} onClick={() => void startLogin()}>
+                <KeyRound size={14} aria-hidden="true" /> {loginPhase === 'opening' ? 'Opening...' : 'Log in once'}
+              </button>
+            )}
+            {savedLogin?.exists && (
+              <button type="button" className="self-start text-[12px] text-muted underline hover:text-text" data-testid="reg-login-forget" onClick={() => void forgetLogin()}>Forget the saved login</button>
+            )}
+          </>
+        )}
+      </div>
 
       <ul className="m-0 flex list-none flex-col p-0" data-testid="reg-rows">
         {items.map((item, index) => {

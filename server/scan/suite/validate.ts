@@ -1,14 +1,14 @@
-import type { SuiteRunRequest } from '../../../src/regression/protocol.ts';
+import type { SuiteAuth, SuiteRunRequest } from '../../../src/regression/protocol.ts';
 import { normalizeBaseUrl } from '../../../src/regression/suite.ts';
 import { CHECKPOINT_KINDS } from '../../../src/shared/checkpointKinds.ts';
 import type { TestCase } from '../../../src/testcase/types.ts';
+import { PROFILE_RE } from './auth.ts';
 
 export const MAX_SUITE_ITEMS = 200;
 export const MAX_STEPS_PER_TEST = 500;
 export const MAX_ITEMS_PER_RECORDING = 2000;
 const MAX_TEXT = 20_000;
 const ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
-const PROFILE_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
 const ACTION_KINDS = new Set(['click', 'input', 'hover', 'navigation', 'checkpoint']);
 
 type Obj = Record<string, unknown>;
@@ -79,6 +79,45 @@ export function validateTestCase(raw: unknown): Validated<TestCase> {
   return { ok: true, value: raw as unknown as TestCase };
 }
 
+const AUTH_PATH_RE = /^\/[^\s\u0000-\u001f]{0,299}$/;
+const PROVIDERS = new Set(['form', 'github', 'microsoft', 'google']);
+
+export function validateAuth(raw: unknown): Validated<SuiteAuth | undefined> {
+  if (raw === undefined) return { ok: true, value: undefined };
+  if (!isObj(raw)) return bad('auth must be an object.');
+  if (typeof raw.profile !== 'string' || !PROFILE_RE.test(raw.profile)) return bad('auth.profile is invalid.');
+  for (const key of ['loginPath', 'probePath'] as const) {
+    const v = raw[key];
+    if (v !== undefined && (typeof v !== 'string' || !AUTH_PATH_RE.test(v))) return bad(`auth.${key} must be a path that starts with /.`);
+  }
+  if (raw.provider !== undefined && (typeof raw.provider !== 'string' || !PROVIDERS.has(raw.provider))) return bad('auth.provider is not supported.');
+  for (const key of ['usernameSelector', 'passwordSelector', 'submitSelector'] as const) {
+    const v = raw[key];
+    if (v !== undefined && (typeof v !== 'string' || v.length === 0 || v.length > 300)) return bad(`auth.${key} is invalid.`);
+  }
+  let credentials: SuiteAuth['credentials'];
+  if (raw.credentials !== undefined) {
+    const c = raw.credentials;
+    if (!isObj(c) || typeof c.username !== 'string' || typeof c.password !== 'string' || !c.username || !c.password || c.username.length > 300 || c.password.length > 500) {
+      return bad('auth.credentials needs a username and a password.');
+    }
+    credentials = { username: c.username, password: c.password };
+  }
+  return {
+    ok: true,
+    value: {
+      profile: raw.profile,
+      ...(typeof raw.loginPath === 'string' ? { loginPath: raw.loginPath } : {}),
+      ...(typeof raw.probePath === 'string' ? { probePath: raw.probePath } : {}),
+      ...(typeof raw.provider === 'string' ? { provider: raw.provider as SuiteAuth['provider'] } : {}),
+      ...(typeof raw.usernameSelector === 'string' ? { usernameSelector: raw.usernameSelector } : {}),
+      ...(typeof raw.passwordSelector === 'string' ? { passwordSelector: raw.passwordSelector } : {}),
+      ...(typeof raw.submitSelector === 'string' ? { submitSelector: raw.submitSelector } : {}),
+      ...(credentials ? { credentials } : {}),
+    },
+  };
+}
+
 export function validateSuiteRunRequest(raw: unknown): Validated<SuiteRunRequest> {
   if (!isObj(raw)) return bad('Request body must be an object.');
   if (typeof raw.suiteId !== 'string' || !ID_RE.test(raw.suiteId)) return bad('suiteId is missing or invalid.');
@@ -90,9 +129,8 @@ export function validateSuiteRunRequest(raw: unknown): Validated<SuiteRunRequest
     baseUrl = parsed.value || undefined;
   }
   if (raw.headed !== undefined && typeof raw.headed !== 'boolean') return bad('headed must be true or false.');
-  if (raw.authProfile !== undefined && (typeof raw.authProfile !== 'string' || !PROFILE_RE.test(raw.authProfile))) {
-    return bad('authProfile is invalid.');
-  }
+  const auth = validateAuth(raw.auth);
+  if (!auth.ok) return auth;
   if (!Array.isArray(raw.items) || raw.items.length === 0) return bad('Add at least one authorized test case to run.');
   if (raw.items.length > MAX_SUITE_ITEMS) return bad(`A suite can run at most ${MAX_SUITE_ITEMS} test cases at once.`);
   const items: { testCase: TestCase }[] = [];
@@ -111,7 +149,7 @@ export function validateSuiteRunRequest(raw: unknown): Validated<SuiteRunRequest
       suiteId: raw.suiteId,
       ...(baseUrl ? { baseUrl } : {}),
       ...(raw.headed ? { headed: true } : {}),
-      ...(typeof raw.authProfile === 'string' ? { authProfile: raw.authProfile } : {}),
+      ...(auth.value ? { auth: auth.value } : {}),
       items,
     },
   };

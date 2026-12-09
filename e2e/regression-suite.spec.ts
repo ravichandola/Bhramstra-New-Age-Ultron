@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { createServer, type Server } from 'node:http';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { RunEvent } from '../src/regression/protocol';
@@ -19,6 +19,9 @@ let app: Server;
 let appUrl = '';
 let flakyHits = 0;
 let companion: CompanionServerHandle;
+let authDir: string;
+let logins = 0;
+let sessionValid = true;
 let runsDir: string;
 const token = 'e2e-token';
 
@@ -26,6 +29,27 @@ test.beforeAll(async () => {
   app = createServer((req, res) => {
     const path = (req.url ?? '/').split('?')[0];
     res.setHeader('content-type', 'text/html');
+    const signedIn = /(?:^|; )sid=ok(?:;|$)/.test(req.headers.cookie ?? '') && sessionValid;
+    if (path === '/login' && req.method === 'GET') {
+      res.end('<!doctype html><title>Sign in</title><form method="post" action="/login"><input name="username"><input type="password" name="password"><button type="submit">Sign in</button></form>');
+      return;
+    }
+    if (path === '/login' && req.method === 'POST') {
+      let body = '';
+      req.on('data', (c) => { body += c; });
+      req.on('end', () => {
+        const ok = new URLSearchParams(body).get('password') === 'S3cret!pw';
+        if (ok) { logins += 1; sessionValid = true; }
+        res.writeHead(302, { Location: ok ? '/app' : '/login', ...(ok ? { 'Set-Cookie': 'sid=ok; Path=/' } : {}) });
+        res.end();
+      });
+      return;
+    }
+    if (path === '/app') {
+      if (!signedIn) { res.writeHead(302, { Location: '/login' }); res.end(); return; }
+      res.end(PAGE(SHOWS));
+      return;
+    }
     if (path === '/fail') res.end(PAGE(NEVER));
     else if (path === '/late') res.end(PAGE(LATE));
     else if (path === '/flaky') { flakyHits += 1; res.end(PAGE(flakyHits === 1 ? NEVER : SHOWS)); }
@@ -35,12 +59,14 @@ test.beforeAll(async () => {
   const addr = app.address();
   appUrl = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;
   runsDir = mkdtempSync(join(tmpdir(), 'bh-e2e-runs-'));
-  companion = await startScanCompanionServer({ port: 0, pairingToken: token, runsDir });
+  authDir = join(mkdtempSync(join(tmpdir(), 'bh-e2e-auth-')), 'auth');
+  companion = await startScanCompanionServer({ port: 0, pairingToken: token, runsDir, authDir });
 });
 test.afterAll(async () => {
   await companion.close();
   app.close();
   rmSync(runsDir, { recursive: true, force: true });
+  rmSync(join(authDir, '..'), { recursive: true, force: true });
 });
 
 const api = (path: string, body?: unknown) =>
@@ -106,4 +132,55 @@ test('Stop ends a long run, marks the rest skipped and frees the lock', async ()
   expect(next.status).toBe(202);
   const nextEnd = (await events(((await next.json()) as { runId: string }).runId)).at(-1)!;
   expect(nextEnd).toMatchObject({ type: 'run-end', summary: { passed: 1 } });
+});
+
+test.describe('a suite behind a login', () => {
+  const creds = { username: 'alice', password: 'S3cret!pw' };
+  const auth = (withCreds: boolean) => ({ profile: 'e2e-login', loginPath: '/login', probePath: '/app', ...(withCreds ? { credentials: creds } : {}) });
+  const run = async (withCreds: boolean) => {
+    const started = await api('/v1/suites', { suiteId: 'default-suite', auth: auth(withCreds), items: [tc('secured1', '/app')] });
+    expect(started.status).toBe(202);
+    const { runId } = (await started.json()) as { runId: string };
+    return { runId, all: await events(runId) };
+  };
+  test.describe.configure({ mode: 'serial' });
+
+  test('signs in once, saves the login with mode 0600 and reuses it on the next run', async () => {
+    logins = 0;
+    const first = await run(true);
+    expect(first.all.at(-1)).toMatchObject({ type: 'run-end', outcome: 'completed', summary: { passed: 1 } });
+    expect(first.all.filter((e) => e.type === 'auth').map((e) => (e as { status: string }).status)).toEqual(['checking', 'ok']);
+    expect(logins).toBe(1);
+    const file = join(authDir, 'e2e-login.json');
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+
+    // No credentials this time: the saved login is probed and reused, nobody signs in again.
+    const second = await run(false);
+    expect(second.all.at(-1)).toMatchObject({ type: 'run-end', outcome: 'completed', summary: { passed: 1 } });
+    expect(logins).toBe(1);
+    const reused = second.all.find((e) => e.type === 'auth' && e.status === 'ok') as { message?: string } | undefined;
+    expect(reused?.message).toContain('still valid');
+  });
+
+  test('an expired login is refreshed with the credentials, or fails clearly without them', async () => {
+    sessionValid = false; // the server no longer accepts the saved cookie
+    const without = await run(false);
+    expect(without.all.at(-1)).toMatchObject({ type: 'run-end', outcome: 'error' });
+    expect((without.all.at(-1) as { errorMessage?: string }).errorMessage).toContain('Log in once');
+    const skipped = without.all.flatMap((e) => (e.type === 'test-end' ? [e.result] : []));
+    expect(skipped[0]).toMatchObject({ status: 'skipped' });
+
+    const before = logins;
+    const refreshed = await run(true);
+    expect(refreshed.all.at(-1)).toMatchObject({ outcome: 'completed', summary: { passed: 1 } });
+    expect(logins).toBe(before + 1);
+  });
+
+  test('the password never reaches events, the run folder or the saved login', async () => {
+    const { runId, all } = await run(true);
+    expect(JSON.stringify(all)).not.toContain(creds.password);
+    const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? walk(join(dir, d.name)) : [join(dir, d.name)]));
+    for (const file of walk(join(runsDir, runId))) expect(readFileSync(file).toString('latin1')).not.toContain(creds.password);
+    expect(readFileSync(join(authDir, 'e2e-login.json'), 'utf8')).not.toContain(creds.password);
+  });
 });

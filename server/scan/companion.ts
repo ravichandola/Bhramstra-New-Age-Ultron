@@ -28,6 +28,7 @@ import { validateScanRequest } from '../../src/scan/validate.ts';
 import { runDeepCrawl } from './crawler.ts';
 import { readJsonBody as readJson, sendJson } from './http.ts';
 import { isLocalDevOrigin, replayOrigin, runReplay, validateReplayRequest } from './replay.ts';
+import { AuthStore, LoginOnceManager, type LoginLauncher } from './suite/auth.ts';
 import { SuiteRunManager, type SuiteRunner } from './suite/runManager.ts';
 import { handleSuiteRoute } from './suite/routes.ts';
 
@@ -43,8 +44,14 @@ export interface CompanionServerOptions {
   deadlineMs?: number;
   /** Where regression runs keep their evidence. Default `~/.bhramastra/runs`. */
   runsDir?: string;
+  /** Where saved logins live. Default `~/.bhramastra/auth` (mode 0700, files 0600). */
+  authDir?: string;
   /** Replaces the Playwright runner (tests only). */
   suiteRunner?: SuiteRunner;
+  /** Replaces the browser launcher for Log in once (tests only). */
+  loginLauncher?: LoginLauncher;
+  /** Open the Log in once window without a display (tests only). */
+  loginHeadless?: boolean;
 }
 
 export interface CompanionServerHandle {
@@ -126,7 +133,13 @@ export async function startScanCompanionServer(
   );
 
   let replayActive = false;
-  const suiteManager = new SuiteRunManager({ runsDir: options.runsDir, runner: options.suiteRunner });
+  const authStore = new AuthStore(options.authDir);
+  const suiteManager = new SuiteRunManager({ runsDir: options.runsDir, runner: options.suiteRunner, authStore });
+  const defaultLauncher: LoginLauncher = async ({ headless }) => {
+    const { chromium } = await import('playwright');
+    return (await chromium.launch({ headless })) as unknown as Awaited<ReturnType<LoginLauncher>>;
+  };
+  const loginOnce = new LoginOnceManager(authStore, options.loginLauncher ?? defaultLauncher, options.loginHeadless ?? false);
   /** One policy for every test run: local development addresses, or an origin listed with BHRAMASTRA_ALLOWED_ORIGIN. */
   const originError = (origin: string): string | null =>
     isLocalDevOrigin(origin) || configuredAllowedOrigins.includes(origin)
@@ -258,8 +271,8 @@ export async function startScanCompanionServer(
       return;
     }
 
-    if (pathname === '/v1/suites' || pathname.startsWith('/v1/runs/')) {
-      if (await handleSuiteRoute({ req, res, method, pathname, manager: suiteManager, originError, replayBusy: () => replayActive })) return;
+    if (pathname === '/v1/suites' || pathname.startsWith('/v1/runs/') || pathname.startsWith('/v1/auth/')) {
+      if (await handleSuiteRoute({ req, res, method, pathname, manager: suiteManager, originError, replayBusy: () => replayActive, authStore, loginOnce })) return;
     }
 
     if (method === 'POST' && pathname === '/v1/scans') {
@@ -555,6 +568,7 @@ export async function startScanCompanionServer(
     pairingToken,
     close: async () => {
       await suiteManager.closeAll();
+      await loginOnce.closeAll();
       for (const job of jobs.values()) {
         if (!isTerminalScanStatus(job.snapshot.status)) {
           job.abortController.abort();

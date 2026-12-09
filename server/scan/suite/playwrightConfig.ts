@@ -27,7 +27,7 @@ export function buildPlaywrightConfig(o: ConfigOptions): string {
   const regressionUse = state ? `, use: { storageState: ${JSON.stringify(state)} }` : '';
   const projects = o.setup
     ? `[
-    { name: 'setup', testMatch: /auth\\.setup\\.ts$/ },
+    { name: 'setup', testMatch: /auth\\.setup\\.ts$/, retries: 0, use: { trace: 'off', screenshot: 'off', video: 'off' } },
     { name: 'regression', testMatch: /t\\d+\\.spec\\.ts$/, dependencies: ['setup']${regressionUse} },
   ]`
     : `[{ name: 'regression', testMatch: /t\\d+\\.spec\\.ts$/${regressionUse} }]`;

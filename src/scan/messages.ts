@@ -34,7 +34,15 @@ export type ScanPanelToWorkerMessage =
   | { type: 'BHRAMASTRA_SCAN_REPLAY'; payload: ReplayPayload }
   | { type: 'BHRAMASTRA_SCAN_SUITE_START'; payload: SuiteRunRequest }
   | { type: 'BHRAMASTRA_SCAN_RUN_GET'; runId: string }
-  | { type: 'BHRAMASTRA_SCAN_RUN_STOP'; runId: string };
+  | { type: 'BHRAMASTRA_SCAN_RUN_STOP'; runId: string }
+  | {
+      type: 'BHRAMASTRA_SCAN_AUTH';
+      action: 'status' | 'login-start' | 'login-finish' | 'forget';
+      profile?: string;
+      baseUrl?: string;
+      loginPath?: string;
+      loginId?: string;
+    };
 
 export type ScanWorkerToContentMessage =
   | {
@@ -68,6 +76,8 @@ export interface ScanWorkerResponse {
   suiteRun?: { runId: string; tests: RunPlanEntry[] };
   /** Regression: the live state of a run. */
   runSnapshot?: RunSnapshot;
+  /** Regression: saved-login state or a login window. */
+  auth?: { exists?: boolean; savedAt?: number; loginId?: string; profile?: string; saved?: boolean };
 }
 
 export function isScanMessageType(type: unknown): boolean {
@@ -161,6 +171,19 @@ export function validateScanPanelMessage(
       // Shallow check only: the companion validates every test case before building anything.
       if (!isPlainObject(p) || typeof p.suiteId !== 'string' || !Array.isArray(p.items)) return null;
       return { type: 'BHRAMASTRA_SCAN_SUITE_START', payload: p as unknown as SuiteRunRequest };
+    }
+    case 'BHRAMASTRA_SCAN_AUTH': {
+      const action = raw.action;
+      if (action !== 'status' && action !== 'login-start' && action !== 'login-finish' && action !== 'forget') return null;
+      const str = (v: unknown, max: number) => (typeof v === 'string' && v.length <= max ? v : undefined);
+      return {
+        type: 'BHRAMASTRA_SCAN_AUTH',
+        action,
+        profile: str(raw.profile, 64),
+        baseUrl: str(raw.baseUrl, 2000),
+        loginPath: str(raw.loginPath, 300),
+        loginId: str(raw.loginId, 64),
+      };
     }
     case 'BHRAMASTRA_SCAN_RUN_GET':
     case 'BHRAMASTRA_SCAN_RUN_STOP':

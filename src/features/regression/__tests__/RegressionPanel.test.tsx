@@ -31,7 +31,13 @@ function makeClient(frames: RunSnapshot[]) {
   let i = 0;
   const getMock = vi.fn(async () => frames[Math.min(i++, frames.length - 1)]!);
   const stopMock = vi.fn(async () => snapshot({ phase: 'stopped', statuses: { 0: 'skipped', 1: 'skipped' }, results: [res('a', 'skipped'), res('b', 'skipped')], finished: { outcome: 'stopped', durationMs: 5, summary: { total: 2, passed: 0, failed: 0, flaky: 0, skipped: 2 } } }));
-  client = { start: startMock, get: getMock, stop: stopMock, startMock, getMock, stopMock };
+  client = {
+    start: startMock, get: getMock, stop: stopMock, startMock, getMock, stopMock,
+    authStatus: vi.fn(async () => ({ exists: false })),
+    loginStart: vi.fn(async () => ({ loginId: 'login-12345678', profile: '127.0.0.1_9' })),
+    loginFinish: vi.fn(async () => {}),
+    forget: vi.fn(async () => {}),
+  };
   configureRegression({ client, pollIntervalMs: 10 });
 }
 
@@ -159,5 +165,46 @@ describe('RegressionPanel', () => {
     fireEvent.click(await screen.findByTestId('reg-include-b'));
     await waitFor(() => expect(screen.getByTestId('reg-run')).toHaveTextContent('Run suite (1)'));
     await act(async () => {});
+  });
+
+  describe('login', () => {
+    it('names the saved login after the suite address and shows whether one exists', async () => {
+      makeClient([]);
+      (client.authStatus as ReturnType<typeof vi.fn>).mockResolvedValue({ exists: true, savedAt: 1_700_000_000_000 });
+      render(<RegressionPanel />);
+      fireEvent.click(await screen.findByTestId('reg-login-toggle'));
+      await waitFor(() => expect(useSuiteStore.getState().suite?.authProfile).toBe('127.0.0.1_9'));
+      expect(await screen.findByTestId('reg-login-status')).toHaveTextContent('Saved login found');
+      expect(client.authStatus).toHaveBeenCalledWith('127.0.0.1_9');
+    });
+
+    it('Log in once opens the window, then Done saves it', async () => {
+      makeClient([]);
+      render(<RegressionPanel />);
+      fireEvent.click(await screen.findByTestId('reg-login-toggle'));
+      fireEvent.click(await screen.findByTestId('reg-login-once'));
+      await waitFor(() => expect(client.loginStart).toHaveBeenCalledWith({ baseUrl: 'http://127.0.0.1:9', loginPath: '/', profile: '127.0.0.1_9' }));
+      fireEvent.click(await screen.findByTestId('reg-login-done'));
+      await waitFor(() => expect(client.loginFinish).toHaveBeenCalledWith('login-12345678'));
+      expect(await screen.findByTestId('reg-login-once')).toBeInTheDocument();
+    });
+
+    it('sends typed credentials with the run, and never stores them', async () => {
+      makeClient([snapshot({ phase: 'completed', statuses: { 0: 'passed', 1: 'passed' }, results: [res('a', 'passed'), res('b', 'passed')], finished: { outcome: 'completed', durationMs: 5, summary: { total: 2, passed: 2, failed: 0, flaky: 0, skipped: 0 } } })]);
+      render(<RegressionPanel />);
+      fireEvent.click(await screen.findByTestId('reg-login-toggle'));
+      fireEvent.change(await screen.findByTestId('reg-login-user'), { target: { value: 'alice' } });
+      fireEvent.change(screen.getByTestId('reg-login-pass'), { target: { value: 'S3cret!pw' } });
+      expect(screen.getByTestId('reg-login-pass')).toHaveAttribute('type', 'password');
+      fireEvent.click(screen.getByTestId('reg-run'));
+      await waitFor(() => expect(client.startMock).toHaveBeenCalled());
+      const sent = (client.startMock.mock.calls[0] as unknown as [{ auth?: { profile: string; credentials?: unknown } }])[0];
+      expect(sent.auth).toMatchObject({ profile: '127.0.0.1_9', credentials: { username: 'alice', password: 'S3cret!pw' } });
+      await screen.findByTestId('reg-rerun-failed').catch(() => {});
+      await waitFor(() => expect(useRegressionStore.getState().phase).toBe('done'));
+      const stored = JSON.stringify([await db.suites.toArray(), await db.regressionRuns.toArray(), await db.testCases.toArray()]);
+      expect(stored).not.toContain('S3cret!pw');
+      expect(JSON.stringify(localStorage)).not.toContain('S3cret!pw');
+    });
   });
 });

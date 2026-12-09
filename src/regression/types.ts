@@ -1,3 +1,5 @@
+import type { SuiteLogin } from './protocol';
+
 /** passed on the first try, failed after every attempt, flaky = passed only on a retry, skipped = never ran. */
 export type ResultStatus = 'passed' | 'failed' | 'flaky' | 'skipped';
 
@@ -20,6 +22,8 @@ export interface Suite {
   items: SuiteItem[];
   /** Name of the saved login state in the companion, if the suite needs one. */
   authProfile?: string;
+  /** How to sign in (no credentials: those are typed per run and never stored). */
+  login?: SuiteLogin;
   createdAt: number;
 }
 

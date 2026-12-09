@@ -4,12 +4,15 @@ import { join } from 'node:path';
 import type { RunEvent, RunPlanEntry, SuiteRunRequest } from '../../../src/regression/protocol.ts';
 import { buildRegressionSpec } from '../../../src/regression/spec.ts';
 import type { RegressionResult } from '../../../src/regression/types.ts';
-import { findPackageRoot } from '../replay.ts';
+import { findPackageRoot, replayOrigin } from '../replay.ts';
+import { type AuthStore, redactSecrets } from './auth.ts';
+import { buildAuthSetupSpec } from './authSetup.ts';
 import {
   buildPlaywrightConfig,
   EVENT_PREFIX,
   REPORTER_FILE,
   REPORTER_SOURCE,
+  SETUP_FILE,
   SPEC_FILE_RE,
   specFileName,
 } from './playwrightConfig.ts';
@@ -21,8 +24,8 @@ export interface RunnerOptions {
   runDir: string;
   signal: AbortSignal;
   onEvent: (event: RunEvent) => void;
-  /** An existing login state to load into every test. */
-  storageState?: string;
+  /** Where saved logins live. Needed when the request has `auth`. */
+  authStore?: AuthStore;
   retries?: number;
   /** Overall cap for the run. */
   deadlineMs?: number;
@@ -39,13 +42,22 @@ export const DEFAULT_DEADLINE_MS = 60 * 60_000;
 const KILL_GRACE_MS = 4000;
 
 /** Environment for the Playwright child: nothing from the caller's shell can change which address or login a test uses. */
-export function runEnvironment(base: NodeJS.ProcessEnv, baseUrl: string | undefined): NodeJS.ProcessEnv {
+export function runEnvironment(
+  base: NodeJS.ProcessEnv,
+  baseUrl: string | undefined,
+  credentials?: { username: string; password: string }
+): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(base)) {
-    if (key === 'BASE_URL' || key === 'AUTH_STATE_PATH' || /^(PARAM|UPLOAD)_\d+$/.test(key)) continue;
+    if (key === 'BASE_URL' || key === 'AUTH_STATE_PATH' || /^BH_AUTH_/.test(key) || /^(PARAM|UPLOAD)_\d+$/.test(key)) continue;
     env[key] = value;
   }
   if (baseUrl) env.BASE_URL = baseUrl;
+  // The only way a login reaches the browser: this child's environment, for this run.
+  if (credentials) {
+    env.BH_AUTH_USER = credentials.username;
+    env.BH_AUTH_PASS = credentials.password;
+  }
   env.FORCE_COLOR = '0';
   env.NO_COLOR = '1';
   return env;
@@ -126,12 +138,23 @@ export async function executeSuiteRun(req: SuiteRunRequest, opts: RunnerOptions)
       return { outcome: 'completed', results: plan.map((e) => results.get(e.index)!), durationMs: Date.now() - started };
     }
 
+    let stateFile: string | undefined;
+    if (req.auth) {
+      if (!opts.authStore) throw new Error('Saved logins are not available in this companion.');
+      opts.authStore.ensureDir();
+      stateFile = opts.authStore.pathFor(req.auth.profile);
+      const origin = req.baseUrl ? new URL(req.baseUrl).origin : replayOrigin(req.items[0]!.testCase.recording!.session);
+      if (!origin) throw new Error('No address to sign in to.');
+      writeFileSync(join(workDir, SETUP_FILE), buildAuthSetupSpec({ auth: req.auth, origin, stateFile }));
+    }
+    const secrets = [req.auth?.credentials?.password];
+    const scrub = (text: string) => redactSecrets(text, secrets);
     writeFileSync(
       join(workDir, 'playwright.config.ts'),
       buildPlaywrightConfig({
         outputDir: join(opts.runDir, 'artifacts'),
         headless: !req.headed,
-        storageState: opts.storageState,
+        ...(stateFile ? { setup: { stateFile } } : {}),
         retries: opts.retries,
       })
     );
@@ -140,7 +163,7 @@ export async function executeSuiteRun(req: SuiteRunRequest, opts: RunnerOptions)
     const cli = join(root, 'node_modules', '@playwright', 'test', 'cli.js');
     const child = spawn(process.execPath, [cli, 'test', '--config', join(workDir, 'playwright.config.ts')], {
       cwd: workDir,
-      env: runEnvironment(process.env, req.baseUrl),
+      env: runEnvironment(process.env, req.baseUrl, req.auth?.credentials),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 
@@ -164,14 +187,28 @@ export async function executeSuiteRun(req: SuiteRunRequest, opts: RunnerOptions)
     }, opts.deadlineMs ?? DEFAULT_DEADLINE_MS);
 
     let stderr = '';
+    let authFailure: string | undefined;
     child.stderr.on('data', (chunk: Buffer) => {
-      stderr = (stderr + chunk.toString('utf8')).slice(-4000);
+      stderr = scrub((stderr + chunk.toString('utf8')).slice(-4000));
     });
 
     let buffer = '';
     const handleLine = (line: string) => {
       const ev = parseReporterLine(line);
       if (!ev) return;
+      if ((ev.file.split(/[\\/]/).pop() ?? '') === SETUP_FILE) {
+        if (ev.type === 'attempt-start') opts.onEvent({ type: 'auth', status: 'checking' });
+        else if (ev.type === 'attempt-end') {
+          if (ev.status === 'passed') {
+            const how = ev.annotations?.find((a) => a.type === 'auth')?.description;
+            opts.onEvent({ type: 'auth', status: 'ok', message: how === 'reused' ? 'Saved login is still valid.' : 'Signed in and saved the login.' });
+          } else {
+            authFailure = scrub(cleanError(ev.error ?? 'Sign-in failed.'));
+            opts.onEvent({ type: 'auth', status: 'failed', message: authFailure });
+          }
+        }
+        return;
+      }
       const index = indexOfFile(ev.file);
       const entry = index === null ? undefined : plan[index];
       if (index === null || !entry) return;
@@ -179,7 +216,7 @@ export async function executeSuiteRun(req: SuiteRunRequest, opts: RunnerOptions)
         opts.onEvent({ type: 'test-start', index, testCaseId: entry.testCaseId, attempt: ev.retry });
       } else if (ev.type === 'attempt-end') {
         const list = attempts.get(index) ?? [];
-        list.push(ev);
+        list.push({ ...ev, ...(ev.error ? { error: scrub(ev.error) } : {}) });
         attempts.set(index, list);
         if (ev.final) finish(index, aggregateAttempts(entry, list, opts.runDir));
       }
@@ -205,19 +242,22 @@ export async function executeSuiteRun(req: SuiteRunRequest, opts: RunnerOptions)
 
     // Tests that never reached a final attempt: stopped, timed out or the runner crashed.
     const noReport = results.size === 0 && attempts.size === 0;
-    const reason = stopped ? 'Stopped before this test ran.' : timedOut ? 'The run hit its time limit.' : 'The runner ended before this test finished.';
+    const reason = authFailure ? `Not run: sign-in failed. ${authFailure}` : stopped ? 'Stopped before this test ran.' : timedOut ? 'The run hit its time limit.' : 'The runner ended before this test finished.';
     for (const entry of plan) {
       if (results.has(entry.index)) continue;
       const partial = attempts.get(entry.index);
       finish(entry.index, partial?.length ? aggregateAttempts(entry, partial, opts.runDir) : skippedResult(entry, reason));
     }
     const ordered = plan.map((e) => results.get(e.index)!);
+    if (authFailure && !stopped) {
+      return { outcome: 'error', results: ordered, durationMs: Date.now() - started, errorMessage: `Sign-in failed. ${authFailure}` };
+    }
     if (!stopped && noReport && exitCode !== 0) {
       return {
         outcome: 'error',
         results: ordered,
         durationMs: Date.now() - started,
-        errorMessage: cleanError(stderr || 'Playwright produced no results.'),
+        errorMessage: scrub(cleanError(stderr || 'Playwright produced no results.')),
       };
     }
     return {

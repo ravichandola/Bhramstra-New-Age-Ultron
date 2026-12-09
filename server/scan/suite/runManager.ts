@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { RunEvent, RunPhase, RunPlanEntry, RunSnapshot, SuiteRunRequest } from '../../../src/regression/protocol.ts';
 import { summarize } from '../../../src/regression/suite.ts';
 import type { RegressionResult } from '../../../src/regression/types.ts';
+import type { AuthStore } from './auth.ts';
 import { executeSuiteRun, planOf, type RunnerOptions, type RunnerOutcome } from './runner.ts';
 
 export const MAX_RETAINED_RUNS = 10;
@@ -35,8 +36,8 @@ export interface RunManagerOptions {
   /** Where each run's evidence lives: `<runsDir>/<runId>/`. Default `~/.bhramastra/runs`. */
   runsDir?: string;
   runner?: SuiteRunner;
-  /** Resolves a saved login state name to its file, or undefined when there is none. */
-  resolveAuthState?: (profile: string) => string | undefined;
+  /** Where saved logins live. Default `~/.bhramastra/auth`. */
+  authStore?: AuthStore;
   deadlineMs?: number;
   onRunFinished?: (state: RunState) => void | Promise<void>;
 }
@@ -94,7 +95,7 @@ export class SuiteRunManager {
           runDir: state.runDir,
           signal: abort.signal,
           deadlineMs: this.options.deadlineMs,
-          storageState: request.authProfile ? this.options.resolveAuthState?.(request.authProfile) : undefined,
+          authStore: this.options.authStore,
           onEvent: (event) => {
             if (event.type === 'test-end') state.results.set(event.index, event.result);
             this.emit(state, event);

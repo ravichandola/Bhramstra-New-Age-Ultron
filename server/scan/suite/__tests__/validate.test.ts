@@ -18,11 +18,21 @@ describe('validateSuiteRunRequest', () => {
     ['bad base url', { ...ok(), baseUrl: 'ftp://x' }],
     ['credentials in base url', { ...ok(), baseUrl: 'https://u:p@x.com' }],
     ['headed not boolean', { ...ok(), headed: 'yes' }],
-    ['bad auth profile', { ...ok(), authProfile: '../../secret' }],
+    ['bad auth profile', { ...ok(), auth: { profile: '../../secret' } }],
+    ['bad login path', { ...ok(), auth: { profile: 'p', loginPath: 'https://evil.example.com' } }],
+    ['unknown provider', { ...ok(), auth: { profile: 'p', provider: 'eval' } }],
+    ['half credentials', { ...ok(), auth: { profile: 'p', credentials: { username: 'u' } } }],
     ['duplicate test case', ok([authorizedTestCase('a'), authorizedTestCase('a')])],
     ['too many items', { suiteId: 's', items: Array.from({ length: MAX_SUITE_ITEMS + 1 }, (_, i) => ({ testCase: authorizedTestCase(`t${i}`) })) }],
   ])('rejects %s', (_name, body) => {
     expect(validateSuiteRunRequest(body).ok).toBe(false);
+  });
+});
+
+describe('auth in a suite request', () => {
+  it('keeps only known auth fields', () => {
+    const r = validateSuiteRunRequest({ ...ok(), auth: { profile: 'staging.example.com', loginPath: '/login', provider: 'github', credentials: { username: 'u', password: 'p@ss' }, extra: 1 } });
+    expect(r.ok && r.value.auth).toEqual({ profile: 'staging.example.com', loginPath: '/login', provider: 'github', credentials: { username: 'u', password: 'p@ss' } });
   });
 });
 

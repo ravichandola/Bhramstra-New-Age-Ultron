@@ -9,6 +9,8 @@ export interface RunOptions {
   headed?: boolean;
   /** Run only these test cases (Re-run failed). */
   only?: ReadonlySet<string>;
+  /** Typed for this run only; never stored. */
+  credentials?: { username: string; password: string };
 }
 
 /** The request for the companion: enabled, authorized test cases in suite order. */
@@ -35,7 +37,7 @@ export function buildSuiteRequest(
       suiteId: suite.id,
       ...(base.value ? { baseUrl: base.value } : {}),
       ...(opts.headed ? { headed: true } : {}),
-      ...(suite.authProfile ? { authProfile: suite.authProfile } : {}),
+      ...(suite.authProfile ? { auth: { profile: suite.authProfile, ...(suite.login ?? {}), ...(opts.credentials?.username && opts.credentials.password ? { credentials: opts.credentials } : {}) } } : {}),
       items,
     },
   };

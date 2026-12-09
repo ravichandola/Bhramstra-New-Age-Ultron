@@ -10,8 +10,32 @@ export interface SuiteRunRequest {
   headed?: boolean;
   /** Authorized test cases to run, in order. */
   items: { testCase: TestCase }[];
-  /** Name of a saved login state to load into every test (see POST /v1/auth/login-once). */
-  authProfile?: string;
+  /** The suite needs a login. Absent: tests run without one. */
+  auth?: SuiteAuth;
+}
+
+export type AuthProvider = 'form' | 'github' | 'microsoft' | 'google';
+
+/** How the setup project signs in. Fixed, validated fields: never code. */
+export interface SuiteLogin {
+  /** Page that shows the sign-in form (or starts the redirect to the provider). Default /login. */
+  loginPath?: string;
+  /** An authenticated page, used to check that a saved login still works. Default /. */
+  probePath?: string;
+  provider?: AuthProvider;
+  usernameSelector?: string;
+  passwordSelector?: string;
+  submitSelector?: string;
+}
+
+export interface SuiteAuth extends SuiteLogin {
+  /** Name of the saved login state in the companion (`~/.bhramastra/auth/<profile>.json`). */
+  profile: string;
+  /**
+   * For this run only. The companion hands them to the browser through its own environment and never
+   * writes them to disk, specs, logs, reports or artifacts. Without them a saved login must still be valid.
+   */
+  credentials?: { username: string; password: string };
 }
 
 export interface RunPlanEntry {

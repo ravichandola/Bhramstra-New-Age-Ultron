@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -11,6 +11,8 @@ const EXT = 'chrome-extension://abcdefghijklmnopabcdefghijklmnop';
 let handle: CompanionServerHandle;
 let runsDir: string;
 let release: (() => void) | undefined;
+let authDir: string;
+const opened: string[] = [];
 
 /** A runner that finishes when the test says so, or when stopped. No browser. */
 async function fakeRunner(req: { items: { testCase: { id: string; title: string } }[] }, opts: RunnerOptions): Promise<RunnerOutcome> {
@@ -27,12 +29,24 @@ async function fakeRunner(req: { items: { testCase: { id: string; title: string 
 
 beforeEach(async () => {
   runsDir = mkdtempSync(join(tmpdir(), 'bh-runs-'));
-  handle = await startScanCompanionServer({ port: 0, pairingToken: 'secret-token', allowedExtensionOrigin: EXT, runsDir, suiteRunner: fakeRunner as never });
+  authDir = join(mkdtempSync(join(tmpdir(), 'bh-authdir-')), 'auth');
+  opened.length = 0;
+  const loginLauncher = async () => ({
+    newContext: async () => ({
+      storageState: async () => ({ cookies: [{ name: 'sid', value: 'v' }] }),
+      newPage: async () => ({ goto: async (url: string) => { opened.push(url); } }),
+      close: async () => {},
+      on: () => {},
+    }),
+    close: async () => {},
+  });
+  handle = await startScanCompanionServer({ port: 0, pairingToken: 'secret-token', allowedExtensionOrigin: EXT, runsDir, authDir, suiteRunner: fakeRunner as never, loginLauncher });
 });
 afterEach(async () => {
   release?.();
   await handle.close();
   rmSync(runsDir, { recursive: true, force: true });
+  rmSync(join(authDir, '..'), { recursive: true, force: true });
 });
 
 const call = (path: string, init: { method?: string; body?: unknown; token?: string | null; origin?: string } = {}) =>
@@ -131,5 +145,47 @@ describe('regression routes: run lifecycle', () => {
     // Stopping again is harmless and the lock is free.
     expect((await call(`/v1/runs/${runId}/stop`, { method: 'POST', body: {} })).status).toBe(200);
     expect((await call('/v1/suites', { body: suiteBody(['z']) })).status).toBe(202);
+  });
+});
+
+describe('auth routes', () => {
+  it.each([
+    ['GET', '/v1/auth/status?profile=p', undefined],
+    ['POST', '/v1/auth/login-once', {}],
+    ['POST', '/v1/auth/login-once/abcdefgh-1234/finish', {}],
+    ['POST', '/v1/auth/forget', {}],
+  ])('%s %s needs the pairing token', async (method, path, body) => {
+    expect((await call(path, { method, body, token: null })).status).toBe(401);
+  });
+
+  it('reports whether a login is saved, and rejects bad profile names', async () => {
+    expect((await call('/v1/auth/status?profile=staging.example.com')).status).toBe(200);
+    expect(await (await call('/v1/auth/status?profile=staging.example.com')).json()).toEqual({ exists: false });
+    expect((await call('/v1/auth/status?profile=../etc')).status).toBe(400);
+    expect((await call('/v1/auth/status')).status).toBe(400);
+  });
+
+  it('Log in once opens the address, saves on Done with mode 0600, and the status then says saved', async () => {
+    const started = await call('/v1/auth/login-once', { body: { baseUrl: 'http://127.0.0.1:5555', loginPath: '/login' } });
+    expect(started.status).toBe(202);
+    const { loginId, profile } = (await started.json()) as { loginId: string; profile: string };
+    expect(profile).toBe('127.0.0.1_5555');
+    expect(opened).toEqual(['http://127.0.0.1:5555/login']);
+    expect((await call('/v1/auth/login-once', { body: { baseUrl: 'http://127.0.0.1:5555' } })).status).toBe(409);
+    expect((await call(`/v1/auth/login-once/${loginId}/finish`, { body: {} })).status).toBe(200);
+    expect((statSync(join(authDir, `${profile}.json`)).mode & 0o777)).toBe(0o600);
+    expect(await (await call(`/v1/auth/status?profile=${profile}`)).json()).toMatchObject({ exists: true });
+    expect((await call(`/v1/auth/login-once/${loginId}/finish`, { body: {} })).status).toBe(404);
+    expect((await call('/v1/auth/forget', { body: { profile } })).status).toBe(200);
+    expect(await (await call(`/v1/auth/status?profile=${profile}`)).json()).toEqual({ exists: false });
+  });
+
+  it('applies the origin policy and validates the body', async () => {
+    const blocked = await call('/v1/auth/login-once', { body: { baseUrl: 'https://login.example.com' } });
+    expect(blocked.status).toBe(403);
+    expect((await call('/v1/auth/login-once', { body: { baseUrl: 'ftp://x' } })).status).toBe(400);
+    expect((await call('/v1/auth/login-once', { body: { baseUrl: 'http://127.0.0.1:1', loginPath: 'javascript:alert(1)' } })).status).toBe(400);
+    expect((await call('/v1/auth/login-once', { body: { baseUrl: 'http://127.0.0.1:1', profile: '../x' } })).status).toBe(400);
+    expect((await call('/v1/auth/login-once', { body: { baseUrl: 'http://u:p@127.0.0.1:1' } })).status).toBe(400);
   });
 });

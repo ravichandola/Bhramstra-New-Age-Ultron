@@ -777,6 +777,31 @@ async function handleSuiteStart(payload: unknown): Promise<ScanWorkerResponse> {
   return failureOf(res, 'Could not start the suite.');
 }
 
+async function handleAuth(msg: Extract<ScanPanelToWorkerMessage, { type: 'BHRAMASTRA_SCAN_AUTH' }>): Promise<ScanWorkerResponse> {
+  if (msg.action === 'status') {
+    if (!msg.profile) return { ok: false, code: 'invalid_payload', error: 'Missing profile.' };
+    const res = await fetchCompanionJson<{ exists: boolean; savedAt?: number }>(`/v1/auth/status?profile=${encodeURIComponent(msg.profile)}`, {}, 4000);
+    return res.ok && res.data ? { ok: true, auth: res.data } : failureOf(res, 'Could not read the saved login.');
+  }
+  if (msg.action === 'login-start') {
+    const body = JSON.stringify({ baseUrl: msg.baseUrl, loginPath: msg.loginPath, profile: msg.profile });
+    const { res, failure } = await companionWithLaunch(
+      () => fetchCompanionJson<{ loginId: string; profile: string }>('/v1/auth/login-once', { method: 'POST', body }, 30_000),
+      'Logging in needs the local companion.'
+    );
+    if (failure) return failure;
+    return res.ok && res.data ? { ok: true, auth: res.data } : failureOf(res, 'Could not open the login window.');
+  }
+  if (msg.action === 'login-finish') {
+    if (!msg.loginId) return { ok: false, code: 'invalid_payload', error: 'Missing login id.' };
+    const res = await fetchCompanionJson<{ saved: boolean }>(`/v1/auth/login-once/${encodeURIComponent(msg.loginId)}/finish`, { method: 'POST', body: '{}' }, 15_000);
+    return res.ok && res.data ? { ok: true, auth: res.data } : failureOf(res, 'Nothing was saved. Sign in first, then press Done.');
+  }
+  if (!msg.profile) return { ok: false, code: 'invalid_payload', error: 'Missing profile.' };
+  const res = await fetchCompanionJson<{ removed: boolean }>('/v1/auth/forget', { method: 'POST', body: JSON.stringify({ profile: msg.profile }) }, 4000);
+  return res.ok ? { ok: true, auth: { exists: false } } : failureOf(res, 'Could not remove the saved login.');
+}
+
 async function handleRunGet(runId: string): Promise<ScanWorkerResponse> {
   const res = await fetchCompanionJson<{ snapshot: RunSnapshot }>(`/v1/runs/${runId}`, {}, 8000);
   if (res.ok && res.data?.snapshot) return { ok: true, runSnapshot: res.data.snapshot };
@@ -815,6 +840,8 @@ export async function dispatchScanPanelMessage(
       return handleReplay(msg.payload);
     case 'BHRAMASTRA_SCAN_SUITE_START':
       return handleSuiteStart(msg.payload);
+    case 'BHRAMASTRA_SCAN_AUTH':
+      return handleAuth(msg);
     case 'BHRAMASTRA_SCAN_RUN_GET':
       return handleRunGet(msg.runId);
     case 'BHRAMASTRA_SCAN_RUN_STOP':

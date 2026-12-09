@@ -18,6 +18,7 @@ interface SuiteState {
   sync: (testCases: readonly TestCase[]) => Promise<void>;
   setBaseUrl: (raw: string) => Promise<boolean>;
   setAuthProfile: (profile: string | undefined) => Promise<void>;
+  setLogin: (login: Suite['login']) => Promise<void>;
   patchItem: (testCaseId: string, patch: Partial<Pick<SuiteItem, 'enabled' | 'mode'>>) => Promise<void>;
   move: (testCaseId: string, delta: -1 | 1) => Promise<void>;
   saveRun: (run: RegressionRun) => Promise<void>;
@@ -65,6 +66,11 @@ export const useSuiteStore = create<SuiteState>((set, get) => {
     setAuthProfile: async (profile) => {
       const suite = get().suite;
       if (suite) await commit({ ...suite, authProfile: profile });
+    },
+
+    setLogin: async (login) => {
+      const suite = get().suite;
+      if (suite) await commit({ ...suite, login });
     },
 
     patchItem: async (testCaseId, patch) => {
