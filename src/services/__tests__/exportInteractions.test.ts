@@ -38,8 +38,8 @@ describe('interaction export', () => {
     const out = buildPlaywrightSpec(session, [
       act(1, 1000, { kind: 'input', elementType: 'file', inputValue: 'invoice.pdf', label: 'Upload "invoice.pdf" to "Invoice" file input' }),
     ], []);
-    expect(out).toContain('setInputFiles(process.env.UPLOAD_1 ?? [])');
-    expect(out).toContain('//   UPLOAD_1: path to the file to upload (recorded: invoice.pdf)');
+    expect(out).toContain("setInputFiles((process.env.UPLOAD_1 ?? '').split(',').filter(Boolean))");
+    expect(out).toContain('//   UPLOAD_1: path(s) of the file(s) to upload, comma-separated (recorded: invoice.pdf)');
   });
 
   it('follows a click that opens a new tab', () => {
@@ -80,5 +80,21 @@ describe('interaction export', () => {
   it('adds no tab switching for single-tab recordings', () => {
     const out = buildPlaywrightSpec(session, [act(1, 1000, { sourceTabId: 10 }), act(2, 2000, { sourceTabId: 10 })], []);
     expect(out).not.toContain('pages');
+  });
+
+  it('uses http for local dev hosts and the recorded origin when available', () => {
+    const base = (over: any) => buildPlaywrightSpec({ ...session, ...over }, [act(1, 1000, {})], []);
+    expect(base({ origin: '127.0.0.1:8099' })).toContain('"http://127.0.0.1:8099"');
+    expect(base({ origin: 'localhost:3000' })).toContain('"http://localhost:3000"');
+    expect(base({ origin: '192.168.1.20:8080' })).toContain('"http://192.168.1.20:8080"');
+    expect(base({ origin: 'shop.example.com' })).toContain('"https://shop.example.com"');
+    expect(base({ origin: 'shop.example.com', baseUrl: 'http://shop.example.com:81' })).toContain('"http://shop.example.com:81"');
+  });
+
+  it('accepts several files for one upload via comma-separated paths', () => {
+    const out = buildPlaywrightSpec(session, [
+      act(1, 1000, { kind: 'input', elementType: 'file', inputValue: 'a.txt, b.pdf', label: 'Upload "a.txt, b.pdf"' }),
+    ], []);
+    expect(out).toContain("(process.env.UPLOAD_1 ?? '').split(',').filter(Boolean)");
   });
 });

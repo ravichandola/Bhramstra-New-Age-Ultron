@@ -250,6 +250,7 @@ export class LiveSessionService extends MockSessionService {
       targetId: target.id,
       targetLabel: target.label,
       origin: new URL(tabUrl).host,
+      baseUrl: allowedOrigin,
       entryRoute: formatNavigationRoute(tabUrl),
       currentPageName: normalizedPage,
       pages: normalizedPage ? [normalizedPage] : [],

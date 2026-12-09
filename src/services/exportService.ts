@@ -235,16 +235,34 @@ function isCausedByPreviousStep(prev: ActionItem | undefined, nav: ActionItem): 
   );
 }
 
+/** Dev servers on loopback, private networks or .local/.localhost almost never serve https. */
+function isLocalHost(host: string): boolean {
+  const name = host.replace(/:\d+$/, '').toLowerCase();
+  return (
+    name === 'localhost' ||
+    name.endsWith('.localhost') ||
+    name.endsWith('.local') ||
+    name === '0.0.0.0' ||
+    name === '[::1]' ||
+    /^127\./.test(name) ||
+    /^10\./.test(name) ||
+    /^192\.168\./.test(name) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(name)
+  );
+}
+
+function resolveBaseOrigin(session: RecordingSession): string {
+  if (session.baseUrl) return session.baseUrl;
+  if (session.origin.startsWith('http')) return session.origin;
+  return `${isLocalHost(session.origin) ? 'http' : 'https'}://${session.origin}`;
+}
+
 export function buildPlaywrightSpec(
   session: RecordingSession,
   actions: ActionItem[],
   checkpoints: CheckpointItem[]
 ): string {
-  const baseOrigin = session.origin.startsWith('http')
-    ? session.origin
-    : session.origin.startsWith('localhost')
-      ? `http://${session.origin}`
-      : `https://${session.origin}`;
+  const baseOrigin = resolveBaseOrigin(session);
 
   const lines: string[] = [
     `import { test, expect } from '@playwright/test';`,
@@ -328,8 +346,8 @@ export function buildPlaywrightSpec(
       if (action.elementType === 'file') {
         uploadCounter += 1;
         const name = `UPLOAD_${uploadCounter}`;
-        runtimeInputs.push(`${name}: path to the file to upload (recorded: ${(action.inputValue ?? '').replace(/\s+/g, ' ')})`);
-        lines.push(`    await ${loc}.setInputFiles(process.env.${name} ?? []);`);
+        runtimeInputs.push(`${name}: path(s) of the file(s) to upload, comma-separated (recorded: ${(action.inputValue ?? '').replace(/\s+/g, ' ')})`);
+        lines.push(`    await ${loc}.setInputFiles((process.env.${name} ?? '').split(',').filter(Boolean));`);
       } else if (action.elementType === 'dropdown' && action.inputValue) {
         lines.push(`    await ${loc}.selectOption({ label: ${JSON.stringify(action.inputValue)} });`);
       } else if (action.inputValue) {

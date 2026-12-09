@@ -38,6 +38,8 @@ export interface RecordingSession {
   targetId: string;
   targetLabel: string;
   origin: string;
+  /** Full origin incl. protocol (e.g. http://127.0.0.1:8099). Absent on sessions recorded before this field existed. */
+  baseUrl?: string;
   entryRoute: string;
   currentPageName?: string;
   pages?: string[];
