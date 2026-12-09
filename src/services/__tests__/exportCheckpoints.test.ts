@@ -50,10 +50,10 @@ describe('checkpoint export', () => {
   });
 
   it('flags unknown kinds and recorded failures instead of silently asserting visibility', () => {
-    const odd = cp('c1', 'enabled', 150);
+    const odd = cp('c1', 'bogus_kind', 150);
     const failed = cp('c2', 'visible', 160, { status: 'fail', actualValue: 'Element hidden' });
     const out = buildPlaywrightSpec(session, [cpAction(1, odd), cpAction(2, failed)], [odd, failed]);
-    expect(out).toContain('UNSUPPORTED checkpoint kind "enabled"');
+    expect(out).toContain('UNSUPPORTED checkpoint kind "bogus_kind"');
     expect(out).toContain('FAILED when recorded (Element hidden)');
   });
 
@@ -61,5 +61,27 @@ describe('checkpoint export', () => {
     const c = cp('c1', 'visible', 150);
     const out = buildPlaywrightSpec(session, [click(1, 100)], [c]);
     expect(out).toContain('test.step("Checkpoint: visible x"');
+  });
+});
+
+describe('enabled / hidden / text contains checkpoints', () => {
+  const loc = plan([{ kind: 'testId', value: 'pay' }]);
+  const out = (kind: string, extra: any = {}) => {
+    const c = cp('c1', kind, 150, { locator: loc, ...extra });
+    return buildPlaywrightSpec(session, [cpAction(1, c)], [c]);
+  };
+
+  it('exports real assertions for each new kind', () => {
+    expect(out('enabled')).toContain('await expect(page.getByTestId("pay")).toBeEnabled();');
+    expect(out('hidden')).toContain('await expect(page.getByTestId("pay")).toBeHidden();');
+    expect(out('text_contains', { expectedValue: 'Order #' })).toContain('await expect(page.getByTestId("pay")).toContainText("Order #");');
+  });
+
+  it('never falls back to the unsupported-kind comment or a stray visibility check', () => {
+    for (const kind of ['enabled', 'hidden', 'text_contains']) {
+      const spec = out(kind);
+      expect(spec).not.toContain('UNSUPPORTED');
+      expect(spec).not.toContain('toBeVisible');
+    }
   });
 });

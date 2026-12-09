@@ -1,3 +1,4 @@
+import { CHECKPOINT_KIND_LABELS } from '../shared/checkpointKinds';
 import {
   clearSessionDatabase,
   db,
@@ -644,13 +645,21 @@ export class MockSessionService implements SessionService {
         ? shouldFail
           ? '/orders (mismatch)'
           : expected || '/orders'
-        : input.kind === 'text_equals'
+        : input.kind === 'text_equals' || input.kind === 'text_contains'
           ? shouldFail
             ? 'Found "Pending Review"'
             : expected || 'Matched'
-          : shouldFail
-            ? 'Element hidden'
-            : 'Element visible';
+          : input.kind === 'enabled'
+            ? shouldFail
+              ? 'Element disabled'
+              : 'Element enabled'
+            : input.kind === 'hidden'
+              ? shouldFail
+                ? 'Element visible'
+                : 'Element hidden'
+              : shouldFail
+                ? 'Element hidden'
+                : 'Element visible';
 
     const checkpoint: CheckpointItem = {
       id: createId(),
@@ -661,7 +670,7 @@ export class MockSessionService implements SessionService {
       locator: input.locator,
       sourceTabId: input.sourceTabId,
       sourceFrameId: input.sourceFrameId,
-      expectedValue: expected || 'Visible',
+      expectedValue: expected || CHECKPOINT_KIND_LABELS[input.kind],
       actualValue,
       status: shouldFail ? 'fail' : 'pass',
       createdAt: Date.now(),
@@ -677,7 +686,7 @@ export class MockSessionService implements SessionService {
       sessionId: input.sessionId,
       step: actionCount + 1,
       kind: 'checkpoint',
-      label: `${input.kind === 'url_matches' ? 'URL matches' : input.kind === 'text_equals' ? 'Text equals' : 'Visible'}: ${checkpoint.expectedValue}`,
+      label: `${CHECKPOINT_KIND_LABELS[input.kind]}: ${checkpoint.expectedValue}`,
       pageName: resolvedPage,
       timestamp: checkpoint.createdAt,
       selector: checkpoint.selector,

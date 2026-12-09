@@ -222,8 +222,14 @@ function checkpointLines(cp: CheckpointItem, indent: string): string[] {
     // Matches the live check: exact text, or contains when the sample was truncated at 120 chars.
     const method = cp.expectedValue.length >= 120 ? 'toContainText' : 'toHaveText';
     lines.push(`${indent}await expect(${loc}).${method}(${JSON.stringify(cp.expectedValue)});`);
+  } else if (cp.kind === 'text_contains') {
+    lines.push(`${indent}await expect(${loc}).toContainText(${JSON.stringify(cp.expectedValue)});`);
   } else if (cp.kind === 'visible') {
     lines.push(`${indent}await expect(${loc}).toBeVisible();`);
+  } else if (cp.kind === 'hidden') {
+    lines.push(`${indent}await expect(${loc}).toBeHidden();`);
+  } else if (cp.kind === 'enabled') {
+    lines.push(`${indent}await expect(${loc}).toBeEnabled();`);
   } else {
     lines.push(`${indent}// UNSUPPORTED checkpoint kind "${String(cp.kind)}" was not exported.`);
   }

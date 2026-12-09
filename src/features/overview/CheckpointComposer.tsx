@@ -1,6 +1,7 @@
 import { Crosshair } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { useSessionStore } from '../../store/useSessionStore';
+import { CHECKPOINT_KIND_LABELS, CHECKPOINT_KINDS, kindNeedsValue } from '../../shared/checkpointKinds';
 import type { CheckpointKind, PickedElement } from '../../types/session';
 
 interface CheckpointComposerProps {
@@ -20,7 +21,7 @@ export function CheckpointComposer({ onSubmitted }: CheckpointComposerProps) {
     const el = await pickElement();
     setPicked(el);
     setSelector(el.selector);
-    if (!expectedValue) {
+    if (!expectedValue && kindNeedsValue(kind)) {
       setExpectedValue(
         kind === 'url_matches' ? el.currentUrl : el.sampleText
       );
@@ -32,7 +33,7 @@ export function CheckpointComposer({ onSubmitted }: CheckpointComposerProps) {
     await addCheckpoint({
       kind,
       selector,
-      expectedValue,
+      expectedValue: kindNeedsValue(kind) ? expectedValue : '',
       // Keep the stable locator and frame the tester actually picked.
       locator: picked?.selector === selector ? picked.locator : undefined,
       sourceTabId: picked?.selector === selector ? picked.sourceTabId : undefined,
@@ -61,9 +62,9 @@ export function CheckpointComposer({ onSubmitted }: CheckpointComposerProps) {
           onChange={(e) => setKind(e.target.value as CheckpointKind)}
           className="min-h-[44px] rounded-[var(--radius-btn)] border border-line bg-bg px-3 text-[13px] text-text"
         >
-          <option value="visible">Visible</option>
-          <option value="text_equals">Text equals</option>
-          <option value="url_matches">URL matches</option>
+          {CHECKPOINT_KINDS.map((k) => (
+            <option key={k} value={k}>{CHECKPOINT_KIND_LABELS[k]}</option>
+          ))}
         </select>
       </div>
 
@@ -82,6 +83,7 @@ export function CheckpointComposer({ onSubmitted }: CheckpointComposerProps) {
         </span>
       </div>
 
+      {kindNeedsValue(kind) && (
       <div className="flex flex-col gap-1">
         <label htmlFor="cp-expected-input" className="text-[12px] font-medium text-muted">
           Expected value
@@ -96,6 +98,7 @@ export function CheckpointComposer({ onSubmitted }: CheckpointComposerProps) {
           className="min-h-[44px] rounded-[var(--radius-btn)] border border-line bg-bg px-3 text-[13px] text-text placeholder:text-muted"
         />
       </div>
+      )}
 
       <button
         type="submit"

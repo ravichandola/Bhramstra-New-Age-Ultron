@@ -106,7 +106,13 @@ export interface ActionItem {
   externalEmbedded?: boolean;
 }
 
-export type CheckpointKind = 'visible' | 'text_equals' | 'url_matches';
+export type CheckpointKind =
+  | 'visible'
+  | 'hidden'
+  | 'enabled'
+  | 'text_equals'
+  | 'text_contains'
+  | 'url_matches';
 
 export type CheckpointStatus = 'pass' | 'fail';
 

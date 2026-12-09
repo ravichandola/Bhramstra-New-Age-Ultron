@@ -180,3 +180,42 @@ test('companion /v1/replays runs the journey and reports green / red with step r
     await companion.close();
   }
 });
+
+const PAGE3 = `<!doctype html><title>t3</title>
+<button data-testid="ok">Pay now</button><button data-testid="off" disabled>Locked</button>
+<div data-testid="gone" style="display:none">secret</div>
+<p data-testid="order">Order   #42  confirmed</p>`;
+
+test('exported enabled / hidden / text-contains checkpoints pass, and fail when the page disagrees', async () => {
+  const server3 = createServer((_req, res) => { res.setHeader('content-type', 'text/html'); res.end(PAGE3); });
+  await new Promise<void>((r) => server3.listen(0, '127.0.0.1', r));
+  const origin = `http://127.0.0.1:${(server3.address() as { port: number }).port}`;
+  try {
+    const t = (value: string) => plan([{ kind: 'testId', value }]);
+    const build = (cps: any[]) => buildPlaywrightSpec({ ...session, origin }, cps.map((c, i) => cpAction(i + 1, c)), cps);
+    const good = [
+      checkpoint('c1', 'enabled', 100, { locator: t('ok') }),
+      checkpoint('c2', 'hidden', 110, { locator: t('gone') }),
+      checkpoint('c3', 'hidden', 120, { locator: t('never-rendered') }),
+      checkpoint('c4', 'text_contains', 130, { expectedValue: 'Order #42', locator: t('order') }),
+    ];
+    const ok = await runExported(build(good), 'new-kinds-ok', { BASE_URL: origin });
+    expect(ok.output).toBe('');
+    expect(ok.passed).toBe(true);
+
+    const bad = [
+      checkpoint('c1', 'enabled', 100, { locator: t('off') }),
+    ];
+    const r1 = await runExported(build(bad), 'new-kinds-enabled-bad', { BASE_URL: origin });
+    expect(r1.passed).toBe(false);
+    expect(r1.output).toContain('toBeEnabled');
+    const r2 = await runExported(build([checkpoint('c1', 'hidden', 100, { locator: t('ok') })]), 'new-kinds-hidden-bad', { BASE_URL: origin });
+    expect(r2.passed).toBe(false);
+    expect(r2.output).toContain('toBeHidden');
+    const r3 = await runExported(build([checkpoint('c1', 'text_contains', 100, { expectedValue: 'refunded', locator: t('order') })]), 'new-kinds-text-bad', { BASE_URL: origin });
+    expect(r3.passed).toBe(false);
+    expect(r3.output).toContain('toContainText');
+  } finally {
+    server3.close();
+  }
+});

@@ -1,11 +1,6 @@
 import { CheckCircle2, XCircle } from 'lucide-react';
-import type { CheckpointItem, CheckpointKind } from '../../types/session';
-
-const KIND_LABELS: Record<CheckpointKind, string> = {
-  visible: 'Visible',
-  text_equals: 'Text equals',
-  url_matches: 'URL matches',
-};
+import { CHECKPOINT_KIND_LABELS } from '../../shared/checkpointKinds';
+import type { CheckpointItem } from '../../types/session';
 
 interface CheckpointListProps {
   checkpoints: CheckpointItem[];
@@ -30,7 +25,7 @@ export function CheckpointList({ checkpoints }: CheckpointListProps) {
         >
           <div className="min-w-0">
             <div className="truncate font-medium text-text">
-              {KIND_LABELS[cp.kind]}: {cp.expectedValue}
+              {CHECKPOINT_KIND_LABELS[cp.kind]}: {cp.expectedValue}
             </div>
             <div className="truncate font-mono text-[11px] text-muted">
               {cp.pageName ? `${cp.pageName} · ${cp.selector}` : cp.selector}

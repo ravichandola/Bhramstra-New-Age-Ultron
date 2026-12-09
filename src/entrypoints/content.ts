@@ -645,9 +645,31 @@ export default defineContentScript({
           }
         }
         if (!el) {
+          // Like Playwright's toBeHidden(): an element that is not there counts as hidden.
+          sendResponse(
+            kind === 'hidden'
+              ? { status: 'pass', actualValue: 'Element not present' }
+              : { status: 'fail', actualValue: 'Element not found' }
+          );
+          return true;
+        }
+
+        if (kind === 'enabled') {
+          // Same rule as toBeEnabled(): native :disabled, or aria-disabled on it / an ancestor.
+          const disabled = el.matches(':disabled') || el.closest('[aria-disabled="true"]') !== null;
           sendResponse({
-            status: 'fail',
-            actualValue: 'Element not found',
+            status: disabled ? 'fail' : 'pass',
+            actualValue: disabled ? 'Element disabled' : 'Element enabled',
+          });
+          return true;
+        }
+
+        if (kind === 'text_contains') {
+          const fullText = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+          const needle = expectedValue.replace(/\s+/g, ' ').trim();
+          sendResponse({
+            status: needle.length > 0 && fullText.includes(needle) ? 'pass' : 'fail',
+            actualValue: fullText.slice(0, 120) || '(empty)',
           });
           return true;
         }
@@ -668,10 +690,13 @@ export default defineContentScript({
           return true;
         }
 
+        // Same rule as toBeVisible(): non-empty box and not visibility:hidden.
         const rect = el.getBoundingClientRect();
-        const visible = rect.width > 0 && rect.height > 0;
+        const visible =
+          rect.width > 0 && rect.height > 0 && getComputedStyle(el).visibility !== 'hidden';
+        const wantHidden = kind === 'hidden';
         sendResponse({
-          status: visible ? 'pass' : 'fail',
+          status: visible !== wantHidden ? 'pass' : 'fail',
           actualValue: visible ? 'Visible in viewport' : 'Element hidden',
         });
         return true;

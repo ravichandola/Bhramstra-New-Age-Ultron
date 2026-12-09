@@ -1,3 +1,4 @@
+import { CHECKPOINT_KIND_LABELS } from '../shared/checkpointKinds';
 import type { LocatorPlan } from '../locators/types';
 import { ExtensionCollectorInjector } from '../collector/extensionInjector';
 import { correlateStepsAndVitals } from '../collector/stepVitalsWindow';
@@ -505,7 +506,7 @@ export class LiveSessionService extends MockSessionService {
       locator: input.locator,
       sourceTabId: input.sourceTabId,
       sourceFrameId: input.sourceFrameId,
-      expectedValue: expected || 'Visible',
+      expectedValue: expected || CHECKPOINT_KIND_LABELS[input.kind],
       actualValue,
       status,
       createdAt: Date.now(),
@@ -521,7 +522,7 @@ export class LiveSessionService extends MockSessionService {
       sessionId: input.sessionId,
       step: actionCount + 1,
       kind: 'checkpoint',
-      label: `${input.kind === 'url_matches' ? 'URL matches' : input.kind === 'text_equals' ? 'Text equals' : 'Visible'}: ${checkpoint.expectedValue}`,
+      label: `${CHECKPOINT_KIND_LABELS[input.kind]}: ${checkpoint.expectedValue}`,
       pageName: resolvedPage,
       timestamp: checkpoint.createdAt,
       selector: checkpoint.selector,
