@@ -124,6 +124,7 @@ describe('export', () => {
   it('puts the reviewed assertion after its step and lists manual steps', () => {
     const spec = buildTestCasePlaywright(tc, session, actions, []);
     expect(spec).toMatch(/Authorized by Ben/);
+    expect(spec).not.toMatch(/Asha|submitted by/i); // only the authorized tester is named
     expect(spec).toMatch(/toContainText\("Saved"\)/);
     expect(spec).toMatch(/Step 2: .*No visible change/);
   });

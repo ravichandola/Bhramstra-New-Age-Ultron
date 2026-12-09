@@ -33,7 +33,7 @@ interface TestCaseState {
   /** Tick "I checked these against the spec" (author while drafting, engineer while reviewing). */
   setChecked: (id: string, who: 'author' | 'reviewer', value: boolean) => Promise<void>;
   submit: (id: string, author: string) => Promise<boolean>;
-  /** Test engineer sign-off. Rejection needs a reason; the author cannot approve their own work. */
+  /** Authorized tester sign-off. Rejection needs a reason; the author cannot approve their own work. */
   decide: (id: string, reviewer: string, decision: 'approved' | 'rejected', comment: string) => Promise<boolean>;
   reopen: (id: string) => Promise<void>;
   /** Forget everything in memory (the database is cleared separately). */
@@ -181,7 +181,7 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
       const tc = find(id);
       if (!tc || tc.status !== 'submitted') return false;
       const name = reviewer.trim();
-      if (!name) return fail(id, 'Enter the test engineer name.');
+      if (!name) return fail(id, 'Enter the authorized tester name.');
       if (name.toLowerCase() === tc.submittedBy?.toLowerCase()) {
         return fail(id, 'The person who submitted this cannot authorize it.');
       }

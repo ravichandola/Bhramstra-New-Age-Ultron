@@ -7,7 +7,7 @@ const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 function approvalLine(tc: TestCase): string {
   const when = tc.decidedAt ? new Date(tc.decidedAt).toISOString() : '';
-  return `Authorized by ${tc.reviewer} on ${when} (submitted by ${tc.submittedBy})`;
+  return `Authorized by ${tc.reviewer} on ${when}`;
 }
 
 /** Test-case document for people: steps, expected results and who signed it off. */
@@ -30,10 +30,10 @@ export function buildTestCaseMarkdown(tc: TestCase): string {
       : 'manual';
     const basis = s.validation === 'passed' || s.validation === 'failed'
       ? `checkpoint ${s.validation}`
-      : s.validation === 'observed' ? 'behavior when recorded' : 'reviewer-written';
+      : s.validation === 'observed' ? 'behavior when recorded' : 'written by hand';
     lines.push(`| ${s.step} | ${oneLine(s.action)} | ${oneLine(s.expected)} | ${check} | ${basis} |`);
   }
-  if (tc.reviewComment) lines.push('', `**Reviewer comment:** ${tc.reviewComment}`);
+  if (tc.reviewComment) lines.push('', `**Comment:** ${tc.reviewComment}`);
   return lines.join('\n');
 }
 
