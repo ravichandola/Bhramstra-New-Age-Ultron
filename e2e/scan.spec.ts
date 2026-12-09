@@ -457,6 +457,40 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
     }
   });
 
+  test('Deep scan reports runtime errors with a source location, never the message, and caps floods', async () => {
+    const fixture = await startScanFixtureServer({ port: 0 });
+    try {
+      const run = await runDeepCrawl(
+        {
+          requestId: 'e2e-deep-runtime',
+          mode: 'deep',
+          targetUrl: `${fixture.origin}/runtime-locations`,
+          domainProfileId: 'generic',
+          targetProfileId: 'local-fixture-generic',
+          maxPages: 1,
+          checkInteractions: false,
+        },
+        { extraAllowedOrigins: [fixture.origin], headless: true }
+      );
+      const page = run.pages[0]!;
+      const runtime = page.outcomes.filter((o) => o.category === 'CONSOLE_ERROR' && o.status === 'FAIL');
+      console.log('RUNTIME', JSON.stringify(runtime.map((o) => [o.id.split(':')[1], o.evidence.errorClass, o.evidence.detail, o.occurrenceCount])));
+      const exceptions = runtime.filter((o) => o.id.includes(':pageerror:'));
+      // Unhandled rejection (Error) and thrown TypeError, each tied to the external script.
+      expect(exceptions.map((o) => o.evidence.errorClass).sort()).toEqual(['Error', 'TypeError']);
+      expect(exceptions.every((o) => /^at \/assets\/runtime-boom\.js:\d+:\d+$/.test(o.evidence.detail ?? ''))).toBe(true);
+      // 15 distinct console locations were raised; at most 10 console findings are kept, and the
+      // flood does not displace the two exceptions.
+      expect(runtime.filter((o) => o.id.includes(':console-error:')).length).toBe(10);
+      expect(runtime.some((o) => o.id.includes(':console-error:') && /^at \/assets\/runtime-boom\.js:\d+:\d+$/.test(o.evidence.detail ?? ''))).toBe(true);
+      expect(page.coverageEvents.some((c) => c.code === 'collection_limit' && /further console or exception/.test(c.message))).toBe(true);
+      // Neither the message text nor the query string may reach the report.
+      expect(JSON.stringify(run)).not.toMatch(/secret|Bearer|token123/i);
+    } finally {
+      await fixture.close();
+    }
+  });
+
   test('Deep crawler detects HTTP/runtime/domain/control findings, skips/restricts safely, enforces zero banned writes, and passes E-commerce/Banking/auth/redaction checks', async () => {
     const fixture = await startScanFixtureServer({ port: 0 });
     try {

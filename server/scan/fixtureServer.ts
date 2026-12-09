@@ -378,6 +378,35 @@ export async function startScanFixtureServer(options?: {
       return;
     }
 
+    // External script so runtime errors carry a real source location. Raises an unhandled promise
+    // rejection, a thrown TypeError, a console error carrying a secret-looking message, and a flood of
+    // 14 distinct console errors (one per line) to exercise the per-page cap.
+    if (pathname === '/assets/runtime-boom.js') {
+      const flood = Array.from({ length: 14 }, (_, i) => `  console.error('flood ${i}');`).join('\n');
+      res.writeHead(200, { 'Content-Type': 'application/javascript' });
+      res.end(
+        method === 'HEAD'
+          ? undefined
+          : `window.addEventListener('load', () => {
+  console.error('Bearer eyJsecret.payload.sig leaked in message');
+  Promise.reject(new Error('rejected secret-value'));
+  setTimeout(() => { throw new TypeError('thrown secret-value'); }, 10);
+${flood}
+});`
+      );
+      return;
+    }
+
+    if (pathname === '/runtime-locations') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(
+        method === 'HEAD'
+          ? undefined
+          : renderHtml('Runtime Locations Probe', '<p>Raises errors from an external script.</p><script src="/assets/runtime-boom.js?v=token123"></script>')
+      );
+      return;
+    }
+
     // Not linked from `/`. Unnamed icon controls, an image with no alt, a skipped heading level,
     // a second <main> and two unlabeled <nav> landmarks.
     if (pathname === '/a11y-issues') {

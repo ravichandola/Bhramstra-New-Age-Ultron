@@ -33,6 +33,7 @@ import {
   buildCanonicalCrawlKey,
   hasEmbeddedCredentials,
   isSupportedHttpUrl,
+  parseFirstStackFrame,
   sanitizeCheckOutcome,
   sanitizeCoverageEvent,
   sanitizeEvidenceText,
@@ -40,6 +41,7 @@ import {
   sanitizeScanDisplayUrl,
   sanitizeScanPath,
   sanitizeScanRun,
+  sanitizeSourceLocation,
 } from '../../src/scan/redact.ts';
 import { finalizeDomSnapshot } from '../../src/scan/snapshot.ts';
 import { PlaywrightCollectorInjector } from '../../src/collector/playwrightInjector.ts';
@@ -703,9 +705,36 @@ export async function runDeepCrawl(
         pageRecords.set(page, record);
         cdpTelemetry = await attachCdpTelemetry(page).catch(() => undefined);
 
+        // Runtime findings are keyed by kind and source location. A noisy page can repeat one
+        // error endlessly (merged by count) or raise many distinct ones (capped here). Console noise
+        // and uncaught exceptions have separate caps so a console flood cannot hide an exception.
+        const MAX_RUNTIME_FINDINGS_PER_KIND = 10;
+        const runtimeKeys = { console: new Set<string>(), exception: new Set<string>() };
+        let runtimeOverflow = 0;
+        const admitRuntimeFinding = (kind: 'console' | 'exception', key: string): boolean => {
+          const seen = runtimeKeys[kind];
+          if (seen.has(key)) return true;
+          if (seen.size >= MAX_RUNTIME_FINDINGS_PER_KIND) {
+            runtimeOverflow += 1;
+            return false;
+          }
+          seen.add(key);
+          return true;
+        };
+        const pageOrigin = (() => {
+          try {
+            return new URL(displayUrl).origin;
+          } catch {
+            return undefined;
+          }
+        })();
+
         // Register Playwright listeners BEFORE calling page.goto
         page.on('pageerror', (err) => {
           sawPageError = true;
+          const frame = parseFirstStackFrame(err.stack);
+          const where = frame ? sanitizeSourceLocation(frame, pageOrigin) : undefined;
+          if (!admitRuntimeFinding('exception', `${sanitizeRuntimeErrorClass(err.name)}|${where ?? ''}`)) return;
           pageOutcomes.push(
             sanitizeCheckOutcome({
               id: `${pageId}:pageerror:${pageOutcomes.length}`,
@@ -721,6 +750,7 @@ export async function runDeepCrawl(
                 errorClass: sanitizeRuntimeErrorClass(err.name),
                 expected: 'Zero uncaught page exceptions',
                 observed: 'Uncaught page exception',
+                ...(where ? { detail: where } : {}),
               },
               occurrenceCount: 1,
             })
@@ -732,6 +762,15 @@ export async function runDeepCrawl(
           const text = msg.text();
           // Avoid duplicating Chromium's generic resource-load mirror when response/requestfailed already records exact endpoint
           if (/^Failed to load resource:/i.test(text)) return;
+          const loc = msg.location();
+          // Playwright reports console locations 0-based; stack frames are 1-based.
+          const where = loc?.url
+            ? sanitizeSourceLocation(
+                { url: loc.url, line: loc.lineNumber + 1, column: loc.columnNumber + 1 },
+                pageOrigin
+              )
+            : undefined;
+          if (!admitRuntimeFinding('console', where ?? '')) return;
           pageOutcomes.push(
             sanitizeCheckOutcome({
               id: `${pageId}:console-error:${pageOutcomes.length}`,
@@ -746,6 +785,7 @@ export async function runDeepCrawl(
               evidence: {
                 expected: 'No console error events',
                 observed: 'Browser reported a console error',
+                ...(where ? { detail: where } : {}),
               },
               occurrenceCount: 1,
             })
@@ -1272,6 +1312,15 @@ export async function runDeepCrawl(
         );
         if (pageVitals) {
           record.vitals = pageVitals;
+        }
+        if (runtimeOverflow > 0) {
+          pageCoverage.push({
+            code: 'collection_limit',
+            message: `${runtimeOverflow} further console or exception events were not listed`,
+            pageId,
+            target: finalDisplayUrl,
+            count: runtimeOverflow,
+          });
         }
         record.inspectionScope = 'rendered_page';
       } catch {

@@ -11,11 +11,17 @@ import {
 } from '../profiles';
 import {
   buildCanonicalCrawlKey,
+  isSafeSourceLocation,
+  parseFirstStackFrame,
+  sanitizeCheckOutcome,
   sanitizeEvidenceText,
+  sanitizeSourceLocation,
   sanitizeScanDisplayUrl,
   sanitizeScanRun,
   sanitizeSelector,
 } from '../redact';
+import { mergeDuplicateOutcomes } from '../checks/evaluators';
+import type { CheckOutcome } from '../contracts';
 import { validateScanRequest } from '../validate';
 
 describe('scan redaction and scope rules', () => {
@@ -179,5 +185,45 @@ describe('scan redaction and scope rules', () => {
 
     expect(run.sanitizedTarget).toBe('https://app.test/orders/:id');
     expect(run.progress.currentCheck).not.toContain('secret123');
+  });
+});
+
+describe('runtime error source locations', () => {
+  it('parses the first http frame of a stack and ignores messages and non-http frames', () => {
+    const stack = 'TypeError: secret-token-123 failed\n    at native code\n    at boom (http://127.0.0.1:4174/assets/app.js?v=token123:1:24)\n    at http://127.0.0.1:4174/other.js:9:9';
+    expect(parseFirstStackFrame(stack)).toEqual({ url: 'http://127.0.0.1:4174/assets/app.js?v=token123', line: 1, column: 24 });
+    expect(parseFirstStackFrame('Error: x\n    at http://h/a.js:5:18')).toMatchObject({ line: 5, column: 18 });
+    expect(parseFirstStackFrame('')).toBeUndefined();
+    expect(parseFirstStackFrame(undefined)).toBeUndefined();
+  });
+
+  it('shows a path for same-origin scripts, the origin for third parties, and drops queries', () => {
+    const origin = 'http://127.0.0.1:4174';
+    expect(sanitizeSourceLocation({ url: `${origin}/assets/app.js?v=token123#x`, line: 5, column: 18 }, origin)).toBe('at /assets/app.js:5:18');
+    expect(sanitizeSourceLocation({ url: 'https://cdn.example.com/lib.js', line: 1, column: 2 }, origin)).toBe('at https://cdn.example.com/lib.js:1:2');
+    expect(sanitizeSourceLocation({ url: `${origin}/a.js`, line: 0, column: 1 }, origin)).toBeUndefined();
+    expect(sanitizeSourceLocation({ url: 'not a url', line: 1, column: 1 }, origin)).toBeUndefined();
+  });
+
+  const consoleOutcome = (detail?: string): CheckOutcome => ({
+    id: 'p1:console-error:0', ruleId: 'runtime-console-error', checkType: 'RuntimeTelemetry', status: 'FAIL',
+    category: 'CONSOLE_ERROR', severity: 'medium', pageId: 'p1', pageUrl: 'http://x/', target: '/',
+    evidence: { expected: 'e', observed: 'Bearer abc secret message', ...(detail ? { detail } : {}) }, occurrenceCount: 1,
+  });
+
+  it('keeps only a strictly shaped location on console findings and never the page message', () => {
+    const ok = sanitizeCheckOutcome(consoleOutcome('at /assets/app.js:5:18'));
+    expect(ok.evidence.detail).toBe('at /assets/app.js:5:18');
+    expect(ok.evidence.observed).toBe('Browser reported a console error');
+    for (const bad of ['Bearer abc secret message', 'at /a.js?token=1:5:18', 'at /a.js:5', 'at /a.js:5:18 secret']) {
+      expect(isSafeSourceLocation(bad)).toBe(false);
+      expect(sanitizeCheckOutcome(consoleOutcome(bad)).evidence.detail).toBeUndefined();
+    }
+  });
+
+  it('keeps findings from different source locations separate when merging duplicates', () => {
+    const a = { ...consoleOutcome('at /a.js:1:1') };
+    const merged = mergeDuplicateOutcomes([a, { ...a }, { ...consoleOutcome('at /b.js:2:2'), id: 'other' }]);
+    expect(merged.map((o) => [o.evidence.detail, o.occurrenceCount])).toEqual([['at /a.js:1:1', 2], ['at /b.js:2:2', 1]]);
   });
 });
