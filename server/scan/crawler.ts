@@ -3,6 +3,7 @@ import {
   clampScanBudgets,
   resolveScanDiagnostics,
   SCAN_SCHEMA_VERSION,
+  OFFLINE_MAX_PAGES,
   THROTTLE_MAX_PAGES,
   type CheckOutcome,
   type CoverageEvent,
@@ -22,6 +23,7 @@ import { evaluateLayoutShift } from '../../src/scan/checks/vitalsEvaluator.ts';
 import { collectResilienceProbe } from '../../src/scan/resilienceProbe.ts';
 import { describeException, runFaultPass, type FaultCandidate } from './faultInjection.ts';
 import { runThrottlePass, type ThrottleCandidate } from './throttlePass.ts';
+import { runOfflinePass, type OfflineCandidate } from './offlinePass.ts';
 import { collectDomSnapshotInPage } from '../../src/scan/domSnapshotCollector.ts';
 import {
   createReadonlySeedTargetProfile,
@@ -633,6 +635,8 @@ export async function runDeepCrawl(
   const throttleProfiles = request.throttling?.profiles ?? [];
   const throttleOn = throttleProfiles.length > 0;
   const throttleCandidates: ThrottleCandidate[] = [];
+  const offlineOn = request.checkOffline === true;
+  const offlineCandidates: OfflineCandidate[] = [];
   const serialInteractionPages: Array<{
     url: string;
     pageId: string;
@@ -653,7 +657,7 @@ export async function runDeepCrawl(
     const vitalsInjector = new PlaywrightCollectorInjector(context);
     await vitalsInjector.injectBeforeLoad(buildVitalsCollectorScript());
 
-    const { navigate, setNetworkShaping } = await installCrawlNetwork(context, targetProfile, deadlineAt, (req, reason) => {
+    const { navigate, setNetworkShaping, setOffline } = await installCrawlNetwork(context, targetProfile, deadlineAt, (req, reason) => {
       scannerAbortedRequests.add(req);
       let record: PageResult | undefined;
       try {
@@ -1305,6 +1309,16 @@ export async function runDeepCrawl(
           throttleCandidates.push({ pageId, navigateUrl: finalUrl });
         }
 
+        if (
+          offlineOn &&
+          offlineCandidates.length < OFFLINE_MAX_PAGES &&
+          docResponseStatus !== null &&
+          docResponseStatus >= 200 &&
+          docResponseStatus < 300
+        ) {
+          offlineCandidates.push({ pageId, navigateUrl: finalUrl });
+        }
+
         if (resilienceOn && docResponseStatus !== null && docResponseStatus >= 200 && docResponseStatus < 300 && endpointUrls.length > 0) {
           const baseline = await page.evaluate(collectResilienceProbe).catch(() => null);
           if (baseline) {
@@ -1587,6 +1601,40 @@ export async function runDeepCrawl(
           recordedPages.find((p) => p.pageId === pageId)?.coverageEvents.push(...events);
         }
         topCoverageEvents.push(...throttleResult.runCoverage);
+      }
+    }
+
+    // Phase 5 (opt-in): cut the connection on a loaded page and watch what it does.
+    if (offlineOn && !cancelled) {
+      if (offlineCandidates.length === 0) {
+        topCoverageEvents.push({
+          code: 'offline_skipped',
+          message: 'No page loaded successfully, so there was nothing to test with a lost connection',
+          count: 1,
+        });
+      } else {
+        const offlineResult = await runOfflinePass({
+          context,
+          navigate,
+          setOffline,
+          candidates: offlineCandidates,
+          domainProfile,
+          deadlineAt,
+          isCancelled: () => cancelled,
+          onPageOpened: (offlinePage, pageId) => {
+            const owner = recordedPages.find((p) => p.pageId === pageId);
+            if (owner) pageRecords.set(offlinePage, owner);
+          },
+          onProgress: emitProgress,
+        });
+        for (const [pageId, outcomes] of offlineResult.outcomesByPage) {
+          const owner = recordedPages.find((p) => p.pageId === pageId);
+          if (owner) owner.outcomes = mergeDuplicateOutcomes([...owner.outcomes, ...outcomes]);
+        }
+        for (const [pageId, events] of offlineResult.coverageByPage) {
+          recordedPages.find((p) => p.pageId === pageId)?.coverageEvents.push(...events);
+        }
+        topCoverageEvents.push(...offlineResult.runCoverage);
       }
     }
 

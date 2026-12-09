@@ -233,6 +233,20 @@ Findings say "possible problem": timing depends on the machine that ran the scan
 
 It runs in both the in-browser scan and the local companion. In the browser the page's real network is slowed with Chrome's debugger and the HTTP cache is off for both loads; load time there is measured until the tab reports it has finished loading, so it is only compared with the same scan's own normal load. See the [design notes](./throttling-design.md) for how each runtime slows the network and why.
 
+## Connection-loss test (Deep, opt-in)
+
+Switch on **Test losing the connection (experimental)** in the Deep scan form, or pass `--offline` to the CLI. It is off by default and gives the scan about 30 extra seconds.
+
+After the crawl, Deep loads up to 5 pages, cuts the connection a moment after each has loaded, and watches it for 3 seconds:
+
+| What happened when the connection was lost | Result |
+| --- | --- |
+| A new uncaught error appeared | Issue: uncaught error when the connection is lost (names where it came from) |
+| Most of the visible content disappeared and no error or offline message appeared | Issue: content lost when the connection is lost (High if 90% or more is gone) |
+| An offline or error message appeared, or the page was unaffected | Passed |
+
+Findings say "possible problem". A page that does nothing until the user acts simply passes, so most static pages show "stayed usable"; the test is useful for pages that poll, retry or listen for the browser going offline. It runs in both the in-browser scan and the local companion. See the [design notes](./offline-design.md).
+
 ## Read and act on the report
 
 The three report sections answer different questions about the same run.

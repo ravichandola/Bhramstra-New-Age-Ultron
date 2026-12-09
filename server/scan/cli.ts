@@ -97,7 +97,7 @@ export async function runCli(argv: string[]): Promise<number> {
   const url = typeof args.url === 'string' ? args.url : '';
   if (!url) {
     console.error(
-      'Usage: scan:cli --url <seedUrl> [--domain generic|ecommerce|banking] [--target <targetProfileId>] [--max-pages 5|15] [--max-depth 3] [--allowed-origin <origin>] [--storage-state <path>] [--skip-diagnostics performance,browser-issues,network,accessibility] [--faults http_500,network_error|all] [--throttle slow_4g|all] [--out-json <path>] [--out-md <path>]'
+      'Usage: scan:cli --url <seedUrl> [--domain generic|ecommerce|banking] [--target <targetProfileId>] [--max-pages 5|15] [--max-depth 3] [--allowed-origin <origin>] [--storage-state <path>] [--skip-diagnostics performance,browser-issues,network,accessibility] [--faults http_500,network_error|all] [--throttle slow_4g|all] [--offline] [--out-json <path>] [--out-md <path>]'
     );
     return 1;
   }
@@ -151,6 +151,7 @@ export async function runCli(argv: string[]): Promise<number> {
     diagnostics: skipped.diagnostics,
     resilience: faults.faults.length > 0 ? { faults: faults.faults } : undefined,
     throttling: throttle.profiles.length > 0 ? { profiles: throttle.profiles } : undefined,
+    checkOffline: args.offline === true ? true : undefined,
   };
 
   const run = await runDeepCrawl(request, {

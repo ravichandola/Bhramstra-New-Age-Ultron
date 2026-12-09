@@ -103,6 +103,26 @@ test.describe.serial('in-browser (chrome.debugger) Deep scan diagnostics', () =>
     expect(report).not.toContain('Slow-network test did not cover everything');
   });
 
+  test('cuts the connection in the browser and flags a page that breaks or blanks', async () => {
+    test.setTimeout(120_000);
+    const fragile = await runLiveDeepScan('/offline-fragile', [], ['scan-offline-checkbox']);
+    console.log('LIVE OFFLINE fragile', fragile.report.match(/When the connection is lost.{0,120}/)?.[0]);
+    expect(fragile.report).toContain('Uncaught error when the connection is lost');
+    expect(fragile.report).toContain('When the connection is lost: possible problem, uncaught');
+    expect(fragile.report).not.toContain('Connection-loss test unavailable');
+
+    const blank = await runLiveDeepScan('/offline-blank', [], ['scan-offline-checkbox']);
+    expect(blank.report).toContain('Content lost when the connection is lost');
+  });
+
+  test('leaves pages alone that tell the user or stay usable when the connection is lost', async () => {
+    test.setTimeout(120_000);
+    const aware = await runLiveDeepScan('/offline-aware', [], ['scan-offline-checkbox']);
+    expect(aware.report).toContain('Handling of a lost connection');
+    expect(aware.report).not.toContain('Uncaught error when the connection is lost');
+    expect(aware.report).not.toContain('Content lost when the connection is lost');
+  });
+
   test('leaves a light page alone on the slow connection', async () => {
     test.setTimeout(120_000);
     const { report } = await runLiveDeepScan('/resilient', [], ['scan-throttling-checkbox']);

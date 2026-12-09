@@ -566,6 +566,67 @@ ${flood}
       return;
     }
 
+    // Polls its API and lets any failure escape as an unhandled error: the page breaks as soon as the
+    // connection goes. Content stays, so only the exception shows.
+    if (pathname === '/offline-fragile') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(
+        method === 'HEAD'
+          ? undefined
+          : renderHtml(
+              'Offline Fragile Page',
+              `<p>${'A page that keeps polling its server and never expects it to disappear. '.repeat(6)}</p>
+          <script>
+            setInterval(function () {
+              fetch('/api/ping').then(function (r) { return r.json(); }).then(function () {}, function (e) {
+                throw new TypeError('ping failed: ' + e.message);
+              });
+            }, 300);
+          </script>`
+            )
+      );
+      return;
+    }
+
+    // Empties itself when the browser says it is offline, with no message.
+    if (pathname === '/offline-blank') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(
+        method === 'HEAD'
+          ? undefined
+          : renderHtml(
+              'Offline Blank Page',
+              `<div id="app"><p>${'Plenty of content that vanishes when the connection drops. '.repeat(8)}</p></div>
+          <script>window.addEventListener('offline', function () { document.getElementById('app').innerHTML = ''; });</script>`
+            )
+      );
+      return;
+    }
+
+    // Keeps its content and tells the user when the connection drops.
+    if (pathname === '/offline-aware') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(
+        method === 'HEAD'
+          ? undefined
+          : renderHtml(
+              'Offline Aware Page',
+              `<div id="notice" role="status"></div>
+          <p>${'Content that stays in place when the connection drops. '.repeat(8)}</p>
+          <script>window.addEventListener('offline', function () {
+            document.getElementById('notice').textContent = 'You are offline. Changes will sync when you reconnect.';
+          });</script>`
+            )
+      );
+      return;
+    }
+
+    if (pathname === '/api/ping') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(method === 'HEAD' ? undefined : '{"ok":true}');
+      return;
+    }
+
     // Fast to load normally, but pulls a large image-like asset: on a slow connection the page takes seconds.
     if (pathname === '/heavy') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });

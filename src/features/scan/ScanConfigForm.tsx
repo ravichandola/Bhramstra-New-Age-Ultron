@@ -42,6 +42,7 @@ interface ScanConfigFormProps {
   diagnostics: ScanDiagnostics;
   resilienceEnabled: boolean;
   throttlingEnabled: boolean;
+  offlineEnabled: boolean;
   activeTabInfo: ActiveTabInfo | null;
   companionHealth: CompanionHealth | null;
   companionSettings: CompanionSettings;
@@ -56,6 +57,7 @@ interface ScanConfigFormProps {
   onDiagnosticChange: (key: keyof ScanDiagnostics, enabled: boolean) => void;
   onResilienceChange: (enabled: boolean) => void;
   onThrottlingChange: (enabled: boolean) => void;
+  onOfflineChange: (enabled: boolean) => void;
   onRefreshActiveTab: () => void | Promise<void>;
   onSyncDeepUrlToActiveTab: () => void | Promise<void>;
   onSaveCompanionSettings: (settings: CompanionSettings) => Promise<void>;
@@ -73,6 +75,7 @@ export function ScanConfigForm({
   diagnostics,
   resilienceEnabled,
   throttlingEnabled,
+  offlineEnabled,
   activeTabInfo,
   companionHealth,
   companionSettings,
@@ -87,6 +90,7 @@ export function ScanConfigForm({
   onDiagnosticChange,
   onResilienceChange,
   onThrottlingChange,
+  onOfflineChange,
   onRefreshActiveTab,
   onSyncDeepUrlToActiveTab,
   onSaveCompanionSettings,
@@ -560,6 +564,27 @@ export function ScanConfigForm({
               <span className="block text-[11.5px] text-muted">
                 Reloads up to 5 pages on a slow 4G connection with a slower CPU and compares them with a normal
                 load. Adds up to about 30 seconds. Works in the in-browser scan and through the local companion.
+              </span>
+            </span>
+          </label>
+
+          <label
+            data-testid="scan-offline"
+            className="flex min-h-[44px] cursor-pointer items-start gap-2.5 rounded-[var(--radius-btn)] border border-line bg-bg px-3 py-2 text-[12.5px] text-text"
+          >
+            <input
+              type="checkbox"
+              disabled={disabled}
+              data-testid="scan-offline-checkbox"
+              checked={offlineEnabled}
+              onChange={(e) => onOfflineChange(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent)]"
+            />
+            <span className="min-w-0 flex-1">
+              Test losing the connection <span className="font-normal text-muted">(experimental)</span>
+              <span className="block text-[11.5px] text-muted">
+                Cuts the connection a few seconds after up to 5 pages have loaded and checks that they stay usable.
+                Adds up to about 30 seconds. Works in the in-browser scan and through the local companion.
               </span>
             </span>
           </label>
