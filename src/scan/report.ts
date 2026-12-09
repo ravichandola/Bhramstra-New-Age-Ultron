@@ -11,6 +11,8 @@ import {
 } from './contracts';
 import { aggregatePageCoverage } from './checks/evaluators';
 import { sanitizeScanRun } from './redact';
+import { brandFooter, brandHeader, escapeHtml, htmlDocument } from '../exporters/brandHtml';
+import { buildManagementSummaryHtml, formatReportDate } from './reportHtml';
 import {
   buildCoverageDetails,
   describeScanCoverage,
@@ -511,15 +513,6 @@ export function buildScanReportMarkdown(report: ScanReport): string {
   return lines.join('\n');
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
 export function buildScanReportHtml(report: ScanReport): string {
   const pageSummary = summarizeScanPageAttempts(report.pages);
   const attemptedPages = pageSummary.attempts.length === 0
@@ -538,7 +531,7 @@ export function buildScanReportHtml(report: ScanReport): string {
             const detail = [issue.evidence.expected, issue.evidence.observed]
               .filter(Boolean)
               .join(' — ');
-            return `<tr><td>${escapeHtml((issue.severity ?? 'low').toUpperCase())}</td><td>${escapeHtml(issue.category ?? '')}</td><td>${escapeHtml(describeIssuePages(issue))}</td><td><code>${escapeHtml(issue.target)}</code></td><td>${escapeHtml(detail)}</td><td>${issue.occurrenceCount}</td></tr>`;
+            return `<tr><td><span class="chip c-${issue.severity ?? 'low'}">${escapeHtml((issue.severity ?? 'low').toUpperCase())}</span></td><td>${escapeHtml(issue.category ?? '')}</td><td>${escapeHtml(describeIssuePages(issue))}</td><td><code>${escapeHtml(issue.target)}</code></td><td>${escapeHtml(detail)}</td><td>${issue.occurrenceCount}</td></tr>`;
           })
           .join('')}</tbody></table>`;
 
@@ -582,37 +575,35 @@ export function buildScanReportHtml(report: ScanReport): string {
           </details>`;
       }).join('');
 
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<title>Bhramastra Scan Report</title>
-<style>
-  body { font-family: system-ui, sans-serif; margin: 2rem; line-height: 1.5; color: #151823; }
-  table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
-  th, td { border: 1px solid #d4d8e2; padding: 0.5rem; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
-  details { margin: .5rem 0; padding: .75rem; border: 1px solid #d4d8e2; border-radius: .25rem; }
-  summary { cursor: pointer; overflow-wrap: anywhere; }
-  li { margin-bottom: .75rem; overflow-wrap: anywhere; }
-  code { font-family: monospace; }
-</style>
-</head>
-<body>
-  <h1>Bhramastra Exploratory Scan Report</h1>
-  <p><strong>Target:</strong> <code>${escapeHtml(report.run.sanitizedTarget)}</code> · <strong>Mode:</strong> ${escapeHtml(report.run.mode)} · <strong>Domain:</strong> ${escapeHtml(report.run.domainProfileId)} · <strong>Status:</strong> ${escapeHtml(report.run.status)} (${escapeHtml(report.run.completeness)})</p>
-  <h2>Working Summary</h2>
+  const header = brandHeader({
+    title: 'Exploratory Scan Report',
+    subtitle: report.run.sanitizedTarget,
+    meta: [
+      report.run.mode === 'quick' ? 'Quick audit' : 'Deep scan',
+      `Domain: ${report.run.domainProfileId}`,
+      `Status: ${report.run.status} (${report.run.completeness})`,
+      formatReportDate(report.generatedAt),
+      `Run ${report.run.runId.slice(0, 8)}`,
+    ],
+  });
+
+  const body = `${buildManagementSummaryHtml(report)}
+  <section><h2>Appendix: evidence</h2>
+  <p class="note">The sections below hold the full evidence behind the summary, for the people who fix the issues.</p></section>
+  <section><h2>Working Summary</h2>
   <p>${escapeHtml(pageSummary.summary)}</p>
   <table><thead><tr><th>Metric</th><th>Value</th></tr></thead><tbody>
   ${summaryRows(report, pageSummary).map(([label, value]) => `<tr><th scope="row">${escapeHtml(label)}</th><td>${escapeHtml(String(value))}</td></tr>`).join('')}
-  </tbody></table>
-  <h2>Pages Attempted</h2>
-  ${attemptedPages}
-  <h2>Page Results</h2>
-  ${pageRows}
-  <h2>Issues Detected</h2>
-  ${issuesRows}
-  <h2>Coverage &amp; Restrictions</h2>
-  ${coverageRows}
-</body>
-</html>`;
+  </tbody></table></section>
+  <section><h2>Pages Attempted</h2>
+  ${attemptedPages}</section>
+  <section><h2>Page Results</h2>
+  ${pageRows}</section>
+  <section><h2>Issues Detected</h2>
+  ${issuesRows}</section>
+  <section><h2>Coverage &amp; Restrictions</h2>
+  ${coverageRows}</section>
+  ${brandFooter(`Run ${report.run.runId} · schema ${report.schemaVersion}`)}`;
+
+  return htmlDocument({ title: 'Bhramastra Scan Report', header, body });
 }

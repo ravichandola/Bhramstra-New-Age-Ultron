@@ -9,6 +9,7 @@ import {
   buildPlaywrightSpec,
   buildSessionCsv,
   buildSessionJson,
+  buildTestCaseHtml,
   buildTestStepsMarkdown,
 } from '../../services/exportService';
 import { requestDeleteEverything } from '../feedback/deleteEverythingFlow';
@@ -116,6 +117,7 @@ function FunctionalReportExport() {
         filenameBase={`bhramastra-session-${session.id.slice(0, 8)}`}
         formats={[
           { extension: 'spec.ts', label: 'Playwright (.spec.ts)', mimeType: 'text/typescript;charset=utf-8', serialize: () => buildPlaywrightSpec(exportSession, exportActions, checkpoints) },
+          { extension: 'html', label: 'Report (.html)', mimeType: 'text/html;charset=utf-8', serialize: () => buildTestCaseHtml(exportSession, exportActions, checkpoints) },
           { extension: 'md', label: 'Test Steps (.md)', mimeType: 'text/markdown;charset=utf-8', serialize: () => buildTestStepsMarkdown(exportSession, exportActions, checkpoints) },
           { extension: 'json', label: 'JSON (.json)', mimeType: 'application/json', serialize: () => buildSessionJson(exportSession, exportActions, checkpoints) },
           { extension: 'csv', label: 'CSV (.csv)', mimeType: 'text/csv;charset=utf-8', serialize: () => buildSessionCsv(exportSession, exportActions, checkpoints) },
@@ -183,7 +185,7 @@ export function ReportsExportSection({ showHeading = true }: { showHeading?: boo
       <ReportSection kind="scan" title="Scan report" subtitle="Issues found by your latest audit" icon={ScanSearch} open={openReport === 'scan'} onOpen={(open) => setOpenReport(open ? 'scan' : null)}>
         <ScanReportExport />
       </ReportSection>
-      <ReportSection kind="functional" title="Test script &amp; steps" subtitle="Playwright, Markdown, JSON or CSV from your recording" icon={FileCode2} open={openReport === 'functional'} onOpen={(open) => setOpenReport(open ? 'functional' : null)}>
+      <ReportSection kind="functional" title="Test script &amp; steps" subtitle="Playwright, HTML report, Markdown, JSON or CSV from your recording" icon={FileCode2} open={openReport === 'functional'} onOpen={(open) => setOpenReport(open ? 'functional' : null)}>
         <FunctionalReportExport />
       </ReportSection>
     </section>
