@@ -1,6 +1,8 @@
 import { confirmAndDelete } from '../../shared/confirm';
 import { Trash2 } from 'lucide-react';
 import { useEffect } from 'react';
+import { useAgentStore } from '../../store/useAgentStore';
+import { AgentTesterPanel } from '../agent/AgentTesterPanel';
 import { isTerminalScanStatus } from '../../scan/contracts';
 import { useScanStore } from '../../store/useScanStore';
 import { ScanConfigForm } from './ScanConfigForm';
@@ -8,6 +10,8 @@ import { ScanProgressCard } from './ScanProgressCard';
 import { ScanReportView } from './ScanReportView';
 
 export function ScanTab() {
+  const view = useAgentStore((s) => s.view);
+  const setView = useAgentStore((s) => s.setView);
   const mode = useScanStore((s) => s.mode);
   const domainProfileId = useScanStore((s) => s.domainProfileId);
   const targetProfileId = useScanStore((s) => s.targetProfileId);
@@ -52,6 +56,16 @@ export function ScanTab() {
 
   return (
     <div className="flex flex-col gap-4" data-testid="scan-tab-view">
+      <div role="group" aria-label="Scan mode" className="grid grid-cols-2 gap-1 rounded-[var(--radius-btn)] border border-line bg-bg p-1">
+        {([['audit', 'Audit', 'scan-view-audit'], ['ai', 'AI Tester', 'scan-view-ai']] as const).map(([id, text, testId]) => (
+          <button key={id} type="button" data-testid={testId} aria-pressed={view === id} onClick={() => setView(id)}
+            className={`min-h-[34px] rounded-[calc(var(--radius-btn)-2px)] text-[12.5px] font-semibold ${view === id ? 'bg-accent/15 text-text' : 'text-muted hover:text-text'}`}>
+            {text}
+          </button>
+        ))}
+      </div>
+
+      {view === 'ai' ? <AgentTesterPanel /> : (<>
       <div className="flex items-start justify-between gap-2">
         <div>
           <h1 className="m-0 text-[18px] font-bold tracking-tight text-text">
@@ -134,6 +148,7 @@ export function ScanTab() {
       )}
 
       {report && <ScanReportView report={report} />}
+      </>)}
     </div>
   );
 }
