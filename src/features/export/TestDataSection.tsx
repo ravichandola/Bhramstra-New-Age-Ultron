@@ -1,24 +1,19 @@
 import { ShieldCheck } from 'lucide-react';
-import { useEffect } from 'react';
 import { AI_USABLE } from '../../ai/types';
 import { useAiStore } from '../../store/useAiStore';
 import { useTestDataStore } from '../../store/useTestDataStore';
 import { AiActionButton } from './AiActionButton';
+import { useAiAvailability } from './useAiAvailability';
 import type { TestDataView } from './useTestData';
 
 /** Shows which typed values will leave the exported steps as `TEST_DATA` variables. Detection is rule-based; AI only suggests names. */
 export function TestDataSection({ testData }: { testData: TestDataView }) {
   const { detected, enabled } = testData;
   const setEnabled = useTestDataStore((s) => s.setEnabled);
-  const availability = useAiStore((s) => s.availability);
+  const availability = useAiAvailability();
   const hasNames = useAiStore((s) => Object.keys(s.variableNames).length > 0);
-  const refreshAvailability = useAiStore((s) => s.refreshAvailability);
   const generateVariableNames = useAiStore((s) => s.generateVariableNames);
   const clearVariableNames = useAiStore((s) => s.clearVariableNames);
-
-  useEffect(() => {
-    void refreshAvailability();
-  }, [refreshAvailability]);
 
   if (detected.length === 0) {
     return <p data-testid="test-data-empty" className="m-0 text-[12px] text-muted">No sensitive or personal values detected in the typed inputs.</p>;

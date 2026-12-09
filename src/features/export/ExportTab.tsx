@@ -1,6 +1,6 @@
 import * as Collapsible from '@radix-ui/react-collapsible';
-import { ChevronDown, Download } from 'lucide-react';
-import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { applyAiSummary } from '../../ai/sessionSummarizer';
 import { applyAiLabels } from '../../ai/stepLabeler';
 import type { ScanReport } from '../../scan/contracts';
@@ -10,102 +10,20 @@ import {
   buildSessionCsv,
   buildSessionJson,
   buildTestStepsMarkdown,
-  downloadFile,
 } from '../../services/exportService';
 import { useAiStore } from '../../store/useAiStore';
 import { applyTestData, applyTestVariables } from '../../testdata/plan';
 import { loadLatestScanReport } from '../../store/useScanStore';
 import { useSessionStore } from '../../store/useSessionStore';
 import { AiAssistSection } from './AiAssistSection';
-import { ExportPreview } from './ExportPreview';
+import { BugReportSection } from './BugReportSection';
 import { ExportSummary } from './ExportSummary';
 import { ReplayButton } from './ReplayButton';
+import { ReportDownload } from './ReportDownload';
 import { TestDataSection } from './TestDataSection';
 import { useTestData } from './useTestData';
 
 type ReportKind = 'scan' | 'functional';
-
-interface ExportFormat {
-  extension: string;
-  label: string;
-  mimeType: string;
-  serialize: () => string;
-}
-
-function ReportDownload({ filenameBase, formats }: {
-  filenameBase: string;
-  formats: [ExportFormat, ...ExportFormat[]];
-}) {
-  const formatId = useId();
-  const [extension, setExtension] = useState(formats[0].extension);
-  const [downloaded, setDownloaded] = useState('');
-  const format = formats.find((option) => option.extension === extension) ?? formats[0];
-  const title = `${filenameBase}.${format.extension}`;
-  const content = format.serialize();
-  const [exporting, setExporting] = useState(false);
-  const [error, setError] = useState('');
-
-  const exportReport = async () => {
-    if (exporting) return;
-    setExporting(true);
-    setError('');
-    try {
-      await downloadFile(title, content, format.mimeType);
-      setDownloaded(title);
-    } catch {
-      setError('The report could not be downloaded. Try again.');
-    } finally {
-      setExporting(false);
-    }
-  };
-
-  return (
-    <div className="flex min-w-0 flex-col gap-2.5">
-      <fieldset disabled={exporting} data-testid="export-format" className="m-0 grid min-w-0 grid-cols-2 gap-2 border-0 p-0">
-        <legend className="mb-1.5 text-[12px] font-semibold text-muted">File format</legend>
-        {formats.map((format) => (
-          <label key={format.extension} className="relative min-w-0">
-            <input
-              type="radio"
-              name={formatId}
-              value={format.extension}
-              checked={extension === format.extension}
-              onChange={() => {
-                setExtension(format.extension);
-                setDownloaded('');
-                setError('');
-              }}
-              className="peer sr-only"
-            />
-            <span className="theme-surface flex min-h-[40px] cursor-pointer items-center gap-2 rounded-[var(--radius-btn)] border border-line bg-bg px-2.5 py-2 text-[12px] text-muted peer-checked:border-accent peer-checked:bg-accent/10 peer-checked:text-text peer-focus-visible:outline peer-focus-visible:outline-accent peer-disabled:cursor-not-allowed peer-disabled:opacity-50">
-              <span aria-hidden="true" className="size-3 shrink-0 rounded-full border border-current">
-                {extension === format.extension && <span className="m-0.5 block size-1.5 rounded-full bg-accent-text" />}
-              </span>
-              {format.label}
-            </span>
-          </label>
-        ))}
-      </fieldset>
-      <button
-        type="button"
-        data-testid="export-download-btn"
-        disabled={exporting}
-        onClick={() => void exportReport()}
-        className="theme-surface inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-btn)] bg-accent px-3 text-[13px] font-semibold text-accent-ink hover:opacity-95 disabled:opacity-45"
-      >
-        <Download size={15} aria-hidden="true" />
-        {exporting ? 'Exporting…' : 'Export'}
-      </button>
-      {error && <p role="alert" className="m-0 text-[12px] text-danger">{error}</p>}
-      {downloaded && (
-        <p role="status" data-testid="export-status" className="m-0 text-[12px] text-success [overflow-wrap:anywhere]">
-          Exported {downloaded}
-        </p>
-      )}
-      <ExportPreview key={title} title={title} content={content} />
-    </div>
-  );
-}
 
 function ScanReportExport() {
   const [report, setReport] = useState<ScanReport | null>(null);
@@ -185,6 +103,7 @@ function FunctionalReportExport() {
       />
       <ReplayButton session={session} actions={actions} checkpoints={checkpoints} />
       <TestDataSection testData={testData} />
+      <BugReportSection session={session} actions={actions} checkpoints={checkpoints} variables={testData.detected} />
       <AiAssistSection session={session} actions={recordedActions} checkpoints={checkpoints} />
       <ReportDownload
         filenameBase={`bhramastra-session-${session.id.slice(0, 8)}`}

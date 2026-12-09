@@ -1,6 +1,7 @@
 import { CheckCircle2, Loader2, Play, XCircle } from 'lucide-react';
 import { useState } from 'react';
-import { replaySession, type ReplayResult } from '../../services/replayService';
+import { replaySession } from '../../services/replayService';
+import { selectReplayFor, useReplayStore } from '../../store/useReplayStore';
 import type { ActionItem, CheckpointItem, RecordingSession } from '../../types/session';
 
 export function ReplayButton({ session, actions, checkpoints }: {
@@ -9,16 +10,17 @@ export function ReplayButton({ session, actions, checkpoints }: {
   checkpoints: CheckpointItem[];
 }) {
   const [running, setRunning] = useState(false);
-  const [result, setResult] = useState<ReplayResult | null>(null);
+  const result = useReplayStore(selectReplayFor(session.id));
+  const setResult = useReplayStore((state) => state.setResult);
   const [error, setError] = useState('');
 
   const run = async () => {
     if (running) return;
     setRunning(true);
-    setResult(null);
+    setResult(session.id, null);
     setError('');
     try {
-      setResult(await replaySession(session, actions, checkpoints));
+      setResult(session.id, await replaySession(session, actions, checkpoints));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Replay failed.');
     } finally {

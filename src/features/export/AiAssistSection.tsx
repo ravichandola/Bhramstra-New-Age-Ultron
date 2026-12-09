@@ -1,10 +1,11 @@
-import { useEffect, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { cleanTags } from '../../ai/sessionSummarizer';
 import { isLabelable } from '../../ai/stepLabeler';
 import { AI_USABLE } from '../../ai/types';
 import { useAiStore } from '../../store/useAiStore';
 import type { ActionItem, CheckpointItem, RecordingSession } from '../../types/session';
 import { AiActionButton } from './AiActionButton';
+import { useAiAvailability } from './useAiAvailability';
 
 const STATUS_TEXT = {
   checking: 'Checking on-device AI…',
@@ -95,13 +96,8 @@ export function AiAssistSection({ session, actions, checkpoints }: {
   actions: readonly ActionItem[];
   checkpoints: readonly CheckpointItem[];
 }) {
-  const availability = useAiStore((s) => s.availability);
+  const availability = useAiAvailability();
   const error = useAiStore((s) => s.error);
-  const refreshAvailability = useAiStore((s) => s.refreshAvailability);
-
-  useEffect(() => {
-    void refreshAvailability();
-  }, [refreshAvailability]);
 
   return (
     <div data-testid="ai-assist" className="flex min-w-0 flex-col gap-2.5">

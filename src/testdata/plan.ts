@@ -73,6 +73,25 @@ export function detectTestData(actions: readonly PlanAction[], overrides: Variab
 const replaceAll = (text: string, value: string, ref: string) =>
   text.split(`"${value}"`).join(ref).split(value).join(ref);
 
+/** A recorded value and the `TEST_DATA.<name>` reference that stands in for it. */
+export interface ValueRef {
+  value: string;
+  ref: string;
+}
+
+export function variableValueRefs(actions: readonly PlanAction[], variables: readonly DetectedVariable[]): ValueRef[] {
+  const byId = new Map(actions.map((a) => [a.id, a]));
+  return variables.flatMap((variable) => {
+    const value = byId.get(variable.actionIds[0] ?? '')?.inputValue;
+    return value ? [{ value, ref: `TEST_DATA.${variable.name}` }] : [];
+  });
+}
+
+/** Replaces every known typed value in free text (error messages, page text) so reports can be shared safely. */
+export function scrubValues(text: string, refs: readonly ValueRef[]): string {
+  return refs.reduce((out, { value, ref }) => replaceAll(out, value, ref), text);
+}
+
 /** Rewrites the steps that use a variable: the value is replaced by `TEST_DATA.<name>` everywhere it is shown. */
 export function applyTestData<T extends PlanAction & { aiLabel?: string }>(
   actions: readonly T[],
