@@ -4,7 +4,7 @@ import { snapshotRecording } from '../../testcase/recording';
 import type { TestCase } from '../../testcase/types';
 import type { ActionItem, RecordingSession } from '../../types/session';
 import { buildCiProject } from '../ciExport';
-import { newSuite, syncSuiteItems } from '../suite';
+import { addItems, newSuite, syncSuiteItems } from '../suite';
 import { crc32Bytes, zipTextFiles } from '../zipStore';
 
 const session = {
@@ -20,7 +20,7 @@ const approved: TestCase = { ...base, id: 'tc1', title: 'Load the shop', status:
 const draft: TestCase = { ...base, id: 'tc2', title: 'Draft one', status: 'draft' };
 
 describe('buildCiProject', () => {
-  const suite = { ...syncSuiteItems(newSuite(), [approved, draft]), baseUrl: 'https://staging.example.com' };
+  const suite = { ...syncSuiteItems(addItems(newSuite(), [approved.id, draft.id]), [approved, draft]), baseUrl: 'https://staging.example.com' };
   const { files, skipped } = buildCiProject(suite, [approved, draft]);
   const get = (p: string) => files.find((f) => f.path === p)?.content ?? '';
 

@@ -1,4 +1,4 @@
-import { AlertTriangle, Download, ArrowDown, ArrowUp, KeyRound, Loader2, Play, RotateCcw, ShieldCheck, Square } from 'lucide-react';
+import { AlertTriangle, Download, ArrowDown, ArrowUp, KeyRound, Loader2, Play, RotateCcw, ShieldCheck, Square, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { buildCiProject } from '../../regression/ciExport';
 import { base64ToBlob, REPORT_DOWNLOADS } from '../../regression/files';
@@ -69,6 +69,7 @@ export function RegressionPanel() {
   const setBaseUrl = useSuiteStore((s) => s.setBaseUrl);
   const patchItem = useSuiteStore((s) => s.patchItem);
   const move = useSuiteStore((s) => s.move);
+  const removeCase = useSuiteStore((s) => s.removeCase);
   const sync = useSuiteStore((s) => s.sync);
 
   const phase = useRegressionStore((s) => s.phase);
@@ -117,7 +118,7 @@ export function RegressionPanel() {
     const { files } = buildCiProject(suite, testCases);
     downloadFile('regression-ci-project.zip', zipTextFiles(files), 'application/zip');
   };
-  const lastRun = runs[0];
+  const lastRun = runs.find((r) => r.suiteId === suite?.id);
   const failedBefore = lastRun?.results.some((r) => r.status === 'failed') ?? false;
   const summary = useMemo(() => {
     const done = Object.values(results);
@@ -126,13 +127,13 @@ export function RegressionPanel() {
     return `${count('passed')} passed, ${count('failed')} failed, ${count('flaky')} flaky${count('skipped') ? `, ${count('skipped')} skipped` : ''}`;
   }, [results]);
 
-  if (!suite || (items.length === 0 && unrunnable === 0)) return null;
+  if (!suite) return null;
 
   return (
     <section aria-label="Regression suite" data-testid="reg-section" className="surface flex flex-col gap-3 p-4">
       <header className="flex items-center justify-between">
         <h2 className="m-0 flex items-center gap-2 text-[14px] font-bold text-text">
-          <ShieldCheck size={16} className="text-accent-text" aria-hidden="true" /> Regression suite
+          <ShieldCheck size={16} className="text-accent-text" aria-hidden="true" /> {suite.name}
         </h2>
         <span className="rounded-full border border-line bg-card px-2.5 py-0.5 font-mono text-[12px] text-muted">{items.length}</span>
       </header>
@@ -211,6 +212,12 @@ export function RegressionPanel() {
         )}
       </div>
 
+      {items.length === 0 && (
+        <p data-testid="reg-empty" className="m-0 rounded-[var(--radius-btn)] border border-dashed border-line px-3 py-4 text-center text-[12.5px] text-muted">
+          This suite has no test cases yet. Add authorized test cases above to run them.
+        </p>
+      )}
+
       <ul className="m-0 flex list-none flex-col p-0" data-testid="reg-rows">
         {items.map((item, index) => {
           const tc = byId.get(item.testCaseId);
@@ -237,6 +244,9 @@ export function RegressionPanel() {
                   <button type="button" className="text-muted hover:text-text disabled:opacity-30" disabled={busy || index === 0} aria-label="Move up" onClick={() => void move(item.testCaseId, -1)}><ArrowUp size={12} aria-hidden="true" /></button>
                   <button type="button" className="text-muted hover:text-text disabled:opacity-30" disabled={busy || index === items.length - 1} aria-label="Move down" onClick={() => void move(item.testCaseId, 1)}><ArrowDown size={12} aria-hidden="true" /></button>
                 </span>
+                <button type="button" className="shrink-0 text-muted hover:text-danger disabled:opacity-30" disabled={busy} aria-label={`Remove ${tc?.title ?? 'test case'} from the suite`} data-testid={`reg-remove-${item.testCaseId}`} onClick={() => void removeCase(item.testCaseId)}>
+                  <X size={14} aria-hidden="true" />
+                </button>
               </div>
               {result && (result.status === 'failed' || result.status === 'flaky') && (
                 <div data-testid={`reg-detail-${item.testCaseId}`} className="mt-1.5 ml-[26px] flex flex-col gap-1 text-[12px] text-muted">

@@ -3,7 +3,7 @@ import { generateTestCase } from '../../testcase/generate';
 import { snapshotRecording } from '../../testcase/recording';
 import type { TestCase } from '../../testcase/types';
 import type { ActionItem, RecordingSession } from '../../types/session';
-import { enabledItems, isRunnable, moveItem, newSuite, normalizeBaseUrl, patchItem, summarize, syncSuiteItems } from '../suite';
+import { addItems, cleanSuiteName, createSuite, enabledItems, isRunnable, moveItem, newSuite, normalizeBaseUrl, patchItem, removeItem, summarize, syncSuiteItems } from '../suite';
 
 const session = {
   id: 's1', targetId: 't', targetLabel: 'Shop', origin: 'x', entryRoute: '/', status: 'stopped',
@@ -29,24 +29,41 @@ describe('snapshotRecording', () => {
 });
 
 describe('syncSuiteItems', () => {
-  it('adds only authorized test cases that have a recording', () => {
-    const suite = syncSuiteItems(newSuite(1), [
-      tc('a'),
-      tc('b', { status: 'submitted' }),
-      tc('c', { recording: undefined }),
-    ]);
-    expect(suite.items.map((i) => i.testCaseId)).toEqual(['a']);
-    expect(isRunnable(tc('c', { recording: undefined }))).toBe(false);
+  it('never adds a test case by itself', () => {
+    const suite = syncSuiteItems(newSuite(1), [tc('a'), tc('b')]);
+    expect(suite.items).toEqual([]);
   });
 
-  it('keeps order and flags, appends new ones, drops removed ones, and is stable when nothing changed', () => {
-    let suite = syncSuiteItems(newSuite(1), [tc('a', { decidedAt: 1 }), tc('b', { decidedAt: 2 })]);
+  it('drops test cases that are no longer authorized, lost their recording or were deleted, and is stable otherwise', () => {
+    const suite = addItems(newSuite(1), ['a', 'b', 'c', 'd']);
+    const next = syncSuiteItems(suite, [tc('a'), tc('b', { status: 'submitted' }), tc('c', { recording: undefined })]);
+    expect(next.items.map((i) => [i.testCaseId, i.order])).toEqual([['a', 0]]);
+    expect(isRunnable(tc('c', { recording: undefined }))).toBe(false);
+    expect(syncSuiteItems(next, [tc('a')])).toBe(next);
+  });
+});
+
+describe('choosing test cases for a suite', () => {
+  it('adds at the end without duplicates and leaves existing order and flags alone', () => {
+    let suite = addItems(newSuite(1), ['a', 'b']);
     suite = patchItem(moveItem(suite, 'b', -1), 'a', { enabled: false });
-    const next = syncSuiteItems(suite, [tc('a'), tc('b'), tc('c', { decidedAt: 99 })]);
-    expect(next.items.map((i) => [i.testCaseId, i.order, i.enabled])).toEqual([['b', 0, true], ['a', 1, false], ['c', 2, true]]);
-    expect(syncSuiteItems(next, [tc('a'), tc('b'), tc('c')])).toBe(next);
-    expect(syncSuiteItems(next, [tc('b')]).items.map((i) => i.testCaseId)).toEqual(['b']);
-    expect(enabledItems(next).map((i) => i.testCaseId)).toEqual(['b', 'c']);
+    const next = addItems(suite, ['a', 'c', 'c', 'd']);
+    expect(next.items.map((i) => [i.testCaseId, i.order, i.enabled])).toEqual([['b', 0, true], ['a', 1, false], ['c', 2, true], ['d', 3, true]]);
+    expect(addItems(next, ['a', 'b'])).toBe(next);
+    expect(enabledItems(next).map((i) => i.testCaseId)).toEqual(['b', 'c', 'd']);
+  });
+
+  it('removes one and renumbers', () => {
+    const suite = addItems(newSuite(1), ['a', 'b', 'c']);
+    expect(removeItem(suite, 'b').items.map((i) => [i.testCaseId, i.order])).toEqual([['a', 0], ['c', 1]]);
+    expect(removeItem(suite, 'zzz')).toBe(suite);
+  });
+
+  it('makes a new suite with a clean name and a safe id', () => {
+    const s = createSuite('  Checkout   flows  ', 5, () => 'abc123');
+    expect(s).toMatchObject({ id: 'suite-abc123', name: 'Checkout flows', items: [], createdAt: 5 });
+    expect(createSuite('   ').name).toBe('Untitled suite');
+    expect(cleanSuiteName('x'.repeat(100))).toHaveLength(60);
   });
 });
 
