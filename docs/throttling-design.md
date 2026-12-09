@@ -1,0 +1,90 @@
+# Slow network and CPU pass for Deep scan
+
+Status: design only. Nothing here is implemented yet.
+
+## Goal
+
+Find pages that work on a fast office connection but break or crawl for real users. Deep scan reloads each page once under a slow network and a slower CPU, then compares that visit with the normal one.
+
+It follows the shape of [failure simulation](./fault-injection-design.md): an opt-in extra pass that runs after the normal crawl, inside the browser, so the scan stays read-only.
+
+## Decisions
+
+| Question | Decision |
+| --- | --- |
+| On by default? | No. Opt-in (`ScanRequest.throttling`), because it adds one page load per page and the slow loads take seconds. |
+| Time budget | +30 s (`THROTTLE_EXTRA_DEADLINE_MS`) only when on, added the same way as `RESILIENCE_EXTRA_DEADLINE_MS`. The pass stops at the page cap or the deadline and says so under Coverage. |
+| Profiles | One built-in profile to start: `slow_4g` (latency 400 ms, 50 KB/s down and up, CPU 4x slower). Numbers live in one constant so they can be tuned or extended later. |
+| Page cap | At most 5 pages per run, taken in crawl order, so the cost stays bounded. |
+| Wording | Findings say "possible problem". Timing depends on the machine running the scan, so a finding is a hint to check by hand, not proof. |
+| Runtimes | Playwright companion first. The in-browser runtime is added only after the `chrome.debugger` check below; until then it reports `throttling_unavailable`. |
+
+## How it works
+
+```
+Crawl (BFS)  ->  per page: baseline load metrics (already collected)
+     |
+Throttled pass (serial, after the failure pass, within budget)
+  per page (max 5):
+     fresh page + CDP throttle -> load -> same metrics + probe -> compare with baseline
+     |
+Findings (SLOW_NETWORK) and coverage notes
+```
+
+CDP commands, both on the page's own session:
+
+- `Network.emulateNetworkConditions` with `offline: false`, `latency`, `downloadThroughput`, `uploadThroughput`.
+- `Emulation.setCPUThrottlingRate` with `rate`.
+
+Both are reset at the end of each page, and the throttled page is always closed afterwards, so throttling cannot leak into later checks. The existing network policy handler in `crawlNetwork.ts` stays the only code that talks to the site; throttling only slows what it lets through.
+
+## Verified
+
+A spike with a real Chromium and a local server (a 100 ms blocking script plus a 300 KB fetch) gave:
+
+| Mode | Load until the fetch finished |
+| --- | --- |
+| No throttling | 152 ms |
+| `slow_4g` values above | 6978 ms |
+
+So the commands apply on Playwright's CDP session and have a large, measurable effect.
+
+Not yet verified: the same two commands through `chrome.debugger`. The first implementation step is a live check in `e2e/extension-cdp-diagnostics-live.spec.ts`. If either command is refused there, the in-browser runtime stays `throttling_unavailable` and the rest of the feature ships for the companion only.
+
+## What it reports
+
+Rules are deliberately few and relative to the baseline, so a slow scan machine does not create findings on its own.
+
+| Signal | Result |
+| --- | --- |
+| Load takes more than 3x the baseline and is over 8 s under throttling | FAIL `slow-load`, profile severity. Evidence names the slowest request path and its size. |
+| A visible-content probe that matched at baseline is missing after the load settles (blank page, or a spinner that never goes away) | FAIL `slow-stuck`. |
+| Layout shift under throttling rises by at least 0.1 over baseline | FAIL `slow-layout-shift`, reusing the existing culprit detection. |
+| None of the above | PASS `slow-ok`. |
+
+Page text never leaves the browser; probes return counts only, as in failure simulation. Evidence names redacted request paths and numbers.
+
+## Contract changes
+
+- `CheckType`: `Throttling`. `IssueCategory`: `SLOW_NETWORK` (medium in every profile; a profile may raise it later).
+- `ScanRequest.throttling?: { profiles: ThrottleProfileId[] }`; absent or empty means off. Parsed in `validate.ts` like `resilience`.
+- `clampScanBudgets` adds `THROTTLE_EXTRA_DEADLINE_MS` for deep when it is on.
+- Coverage codes: `throttling_skipped` (page could not be inspected, or the budget ran out), `throttling_unavailable` (runtime cannot do it).
+- UI: checkbox "Test on slow network (experimental)" next to the failure simulation one. CLI: `--throttle slow_4g`.
+
+## Implementation steps
+
+1. Live check of both CDP commands through `chrome.debugger`; record the result here.
+2. Contracts, validation, budget clamp, coverage codes.
+3. Pure evaluator `src/scan/checks/throttleEvaluator.ts` with unit tests for every rule and for the PASS case.
+4. `server/scan/throttlePass.ts` and the crawler wiring, after the failure pass.
+5. Fixture routes (`/heavy`, `/spinner-forever`, `/fast`) and a Playwright e2e: heavy and stuck pages fail, the fast page passes.
+6. Form checkbox, store field, CLI flag, docs section in `exploratory-scan-implementation.md`.
+7. Real-site trial on the same demo sites, reported honestly with the noise we see.
+
+## Limits
+
+- Timing is relative to the machine that runs the scan, which is why the rules compare against the baseline and need an absolute floor as well.
+- CPU throttling slows the scan's own probes too, so probes run after the throttle is lifted.
+- Only the page's own requests are shaped; third-party calls are blocked by the approved-origin model, so their slowness is not tested.
+- Cached assets make a second load look fast, so the throttled load disables the cache for that page.
