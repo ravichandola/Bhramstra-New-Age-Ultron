@@ -9,14 +9,20 @@ export interface PlaywrightExportResult {
   ok: boolean;
   code?: string;
   blockedReason?: string;
+  warnings?: string[];
+}
+
+interface ResolvedLocator {
+  expression: string;
+  warning?: string;
 }
 
 function toPlaywrightLocator(
   action: ActionRecord,
   locatorOverride?: string
-): string | null {
+): ResolvedLocator | null {
   if (locatorOverride && locatorOverride.trim().length > 0) {
-    return `page.locator(${JSON.stringify(locatorOverride.trim())})`;
+    return { expression: `page.locator(${JSON.stringify(locatorOverride.trim())})` };
   }
   const target = action.target;
   if (!target || target.candidates.length === 0) return null;
@@ -46,7 +52,13 @@ function toPlaywrightLocator(
   }
 
   if (!base) return null;
-  return target.ambiguous || !candidate.unique ? null : base;
+  if (target.ambiguous || !candidate.unique) {
+    return {
+      expression: `${base}.first()`,
+      warning: 'locator matched multiple elements during recording; .first() was used. Review before relying on this step.',
+    };
+  }
+  return { expression: base };
 }
 
 export function exportPlaywrightSpec(
@@ -58,6 +70,7 @@ export function exportPlaywrightSpec(
   const activeSteps = revision.steps.filter((s) => !s.excluded);
 
   const lines: string[] = [];
+  const warnings: string[] = [];
   lines.push(`import { test, expect } from '@playwright/test';`);
   lines.push('');
   lines.push(`const BASE_URL = process.env.BASE_URL ?? ${JSON.stringify(recording.allowedOrigin)};`);
@@ -80,7 +93,9 @@ export function exportPlaywrightSpec(
   lines.push('');
 
   for (const step of activeSteps) {
-    lines.push(`  await test.step(${JSON.stringify(step.description)}, async () => {`);
+    const stepStart = lines.length;
+    lines.push('');
+    const stepWarnings: string[] = [];
     for (const actionId of step.actionIds) {
       const action = actions.find((a) => a.actionId === actionId);
       if (!action) continue;
@@ -88,8 +103,18 @@ export function exportPlaywrightSpec(
         lines.push(`    await page.goto(\`\${BASE_URL}${action.navigationOutcome}\`);`);
         continue;
       }
-      const loc = toPlaywrightLocator(action, step.locatorOverride);
-      if (!loc) return { ok: false, blockedReason: `Action ${action.actionId} needs a unique locator before export.` };
+      const resolved = toPlaywrightLocator(action, step.locatorOverride);
+      if (!resolved) {
+        const message = `no locator recorded for action ${action.actionId} (${action.kind}); action skipped.`;
+        stepWarnings.push(message);
+        lines.push(`    // WARNING: ${message}`);
+        continue;
+      }
+      if (resolved.warning) {
+        stepWarnings.push(resolved.warning);
+        lines.push(`    // WARNING: ${resolved.warning}`);
+      }
+      const loc = resolved.expression;
 
       if (action.kind === 'click') {
         lines.push(`    await ${loc}.click();`);
@@ -116,21 +141,24 @@ export function exportPlaywrightSpec(
         lines.push(`    await expect(page).toHaveURL(new RegExp(${JSON.stringify(cp.expectedValue)}));`);
       } else if (cp.kind === 'visible') {
         const firstAction = actions.find((a) => a.actionId === step.actionIds[0]);
-        const loc = firstAction ? toPlaywrightLocator(firstAction, step.locatorOverride) : null;
+        const loc = firstAction ? toPlaywrightLocator(firstAction, step.locatorOverride)?.expression : null;
         if (loc) lines.push(`    await expect(${loc}).toBeVisible();`);
       } else if (cp.kind === 'text_matches') {
         const firstAction = actions.find((a) => a.actionId === step.actionIds[0]);
-        const loc = firstAction ? toPlaywrightLocator(firstAction, step.locatorOverride) : null;
+        const loc = firstAction ? toPlaywrightLocator(firstAction, step.locatorOverride)?.expression : null;
         if (loc) lines.push(`    await expect(${loc}).toContainText(${JSON.stringify(cp.expectedValue)});`);
       } else if (cp.kind === 'enabled') {
         const firstAction = actions.find((a) => a.actionId === step.actionIds[0]);
-        const loc = firstAction ? toPlaywrightLocator(firstAction, step.locatorOverride) : null;
+        const loc = firstAction ? toPlaywrightLocator(firstAction, step.locatorOverride)?.expression : null;
         if (loc) lines.push(`    await expect(${loc}).toBeEnabled();`);
       }
     }
+    const title = stepWarnings.length > 0 ? `⚠ ${step.description}` : step.description;
+    lines[stepStart] = `  await test.step(${JSON.stringify(title)}, async () => {`;
     lines.push(`  });`);
+    for (const w of stepWarnings) warnings.push(`${step.description}: ${w}`);
   }
 
   lines.push(`});`);
-  return { ok: true, code: lines.join('\n') };
+  return { ok: true, code: lines.join('\n'), warnings };
 }
