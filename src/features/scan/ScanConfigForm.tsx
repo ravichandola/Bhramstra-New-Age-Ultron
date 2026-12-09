@@ -352,8 +352,9 @@ export function ScanConfigForm({
         </button>
       </div>
 
+      {/* z-10 keeps the open approved-target list above the page-limit select that follows this panel. */}
       {advancedOpen && (
-      <div id="scan-advanced-panel" className="animate-fade-up grid grid-cols-1 gap-3 rounded-[var(--radius-btn)] border border-line bg-bg p-3">
+      <div id="scan-advanced-panel" className="animate-fade-up relative z-10 grid grid-cols-1 gap-3 rounded-[var(--radius-btn)] border border-line bg-bg p-3">
         <div className="flex flex-col gap-1.5">
           <label
             htmlFor="scan-domain-select"
