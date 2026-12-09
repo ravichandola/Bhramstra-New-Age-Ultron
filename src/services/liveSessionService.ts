@@ -483,6 +483,7 @@ export class LiveSessionService extends MockSessionService {
             selector: input.selector,
             steps: selected?.steps,
             expectedValue: expected,
+            requireExists: input.requireExists,
           },
           { frameId: input.sourceFrameId ?? 0 }
         )) as { status?: CheckpointItem['status']; actualValue?: string } | undefined;
@@ -509,6 +510,7 @@ export class LiveSessionService extends MockSessionService {
       expectedValue: expected || CHECKPOINT_KIND_LABELS[input.kind],
       actualValue,
       status,
+      ...(input.kind === 'hidden' ? { requireExists: input.requireExists !== false } : {}),
       createdAt: Date.now(),
     };
 

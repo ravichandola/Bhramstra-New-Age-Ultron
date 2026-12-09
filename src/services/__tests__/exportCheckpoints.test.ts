@@ -74,6 +74,7 @@ describe('enabled / hidden / text contains checkpoints', () => {
   it('exports real assertions for each new kind', () => {
     expect(out('enabled')).toContain('await expect(page.getByTestId("pay")).toBeEnabled();');
     expect(out('hidden')).toContain('await expect(page.getByTestId("pay")).toBeHidden();');
+    expect(out('hidden')).toContain('.not.toHaveCount(0);');
     expect(out('text_contains', { expectedValue: 'Order #' })).toContain('await expect(page.getByTestId("pay")).toContainText("Order #");');
   });
 
@@ -83,5 +84,20 @@ describe('enabled / hidden / text contains checkpoints', () => {
       expect(spec).not.toContain('UNSUPPORTED');
       expect(spec).not.toContain('toBeVisible');
     }
+  });
+
+  it('hidden requires existence by default and for requireExists:true, so a stale locator fails', () => {
+    for (const extra of [{}, { requireExists: true }]) {
+      const spec = out('hidden', extra);
+      expect(spec.indexOf('not.toHaveCount(0)')).toBeGreaterThan(-1);
+      expect(spec.indexOf('not.toHaveCount(0)')).toBeLessThan(spec.indexOf('toBeHidden'));
+    }
+  });
+
+  it('requireExists:false drops the existence assertion and says why in a warning', () => {
+    const spec = out('hidden', { requireExists: false });
+    expect(spec).not.toContain('toHaveCount');
+    expect(spec).toContain('// WARNING: also passes when the element is removed');
+    expect(spec).toContain('toBeHidden()');
   });
 });

@@ -151,7 +151,7 @@ export function buildTestStepsMarkdown(
     lines.push('| --- | --- | --- | --- | --- | --- |');
     checkpoints.forEach((cp, index) => {
       lines.push(
-        `| ${index + 1} | ${escapeMarkdownCell(cp.pageName || '—')} | ${cp.kind} | \`${escapeMarkdownCell(cp.selector)}\` | ${escapeMarkdownCell(cp.expectedValue)} | ${cp.status.toUpperCase()} (${escapeMarkdownCell(cp.actualValue)}) |`
+        `| ${index + 1} | ${escapeMarkdownCell(cp.pageName || '—')} | ${cp.kind}${cp.kind === 'hidden' ? (cp.requireExists === false ? ' (⚠ passes if element is removed)' : ' (element must exist)') : ''} | \`${escapeMarkdownCell(cp.selector)}\` | ${escapeMarkdownCell(cp.expectedValue)} | ${cp.status.toUpperCase()} (${escapeMarkdownCell(cp.actualValue)}) |`
       );
     });
   }
@@ -227,6 +227,12 @@ function checkpointLines(cp: CheckpointItem, indent: string): string[] {
   } else if (cp.kind === 'visible') {
     lines.push(`${indent}await expect(${loc}).toBeVisible();`);
   } else if (cp.kind === 'hidden') {
+    if (cp.requireExists !== false) {
+      // toBeHidden() alone passes for a missing element; prove it exists first so a stale locator fails.
+      lines.push(`${indent}await expect(${loc}, "Hidden check: element must exist in the page").not.toHaveCount(0);`);
+    } else {
+      lines.push(`${indent}// WARNING: also passes when the element is removed from the page; a wrong locator would stay green.`);
+    }
     lines.push(`${indent}await expect(${loc}).toBeHidden();`);
   } else if (cp.kind === 'enabled') {
     lines.push(`${indent}await expect(${loc}).toBeEnabled();`);

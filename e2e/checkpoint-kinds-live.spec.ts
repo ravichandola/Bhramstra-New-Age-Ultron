@@ -30,30 +30,32 @@ test('live checkpoint evaluation agrees with the exported Playwright assertions'
     await page.goto(`${origin}/`);
     const tabId = await sw.evaluate(async (o) => (await chrome.tabs.query({ url: `${o}/*` }))[0]!.id!, origin);
 
-    const evaluate = async (kind: string, testId: string | null, expectedValue = '') => {
+    const evaluate = async (kind: string, testId: string | null, expectedValue = '', requireExists?: boolean) => {
       const steps = testId ? [{ kind: 'testId', value: testId }] : undefined;
       return sw.evaluate(
         async (a) => {
           // The content script registers its listener shortly after document_idle.
           for (let i = 0; i < 20; i += 1) {
             try {
-              return await chrome.tabs.sendMessage(a.tabId, { type: 'BHRAMASTRA_EVALUATE_CHECKPOINT', kind: a.kind, selector: '', steps: a.steps, expectedValue: a.expectedValue }, { frameId: 0 });
+              return await chrome.tabs.sendMessage(a.tabId, { type: 'BHRAMASTRA_EVALUATE_CHECKPOINT', kind: a.kind, selector: '', steps: a.steps, expectedValue: a.expectedValue, requireExists: a.requireExists }, { frameId: 0 });
             } catch { await new Promise((r) => setTimeout(r, 250)); }
           }
           throw new Error('content script never answered');
         },
-        { tabId, kind, steps, expectedValue }
+        { tabId, kind, steps, expectedValue, requireExists }
       ) as Promise<{ status: string; actualValue: string }>;
     };
 
-    const cases: Array<[string, string | null, string, 'pass' | 'fail']> = [
+    const cases: Array<[string, string | null, string, 'pass' | 'fail', boolean?]> = [
       ['enabled', 'ok', '', 'pass'],
       ['enabled', 'off', '', 'fail'],
       ['enabled', 'aria-off', '', 'fail'],
       ['enabled', 'in-fieldset', '', 'fail'],
       ['hidden', 'gone', '', 'pass'],
       ['hidden', 'invisible', '', 'pass'],
-      ['hidden', 'never-rendered', '', 'pass'],
+      ['hidden', 'never-rendered', '', 'fail'],
+      ['hidden', 'never-rendered', '', 'fail', true],
+      ['hidden', 'never-rendered', '', 'pass', false],
       ['hidden', 'ok', '', 'fail'],
       ['visible', 'invisible', '', 'fail'],
       ['visible', 'ok', '', 'pass'],
@@ -61,8 +63,8 @@ test('live checkpoint evaluation agrees with the exported Playwright assertions'
       ['text_contains', 'order', 'refunded', 'fail'],
       ['text_equals', 'order', 'Order #42', 'fail'],
     ];
-    for (const [kind, testId, value, want] of cases) {
-      const got = await evaluate(kind, testId, value);
+    for (const [kind, testId, value, want, requireExists] of cases) {
+      const got = await evaluate(kind, testId, value, requireExists);
       expect(got.status, `${kind} on ${testId} (${got.actualValue})`).toBe(want);
     }
   } finally {

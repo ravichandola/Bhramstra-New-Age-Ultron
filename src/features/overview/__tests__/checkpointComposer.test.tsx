@@ -29,4 +29,14 @@ describe('CheckpointComposer kinds', () => {
     expect(screen.getByTestId('cp-expected-input')).toBeInTheDocument();
     expect(screen.getByTestId('pick-element-btn')).toBeInTheDocument();
   });
+
+  it('shows the must-exist option, on by default, only for Hidden', async () => {
+    const user = userEvent.setup();
+    render(<CheckpointComposer onSubmitted={() => {}} />);
+    expect(screen.queryByTestId('cp-require-exists')).toBeNull();
+    await user.selectOptions(screen.getByTestId('cp-kind-select'), 'hidden');
+    expect(screen.getByTestId('cp-require-exists')).toBeChecked();
+    await user.selectOptions(screen.getByTestId('cp-kind-select'), 'enabled');
+    expect(screen.queryByTestId('cp-require-exists')).toBeNull();
+  });
 });

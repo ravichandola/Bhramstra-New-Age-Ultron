@@ -129,6 +129,11 @@ export interface CheckpointItem {
   actualValue: string;
   status: CheckpointStatus;
   createdAt: number;
+  /**
+   * Hidden checkpoints only. Default (undefined/true): the element must exist and be hidden, so a
+   * wrong or outdated locator fails instead of staying green. false: a removed element also counts.
+   */
+  requireExists?: boolean;
 }
 
 export interface SessionSnapshot {
@@ -157,6 +162,7 @@ export interface NewCheckpointInput {
   sourceTabId?: number;
   sourceFrameId?: number;
   expectedValue: string;
+  requireExists?: boolean;
 }
 
 export interface MockStreamUpdate {

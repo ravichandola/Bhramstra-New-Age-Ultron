@@ -672,6 +672,7 @@ export class MockSessionService implements SessionService {
       sourceFrameId: input.sourceFrameId,
       expectedValue: expected || CHECKPOINT_KIND_LABELS[input.kind],
       actualValue,
+      ...(input.kind === 'hidden' ? { requireExists: input.requireExists !== false } : {}),
       status: shouldFail ? 'fail' : 'pass',
       createdAt: Date.now(),
     };

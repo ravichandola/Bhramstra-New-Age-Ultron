@@ -196,7 +196,7 @@ test('exported enabled / hidden / text-contains checkpoints pass, and fail when 
     const good = [
       checkpoint('c1', 'enabled', 100, { locator: t('ok') }),
       checkpoint('c2', 'hidden', 110, { locator: t('gone') }),
-      checkpoint('c3', 'hidden', 120, { locator: t('never-rendered') }),
+      checkpoint('c3', 'hidden', 120, { locator: t('never-rendered'), requireExists: false }),
       checkpoint('c4', 'text_contains', 130, { expectedValue: 'Order #42', locator: t('order') }),
     ];
     const ok = await runExported(build(good), 'new-kinds-ok', { BASE_URL: origin });
@@ -212,6 +212,10 @@ test('exported enabled / hidden / text-contains checkpoints pass, and fail when 
     const r2 = await runExported(build([checkpoint('c1', 'hidden', 100, { locator: t('ok') })]), 'new-kinds-hidden-bad', { BASE_URL: origin });
     expect(r2.passed).toBe(false);
     expect(r2.output).toContain('toBeHidden');
+    // A stale/wrong locator on a default Hidden check must now turn the run red, not green.
+    const stale = await runExported(build([checkpoint('c1', 'hidden', 100, { locator: t('never-rendered') })]), 'new-kinds-hidden-stale', { BASE_URL: origin });
+    expect(stale.passed).toBe(false);
+    expect(stale.output).toContain('element must exist');
     const r3 = await runExported(build([checkpoint('c1', 'text_contains', 100, { expectedValue: 'refunded', locator: t('order') })]), 'new-kinds-text-bad', { BASE_URL: origin });
     expect(r3.passed).toBe(false);
     expect(r3.output).toContain('toContainText');

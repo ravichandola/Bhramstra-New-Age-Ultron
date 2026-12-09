@@ -13,6 +13,7 @@ export function CheckpointComposer({ onSubmitted }: CheckpointComposerProps) {
   const [selector, setSelector] = useState('');
   const [picked, setPicked] = useState<PickedElement | null>(null);
   const [expectedValue, setExpectedValue] = useState('');
+  const [requireExists, setRequireExists] = useState(true);
 
   const pickElement = useSessionStore((state) => state.pickElement);
   const addCheckpoint = useSessionStore((state) => state.addCheckpoint);
@@ -34,12 +35,14 @@ export function CheckpointComposer({ onSubmitted }: CheckpointComposerProps) {
       kind,
       selector,
       expectedValue: kindNeedsValue(kind) ? expectedValue : '',
+      ...(kind === 'hidden' ? { requireExists } : {}),
       // Keep the stable locator and frame the tester actually picked.
       locator: picked?.selector === selector ? picked.locator : undefined,
       sourceTabId: picked?.selector === selector ? picked.sourceTabId : undefined,
       sourceFrameId: picked?.selector === selector ? picked.sourceFrameId : undefined,
     });
     setExpectedValue('');
+    setRequireExists(true);
     setSelector('');
     setPicked(null);
     onSubmitted();
@@ -98,6 +101,22 @@ export function CheckpointComposer({ onSubmitted }: CheckpointComposerProps) {
           className="min-h-[44px] rounded-[var(--radius-btn)] border border-line bg-bg px-3 text-[13px] text-text placeholder:text-muted"
         />
       </div>
+      )}
+
+      {kind === 'hidden' && (
+        <label className="flex items-start gap-2 text-[12px] text-muted">
+          <input
+            type="checkbox"
+            data-testid="cp-require-exists"
+            checked={requireExists}
+            onChange={(e) => setRequireExists(e.target.checked)}
+            className="mt-0.5"
+          />
+          <span>
+            Element must exist in the page (recommended). Untick only if it is removed from the page when hidden;
+            then a wrong locator would also pass.
+          </span>
+        </label>
       )}
 
       <button

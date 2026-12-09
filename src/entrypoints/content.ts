@@ -591,8 +591,9 @@ export default defineContentScript({
       }
 
       if (msg?.type === 'BHRAMASTRA_EVALUATE_CHECKPOINT') {
-        const { kind, selector, expectedValue, steps } = msg as {
+        const { kind, selector, expectedValue, steps, requireExists } = msg as {
           kind: CheckpointKind;
+          requireExists?: boolean;
           selector: string;
           steps?: LocatorStep[];
   locator?: LocatorPlan;
@@ -645,11 +646,14 @@ export default defineContentScript({
           }
         }
         if (!el) {
-          // Like Playwright's toBeHidden(): an element that is not there counts as hidden.
+          // Playwright's toBeHidden() also passes for a missing element, which would turn a wrong
+          // locator green. So Hidden needs the element to exist unless the tester opted out.
           sendResponse(
-            kind === 'hidden'
+            kind === 'hidden' && requireExists === false
               ? { status: 'pass', actualValue: 'Element not present' }
-              : { status: 'fail', actualValue: 'Element not found' }
+              : kind === 'hidden'
+                ? { status: 'fail', actualValue: 'Element not found: nothing to be hidden. Check the locator, or allow a removed element.' }
+                : { status: 'fail', actualValue: 'Element not found' }
           );
           return true;
         }
