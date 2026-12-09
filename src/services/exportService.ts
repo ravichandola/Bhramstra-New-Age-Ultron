@@ -130,8 +130,10 @@ export function buildTestStepsMarkdown(
     const fullSelector = action.frameSelector
       ? `${action.frameSelector} >> ${action.selector}`
       : action.selector;
+    const warning = locatorWarnings(action).join(' ');
+    const label = warning ? `⚠ ${action.label} (${warning})` : action.label;
     lines.push(
-      `| ${action.step} | ${escapeMarkdownCell(action.pageName || '—')} | ${escapeMarkdownCell(action.label)} | ${escapeMarkdownCell(action.elementType || action.kind)} | \`${escapeMarkdownCell(fullSelector)}\` | ${escapeMarkdownCell(action.result)} |`
+      `| ${action.step} | ${escapeMarkdownCell(action.pageName || '—')} | ${escapeMarkdownCell(label)} | ${escapeMarkdownCell(action.elementType || action.kind)} | \`${escapeMarkdownCell(fullSelector)}\` | ${escapeMarkdownCell(action.result)} |`
     );
   }
 
@@ -165,6 +167,16 @@ function toPlaywrightLocator(selector: string, frameSelector?: string): string {
   return `${root}.locator(${JSON.stringify(selector)})`;
 }
 
+function locatorWarnings(action: ActionItem): string[] {
+  if (!action.locator || action.kind === 'navigation') return [];
+  const warnings: string[] = [];
+  const review = renderLocator(action.locator).review;
+  if (review) warnings.push(review);
+  const selected = action.locator.candidates.find((c) => c.id === action.locator?.selectedId);
+  if (selected?.fragile) warnings.push('Positional CSS locator may break when the layout changes.');
+  return warnings;
+}
+
 export function buildPlaywrightSpec(
   session: RecordingSession,
   actions: ActionItem[],
@@ -188,18 +200,15 @@ export function buildPlaywrightSpec(
 
   let inputCounter = 0;
   for (const action of actions) {
-    const stepLabel = action.pageName
+    const baseLabel = action.pageName
       ? `[${action.pageName}] Step ${action.step}: ${action.label}`
       : `Step ${action.step}: ${action.label}`;
+    const warnings = locatorWarnings(action);
+    const stepLabel = warnings.length > 0 ? `⚠ ${baseLabel}` : baseLabel;
     lines.push(`  await test.step(${JSON.stringify(stepLabel)}, async () => {`);
     const resolved = action.locator ? renderLocator(action.locator) : null;
     const loc = resolved?.expression ?? toPlaywrightLocator(action.selector, action.frameSelector);
-    if (resolved?.review && action.kind !== 'navigation') {
-      lines.push(`    throw new Error(${JSON.stringify(resolved.review)});`);
-    }
-    if (action.locator?.candidates.find((candidate) => candidate.id === action.locator?.selectedId)?.fragile) {
-      lines.push('    // Review: positional CSS locator may change when the layout changes.');
-    }
+    for (const warning of warnings) lines.push(`    // WARNING: ${warning.replace(/\s+/g, ' ')}`);
     if (action.kind === 'hover') {
       lines.push(`    await ${loc}.hover();`);
     } else if (action.kind === 'click') {
