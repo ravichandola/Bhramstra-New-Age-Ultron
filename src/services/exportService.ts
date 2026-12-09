@@ -514,8 +514,25 @@ export function buildPlaywrightSpec(
   // Multi-tab journeys: map each recorded browser tab to an entry in `pages` so a step
   // recorded in the original tab doesn't replay inside a popup (and vice versa).
   const opensTab = (a: ActionItem) => /\(opens in new tab\)$/.test(a.result);
-  const usesPopups = steps.some(opensTab);
-  if (usesPopups) lines.push('  const pages = [page];');
+  // A tab can also open from script (window.open) or a form with target="_blank"; the recorder then only
+  // knows that later steps come from another tab. Any journey that spans tabs tracks them.
+  const recordedTabs = new Set(steps.map((a) => a.sourceTabId).filter((id): id is number => typeof id === 'number'));
+  const usesPopups = steps.some(opensTab) || recordedTabs.size > 1;
+  if (usesPopups) {
+    lines.push(
+      '  const pages = [page];',
+      '  // The tab a step opened without a link (window.open, form target): the first page this test has not seen yet.',
+      '  const nextPage = async () => {',
+      '    const known = new Set(pages);',
+      "    const opened = page.context().pages().find((p) => !known.has(p)) ?? (await page.context().waitForEvent('page', { timeout: 15000 }).catch(() => { throw new Error('Expected a new tab or window to open here, but none did (blocked popup or changed flow?)'); }));",
+      '    await opened.waitForLoadState();',
+      '    pages.push(opened);',
+      '    return opened;',
+      '  };',
+      '  // A step recorded in a tab the replay has closed: fall back to the newest open page instead of failing on a dead one.',
+      '  const pageOrOpen = (i: number) => (pages[i] && !pages[i].isClosed() ? pages[i] : [...pages].reverse().find((p) => !p.isClosed()) ?? pages[0]);'
+    );
+  }
   const tabToPage = new Map<number, number>();
   const pendingPopups: number[] = [];
   let currentPage = 0;
@@ -544,10 +561,17 @@ export function buildPlaywrightSpec(
         // First step seen from this tab: the newest popup (or the original tab, if none yet).
         target = pendingPopups.length > 0 ? pendingPopups[pendingPopups.length - 1] : tabToPage.size === 0 ? 0 : undefined;
         pendingPopups.length = 0;
-        if (target !== undefined) tabToPage.set(action.sourceTabId, target);
+        if (target === undefined) {
+          // A tab the recording never saw open by a link: the previous step opened it some other way.
+          lines.push(`    page = await nextPage();`, `    await page.bringToFront();`);
+          target = pageCount;
+          currentPage = target;
+          pageCount += 1;
+        }
+        tabToPage.set(action.sourceTabId, target);
       }
-      if (target !== undefined && target !== currentPage) {
-        lines.push(`    page = pages[${target}];`);
+      if (target !== currentPage) {
+        lines.push(`    page = pageOrOpen(${target});`);
         lines.push(`    await page.bringToFront();`);
         currentPage = target;
       }

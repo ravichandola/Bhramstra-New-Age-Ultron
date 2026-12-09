@@ -70,11 +70,26 @@ describe('interaction export', () => {
     const stepStart = (n: number) => out.indexOf(`test.step("Step ${n}:`);
     const section = (n: number) => out.slice(stepStart(n), stepStart(n + 1) === -1 ? undefined : stepStart(n + 1));
     expect(out).toContain('const pages = [page];');
-    expect(section(4)).not.toContain('page = pages[');
-    expect(section(5)).toContain('page = pages[0];');
-    expect(section(7)).not.toContain('page = pages[');
-    expect(section(8)).toContain('page = pages[0];');
+    expect(section(4)).not.toContain('page = pageOrOpen(');
+    expect(section(5)).toContain('page = pageOrOpen(0);');
+    expect(section(7)).not.toContain('page = pageOrOpen(');
+    expect(section(8)).toContain('page = pageOrOpen(0);');
     expect(section(5)).toContain('pages.push(popup)');
+  });
+
+  it('follows a tab opened by script (window.open) and returns to the opener', () => {
+    const out = buildPlaywrightSpec(session, [
+      act(1, 1000, { sourceTabId: 10 }),
+      act(2, 2000, { sourceTabId: 44 }),
+      act(3, 3000, { sourceTabId: 44 }),
+      act(4, 4000, { sourceTabId: 10 }),
+    ], []);
+    const stepStart = (n: number) => out.indexOf(`test.step("Step ${n}:`);
+    const section = (n: number) => out.slice(stepStart(n), stepStart(n + 1) === -1 ? undefined : stepStart(n + 1));
+    expect(out).toContain('const nextPage = async () =>');
+    expect(section(2)).toContain('page = await nextPage();');
+    expect(section(3)).not.toContain('nextPage');
+    expect(section(4)).toContain('page = pageOrOpen(0);');
   });
 
   it('adds no tab switching for single-tab recordings', () => {

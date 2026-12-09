@@ -148,7 +148,7 @@ test('exported spec returns to the original tab after working in a popup', async
   expect(result.output).toBe('');
   expect(result.passed).toBe(true);
   // Prove the switch matters: without it the dblclick targets the popup and fails.
-  const broken = spec.replace('    page = pages[0];\n    await page.bringToFront();\n', '');
+  const broken = spec.replace('    page = pageOrOpen(0);\n    await page.bringToFront();\n', '');
   expect(broken).not.toBe(spec);
   expect((await runExported(broken, 'tabs-broken')).passed).toBe(false);
 });
