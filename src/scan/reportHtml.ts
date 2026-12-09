@@ -102,7 +102,12 @@ export function formatReportDate(timestamp: number | null | undefined): string {
   return `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 }
 
+export type RiskLevel = 'high' | 'medium' | 'low' | 'none';
+
+const RISK_LABEL: Record<RiskLevel, string> = { high: 'High risk', medium: 'Medium risk', low: 'Low risk', none: 'No risk found' };
+
 export interface Verdict {
+  risk: RiskLevel;
   level: 'high' | 'med' | 'low' | 'ok';
   icon: string;
   headline: string;
@@ -118,37 +123,115 @@ export function computeVerdict(report: ScanReport): Verdict {
     : '';
   if (counts.high > 0) {
     return {
-      level: 'high', icon: '!',
+      risk: 'high', level: 'high', icon: '!',
       headline: 'Action required',
       detail: `${counts.high} high-severity ${counts.high === 1 ? 'issue needs' : 'issues need'} attention before this is released.${partialNote}`,
     };
   }
   if (counts.medium > 0) {
     return {
-      level: 'med', icon: '!',
+      risk: 'medium', level: 'med', icon: '!',
       headline: 'Needs attention',
       detail: `${counts.medium} medium-severity ${counts.medium === 1 ? 'issue was' : 'issues were'} found; none are high severity.${partialNote}`,
     };
   }
   if (counts.low > 0) {
     return {
-      level: 'low', icon: 'i',
+      risk: 'low', level: 'low', icon: 'i',
       headline: 'Minor issues only',
       detail: `${counts.low} low-severity ${counts.low === 1 ? 'issue was' : 'issues were'} found.${partialNote}`,
     };
   }
   if (report.summary.passedChecks === 0) {
     return {
-      level: 'low', icon: 'i',
+      risk: 'none', level: 'low', icon: 'i',
       headline: 'Nothing evaluated',
       detail: `No check passed or failed, so there is no result to report.${partialNote}`,
     };
   }
   return {
-    level: 'ok', icon: '✓',
+    risk: 'none', level: 'ok', icon: '✓',
     headline: 'No issues found',
     detail: `No issue was found in the ${report.summary.passedChecks} checks that ran.${partialNote}`,
   };
+}
+
+export interface Confidence {
+  level: 'high' | 'medium' | 'low';
+  reason: string;
+}
+
+/** How far the rating can be trusted: it only reflects what the scan actually reached and evaluated. */
+export function computeConfidence(report: ScanReport): Confidence {
+  const s = report.summary;
+  if (report.run.completeness !== 'complete') {
+    return { level: 'low', reason: `The scan was ${report.run.completeness}, so part of the site was never checked.` };
+  }
+  if (s.passedChecks + s.failedChecks === 0) {
+    return { level: 'low', reason: 'No check was evaluated, so there is nothing to base a rating on.' };
+  }
+  if (s.attemptedPages > 0 && s.inspectedPages / s.attemptedPages < 0.5) {
+    return { level: 'low', reason: `Only ${s.inspectedPages} of ${s.attemptedPages} attempted pages could be inspected.` };
+  }
+  const gaps = s.skippedChecks + s.restrictedChecks;
+  if (gaps > 0 || report.coverageDetails.length > 0) {
+    return { level: 'medium', reason: `${plural(gaps || report.coverageDetails.length, 'check')} could not be fully evaluated (see "What was not tested").` };
+  }
+  return { level: 'high', reason: 'The scan finished and every attempted check was evaluated.' };
+}
+
+/** The few findings that set the rating, worst first, so the reader sees why it is not lower. */
+function riskDrivers(report: ScanReport): string[] {
+  const rank: Record<IssueSeverity, number> = { high: 0, medium: 1, low: 2 };
+  const groups = new Map<string, { sev: IssueSeverity; count: number }>();
+  for (const issue of report.issues) {
+    const key = `${areaFor(issue).area}|${severityOf(issue)}`;
+    const hit = groups.get(key);
+    if (hit) hit.count += 1;
+    else groups.set(key, { sev: severityOf(issue), count: 1 });
+  }
+  return [...groups.entries()]
+    .sort((a, b) => rank[a[1].sev] - rank[b[1].sev] || b[1].count - a[1].count)
+    .slice(0, 4)
+    .map(([key, { sev, count }]) => `${plural(count, `${SEVERITY_LABEL[sev].toLowerCase()}-severity issue`)} in ${key.split('|')[0]!.toLowerCase()}`);
+}
+
+const RISK_ORDER: RiskLevel[] = ['none', 'low', 'medium', 'high'];
+
+function riskGauge(report: ScanReport, verdict: Verdict): string {
+  const conf = computeConfidence(report);
+  const drivers = riskDrivers(report);
+  const steps = RISK_ORDER.map((level) =>
+    `<div class="step${level === verdict.risk ? ` on r-${level}` : ''}">${escapeHtml(level === 'none' ? 'None' : SEVERITY_LABEL[level])}</div>`
+  ).join('');
+  return `<div class="card riskbox">
+<div class="rhead"><h3>Overall risk</h3><span class="rbadge r-${verdict.risk}">${escapeHtml(RISK_LABEL[verdict.risk])}</span></div>
+<div class="scale" role="img" aria-label="Risk scale: ${escapeHtml(RISK_LABEL[verdict.risk])}">${steps}</div>
+${drivers.length ? `<p class="note" style="margin:10px 0 4px"><b>Why this rating</b></p><ul class="drivers">${drivers.map((d) => `<li>${escapeHtml(d)}</li>`).join('')}</ul>` : ''}
+<p class="note" style="margin:8px 0 0"><span class="chip c-${conf.level === 'high' ? 'pass' : conf.level === 'medium' ? 'medium' : 'high'}">Confidence: ${conf.level}</span> ${escapeHtml(conf.reason)}</p>
+<p class="note" style="margin:8px 0 0">How it is set: High risk if any high-severity issue was found, Medium if the worst is medium, Low if only low-severity issues were found. It reflects only what this scan reached.</p>
+</div>`;
+}
+
+/** Area by severity counts, shaded by how bad the cell is, to show where the risk concentrates. */
+function riskHeatmap(report: ScanReport): string {
+  if (report.issues.length === 0) return '';
+  const rows = new Map<string, Record<IssueSeverity, number>>();
+  for (const issue of report.issues) {
+    const name = areaFor(issue).area;
+    const row = rows.get(name) ?? { high: 0, medium: 0, low: 0 };
+    row[severityOf(issue)] += 1;
+    rows.set(name, row);
+  }
+  const weight = (r: Record<IssueSeverity, number>) => r.high * 100 + r.medium * 10 + r.low;
+  const body = [...rows.entries()]
+    .sort((a, b) => weight(b[1]) - weight(a[1]))
+    .map(([name, r]) => {
+      const cell = (sev: IssueSeverity) => `<td class="hm ${r[sev] > 0 ? `h-${sev}` : 'h-0'}">${r[sev] || '·'}</td>`;
+      return `<tr><th scope="row">${escapeHtml(name)}</th>${cell('high')}${cell('medium')}${cell('low')}<td>${r.high + r.medium + r.low}</td></tr>`;
+    })
+    .join('');
+  return `<div class="card"><h3>Risk heatmap</h3><table class="heat"><thead><tr><th>Area</th><th>High</th><th>Medium</th><th>Low</th><th>Total</th></tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
 function severityCounts(issues: ScanIssue[]): Record<IssueSeverity, number> {
@@ -270,7 +353,7 @@ export function buildManagementSummaryHtml(report: ScanReport): string {
 <div><h2>${escapeHtml(verdict.headline)}</h2><p>${escapeHtml(verdict.detail)}</p></div></div>
 ${kpiCards(report)}
 </section>
-<section><h2>Risk overview</h2>${riskOverview(report)}</section>
+<section><h2>Risk overview</h2>${riskGauge(report, verdict)}<div style="height:14px"></div>${riskOverview(report)}<div style="height:14px"></div>${riskHeatmap(report)}</section>
 <section><h2>Priority issues<small>highest severity first</small></h2>${priorityIssues(report)}</section>
 <section><h2>What was not tested</h2>${notTested(report)}</section>`;
 }

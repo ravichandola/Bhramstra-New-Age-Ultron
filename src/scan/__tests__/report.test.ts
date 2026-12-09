@@ -431,6 +431,25 @@ describe('management HTML report', () => {
     expect(buildScanReportHtml(reportWith([]))).toContain('No issues found');
   });
 
+  it('shows an overall risk level, why it was set, how far to trust it and a heatmap', () => {
+    const html = buildScanReportHtml(reportWith([issue('high', 'SECURITY_HEADER', 'a'), issue('medium', 'PERFORMANCE_BUDGET', 'b'), issue('low', 'BROKEN_IMAGE', 'c')]));
+    expect(html).toContain('Overall risk');
+    expect(html).toContain('High risk');
+    expect(html).toContain('Why this rating');
+    expect(html).toContain('1 high-severity issue in security headers');
+    expect(html).toContain('Confidence: high');
+    expect(html).toContain('Risk heatmap');
+    expect(buildScanReportHtml(reportWith([issue('medium', 'PERFORMANCE_BUDGET', 'b')]))).toContain('Medium risk');
+    expect(buildScanReportHtml(reportWith([issue('low', 'BROKEN_IMAGE', 'c')]))).toContain('Low risk');
+    expect(buildScanReportHtml(reportWith([]))).toContain('No risk found');
+  });
+
+  it('lowers confidence when the scan was partial, so a clean result is not overstated', () => {
+    const html = buildScanReportHtml(reportWith([], 5, 'partial'));
+    expect(html).toContain('Confidence: low');
+    expect(html).toContain('part of the site was never checked');
+  });
+
   it('never calls a partial or empty run clean', () => {
     const partial = buildScanReportHtml(reportWith([], 5, 'partial'));
     expect(partial).toContain('was partial');

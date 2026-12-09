@@ -62,6 +62,21 @@ h3{font-size:14px;margin:0 0 6px}
 .chip{display:inline-block;border-radius:999px;padding:1px 9px;font-size:11px;font-weight:700;letter-spacing:.4px;text-transform:uppercase}
 .c-high{background:var(--high-bg);color:var(--high)}.c-medium{background:var(--med-bg);color:var(--med)}.c-low{background:var(--low-bg);color:var(--low)}
 .c-pass{background:var(--ok-bg);color:var(--ok)}.c-fail{background:var(--high-bg);color:var(--high)}.c-skipped,.c-restricted,.c-info{background:#eceff6;color:var(--muted)}
+.riskbox .rhead{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}
+.riskbox h3{margin:0;font-size:15px}
+.rbadge{border-radius:999px;padding:4px 14px;font-weight:700;font-size:13px;color:#fff}
+.r-high{background:var(--high)}.r-medium{background:var(--med)}.r-low{background:var(--low)}.r-none{background:var(--ok)}
+.scale{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.scale .step{background:#e9ecf5;color:var(--muted);text-align:center;padding:7px 4px;font-size:12px;font-weight:600;border-radius:6px}
+.scale .step.on{color:#fff;box-shadow:0 0 0 2px #fff,0 0 0 4px currentColor}
+.scale .step.on.r-high{background:var(--high);color:#fff;outline:2px solid var(--high);outline-offset:2px}
+.scale .step.on.r-medium{background:var(--med);outline:2px solid var(--med);outline-offset:2px}
+.scale .step.on.r-low{background:var(--low);outline:2px solid var(--low);outline-offset:2px}
+.scale .step.on.r-none{background:var(--ok);outline:2px solid var(--ok);outline-offset:2px}
+.drivers{margin:0;padding-left:18px}.drivers li{margin-bottom:3px}
+table.heat th[scope=row]{background:#fff;font-weight:600}
+td.hm{text-align:center;font-weight:700;width:90px}
+td.h-high{background:var(--high);color:#fff}td.h-medium{background:#f6b04a;color:#4a2a00}td.h-low{background:#bcd3fa;color:#12306b}td.h-0{color:#b7bccd}
 .issue{border:1px solid var(--line);border-left:5px solid var(--muted);border-radius:10px;padding:14px 16px;margin-bottom:12px;background:var(--card);break-inside:avoid}
 .issue.s-high{border-left-color:var(--high)}.issue.s-medium{border-left-color:var(--med)}.issue.s-low{border-left-color:var(--low)}
 .issue h3{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:15px}
