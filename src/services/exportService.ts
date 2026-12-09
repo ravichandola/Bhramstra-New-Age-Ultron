@@ -13,6 +13,21 @@ export interface ExportPayload {
   checkpoints: CheckpointItem[];
 }
 
+/** Route a navigation step went to, read from its result (`… → /path`). */
+export function navigationRoute(action: Pick<ActionItem, 'result'>): string | undefined {
+  return action.result.match(/→\s*(\S+)/)?.[1];
+}
+
+/** The one place that decides how a step is named in exports: AI rewrite when present, recorded label otherwise. */
+export function stepTitle(action: Pick<ActionItem, 'label' | 'aiLabel'>): string {
+  return action.aiLabel || action.label;
+}
+
+/** Test name: the AI/edited title when present, otherwise derived from the environment label. */
+export function testTitle(session: Pick<RecordingSession, 'targetLabel' | 'aiSummary'>): string {
+  return session.aiSummary?.title || `${session.targetLabel} journey`;
+}
+
 export function buildSessionJson(
   session: RecordingSession,
   actions: ActionItem[],
@@ -64,7 +79,7 @@ export function buildSessionCsv(
       action.step,
       action.pageName ?? '',
       action.frameLabel ?? '',
-      action.label,
+      stepTitle(action),
       action.kind,
       action.elementType ?? '',
       action.inputValue ?? '',
@@ -114,9 +129,11 @@ export function buildTestStepsMarkdown(
   actions: ActionItem[],
   checkpoints: CheckpointItem[]
 ): string {
+  const ai = session.aiSummary;
   const lines: string[] = [
-    `# Test Case: ${session.targetLabel} (${session.origin})`,
+    ai ? `# Test Case: ${escapeMarkdownCell(ai.title)}` : `# Test Case: ${session.targetLabel} (${session.origin})`,
     '',
+    ...(ai ? [`> ${escapeMarkdownCell(ai.summary)}`, '', ...(ai.tags.length ? [`**Tags:** ${ai.tags.map((t) => `\`${t}\``).join(' ')}`, ''] : [])] : []),
     `- **Environment:** ${session.targetLabel}`,
     `- **Origin:** \`${session.origin}\``,
     `- **Entry Route:** \`${session.entryRoute}\``,
@@ -131,7 +148,8 @@ export function buildTestStepsMarkdown(
       ? `${action.frameSelector} >> ${action.selector}`
       : action.selector;
     const warning = locatorWarnings(action).join(' ');
-    const label = warning ? `⚠ ${action.label} (${warning})` : action.label;
+    const title = stepTitle(action);
+    const label = warning ? `⚠ ${title} (${warning})` : title;
     lines.push(
       `| ${action.step} | ${escapeMarkdownCell(action.pageName || '—')} | ${escapeMarkdownCell(label)} | ${escapeMarkdownCell(action.elementType || action.kind)} | \`${escapeMarkdownCell(fullSelector)}\` | ${escapeMarkdownCell(action.result)} |`
     );
@@ -142,6 +160,16 @@ export function buildTestStepsMarkdown(
     lines.push('');
     lines.push('## Warnings');
     for (const gap of externalGaps) lines.push(`- ⚠ ${escapeMarkdownCell(gap.reason)}`);
+  }
+
+  if (session.testData?.length) {
+    lines.push('');
+    lines.push('## Test Data');
+    lines.push('| Variable | Environment variable | Field | Value |');
+    lines.push('| --- | --- | --- | --- |');
+    for (const v of session.testData) {
+      lines.push(`| \`${v.name}\` | \`${v.envName}\` | ${escapeMarkdownCell(v.fieldLabel || v.kind)} | ${v.secret ? '_secret: set the environment variable_' : `\`${escapeMarkdownCell(v.defaultValue)}\``} |`);
+    }
   }
 
   if (checkpoints.length > 0) {
@@ -157,6 +185,19 @@ export function buildTestStepsMarkdown(
   }
 
   return lines.join('\n');
+}
+
+/** `const TEST_DATA`: personal data keeps a recorded default; secrets have none and must come from the environment. */
+function testDataLines(session: Pick<RecordingSession, 'testData'>): string[] {
+  const variables = session.testData ?? [];
+  if (variables.length === 0) return [];
+  return [
+    '// Test data. Override any value with its environment variable; secrets are never stored in this file.',
+    'const TEST_DATA = {',
+    ...variables.map((v) => `  ${v.name}: process.env.${v.envName} ?? ${JSON.stringify(v.secret ? '' : v.defaultValue)},`),
+    '};',
+    '',
+  ];
 }
 
 function toPlaywrightLocator(selector: string, frameSelector?: string): string {
@@ -293,6 +334,12 @@ function resolveBaseOrigin(session: RecordingSession): string {
   return `${isLocalHost(session.origin) ? 'http' : 'https'}://${session.origin}`;
 }
 
+/** Playwright `{ tag: [...] }` details argument (empty when there are no tags). Run with `--grep @tag`. */
+function testTagOption(session: Pick<RecordingSession, 'aiSummary'>): string {
+  const tags = session.aiSummary?.tags ?? [];
+  return tags.length ? `{ tag: ${JSON.stringify(tags.map((t) => `@${t}`))} }, ` : '';
+}
+
 export function buildPlaywrightSpec(
   session: RecordingSession,
   actions: ActionItem[],
@@ -310,14 +357,18 @@ export function buildPlaywrightSpec(
     '//   AUTH_STATE_PATH=auth.json npx playwright test',
     `if (process.env.AUTH_STATE_PATH) test.use({ storageState: process.env.AUTH_STATE_PATH });`,
     '',
+    ...testDataLines(session),
     ...gapWarningLines(session, ''),
-    `test(${JSON.stringify(`${session.targetLabel} journey`)}, async ({ page }) => {`,
+    ...(session.aiSummary ? [`// ${session.aiSummary.summary.replace(/\s+/g, ' ')}`] : []),
+    `test(${JSON.stringify(testTitle(session))}, ${testTagOption(session)}async ({ page }) => {`,
     `  await page.goto(\`\${BASE_URL}${session.entryRoute}\`);`,
     '',
   ];
 
   const unplaced = [...checkpoints].sort((a, b) => a.createdAt - b.createdAt);
-  const runtimeInputs: string[] = [];
+  const runtimeInputs: string[] = (session.testData ?? [])
+    .filter((v) => v.secret)
+    .map((v) => `${v.envName}: ${v.fieldLabel || v.kind} (secret, not stored in this file)`);
   let inputCounter = 0;
   let uploadCounter = 0;
   const steps = collapseDoubleClicks(actions);
@@ -332,8 +383,8 @@ export function buildPlaywrightSpec(
   let pageCount = 1;
   for (const [index, action] of steps.entries()) {
     const baseLabel = action.pageName
-      ? `[${action.pageName}] Step ${action.step}: ${action.label}`
-      : `Step ${action.step}: ${action.label}`;
+      ? `[${action.pageName}] Step ${action.step}: ${stepTitle(action)}`
+      : `Step ${action.step}: ${stepTitle(action)}`;
     const warnings = locatorWarnings(action);
     const stepLabel = warnings.length > 0 ? `⚠ ${baseLabel}` : baseLabel;
     lines.push(`  await test.step(${JSON.stringify(stepLabel)}, async () => {`);
@@ -387,6 +438,8 @@ export function buildPlaywrightSpec(
         lines.push(`    await ${loc}.setInputFiles((process.env.${name} ?? '').split(',').filter(Boolean));`);
       } else if (action.elementType === 'dropdown' && action.inputValue) {
         lines.push(`    await ${loc}.selectOption({ label: ${JSON.stringify(action.inputValue)} });`);
+      } else if (action.dataRef) {
+        lines.push(`    await ${loc}.fill(TEST_DATA.${action.dataRef});`);
       } else if (action.inputValue) {
         lines.push(`    await ${loc}.fill(${JSON.stringify(action.inputValue)});`);
       } else {
@@ -395,13 +448,13 @@ export function buildPlaywrightSpec(
         lines.push(`    await ${loc}.fill(process.env.PARAM_${inputCounter} ?? '');`);
       }
     } else if (action.kind === 'navigation') {
-      const routeMatch = action.result.match(/→\s*(\S+)/);
-      if (routeMatch?.[1] && isCausedByPreviousStep(steps[index - 1], action)) {
+      const navRoute = navigationRoute(action);
+      if (navRoute && isCausedByPreviousStep(steps[index - 1], action)) {
         // Caused by the previous click: wait for it instead of reloading the page.
-        const route = JSON.stringify(routeMatch[1]);
+        const route = JSON.stringify(navRoute);
         lines.push(`    await page.waitForURL((url) => url.pathname + url.search === ${route});`);
-      } else if (routeMatch?.[1]) {
-        lines.push(`    await page.goto(\`\${BASE_URL}${routeMatch[1]}\`);`);
+      } else if (navRoute) {
+        lines.push(`    await page.goto(\`\${BASE_URL}${navRoute}\`);`);
       } else if (action.externalOrigin) {
         lines.push(`    // Recorded: the browser left the app here (${action.externalOrigin}). Nothing to replay.`);
       } else {

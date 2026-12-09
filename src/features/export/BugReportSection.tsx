@@ -1,0 +1,98 @@
+import { useMemo, useState } from 'react';
+import { AI_USABLE } from '../../ai/types';
+import { collectFailures } from '../../bugreport/failures';
+import { buildBugFacts, buildBugReport, bugReportMarkdown, type BugContext } from '../../bugreport/report';
+import { selectReplayFor, useReplayStore } from '../../store/useReplayStore';
+import { useAiStore } from '../../store/useAiStore';
+import { applyTestData, variableValueRefs, type DetectedVariable } from '../../testdata/plan';
+import type { ActionItem, CheckpointItem, RecordingSession } from '../../types/session';
+import { AiActionButton } from './AiActionButton';
+import { ReportDownload } from './ReportDownload';
+import { useAiAvailability } from './useAiAvailability';
+
+function browserLabel(): string | undefined {
+  const version = typeof navigator === 'undefined' ? undefined : navigator.userAgent.match(/Chrome\/(\d+)/)?.[1];
+  return version ? `Chrome ${version}` : undefined;
+}
+
+/** Turns a failed checkpoint or replay into a shareable bug report. Steps are rule-built; AI only rewords title/expected/actual. */
+export function BugReportSection({ session, actions, checkpoints, variables }: {
+  session: RecordingSession;
+  /** Recorded actions (with AI step names). Typed values are always replaced here, whatever the export toggle says. */
+  actions: readonly ActionItem[];
+  checkpoints: readonly CheckpointItem[];
+  /** Every detected variable, not just the ones the export toggle keeps. */
+  variables: readonly DetectedVariable[];
+}) {
+  const replay = useReplayStore(selectReplayFor(session.id));
+  const failures = useMemo(() => collectFailures(checkpoints, replay), [checkpoints, replay]);
+  const [selectedId, setSelectedId] = useState('');
+  const failure = failures.find((f) => f.id === selectedId) ?? failures[0];
+
+  const availability = useAiAvailability();
+  const draft = useAiStore((s) => (failure ? s.bugDrafts[failure.id] : undefined));
+  const generateBugDraft = useAiStore((s) => s.generateBugDraft);
+  const clearBugDraft = useAiStore((s) => s.clearBugDraft);
+
+  const ctx = useMemo<BugContext | null>(
+    () => failure ? {
+      failure,
+      session,
+      actions: applyTestData(actions, variables),
+      refs: variableValueRefs(actions, variables),
+      browser: browserLabel(),
+      date: new Date().toISOString().slice(0, 10),
+    } : null,
+    [failure, session, actions, variables]
+  );
+
+  if (!failure || !ctx) {
+    return (
+      <p data-testid="bug-report-empty" className="m-0 text-[12px] text-muted">
+        No failed checkpoint or replay to report. A bug report appears here when one fails.
+      </p>
+    );
+  }
+
+  const report = buildBugReport(ctx, draft);
+  const markdown = bugReportMarkdown(report);
+
+  return (
+    <div data-testid="bug-report" className="flex min-w-0 flex-col gap-2">
+      {failures.length > 1 ? (
+        <label className="flex flex-col gap-1 text-[11px] font-semibold text-muted">
+          Failure to report
+          <select
+            data-testid="bug-failure-select"
+            value={failure.id}
+            onChange={(e) => setSelectedId(e.target.value)}
+            className="w-full min-w-0 rounded-[var(--radius-btn)] border border-line bg-bg px-2.5 py-2 text-[12px] text-text"
+          >
+            {failures.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+          </select>
+        </label>
+      ) : (
+        <p data-testid="bug-failure-label" className="m-0 text-[12px] font-medium text-text [overflow-wrap:anywhere]">{failure.label}</p>
+      )}
+      {AI_USABLE.has(availability) && (
+        <>
+          <AiActionButton
+            task="bug"
+            testId="ai-bug-btn"
+            idleLabel={draft ? 'Re-word with AI' : 'Improve wording with AI'}
+            busyLabel="Writing…"
+            onClick={() => void generateBugDraft(failure.id, buildBugFacts(ctx))}
+          />
+          {draft && (
+            <button type="button" onClick={() => clearBugDraft(failure.id)} className="self-start text-[12px] text-muted underline hover:text-text">Use plain wording</button>
+          )}
+        </>
+      )}
+      <ReportDownload
+        key={failure.id}
+        filenameBase={`bhramastra-bug-${session.id.slice(0, 8)}`}
+        formats={[{ extension: 'md', label: 'Bug report (.md)', mimeType: 'text/markdown;charset=utf-8', serialize: () => markdown }]}
+      />
+    </div>
+  );
+}
