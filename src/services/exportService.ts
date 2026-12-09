@@ -771,6 +771,11 @@ const REGRESSION_GUARD = (indent: string) => [
  * Both are attached only when the test did not pass, and every attempt gets its own, so a retry that passes
  * does not erase what the first attempt showed.
  */
+/** The recording itself goes through a sign-in page (it typed a password or opened a login route). */
+function hasLoginPage(actions: ActionItem[]): boolean {
+  return actions.some((a) => a.elementType === 'password' || (a.kind === 'navigation' && /\/(log-?in|sign-?in|signin|sso|auth)\b/i.test(navigationRoute(a) ?? '')) || SENSITIVE_LABEL.test(a.label) && a.kind === 'input');
+}
+
 const evidenceHooks = (actions: ActionItem[]): string[] => [
   `const evidence = { console: [] as string[], failed: [] as string[] };`,
   `const maskTargets = (p: Page) => [${maskTargets(actions).join(', ')}];`,
@@ -778,6 +783,10 @@ const evidenceHooks = (actions: ActionItem[]): string[] => [
   `test.beforeEach(() => { evidence.console.length = 0; evidence.failed.length = 0; });`,
   `test.afterEach(async ({ page }, testInfo) => {`,
   `  if (testInfo.status === testInfo.expectedStatus) return;`,
+  `  // The app showed a sign-in page the recording never had: the login ran out during the run. That is not an app bug.`,
+  `  const recordedLogin = ${JSON.stringify(hasLoginPage(actions))};`,
+  `  const expired = !recordedLogin && (await page.locator('input[type="password"]:visible').count().catch(() => 0)) > 0 && new URL(page.url()).origin === new URL(BASE_URL).origin;`,
+  `  if (expired) testInfo.annotations.push({ type: 'session-expired', description: bare(page.url()) });`,
   `  const pages = page.context().pages();`,
   `  for (const [i, p] of pages.entries()) {`,
   `    const file = testInfo.outputPath(i === 0 ? 'screenshot.jpeg' : \`screenshot-page-\${i + 1}.jpeg\`);`,

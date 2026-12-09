@@ -13,6 +13,13 @@ describe('aggregateAttempts', () => {
     expect(aggregateAttempts(entry, [attempt({})], runDir)).toMatchObject({ status: 'passed', attempts: 1, durationMs: 100 });
   });
 
+  it('a failure after the app asked for a sign-in the recording never had is reported as an expired login', () => {
+    const r = aggregateAttempts(entry, [attempt({ status: 'failed', error: 'locator.click timed out', annotations: [{ type: 'session-expired', description: 'https://app.test/login' }] })], runDir);
+    expect(r.error).toMatch(/^SESSION_EXPIRED: the app asked for a sign-in in the middle of the run/);
+    expect(r.error).toContain('locator.click timed out');
+    expect(aggregateAttempts(entry, [attempt({ status: 'failed', error: 'plain' })], runDir).error).toBe('plain');
+  });
+
   it('passed only on a retry is flaky and keeps the first failure', () => {
     const r = aggregateAttempts(entry, [
       attempt({ retry: 1, status: 'passed' }),

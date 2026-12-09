@@ -45,6 +45,28 @@ function FailureShot({ testCaseId, path }: { testCaseId: string; path: string })
   return <img src={src} alt="Screenshot of the failure" data-testid={`reg-shot-${testCaseId}`} className="max-h-40 w-full rounded-[var(--radius-btn)] border border-line object-cover object-top" />;
 }
 
+/** A failure caused by the login (expired, ended mid-run, or refused by the provider), not by the app under test. */
+export const isLoginProblem = (message: string | undefined): boolean => !!message && /SESSION_EXPIRED|LOGIN_BLOCKED/.test(message);
+/** The message without its code word, in the panel's words. */
+const loginProblemText = (message: string) => message.replace(/\b(SESSION_EXPIRED|LOGIN_BLOCKED):\s*/g, '');
+
+/** One click to sign in again: opens the login window, then saves it. Re-run afterwards. */
+function ReloginButton({ testId }: { testId: string }) {
+  const loginPhase = useRegressionStore((s) => s.loginPhase);
+  const startLogin = useRegressionStore((s) => s.startLogin);
+  const finishLogin = useRegressionStore((s) => s.finishLogin);
+  const waiting = loginPhase === 'waiting' || loginPhase === 'saving';
+  return waiting ? (
+    <button type="button" className={`${primaryBtn} mt-1.5`} data-testid={`${testId}-done`} disabled={loginPhase === 'saving'} onClick={() => void finishLogin()}>
+      {loginPhase === 'saving' ? 'Saving...' : "Done, I'm signed in. Now re-run"}
+    </button>
+  ) : (
+    <button type="button" className={`${ghostBtn} mt-1.5`} data-testid={testId} disabled={loginPhase === 'opening'} onClick={() => void startLogin()}>
+      <KeyRound size={14} aria-hidden="true" /> {loginPhase === 'opening' ? 'Opening...' : 'Log in again'}
+    </button>
+  );
+}
+
 const formatMs = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
 
 function describeError(message: string, code?: string): string {
@@ -142,6 +164,11 @@ export function RegressionPanel() {
         <div role="alert" data-testid="reg-error" className="rounded-[var(--radius-btn)] border border-danger/40 bg-danger/10 px-3 py-2 text-[12.5px] text-danger">
           {error.code === 'origin_not_allowed' && blockedOriginOf(error.message) ? (
             <BlockedOriginNotice message={error.message} />
+          ) : isLoginProblem(error.message) ? (
+            <>
+              <p className="m-0">{loginProblemText(error.message)}</p>
+              <ReloginButton testId="reg-relogin" />
+            </>
           ) : (
             describeError(error.message, error.code)
           )}
@@ -251,7 +278,8 @@ export function RegressionPanel() {
               {result && (result.status === 'failed' || result.status === 'flaky') && (
                 <div data-testid={`reg-detail-${item.testCaseId}`} className="mt-1.5 ml-[26px] flex flex-col gap-1 text-[12px] text-muted">
                   {result.failedStep && <span className="font-semibold text-text/80">{result.failedStep}</span>}
-                  {result.error && <span className="line-clamp-4 [overflow-wrap:anywhere]" title={result.error}>{result.error}</span>}
+                  {result.error && <span className="line-clamp-4 [overflow-wrap:anywhere]" title={result.error}>{loginProblemText(result.error)}</span>}
+                  {isLoginProblem(result.error) && <ReloginButton testId={`reg-relogin-${item.testCaseId}`} />}
                   <span>{result.attempts} {result.attempts === 1 ? 'attempt' : 'attempts'} · {formatMs(result.durationMs)}</span>
                   {primaryScreenshot(result) && <FailureShot testCaseId={item.testCaseId} path={primaryScreenshot(result)!.path} />}
                 </div>
