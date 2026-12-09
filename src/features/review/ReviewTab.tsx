@@ -124,6 +124,13 @@ function StepRow({ tcId, step, locked, open, onToggle }: { tcId: string; step: T
                   )}
                 </label>
               )}
+              <label className="flex cursor-pointer items-start gap-2 text-[12.5px] text-text">
+                <input type="checkbox" className="mt-0.5" checked={step.optional === true} disabled={disabled} data-testid={`tc-optional-${step.step}`} onChange={(e) => void updateStep(tcId, step.id, { optional: e.target.checked })} />
+                <span>
+                  Only when it appears
+                  <span className="block text-[11.5px] text-muted">For a popup or prompt that shows on some runs only (KYC, survey, offer). The test skips it when it does not show, instead of failing.</span>
+                </span>
+              </label>
               <p className="m-0 line-clamp-4 text-[12px] text-muted [overflow-wrap:anywhere]" title={step.observed}>
                 <span className="font-semibold text-text/80">Seen when recorded: </span>{step.observed}
               </p>

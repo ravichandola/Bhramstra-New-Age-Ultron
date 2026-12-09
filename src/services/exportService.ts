@@ -457,6 +457,14 @@ const dataRowLines = (file: string | undefined): string[] => [
   '',
 ];
 
+/** "Skip", "Not now", "Maybe later": dismissing an interstitial (tour, survey, offer, app-install prompt) that some runs never show. */
+const INTERSTITIAL_DISMISS = /^Click on "(skip|skip for now|skip tour|later|maybe later|not now|no,? thanks|no thank you|remind me later|ask me later)"/i;
+
+/** Done when its element shows up, skipped when not: marked by the reviewer, or a click that dismisses an interstitial. */
+export function isOptionalStep(action: Pick<ActionItem, 'optional' | 'kind' | 'label'>): boolean {
+  return action.optional === true || (action.kind === 'click' && INTERSTITIAL_DISMISS.test(action.label));
+}
+
 /**
  * Replay in the window size, language and time zone of the recording: a narrower window hides menus behind a
  * hamburger, and the locale decides "1,00,000" vs "100,000" and date formats. Each can be overridden.
@@ -696,6 +704,8 @@ export function buildPlaywrightSpec(
   const DATA_HELPERS_AT = '// @@data-helpers@@';
   const steps = collapseDoubleClicks(actions);
   const captures = findCaptures(steps);
+  /** Optional steps written so far: action id -> the spec variable that says whether it appeared. */
+  const optionalFlags = new Map<string, string>();
   const columns = options.dataDriven ? new Map(dataColumns(session, actions).map((c) => [c.actionId, c])) : new Map<string, DataColumn>();
   const driven = columns.size > 0;
   /** A recorded value's expression, read from the current data row when the test is data-driven. */
@@ -798,6 +808,12 @@ export function buildPlaywrightSpec(
       : `Step ${action.step}: ${stepTitle(action)}`;
     const warnings = locatorWarnings(action);
     const stepLabel = warnings.length > 0 ? `⚠ ${baseLabel}` : baseLabel;
+    const optional = isOptionalStep(action);
+    const assertOf = action.id.endsWith('-assert') ? optionalFlags.get(action.id.slice(0, -'-assert'.length)) : undefined;
+    if (optional && !assertOf) {
+      optionalFlags.set(action.id, `shown${action.step}`);
+      lines.push(`  let shown${action.step} = true;`);
+    }
     lines.push(`  await test.step(${JSON.stringify(stepLabel)}, async () => {`);
     if (regression) {
       const expected = options.stepExpected?.[action.step];
@@ -830,6 +846,20 @@ export function buildPlaywrightSpec(
         lines.push(`    await page.bringToFront();`);
         currentPage = target;
       }
+    }
+    if (assertOf) {
+      // The check of a step that only happens on some runs: skipped with it.
+      lines.push(`    if (!${assertOf}) return;`);
+    } else if (optional && action.kind !== 'navigation' && !(action.kind === 'checkpoint' && unplaced.some((c) => c.createdAt === action.timestamp && c.selector === action.selector && c.kind === 'url_matches'))) {
+      const flag = `shown${action.step}`;
+      lines.push(
+        `    // Shown on some runs only (a prompt, survey or offer): done when it appears, skipped when it does not.`,
+        `    ${flag} = await ${loc}.waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false);`,
+        `    if (!${flag}) {`,
+        `      test.info().annotations.push({ type: 'optional-step', description: ${JSON.stringify(`Step ${action.step} did not appear on this run and was skipped`)} });`,
+        `      return;`,
+        `    }`
+      );
     }
     const dialogLines = dialogStepLines(action, '    ', promptInputs);
     lines.push(...dialogLines.before);

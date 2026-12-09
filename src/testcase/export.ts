@@ -99,7 +99,7 @@ export function planTestCase(tc: TestCase, actions: ActionItem[], checkpoints: C
       const cp = checkpoints.find((c) => c.createdAt === action.timestamp && c.selector === action.selector);
       if (cp && s.assertion) {
         step += 1;
-        outActions.push({ ...action, step });
+        outActions.push({ ...action, step, ...(s.optional ? { optional: true } : {}) });
         if (s.expected.trim()) expected[step] = s.expected.trim();
         outChecks.push({ ...cp, kind: s.assertion, expectedValue: s.assertValue || cp.expectedValue, selector: s.target || cp.selector });
       }
@@ -107,7 +107,7 @@ export function planTestCase(tc: TestCase, actions: ActionItem[], checkpoints: C
     }
     if (action) {
       step += 1;
-      outActions.push({ ...action, step });
+      outActions.push({ ...action, step, ...(s.optional ? { optional: true } : {}) });
       // A step with no automatic check keeps its expectation on the action itself; with one, the check carries it.
       if (!automated && s.expected.trim()) expected[step] = s.expected.trim();
     }
@@ -127,6 +127,8 @@ export function planTestCase(tc: TestCase, actions: ActionItem[], checkpoints: C
         locator: undefined,
         timestamp: createdAt,
         result: 'Passed',
+        // The check of an optional step runs only when the step itself did.
+        ...(s.optional ? { optional: true } : {}),
       });
       outChecks.push({
         id: `${action.id}-assert`,

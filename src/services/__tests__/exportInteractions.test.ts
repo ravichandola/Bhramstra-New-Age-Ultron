@@ -180,3 +180,25 @@ describe('recorded window size, language and time zone', () => {
     expect(buildPlaywrightSpec(session, [act(1, 1000, {})], [])).not.toContain('VIEWPORT_WIDTH');
   });
 });
+
+describe('steps that happen on some runs only', () => {
+  it('treats "Not now" and "Skip" clicks as optional, and a reviewer-marked step too', async () => {
+    const { isOptionalStep } = await import('../exportService');
+    expect(isOptionalStep(act(1, 0, { label: 'Click on "Not now" button' }))).toBe(true);
+    expect(isOptionalStep(act(1, 0, { label: 'Click on "Skip tour" link' }))).toBe(true);
+    expect(isOptionalStep(act(1, 0, { label: 'Click on "Skip to content" link' }))).toBe(false);
+    expect(isOptionalStep(act(1, 0, { label: 'Click on "Pay" button', optional: true }))).toBe(true);
+  });
+
+  it('waits briefly for an optional step, skips it and its check when it does not show', () => {
+    const out = buildPlaywrightSpec(session, [
+      act(1, 1000, { optional: true }),
+      act(2, 1001, { id: 'a1-assert', kind: 'checkpoint', optional: true }),
+      act(3, 2000, {}),
+    ], []);
+    expect(out).toContain('  let shown1 = true;');
+    expect(out).toContain("    shown1 = await page.getByTestId(\"b1\").waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false);");
+    expect(out).toContain('    if (!shown1) return;');
+    expect(out.match(/waitFor\(/g)).toHaveLength(1);
+  });
+});

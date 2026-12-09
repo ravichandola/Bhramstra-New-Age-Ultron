@@ -166,6 +166,8 @@ export interface ActionItem {
   outcome?: ActionOutcome;
   /** Waits the replay should use instead of fixed sleeps. */
   waits?: ActionWaits;
+  /** Replay only when its element shows up (set by the export layer from the reviewed test case). */
+  optional?: boolean;
   /** Drag-and-drop: where the dragged element (`selector`/`locator`) was dropped. */
   dropTarget?: DropTarget;
   /** Native dialogs (alert, confirm, prompt) this step opened, with the answer given while recording. */

@@ -103,6 +103,22 @@ document.querySelector('[data-testid=find]').onclick=()=>{ const v = document.qu
 document.querySelector('[data-testid=amount]').textContent = (100000).toLocaleString();
 document.querySelector('[data-testid=clock]').textContent = String(new Date(0).getTimezoneOffset());
 </script>`,
+  // Some accounts get a KYC prompt and a survey before they can pay.
+  '/pay': `<!doctype html><title>pay</title>
+<div data-testid="kyc" hidden><p>Verify your Aadhaar</p><button data-testid="kyc-later">Verify later</button></div>
+<div data-testid="survey" hidden><button data-testid="survey-no">Not now</button></div>
+<button data-testid="pay">Pay</button><p data-testid="out">-</p>
+<script>
+const flags = new URLSearchParams(location.search);
+if (flags.get('kyc')) document.querySelector('[data-testid=kyc]').hidden = false;
+if (flags.get('kyc')) setTimeout(() => { document.querySelector('[data-testid=survey]').hidden = false; }, 300);
+document.querySelector('[data-testid=kyc-later]').onclick = (e) => { e.target.parentElement.hidden = true; };
+document.querySelector('[data-testid=survey-no]').onclick = (e) => { e.target.parentElement.hidden = true; };
+document.querySelector('[data-testid=pay]').onclick = () => {
+  const blocked = !document.querySelector('[data-testid=kyc]').hidden || !document.querySelector('[data-testid=survey]').hidden;
+  document.querySelector('[data-testid=out]').textContent = blocked ? 'blocked' : 'paid';
+};
+</script>`,
 };
 
 const greeted: string[] = [];
@@ -339,4 +355,19 @@ test('the replay uses the recorded window size, language and time zone', async (
   // Proof: in Playwright's default 1280px window the link is hidden and the click fails.
   const plain = await runExported(buildPlaywrightSpec(session('/layout'), [actions[0]], []), 'context-default');
   expect(plain.passed).toBe(false);
+});
+
+test('a prompt shown to some accounts only is handled when it shows and skipped when it does not', async () => {
+  const paid = textCheck('c1', 5000, 'paid', 'out');
+  const actions = [
+    at(1, 1000, { locator: loc('kyc-later'), label: 'Click on "Verify later" button', optional: true }),
+    at(2, 2000, { locator: loc('survey-no'), label: 'Click on "Not now" button' }),
+    at(3, 3000, { locator: loc('pay') }),
+    cpAction(4, paid),
+  ];
+  for (const route of ['/pay?kyc=1', '/pay']) {
+    const result = await runExported(buildPlaywrightSpec(session(route), actions, [paid]), `optional-${route.length}`);
+    expect(result.output).toBe('');
+    expect(result.passed).toBe(true);
+  }
 });

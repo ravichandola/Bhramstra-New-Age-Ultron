@@ -8,7 +8,7 @@ import { snapshotRecording } from '../testcase/recording';
 import type { TestCase, TestCaseRecording, TestCaseStep } from '../testcase/types';
 import type { ActionItem, CheckpointItem, RecordingSession } from '../types/session';
 
-type StepPatch = Partial<Pick<TestCaseStep, 'action' | 'expected' | 'included' | 'assertion' | 'assertValue' | 'target'>>;
+type StepPatch = Partial<Pick<TestCaseStep, 'action' | 'expected' | 'included' | 'optional' | 'assertion' | 'assertValue' | 'target'>>;
 
 interface TestCaseState {
   /** Every test case, newest first. One is made per finished recording and kept until deleted. */
@@ -138,7 +138,7 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
     updateStep: async (id, stepId, patch) => {
       const tc = editable(id);
       if (!tc) return;
-      const textChanged = Object.keys(patch).some((k) => k !== 'included');
+      const textChanged = Object.keys(patch).some((k) => k !== 'included' && k !== 'optional');
       await commit({
         ...tc,
         steps: tc.steps.map((s) =>
