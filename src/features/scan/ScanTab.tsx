@@ -23,6 +23,8 @@ export function ScanTab() {
   const setDiagnostic = useScanStore((s) => s.setDiagnostic);
   const resilienceEnabled = useScanStore((s) => s.resilienceEnabled);
   const setResilienceEnabled = useScanStore((s) => s.setResilienceEnabled);
+  const throttlingEnabled = useScanStore((s) => s.throttlingEnabled);
+  const setThrottlingEnabled = useScanStore((s) => s.setThrottlingEnabled);
   const activeTabInfo = useScanStore((s) => s.activeTabInfo);
   const companionHealth = useScanStore((s) => s.companionHealth);
   const companionSettings = useScanStore((s) => s.companionSettings);
@@ -128,6 +130,7 @@ export function ScanTab() {
         deepMaxPages={deepMaxPages}
         diagnostics={diagnostics}
         resilienceEnabled={resilienceEnabled}
+        throttlingEnabled={throttlingEnabled}
         activeTabInfo={activeTabInfo}
         companionHealth={companionHealth}
         companionSettings={companionSettings}
@@ -141,6 +144,7 @@ export function ScanTab() {
         onDeepMaxPagesChange={setDeepMaxPages}
         onDiagnosticChange={setDiagnostic}
         onResilienceChange={setResilienceEnabled}
+        onThrottlingChange={setThrottlingEnabled}
         onRefreshActiveTab={refreshActiveTab}
         onSyncDeepUrlToActiveTab={syncDeepUrlToActiveTab}
         onSaveCompanionSettings={saveCompanionSettings}

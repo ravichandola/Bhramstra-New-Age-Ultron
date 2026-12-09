@@ -9,6 +9,7 @@ import {
   type ScanRequest,
 } from '../contracts';
 import { validateScanRequest } from '../validate';
+import { parseThrottle } from '../../../server/scan/cli';
 
 const req = (throttling: unknown) =>
   validateScanRequest({ requestId: 'r', mode: 'deep', targetUrl: 'http://x/', domainProfileId: 'generic', throttling });
@@ -42,5 +43,16 @@ describe('throttling request handling', () => {
     expect(
       clampScanBudgets({ ...deep, throttling: { profiles: ['slow_4g'] }, resilience: { faults: ['http_500'] } }).deadlineMs
     ).toBe(DEEP_DEFAULT_DEADLINE_MS + THROTTLE_EXTRA_DEADLINE_MS + RESILIENCE_EXTRA_DEADLINE_MS);
+  });
+});
+
+describe('--throttle parsing', () => {
+  it('maps names, accepts all, dedupes and reports unknown names', () => {
+    expect(parseThrottle('slow_4g').profiles).toEqual(['slow_4g']);
+    expect(parseThrottle('SLOW_4G, slow_4g').profiles).toEqual(['slow_4g']);
+    expect(parseThrottle('all').profiles).toEqual(['slow_4g']);
+    expect(parseThrottle('slow_4g,3g')).toEqual({ profiles: ['slow_4g'], unknown: ['3g'] });
+    expect(parseThrottle(undefined)).toEqual({ profiles: [], unknown: [] });
+    expect(parseThrottle(true)).toEqual({ profiles: [], unknown: [] });
   });
 });

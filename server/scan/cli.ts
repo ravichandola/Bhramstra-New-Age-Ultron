@@ -3,10 +3,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   FAULT_KINDS,
+  THROTTLE_PROFILE_IDS,
   type DomainProfileId,
   type FaultKind,
   type ScanDiagnostics,
   type ScanRequest,
+  type ThrottleProfileId,
 } from '../../src/scan/contracts.ts';
 import {
   buildScanReport,
@@ -41,6 +43,21 @@ export function parseSkippedDiagnostics(value: string | boolean | undefined): {
     else unknown.push(name);
   }
   return { diagnostics, unknown };
+}
+
+/** Parses `--throttle slow_4g` (or `all`) into throttle profiles, and returns names it could not map. */
+export function parseThrottle(value: string | boolean | undefined): { profiles: ThrottleProfileId[]; unknown: string[] } {
+  if (typeof value !== 'string') return { profiles: [], unknown: [] };
+  const wanted = new Set<ThrottleProfileId>();
+  const unknown: string[] = [];
+  for (const raw of value.split(',')) {
+    const name = raw.trim().toLowerCase();
+    if (!name) continue;
+    if (name === 'all') THROTTLE_PROFILE_IDS.forEach((p) => wanted.add(p));
+    else if ((THROTTLE_PROFILE_IDS as readonly string[]).includes(name)) wanted.add(name as ThrottleProfileId);
+    else unknown.push(name);
+  }
+  return { profiles: THROTTLE_PROFILE_IDS.filter((p) => wanted.has(p)), unknown };
 }
 
 /** Parses `--faults http_500,network_error` (or `all`) into fault kinds, and returns names it could not map. */
@@ -80,7 +97,7 @@ export async function runCli(argv: string[]): Promise<number> {
   const url = typeof args.url === 'string' ? args.url : '';
   if (!url) {
     console.error(
-      'Usage: scan:cli --url <seedUrl> [--domain generic|ecommerce|banking] [--target <targetProfileId>] [--max-pages 5|15] [--max-depth 3] [--allowed-origin <origin>] [--storage-state <path>] [--skip-diagnostics performance,browser-issues,network,accessibility] [--faults http_500,network_error|all] [--out-json <path>] [--out-md <path>]'
+      'Usage: scan:cli --url <seedUrl> [--domain generic|ecommerce|banking] [--target <targetProfileId>] [--max-pages 5|15] [--max-depth 3] [--allowed-origin <origin>] [--storage-state <path>] [--skip-diagnostics performance,browser-issues,network,accessibility] [--faults http_500,network_error|all] [--throttle slow_4g|all] [--out-json <path>] [--out-md <path>]'
     );
     return 1;
   }
@@ -116,6 +133,12 @@ export async function runCli(argv: string[]): Promise<number> {
     return 1;
   }
 
+  const throttle = parseThrottle(args.throttle);
+  if (throttle.unknown.length > 0) {
+    console.error(`Unknown throttle profile(s): ${throttle.unknown.join(', ')}. Valid: ${THROTTLE_PROFILE_IDS.join(', ')}, all.`);
+    return 1;
+  }
+
   const request: ScanRequest = {
     requestId: `cli-${Date.now()}`,
     mode: 'deep',
@@ -127,6 +150,7 @@ export async function runCli(argv: string[]): Promise<number> {
     checkInteractions: args['no-interactions'] !== true,
     diagnostics: skipped.diagnostics,
     resilience: faults.faults.length > 0 ? { faults: faults.faults } : undefined,
+    throttling: throttle.profiles.length > 0 ? { profiles: throttle.profiles } : undefined,
   };
 
   const run = await runDeepCrawl(request, {

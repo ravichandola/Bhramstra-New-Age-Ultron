@@ -1,6 +1,6 @@
 # Slow network and CPU pass for Deep scan
 
-Status: design; steps 1 to 5 are done for the companion (the pass, its wiring and e2e for every rule). The in-browser runtime, UI and CLI are not. The pass itself is not implemented yet.
+Status: design; steps 1 to 6 are done for the companion (the pass, e2e for every rule, form checkbox, store, CLI flag and docs). The in-browser runtime does not run the pass yet; it reports `throttling_unavailable`. The pass itself is not implemented yet.
 
 ## Goal
 
@@ -104,8 +104,9 @@ Page text never leaves the browser; probes return counts only, as in failure sim
 3. ~~Pure evaluator `src/scan/checks/throttleEvaluator.ts` with unit tests for every rule and for the PASS case.~~ Done: `evaluateThrottleRun` takes a baseline and a throttled `LoadSample` (load ms, probe counts, CLS and its target) plus the slowest request; a page that could not be inspected gives `throttling_skipped` instead of a result. A busy indicator that is still showing also counts as `slow-stuck`, and content loss of 90% or more is `high`.
 4. ~~`server/scan/throttlePass.ts` and the crawler wiring, after the failure pass.~~ Done, with one change to the plan described under "Companion: how the network is slowed".
 5. ~~Fixture routes and a Playwright e2e~~ Done: `/heavy` (`slow-load`), `/slow-spinner` (`slow-stuck`), `/slow-banner` (`slow-layout-shift`) and `/resilient` (`slow-ok`). The e2e also checks the feature is off by default and that nothing is written. See "Fixtures" below for a trap we hit.
-6. Form checkbox, store field, CLI flag, docs section in `exploratory-scan-implementation.md`.
-7. Real-site trial on the same demo sites, reported honestly with the noise we see.
+6. ~~Form checkbox, store field, CLI flag, docs section~~ Done: checkbox `scan-throttling-checkbox`, `throttlingEnabled` in the store, `--throttle slow_4g|all`, and a section in `exploratory-scan-implementation.md`. The in-browser scan says it skipped the test (live extension e2e).
+7. In-browser runtime: run the pass through `chrome.debugger` (verified in step 1) instead of reporting `throttling_unavailable`.
+8. Real-site trial on the same demo sites, reported honestly with the noise we see.
 
 ## Limits
 

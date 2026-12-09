@@ -81,4 +81,12 @@ test.describe.serial('in-browser (chrome.debugger) Deep scan diagnostics', () =>
     // Nothing was simulated, so no failure-simulation verdicts may appear.
     expect(report).not.toContain('When GET /api/products');
   });
+
+  test('says the slow-network test needs the companion instead of silently skipping it', async () => {
+    test.setTimeout(90_000);
+    const { report } = await runLiveDeepScan('/heavy', [], ['scan-throttling-checkbox']);
+    expect(report).toContain('Slow-network test unavailable in this browser');
+    // Nothing was run on a slow connection, so no verdicts may appear.
+    expect(report).not.toContain('slow 4G connection');
+  });
 });

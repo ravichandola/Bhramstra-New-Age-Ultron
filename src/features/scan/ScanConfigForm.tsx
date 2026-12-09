@@ -41,6 +41,7 @@ interface ScanConfigFormProps {
   deepMaxPages: DeepPageBudget;
   diagnostics: ScanDiagnostics;
   resilienceEnabled: boolean;
+  throttlingEnabled: boolean;
   activeTabInfo: ActiveTabInfo | null;
   companionHealth: CompanionHealth | null;
   companionSettings: CompanionSettings;
@@ -54,6 +55,7 @@ interface ScanConfigFormProps {
   onDeepMaxPagesChange: (pages: DeepPageBudget) => void;
   onDiagnosticChange: (key: keyof ScanDiagnostics, enabled: boolean) => void;
   onResilienceChange: (enabled: boolean) => void;
+  onThrottlingChange: (enabled: boolean) => void;
   onRefreshActiveTab: () => void | Promise<void>;
   onSyncDeepUrlToActiveTab: () => void | Promise<void>;
   onSaveCompanionSettings: (settings: CompanionSettings) => Promise<void>;
@@ -70,6 +72,7 @@ export function ScanConfigForm({
   deepMaxPages,
   diagnostics,
   resilienceEnabled,
+  throttlingEnabled,
   activeTabInfo,
   companionHealth,
   companionSettings,
@@ -83,6 +86,7 @@ export function ScanConfigForm({
   onDeepMaxPagesChange,
   onDiagnosticChange,
   onResilienceChange,
+  onThrottlingChange,
   onRefreshActiveTab,
   onSyncDeepUrlToActiveTab,
   onSaveCompanionSettings,
@@ -532,6 +536,29 @@ export function ScanConfigForm({
               <span className="block text-[11.5px] text-muted">
                 Reloads pages while one of their API calls fails, to see whether the page copes. Adds up to
                 about 30 seconds. {companionHealth?.ok && companionHealth.baseUrl !== 'browser-native'
+                  ? 'Runs through the local companion.'
+                  : 'Needs the local companion; the in-browser scan skips it.'}
+              </span>
+            </span>
+          </label>
+
+          <label
+            data-testid="scan-throttling"
+            className="flex min-h-[44px] cursor-pointer items-start gap-2.5 rounded-[var(--radius-btn)] border border-line bg-bg px-3 py-2 text-[12.5px] text-text"
+          >
+            <input
+              type="checkbox"
+              disabled={disabled}
+              data-testid="scan-throttling-checkbox"
+              checked={throttlingEnabled}
+              onChange={(e) => onThrottlingChange(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent)]"
+            />
+            <span className="min-w-0 flex-1">
+              Test on a slow connection <span className="font-normal text-muted">(experimental)</span>
+              <span className="block text-[11.5px] text-muted">
+                Reloads up to 5 pages on a slow 4G connection with a slower CPU and compares them with a normal
+                load. Adds up to about 30 seconds. {companionHealth?.ok && companionHealth.baseUrl !== 'browser-native'
                   ? 'Runs through the local companion.'
                   : 'Needs the local companion; the in-browser scan skips it.'}
               </span>

@@ -286,6 +286,14 @@ export async function runBrowserDeepCrawl(
       count: 1,
     });
   }
+  if ((request.throttling?.profiles.length ?? 0) > 0) {
+    // The slow-network pass is built for the companion first; say so instead of silently skipping it.
+    topCoverageEvents.push({
+      code: 'throttling_unavailable',
+      message: 'The slow-network test needs the local Playwright companion; this in-browser Deep scan skipped it',
+      count: 1,
+    });
+  }
   const queuedOrVisited = new Set<string>([seedKey]);
   const queue: Array<{ url: string; canonicalKey: string; depth: number; sourcePageId?: string }> =
     [{ url: request.targetUrl, canonicalKey: seedKey, depth: 0 }];
