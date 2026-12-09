@@ -128,7 +128,7 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
         const advanced = panel.getByTestId('scan-advanced-toggle');
         if ((await advanced.getAttribute('aria-expanded')) === 'false') await advanced.click();
       }
-      await expect(panel.getByTestId('scan-domain-select')).toHaveValue('generic');
+      await expect(panel.getByTestId('scan-domain-select')).toHaveAttribute('data-value', 'generic');
       await expect(panel.getByTestId('quick-fixture-checkbox')).toBeVisible();
 
       // Enable Quick fixture control check + Page + up to 4 link checks
@@ -269,8 +269,9 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
       expect(blankTab).toBe(true);
       await panel.getByTestId('refresh-active-tab-btn').click();
       await expect(panel.getByTestId('quick-active-tab-url')).toContainText(/not supported/i);
-      await panel.getByTestId('start-scan-btn').click();
-      await expect(panel.getByTestId('scan-error-banner')).toContainText(/not supported/i);
+      // The form blocks the start instead of letting the scan fail, and says what to do.
+      await expect(panel.getByTestId('start-scan-btn')).toBeDisabled();
+      await expect(panel.getByTestId('start-scan-hint')).toContainText(/Open an http or https page/i);
     } finally {
       await context.close();
       await fixture.close();
