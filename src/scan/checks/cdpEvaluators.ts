@@ -1,5 +1,11 @@
 import type { CdpCollectedTelemetry } from '../../collector/cdpParser';
-import type { CheckOutcome, CoverageEvent, IssueSeverity } from '../contracts';
+import {
+  resolveScanDiagnostics,
+  type CheckOutcome,
+  type CoverageEvent,
+  type IssueSeverity,
+  type ScanDiagnostics,
+} from '../contracts';
 import type { CheckRuleId, DomainProfile } from '../profiles';
 import { evaluateAuditIssues } from './auditsEvaluator';
 import { evaluateNetwork } from './networkEvaluator';
@@ -14,6 +20,8 @@ export interface CdpEvaluationContext {
   telemetry: CdpCollectedTelemetry | undefined;
   /** Which runtime produced the telemetry; browser-native has no V8 Profiler domain. */
   runtime: 'playwright' | 'chrome-debugger';
+  /** Which diagnostic groups to evaluate; omitted means all. Disabled groups add no findings or coverage notes. */
+  diagnostics?: Partial<ScanDiagnostics>;
 }
 
 export interface CdpEvaluationResult {
@@ -102,6 +110,10 @@ function measure(ctx: CdpEvaluationContext, coverageEvents: CoverageEvent[]): Me
 export function evaluateCdpTelemetry(ctx: CdpEvaluationContext): CdpEvaluationResult {
   const coverageEvents: CoverageEvent[] = [];
   const pageUrl = sanitizeScanDisplayUrl(ctx.pageUrl);
+  const enabled = resolveScanDiagnostics(ctx.diagnostics);
+  if (!enabled.performance && !enabled.browserIssues && !enabled.network && !enabled.accessibility) {
+    return { outcomes: [], coverageEvents };
+  }
 
   if (!ctx.telemetry) {
     coverageEvents.push({
@@ -115,7 +127,7 @@ export function evaluateCdpTelemetry(ctx: CdpEvaluationContext): CdpEvaluationRe
   }
 
   const failSeverity: IssueSeverity = ctx.domainProfile.severityDefaults.PERFORMANCE_BUDGET;
-  const outcomes: CheckOutcome[] = measure(ctx, coverageEvents).map((m, i) => {
+  const outcomes: CheckOutcome[] = (enabled.performance ? measure(ctx, coverageEvents) : []).map((m, i) => {
     const failed = m.level !== 'ok';
     const severity: IssueSeverity = m.level === 'warn' ? 'low' : failSeverity;
     return {
@@ -132,7 +144,9 @@ export function evaluateCdpTelemetry(ctx: CdpEvaluationContext): CdpEvaluationRe
     };
   });
 
-  if (ctx.telemetry.auditIssues) {
+  if (!enabled.browserIssues) {
+    // Turned off by the user: no findings and no coverage note.
+  } else if (ctx.telemetry.auditIssues) {
     const audits = evaluateAuditIssues({
       pageId: ctx.pageId,
       pageUrl: ctx.pageUrl,
@@ -158,7 +172,9 @@ export function evaluateCdpTelemetry(ctx: CdpEvaluationContext): CdpEvaluationRe
     });
   }
 
-  if (ctx.telemetry.network) {
+  if (!enabled.network) {
+    // Turned off by the user.
+  } else if (ctx.telemetry.network) {
     const net = evaluateNetwork({
       pageId: ctx.pageId,
       pageUrl: ctx.pageUrl,
@@ -185,7 +201,9 @@ export function evaluateCdpTelemetry(ctx: CdpEvaluationContext): CdpEvaluationRe
     });
   }
 
-  if (ctx.telemetry.ax) {
+  if (!enabled.accessibility) {
+    // Turned off by the user.
+  } else if (ctx.telemetry.ax) {
     const ax = evaluateAxObservations({
       pageId: ctx.pageId,
       pageUrl: ctx.pageUrl,

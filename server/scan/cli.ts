@@ -1,13 +1,41 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { DomainProfileId, ScanRequest } from '../../src/scan/contracts.ts';
+import type { DomainProfileId, ScanDiagnostics, ScanRequest } from '../../src/scan/contracts.ts';
 import {
   buildScanReport,
   buildScanReportJson,
   buildScanReportMarkdown,
 } from '../../src/scan/report.ts';
 import { runDeepCrawl } from './crawler.ts';
+
+const DIAGNOSTIC_ALIASES: Record<string, keyof ScanDiagnostics> = {
+  performance: 'performance',
+  perf: 'performance',
+  'browser-issues': 'browserIssues',
+  audits: 'browserIssues',
+  network: 'network',
+  accessibility: 'accessibility',
+  a11y: 'accessibility',
+};
+
+/** Parses `--skip-diagnostics perf,network` into disabled flags; returns the unknown names it could not map. */
+export function parseSkippedDiagnostics(value: string | boolean | undefined): {
+  diagnostics: Partial<ScanDiagnostics>;
+  unknown: string[];
+} {
+  const diagnostics: Partial<ScanDiagnostics> = {};
+  const unknown: string[] = [];
+  if (typeof value !== 'string') return { diagnostics, unknown };
+  for (const raw of value.split(',')) {
+    const name = raw.trim().toLowerCase();
+    if (!name) continue;
+    const key = DIAGNOSTIC_ALIASES[name];
+    if (key) diagnostics[key] = false;
+    else unknown.push(name);
+  }
+  return { diagnostics, unknown };
+}
 
 function parseArgs(argv: string[]) {
   const args: Record<string, string | boolean> = {};
@@ -31,7 +59,7 @@ export async function runCli(argv: string[]): Promise<number> {
   const url = typeof args.url === 'string' ? args.url : '';
   if (!url) {
     console.error(
-      'Usage: scan:cli --url <seedUrl> [--domain generic|ecommerce|banking] [--target <targetProfileId>] [--max-pages 5|15] [--max-depth 3] [--allowed-origin <origin>] [--storage-state <path>] [--out-json <path>] [--out-md <path>]'
+      'Usage: scan:cli --url <seedUrl> [--domain generic|ecommerce|banking] [--target <targetProfileId>] [--max-pages 5|15] [--max-depth 3] [--allowed-origin <origin>] [--storage-state <path>] [--skip-diagnostics performance,browser-issues,network,accessibility] [--out-json <path>] [--out-md <path>]'
     );
     return 1;
   }
@@ -53,6 +81,14 @@ export async function runCli(argv: string[]): Promise<number> {
   const storageStatePath =
     typeof args['storage-state'] === 'string' ? args['storage-state'] : undefined;
 
+  const skipped = parseSkippedDiagnostics(args['skip-diagnostics']);
+  if (skipped.unknown.length > 0) {
+    console.error(
+      `Unknown diagnostic(s): ${skipped.unknown.join(', ')}. Valid: performance, browser-issues, network, accessibility.`
+    );
+    return 1;
+  }
+
   const request: ScanRequest = {
     requestId: `cli-${Date.now()}`,
     mode: 'deep',
@@ -62,6 +98,7 @@ export async function runCli(argv: string[]): Promise<number> {
     maxPages,
     maxDepth,
     checkInteractions: args['no-interactions'] !== true,
+    diagnostics: skipped.diagnostics,
   };
 
   const run = await runDeepCrawl(request, {

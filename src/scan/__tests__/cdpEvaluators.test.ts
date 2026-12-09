@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { parseSkippedDiagnostics } from '../../../server/scan/cli';
+import { resolveScanDiagnostics, DEFAULT_SCAN_DIAGNOSTICS } from '../contracts';
+import { validateScanRequest } from '../validate';
 import { evaluateAuditIssues, classifyAuditIssue } from '../checks/auditsEvaluator';
 import { evaluateNetwork } from '../checks/networkEvaluator';
 import { startNetworkCollector, type ObservedResponse } from '../cdp/networkCollector';
@@ -291,5 +294,53 @@ describe('accessibility tree', () => {
     expect(out?.violations).toMatchObject([{ rule: 'ax-name', target: 'button[data-testid="icon-btn"]' }]);
     const broken: CdpTransport = { runtime: 'playwright', on: () => {}, send: async () => { throw new Error('x'); } };
     expect(await collectAxObservations(broken)).toBeUndefined();
+  });
+});
+
+describe('diagnostic toggles', () => {
+  const full = tel({
+    dom: { domNodes: 4000 },
+    auditIssues: [{ code: 'MixedContentIssue' }],
+    network: { responses: [], truncated: false, mainDocument: { url: 'http://x/', status: 200, type: 'Document', mimeType: 'text/html', fromCache: false, headers: {} } },
+    ax: { nodeCount: 3, truncated: false, violations: [{ rule: 'ax-name', role: 'button', observed: 'button has no accessible name', expected: 'e', weight: 'default', target: 'button' }] },
+  });
+  const cats = (d?: NonNullable<Parameters<typeof resolveScanDiagnostics>[0]>) =>
+    new Set(evaluateCdpTelemetry({ ...base, telemetry: full, runtime: 'playwright', diagnostics: d }).outcomes.filter((o) => o.status === 'FAIL').map((o) => o.category));
+
+  it('runs every group when nothing is specified', () => {
+    expect(cats()).toEqual(new Set(['PERFORMANCE_BUDGET', 'BROWSER_ISSUE', 'SECURITY_HEADER', 'A11Y_VIOLATION']));
+    expect(resolveScanDiagnostics(undefined)).toEqual(DEFAULT_SCAN_DIAGNOSTICS);
+  });
+
+  it('drops exactly the groups that are turned off', () => {
+    expect(cats({ accessibility: false })).toEqual(new Set(['PERFORMANCE_BUDGET', 'BROWSER_ISSUE', 'SECURITY_HEADER']));
+    expect(cats({ network: false, performance: false })).toEqual(new Set(['BROWSER_ISSUE', 'A11Y_VIOLATION']));
+    expect(cats({ browserIssues: false })).not.toContain('BROWSER_ISSUE');
+  });
+
+  it('adds no findings and no coverage notes when everything is off, even without telemetry', () => {
+    const off = { performance: false, browserIssues: false, network: false, accessibility: false };
+    expect(evaluateCdpTelemetry({ ...base, telemetry: full, runtime: 'playwright', diagnostics: off })).toEqual({ outcomes: [], coverageEvents: [] });
+    expect(evaluateCdpTelemetry({ ...base, telemetry: undefined, runtime: 'playwright', diagnostics: off })).toEqual({ outcomes: [], coverageEvents: [] });
+  });
+
+  it('does not report a disabled group as unsupported', () => {
+    const r = evaluateCdpTelemetry({ ...base, telemetry: tel({ dom: { domNodes: 10 } }), runtime: 'playwright', diagnostics: { browserIssues: false, network: false, accessibility: false } });
+    expect(r.coverageEvents).toEqual([]);
+  });
+
+  it('validates the request flags, ignoring unknown keys and non-boolean values', () => {
+    const req = (d: unknown) => validateScanRequest({ requestId: 'r', mode: 'deep', targetUrl: 'http://x/', domainProfileId: 'generic', diagnostics: d });
+    expect(req({ network: false, accessibility: false })?.diagnostics).toEqual({ network: false, accessibility: false });
+    expect(req({ network: 'false', bogus: false })?.diagnostics).toBeUndefined();
+    expect(req(undefined)?.diagnostics).toBeUndefined();
+    expect(req('x')?.diagnostics).toBeUndefined();
+  });
+
+  it('parses --skip-diagnostics names, including aliases, and reports unknown names', () => {
+    expect(parseSkippedDiagnostics('perf,a11y, audits').diagnostics).toEqual({ performance: false, accessibility: false, browserIssues: false });
+    expect(parseSkippedDiagnostics('network,nope').unknown).toEqual(['nope']);
+    expect(parseSkippedDiagnostics(undefined)).toEqual({ diagnostics: {}, unknown: [] });
+    expect(parseSkippedDiagnostics(true)).toEqual({ diagnostics: {}, unknown: [] });
   });
 });

@@ -491,6 +491,58 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
     }
   });
 
+  test('Deep scan skips the diagnostic groups that were turned off and keeps the rest', async () => {
+    const fixture = await startScanFixtureServer({ port: 0 });
+    const scan = async (route: string, diagnostics?: ScanRequest['diagnostics']) => {
+      const run = await runDeepCrawl(
+        {
+          requestId: `e2e-deep-toggle-${route}`,
+          mode: 'deep',
+          targetUrl: `${fixture.origin}/${route}`,
+          domainProfileId: 'generic',
+          targetProfileId: 'local-fixture-generic',
+          maxPages: 1,
+          checkInteractions: false,
+          diagnostics,
+        },
+        { extraAllowedOrigins: [fixture.origin], headless: true }
+      );
+      const outcomes = run.pages.flatMap((p) => p.outcomes);
+      const cats = new Set(outcomes.map((o) => o.category).filter(Boolean));
+      const types = new Set(outcomes.map((o) => o.checkType));
+      return { cats, types, coverage: run.pages.flatMap((p) => p.coverageEvents).map((c) => c.message) };
+    };
+    try {
+      // Accessibility off: its findings and its tree read disappear; headers still reported.
+      const noA11y = await scan('a11y-issues', { accessibility: false });
+      expect(noA11y.cats.has('A11Y_VIOLATION')).toBe(false);
+      expect(noA11y.types.has('Accessibility')).toBe(false);
+      expect(noA11y.cats.has('SECURITY_HEADER')).toBe(true);
+      const withA11y = await scan('a11y-issues');
+      expect(withA11y.cats.has('A11Y_VIOLATION')).toBe(true);
+
+      // Network off: no security-header or asset findings, and no network coverage note either.
+      const noNet = await scan('network-issues', { network: false });
+      expect(noNet.cats.has('SECURITY_HEADER')).toBe(false);
+      expect(noNet.cats.has('NETWORK_BUDGET')).toBe(false);
+      expect(noNet.coverage.join('|')).not.toMatch(/security-header|Network/i);
+
+      // Browser issues off: CSP violation no longer surfaces, other groups still do.
+      const noAudits = await scan('browser-issues', { browserIssues: false });
+      expect(noAudits.cats.has('BROWSER_ISSUE')).toBe(false);
+      expect(noAudits.types.has('PerformanceBudget')).toBe(true);
+      expect((await scan('browser-issues')).cats.has('BROWSER_ISSUE')).toBe(true);
+
+      // Everything off: no CDP-derived outcomes at all.
+      const none = await scan('a11y-issues', { performance: false, browserIssues: false, network: false, accessibility: false });
+      for (const t of ['PerformanceBudget', 'BrowserIssue', 'NetworkBudget', 'SecurityHeader', 'Accessibility']) {
+        expect(none.types.has(t as never)).toBe(false);
+      }
+    } finally {
+      await fixture.close();
+    }
+  });
+
   test('Deep crawler detects HTTP/runtime/domain/control findings, skips/restricts safely, enforces zero banned writes, and passes E-commerce/Banking/auth/redaction checks', async () => {
     const fixture = await startScanFixtureServer({ port: 0 });
     try {

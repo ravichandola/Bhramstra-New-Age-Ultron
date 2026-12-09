@@ -9,6 +9,7 @@ import {
   type DeepPageBudget,
   type DomainProfileId,
   type QuickPreset,
+  type ScanDiagnostics,
   type ScanMode,
 } from '../../scan/contracts';
 import {
@@ -19,6 +20,17 @@ import {
   listTargetProfiles,
 } from '../../scan/profiles';
 
+const DIAGNOSTIC_OPTIONS: Array<{
+  key: keyof ScanDiagnostics;
+  label: string;
+  description: string;
+}> = [
+  { key: 'performance', label: 'Performance budgets', description: 'Page size, event listeners, unused JavaScript and CSS.' },
+  { key: 'browserIssues', label: 'Browser-reported issues', description: 'Problems Chrome flags: CSP, mixed content, cookies, CORS.' },
+  { key: 'network', label: 'Network and security headers', description: 'Missing security headers; heavy, uncompressed or slow responses.' },
+  { key: 'accessibility', label: 'Accessibility', description: 'Control names, image alt text, headings and landmarks.' },
+];
+
 interface ScanConfigFormProps {
   mode: ScanMode;
   domainProfileId: DomainProfileId;
@@ -27,6 +39,7 @@ interface ScanConfigFormProps {
   checkFixtureControl: boolean;
   deepTargetUrl: string;
   deepMaxPages: DeepPageBudget;
+  diagnostics: ScanDiagnostics;
   activeTabInfo: ActiveTabInfo | null;
   companionHealth: CompanionHealth | null;
   companionSettings: CompanionSettings;
@@ -38,6 +51,7 @@ interface ScanConfigFormProps {
   onCheckFixtureControlChange: (checked: boolean) => void;
   onDeepTargetUrlChange: (url: string) => void;
   onDeepMaxPagesChange: (pages: DeepPageBudget) => void;
+  onDiagnosticChange: (key: keyof ScanDiagnostics, enabled: boolean) => void;
   onRefreshActiveTab: () => void | Promise<void>;
   onSyncDeepUrlToActiveTab: () => void | Promise<void>;
   onSaveCompanionSettings: (settings: CompanionSettings) => Promise<void>;
@@ -52,6 +66,7 @@ export function ScanConfigForm({
   checkFixtureControl,
   deepTargetUrl,
   deepMaxPages,
+  diagnostics,
   activeTabInfo,
   companionHealth,
   companionSettings,
@@ -63,6 +78,7 @@ export function ScanConfigForm({
   onCheckFixtureControlChange,
   onDeepTargetUrlChange,
   onDeepMaxPagesChange,
+  onDiagnosticChange,
   onRefreshActiveTab,
   onSyncDeepUrlToActiveTab,
   onSaveCompanionSettings,
@@ -468,6 +484,32 @@ export function ScanConfigForm({
               ]}
             />
           </div>
+
+          <fieldset
+            data-testid="scan-diagnostics"
+            disabled={disabled}
+            className="m-0 flex min-w-0 flex-col gap-1 rounded-[var(--radius-btn)] border border-line bg-bg px-3 py-2"
+          >
+            <legend className="px-1 text-[12.5px] font-medium text-muted">Browser diagnostics</legend>
+            {DIAGNOSTIC_OPTIONS.map((option) => (
+              <label
+                key={option.key}
+                className="flex min-h-[36px] cursor-pointer items-start gap-2.5 py-1 text-[12.5px] text-text"
+              >
+                <input
+                  type="checkbox"
+                  data-testid={`scan-diagnostic-${option.key}`}
+                  checked={diagnostics[option.key]}
+                  onChange={(e) => onDiagnosticChange(option.key, e.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent)]"
+                />
+                <span className="min-w-0 flex-1">
+                  {option.label}
+                  <span className="block text-[11.5px] text-muted">{option.description}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
 
           <div className="flex flex-col gap-2 rounded-[var(--radius-btn)] border border-line bg-bg px-3 py-2 text-[12px]">
             <div className="flex items-center justify-between gap-2">

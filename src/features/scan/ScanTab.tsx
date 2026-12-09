@@ -19,6 +19,8 @@ export function ScanTab() {
   const checkFixtureControl = useScanStore((s) => s.checkFixtureControl);
   const deepTargetUrl = useScanStore((s) => s.deepTargetUrl);
   const deepMaxPages = useScanStore((s) => s.deepMaxPages);
+  const diagnostics = useScanStore((s) => s.diagnostics);
+  const setDiagnostic = useScanStore((s) => s.setDiagnostic);
   const activeTabInfo = useScanStore((s) => s.activeTabInfo);
   const companionHealth = useScanStore((s) => s.companionHealth);
   const companionSettings = useScanStore((s) => s.companionSettings);
@@ -122,6 +124,7 @@ export function ScanTab() {
         checkFixtureControl={checkFixtureControl}
         deepTargetUrl={deepTargetUrl}
         deepMaxPages={deepMaxPages}
+        diagnostics={diagnostics}
         activeTabInfo={activeTabInfo}
         companionHealth={companionHealth}
         companionSettings={companionSettings}
@@ -133,6 +136,7 @@ export function ScanTab() {
         onCheckFixtureControlChange={setCheckFixtureControl}
         onDeepTargetUrlChange={setDeepTargetUrl}
         onDeepMaxPagesChange={setDeepMaxPages}
+        onDiagnosticChange={setDiagnostic}
         onRefreshActiveTab={refreshActiveTab}
         onSyncDeepUrlToActiveTab={syncDeepUrlToActiveTab}
         onSaveCompanionSettings={saveCompanionSettings}

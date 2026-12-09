@@ -1,4 +1,5 @@
 import type { CDPSession, Page } from 'playwright';
+import { resolveScanDiagnostics, type ScanDiagnostics } from '../../src/scan/contracts.ts';
 import { startAuditsCollector, type AuditsCollector } from '../../src/scan/cdp/auditsCollector.ts';
 import { collectAxObservations } from '../../src/scan/cdp/axCollector.ts';
 import type { CdpTransport } from '../../src/scan/cdp/transport.ts';
@@ -19,7 +20,11 @@ export interface CdpTelemetrySession {
   dispose: () => Promise<void>;
 }
 
-export async function attachCdpTelemetry(page: Page): Promise<CdpTelemetrySession> {
+export async function attachCdpTelemetry(
+  page: Page,
+  diagnostics?: Partial<ScanDiagnostics>
+): Promise<CdpTelemetrySession> {
+  const enabled = resolveScanDiagnostics(diagnostics);
   let client: CDPSession | null = null;
   let profilerActive = false;
   let cpuProfilerActive = false;
@@ -33,8 +38,9 @@ export async function attachCdpTelemetry(page: Page): Promise<CdpTelemetrySessio
     client = await page.context().newCDPSession(page);
     await client.send('Performance.enable').catch(() => {});
     transport = createPlaywrightTransport(client);
-    audits = await startAuditsCollector(transport).catch(() => null);
-    network = await startNetworkCollector(transport).catch(() => null);
+    // Only start the collectors the user left enabled; each one costs time inside the scan budget.
+    if (enabled.browserIssues) audits = await startAuditsCollector(transport).catch(() => null);
+    if (enabled.network) network = await startNetworkCollector(transport).catch(() => null);
 
     await client.send('Profiler.enable').catch(() => {});
     await client.send('Profiler.setSamplingInterval', { interval: 200 }).catch(() => {});
@@ -92,7 +98,7 @@ export async function attachCdpTelemetry(page: Page): Promise<CdpTelemetrySessio
         | null;
 
       // Read the AX tree while the page is still attached, before profilers are stopped.
-      const ax = transport ? await collectAxObservations(transport) : undefined;
+      const ax = transport && enabled.accessibility ? await collectAxObservations(transport) : undefined;
 
       let jsCoverage: V8ScriptCoverage[] | undefined;
       if (profilerActive) {

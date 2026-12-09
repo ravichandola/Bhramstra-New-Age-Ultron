@@ -83,6 +83,38 @@ export type CoverageReasonCode =
   | 'cdp_unavailable'
   | 'cdp_domain_unsupported';
 
+/**
+ * Browser diagnostics that Deep scan can add on top of the DOM and HTTP checks. Each flag turns off
+ * one group of CDP-based checks (and their data collection). Console and exception findings are
+ * always on. Omitted flags default to enabled so older requests keep working.
+ */
+export interface ScanDiagnostics {
+  /** DOM size, event listeners and unused JS/CSS budgets. */
+  performance: boolean;
+  /** Issues Chrome itself reports: CSP, mixed content, cookies, CORS, deprecations. */
+  browserIssues: boolean;
+  /** Security response headers and heavy, uncompressed, uncached or slow responses. */
+  network: boolean;
+  /** Accessibility tree: names, alt text, headings and landmarks. */
+  accessibility: boolean;
+}
+
+export const DEFAULT_SCAN_DIAGNOSTICS: ScanDiagnostics = {
+  performance: true,
+  browserIssues: true,
+  network: true,
+  accessibility: true,
+};
+
+export function resolveScanDiagnostics(input?: Partial<ScanDiagnostics> | null): ScanDiagnostics {
+  return {
+    performance: input?.performance !== false,
+    browserIssues: input?.browserIssues !== false,
+    network: input?.network !== false,
+    accessibility: input?.accessibility !== false,
+  };
+}
+
 export interface ScanRequest {
   requestId: string;
   mode: ScanMode;
@@ -95,6 +127,7 @@ export interface ScanRequest {
   maxPages?: number;
   maxDepth?: number;
   checkInteractions?: boolean;
+  diagnostics?: Partial<ScanDiagnostics>;
   windowId?: number;
 }
 

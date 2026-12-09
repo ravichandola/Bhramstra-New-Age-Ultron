@@ -703,7 +703,7 @@ export async function runDeepCrawl(
         const page = await context!.newPage();
         openedPage = page;
         pageRecords.set(page, record);
-        cdpTelemetry = await attachCdpTelemetry(page).catch(() => undefined);
+        cdpTelemetry = await attachCdpTelemetry(page, request.diagnostics).catch(() => undefined);
 
         // Runtime findings are keyed by kind and source location. A noisy page can repeat one
         // error endlessly (merged by count) or raise many distinct ones (capped here). Console noise
@@ -1301,6 +1301,7 @@ export async function runDeepCrawl(
           domainProfile,
           telemetry: cdpCollected,
           runtime: 'playwright',
+          diagnostics: request.diagnostics,
         });
         pageOutcomes.push(...cdpEval.outcomes);
         pageCoverage.push(...cdpEval.coverageEvents);

@@ -489,6 +489,7 @@ export async function runBrowserDeepCrawl(
         domainProfile,
         telemetry: cdpCollected,
         runtime: 'chrome-debugger',
+        diagnostics: request.diagnostics,
       });
       const pageOutcomes: CheckOutcome[] = [...evalRes.outcomes, ...cdpEval.outcomes];
       record.outcomes = mergeDuplicateOutcomes(pageOutcomes);

@@ -1,10 +1,27 @@
-import type { DomainProfileId, ScanMode, ScanRequest } from './contracts';
+import type { DomainProfileId, ScanDiagnostics, ScanMode, ScanRequest } from './contracts';
 
 const VALID_MODES = new Set<ScanMode>(['quick', 'deep']);
 const VALID_DOMAINS = new Set<DomainProfileId>(['generic', 'ecommerce', 'banking']);
 
 function isPlainObject(val: unknown): val is Record<string, unknown> {
   return Boolean(val && typeof val === 'object' && !Array.isArray(val));
+}
+
+const DIAGNOSTIC_KEYS: Array<keyof ScanDiagnostics> = [
+  'performance',
+  'browserIssues',
+  'network',
+  'accessibility',
+];
+
+/** Keeps only known boolean flags; anything else is ignored so a bad value cannot disable checks by accident. */
+function parseDiagnostics(raw: unknown): Partial<ScanDiagnostics> | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const out: Partial<ScanDiagnostics> = {};
+  for (const key of DIAGNOSTIC_KEYS) {
+    if (typeof raw[key] === 'boolean') out[key] = raw[key] as boolean;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 export function validateScanRequest(raw: unknown): ScanRequest | null {
@@ -61,6 +78,7 @@ export function validateScanRequest(raw: unknown): ScanRequest | null {
     maxPages,
     maxDepth,
     checkInteractions: raw.checkInteractions === true,
+    diagnostics: parseDiagnostics(raw.diagnostics),
     windowId,
   };
 }
