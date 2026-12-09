@@ -74,7 +74,7 @@ test('pressing Stop right after a click in a cross-origin iframe still keeps its
     await app.waitForTimeout(1300); // message is on screen; the quiet window has not closed yet
     await stopAndReview(panel); // real Stop: the panel flushes every frame before saving
     await expect(panel.getByTestId('tc-steps')).toContainText('Message "Saved" is shown');
-    await expect(panel.getByTestId('tc-steps')).toContainText('As recorded');
+    await expect(panel.getByTestId('tc-steps')).toContainText('To verify');
   } finally {
     await close();
   }

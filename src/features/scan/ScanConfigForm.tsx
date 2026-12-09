@@ -1,5 +1,6 @@
-import { ChevronDown, RefreshCw, ScanLine, Settings2, ShieldAlert } from 'lucide-react';
-import { useState } from 'react';
+import { AlertCircle, CheckCircle2, ChevronDown, Loader2, RefreshCw, ScanLine, Settings2, ShieldAlert } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { ThemedSelect } from '../ui/ThemedSelect';
 import { CopyTextButton } from '../export/CopyTextButton';
 import {
   type ActiveTabInfo,
@@ -37,8 +38,8 @@ interface ScanConfigFormProps {
   onCheckFixtureControlChange: (checked: boolean) => void;
   onDeepTargetUrlChange: (url: string) => void;
   onDeepMaxPagesChange: (pages: DeepPageBudget) => void;
-  onRefreshActiveTab: () => void;
-  onSyncDeepUrlToActiveTab: () => void;
+  onRefreshActiveTab: () => void | Promise<void>;
+  onSyncDeepUrlToActiveTab: () => void | Promise<void>;
   onSaveCompanionSettings: (settings: CompanionSettings) => Promise<void>;
   onStartScan: () => void;
 }
@@ -71,6 +72,23 @@ export function ScanConfigForm({
   const [draftUrl, setDraftUrl] = useState(companionSettings.baseUrl);
   const [draftToken, setDraftToken] = useState(companionSettings.pairingToken);
   const [advancedOpenState, setAdvancedOpen] = useState<boolean | null>(null);
+  const [tabSync, setTabSync] = useState<{
+    status: 'idle' | 'busy' | 'done';
+    action?: 'refresh' | 'sync';
+  }>({ status: 'idle' });
+  const [urlTouched, setUrlTouched] = useState(false);
+  const syncTimer = useRef<number | undefined>(undefined);
+
+  const runTabSync = async (action: 'refresh' | 'sync') => {
+    window.clearTimeout(syncTimer.current);
+    setTabSync({ status: 'busy', action });
+    try {
+      await (action === 'refresh' ? onRefreshActiveTab() : onSyncDeepUrlToActiveTab());
+    } finally {
+      setTabSync({ status: 'done', action });
+      syncTimer.current = window.setTimeout(() => setTabSync({ status: 'idle' }), 3500);
+    }
+  };
 
   const domains = listDomainProfiles();
   const targets = listTargetProfiles();
@@ -82,6 +100,26 @@ export function ScanConfigForm({
       return u.protocol === 'http:' || u.protocol === 'https:' ? u.origin : null;
     } catch {
       return null;
+    }
+  })();
+
+  const deepUrlTrimmed = deepTargetUrl.trim();
+  const deepUrlError = !deepUrlTrimmed
+    ? 'Enter the website address to scan, or tap "Use active tab".'
+    : deepSeedOrigin
+      ? null
+      : 'Enter a full address starting with http:// or https://';
+  const showDeepUrlError = Boolean(deepUrlError) && (urlTouched || Boolean(deepUrlTrimmed));
+
+  const companionUrlError = (() => {
+    const v = draftUrl.trim();
+    if (!v) return 'Companion URL is required.';
+    try {
+      const u = new URL(v);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'Use an http:// or https:// address.';
+      return null;
+    } catch {
+      return 'Enter a valid URL, e.g. http://127.0.0.1:55425';
     }
   })();
 
@@ -101,6 +139,19 @@ export function ScanConfigForm({
   );
 
   const advancedOpen = advancedOpenState ?? targetMismatch;
+
+  const linkChecksBlocked = mode === 'quick' && quickPreset === 'page_plus_links' && !activeOriginMatchesTarget;
+  const quickTabBlocked = mode === 'quick' && activeTabInfo !== null && !activeTabInfo.supported;
+  const startBlockReason: string | null =
+    mode === 'deep' && deepUrlError
+      ? deepUrlError
+      : quickTabBlocked
+        ? 'Open an http or https page in the active tab to scan it.'
+        : linkChecksBlocked
+          ? 'Link checks need an approved target that matches this page. Pick one under Advanced options, or switch to "Current page only".'
+          : targetMismatch && selectedTarget
+            ? `${selectedTarget.label} only permits ${selectedTarget.allowedOrigins[0]}. Switch to read-only under Advanced options.`
+            : null;
 
   const fixtureRule =
     mode === 'quick' &&
@@ -162,13 +213,18 @@ export function ScanConfigForm({
             </span>
             <button
               type="button"
-              disabled={disabled}
+              disabled={disabled || tabSync.status === 'busy'}
               data-testid="refresh-active-tab-btn"
-              onClick={onRefreshActiveTab}
-              className="theme-surface inline-flex min-h-[32px] items-center gap-1 rounded-[var(--radius-btn)] border border-line bg-bg px-2 text-[11.5px] font-medium text-muted hover:border-accent hover:text-text"
+              aria-busy={tabSync.status === 'busy' && tabSync.action === 'refresh'}
+              onClick={() => void runTabSync('refresh')}
+              className="theme-surface inline-flex min-h-[32px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-btn)] border border-line bg-bg px-2.5 text-[11.5px] font-medium text-muted hover:border-accent hover:text-text disabled:cursor-not-allowed disabled:opacity-60"
             >
-              <RefreshCw size={12} aria-hidden="true" />
-              <span>Refresh</span>
+              {tabSync.status === 'busy' && tabSync.action === 'refresh' ? (
+                <Loader2 size={12} aria-hidden="true" className="animate-spin" />
+              ) : (
+                <RefreshCw size={12} aria-hidden="true" />
+              )}
+              <span>{tabSync.status === 'busy' && tabSync.action === 'refresh' ? 'Checking…' : 'Refresh'}</span>
             </button>
           </div>
           <div
@@ -183,25 +239,39 @@ export function ScanConfigForm({
               ? activeTabInfo.sanitizedUrl
               : activeTabInfo?.reason ?? 'Inspecting active tab…'}
           </div>
+          <TabSyncNotice
+            show={tabSync.status === 'done' && tabSync.action === 'refresh'}
+            ok={Boolean(activeTabInfo?.supported)}
+            okText="Up to date with your active tab."
+            failText="This tab can’t be scanned. Open an http or https page, then refresh."
+          />
         </div>
       ) : (
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-2">
             <label
               htmlFor="scan-target-url"
-              className="text-[12.5px] font-medium text-muted"
+              className="min-w-0 text-[12.5px] font-medium text-muted"
             >
               Website address to start from
             </label>
             <button
               type="button"
-              disabled={disabled}
+              disabled={disabled || tabSync.status === 'busy'}
               data-testid="sync-deep-url-btn"
-              onClick={onSyncDeepUrlToActiveTab}
-              className="theme-surface inline-flex min-h-[32px] items-center gap-1 rounded-[var(--radius-btn)] border border-line bg-bg px-2 text-[11.5px] font-medium text-muted hover:border-accent hover:text-text"
+              aria-busy={tabSync.status === 'busy' && tabSync.action === 'sync'}
+              title="Fill the address with the page open in your active browser tab"
+              onClick={() => void runTabSync('sync')}
+              className="theme-surface inline-flex min-h-[32px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-btn)] border border-line bg-bg px-2.5 text-[11.5px] font-medium text-muted hover:border-accent hover:text-text disabled:cursor-not-allowed disabled:opacity-60"
             >
-              <RefreshCw size={12} aria-hidden="true" />
-              <span>Use active tab</span>
+              {tabSync.status === 'busy' && tabSync.action === 'sync' ? (
+                <Loader2 size={12} aria-hidden="true" className="animate-spin" />
+              ) : tabSync.status === 'done' && tabSync.action === 'sync' && activeTabInfo?.supported ? (
+                <CheckCircle2 size={12} aria-hidden="true" className="text-success" />
+              ) : (
+                <RefreshCw size={12} aria-hidden="true" />
+              )}
+              <span>{tabSync.status === 'busy' && tabSync.action === 'sync' ? 'Checking…' : 'Use active tab'}</span>
             </button>
           </div>
           <input
@@ -211,11 +281,35 @@ export function ScanConfigForm({
             data-testid="scan-target-url-input"
             value={deepTargetUrl}
             onChange={(e) => onDeepTargetUrlChange(e.target.value)}
+            onBlur={() => setUrlTouched(true)}
+            aria-invalid={showDeepUrlError}
+            aria-describedby="scan-target-url-help"
             placeholder="http://127.0.0.1:4174/"
             autoCorrect="off"
             autoCapitalize="none"
             spellCheck={false}
-            className="theme-surface min-h-[44px] w-full rounded-[var(--radius-btn)] border border-line bg-bg px-3 font-mono text-[12.5px] text-text placeholder:text-muted/70 focus:border-accent"
+            className={`theme-surface min-h-[44px] w-full rounded-[var(--radius-btn)] border border-line bg-bg px-3 font-mono text-[12.5px] text-text placeholder:text-muted/70 focus:border-accent ${
+              showDeepUrlError ? 'border-danger/70' : ''
+            }`}
+          />
+          <p
+            id="scan-target-url-help"
+            data-testid="scan-target-url-help"
+            role={showDeepUrlError ? 'alert' : undefined}
+            className={`flex items-start gap-1.5 text-[11.5px] ${showDeepUrlError ? 'text-danger' : 'text-muted'}`}
+          >
+            {showDeepUrlError && <AlertCircle size={12} aria-hidden="true" className="mt-0.5 shrink-0" />}
+            <span>
+              {showDeepUrlError
+                ? deepUrlError
+                : 'The scan starts here and follows links on the same site.'}
+            </span>
+          </p>
+          <TabSyncNotice
+            show={tabSync.status === 'done' && tabSync.action === 'sync'}
+            ok={Boolean(activeTabInfo?.supported)}
+            okText="Address filled from your active tab."
+            failText="Active tab can’t be scanned. Open an http or https page, then try again."
           />
         </div>
       )}
@@ -243,20 +337,14 @@ export function ScanConfigForm({
           >
             Type of site
           </label>
-          <select
+          <ThemedSelect
             id="scan-domain-select"
+            testId="scan-domain-select"
             disabled={disabled}
-            data-testid="scan-domain-select"
             value={domainProfileId}
-            onChange={(e) => onDomainChange(e.target.value as DomainProfileId)}
-            className="theme-surface min-h-[44px] w-full rounded-[var(--radius-btn)] border border-line bg-bg px-3 text-[13px] font-medium text-text"
-          >
-            {domains.map((domain) => (
-              <option key={domain.id} value={domain.id}>
-                {domain.label}
-              </option>
-            ))}
-          </select>
+            onChange={(v) => onDomainChange(v as DomainProfileId)}
+            options={domains.map((d) => ({ value: d.id, label: d.label }))}
+          />
         </div>
 
         <div className="flex flex-col gap-1.5">
@@ -266,25 +354,23 @@ export function ScanConfigForm({
           >
             Approved target {mode === 'quick' ? '(optional for current page)' : ''}
           </label>
-          <select
+          <ThemedSelect
             id="scan-target-profile-select"
+            testId="scan-target-profile-select"
             disabled={disabled}
-            data-testid="scan-target-profile-select"
             value={targetProfileId}
-            onChange={(e) => onTargetChange(e.target.value)}
-            className="theme-surface min-h-[44px] w-full rounded-[var(--radius-btn)] border border-line bg-bg px-3 text-[13px] font-medium text-text"
-          >
-            <option value="">
-              {mode === 'quick'
-                ? 'Active tab only (passive domain checks)'
-                : 'Seed origin (read-only, no fixture actions)'}
-            </option>
-            {targets.map((target) => (
-              <option key={target.id} value={target.id}>
-                {target.label}
-              </option>
-            ))}
-          </select>
+            onChange={onTargetChange}
+            options={[
+              {
+                value: '',
+                label:
+                  mode === 'quick'
+                    ? 'Active tab only (passive domain checks)'
+                    : 'Seed origin (read-only, no fixture actions)',
+              },
+              ...targets.map((t) => ({ value: t.id, label: t.label })),
+            ]}
+          />
           {targetMismatch && selectedTarget && (
             <div
               data-testid="target-mismatch-hint"
@@ -316,22 +402,33 @@ export function ScanConfigForm({
             >
               Quick scope
             </label>
-            <select
+            <ThemedSelect
               id="quick-preset-select"
+              testId="quick-preset-select"
               disabled={disabled}
-              data-testid="quick-preset-select"
               value={quickPreset}
-              onChange={(e) => onQuickPresetChange(e.target.value as QuickPreset)}
-              className="theme-surface min-h-[44px] w-full rounded-[var(--radius-btn)] border border-line bg-bg px-3 text-[13px] font-medium text-text"
-            >
-              <option value="current_page">Current page only</option>
-              <option
-                value="page_plus_links"
-                disabled={!activeOriginMatchesTarget}
-              >
-                Page + up to 4 link checks
-              </option>
-            </select>
+              onChange={(v) => onQuickPresetChange(v as QuickPreset)}
+              options={[
+                {
+                  value: 'current_page',
+                  label: 'Current page only',
+                  description: 'Checks just the page you have open.',
+                },
+                {
+                  value: 'page_plus_links',
+                  label: 'Page + up to 4 link checks',
+                  description: 'Also probes a few links found on the page.',
+                  disabled: !activeOriginMatchesTarget,
+                  disabledReason: 'Needs an approved target that matches this page (see Advanced options).',
+                },
+              ]}
+            />
+            {linkChecksBlocked && (
+              <p data-testid="quick-links-hint" className="flex items-start gap-1.5 text-[11.5px] text-warning">
+                <AlertCircle size={12} aria-hidden="true" className="mt-0.5 shrink-0" />
+                <span>Link checks need an approved target that matches this page. Choose one under Advanced options.</span>
+              </p>
+            )}
           </div>
 
           {fixtureRule && (
@@ -359,19 +456,17 @@ export function ScanConfigForm({
             >
               Page limit (includes seed)
             </label>
-            <select
+            <ThemedSelect
               id="deep-page-limit-select"
+              testId="deep-page-limit-select"
               disabled={disabled}
-              data-testid="deep-page-limit-select"
               value={String(deepMaxPages)}
-              onChange={(e) =>
-                onDeepMaxPagesChange(Number(e.target.value) === 15 ? 15 : 5)
-              }
-              className="theme-surface min-h-[44px] w-full rounded-[var(--radius-btn)] border border-line bg-bg px-3 text-[13px] font-medium text-text"
-            >
-              <option value="5">5 pages</option>
-              <option value="15">15 pages</option>
-            </select>
+              onChange={(v) => onDeepMaxPagesChange(Number(v) === 15 ? 15 : 5)}
+              options={[
+                { value: '5', label: '5 pages', description: 'Faster, good for a quick look.' },
+                { value: '15', label: '15 pages', description: 'Slower, covers more of the site.' },
+              ]}
+            />
           </div>
 
           <div className="flex flex-col gap-2 rounded-[var(--radius-btn)] border border-line bg-bg px-3 py-2 text-[12px]">
@@ -441,8 +536,15 @@ export function ScanConfigForm({
                   type="url"
                   value={draftUrl}
                   onChange={(e) => setDraftUrl(e.target.value)}
+                  aria-invalid={Boolean(companionUrlError)}
+                  aria-describedby="companion-url-error"
                   className="min-h-[38px] w-full rounded-[var(--radius-btn)] border border-line bg-card px-2.5 font-mono text-[12px] text-text"
                 />
+                {companionUrlError && (
+                  <p id="companion-url-error" role="alert" className="text-[11px] text-danger">
+                    {companionUrlError}
+                  </p>
+                )}
               </div>
               <div className="flex flex-col gap-1">
                 <label
@@ -463,13 +565,14 @@ export function ScanConfigForm({
               <button
                 type="button"
                 data-testid="save-companion-settings-btn"
+                disabled={Boolean(companionUrlError)}
                 onClick={() =>
                   void onSaveCompanionSettings({
                     baseUrl: draftUrl,
                     pairingToken: draftToken,
                   })
                 }
-                className="min-h-[38px] rounded-[var(--radius-btn)] border border-line bg-card px-3 text-[12px] font-semibold text-text hover:border-accent"
+                className="min-h-[38px] rounded-[var(--radius-btn)] border border-line bg-card px-3 text-[12px] font-semibold text-text hover:border-accent disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Save &amp; check companion
               </button>
@@ -478,9 +581,21 @@ export function ScanConfigForm({
         </div>
       )}
 
+      {startBlockReason && !disabled && (
+        <p
+          id="start-scan-hint"
+          data-testid="start-scan-hint"
+          className="flex items-start gap-1.5 text-[11.5px] text-warning"
+        >
+          <AlertCircle size={12} aria-hidden="true" className="mt-0.5 shrink-0" />
+          <span>{startBlockReason}</span>
+        </p>
+      )}
+
       <button
         type="button"
-        disabled={disabled}
+        disabled={disabled || startBlockReason !== null}
+        aria-describedby={startBlockReason ? 'start-scan-hint' : undefined}
         data-testid="start-scan-btn"
         onClick={onStartScan}
         className="btn-primary inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-[var(--radius-btn)] px-4 text-[15px] font-semibold disabled:cursor-not-allowed disabled:opacity-45"
@@ -489,5 +604,34 @@ export function ScanConfigForm({
         {mode === 'quick' ? 'Scan this page' : 'Start site scan'}
       </button>
     </section>
+  );
+}
+
+function TabSyncNotice({
+  show,
+  ok,
+  okText,
+  failText,
+}: {
+  show: boolean;
+  ok: boolean;
+  okText: string;
+  failText: string;
+}) {
+  return (
+    <div role="status" aria-live="polite" data-testid="tab-sync-notice" className="min-h-0">
+      {show && (
+        <p
+          className={`flex items-start gap-1.5 text-[11.5px] ${ok ? 'text-success' : 'text-warning'}`}
+        >
+          {ok ? (
+            <CheckCircle2 size={12} aria-hidden="true" className="mt-0.5 shrink-0" />
+          ) : (
+            <AlertCircle size={12} aria-hidden="true" className="mt-0.5 shrink-0" />
+          )}
+          <span>{ok ? okText : failText}</span>
+        </p>
+      )}
+    </div>
   );
 }

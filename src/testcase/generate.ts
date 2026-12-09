@@ -2,6 +2,9 @@ import { CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../shared/checkpointKind
 import type { ActionItem, ActionOutcome, CheckpointItem, RecordingSession } from '../types/session';
 import type { TestCase, TestCaseStep } from './types';
 
+/** Bump when generated wording or filtering improves, so untouched drafts are rebuilt. */
+export const GENERATOR_VERSION = 2;
+
 const ROUTE_RE = /→\s*(\S+)/;
 
 interface Expectation extends Pick<TestCaseStep, 'expected' | 'assertion' | 'observed' | 'validation'> {
@@ -16,7 +19,15 @@ const quote = (text: string) => `"${text}"`;
  * Pick the strongest thing the page did after the action: a dialog or message appearing says
  * the most, then a URL change, then a new heading, then something closing.
  */
-export function expectationFromOutcome(outcome: ActionOutcome): Expectation | null {
+const isFrameworkNoise = (s: { selector?: string }) => /route-announcer/i.test(s.selector ?? '');
+
+export function expectationFromOutcome(raw: ActionOutcome): Expectation | null {
+  // Outcomes saved before the recorder ignored framework live regions may still hold them.
+  const outcome: ActionOutcome = {
+    ...raw,
+    appeared: raw.appeared.filter((s) => !isFrameworkNoise(s)),
+    disappeared: raw.disappeared.filter((s) => !isFrameworkNoise(s)),
+  };
   const dialog = outcome.appeared.find((s) => s.role === 'dialog');
   const alert = outcome.appeared.find((s) => s.role === 'alert');
   const fragileOf = (s?: { fragile?: boolean }) => (s?.fragile ? { fragile: true } : {});
@@ -70,10 +81,13 @@ function expectedFromAction(action: ActionItem): Expectation {
   }
 }
 
+const HAS_VERB = /^(click|double-click|right-click|press|check|uncheck|select|toggle|type|enter|fill|upload|choose|hover|navigate|open|leave|submit)\b/i;
+
+/** Recorded labels often already start with a verb ("Click on ..."); only add one when it is missing. */
 function describeAction(action: ActionItem): string {
   const text = action.aiLabel || action.label;
+  if (action.kind === 'navigation' || HAS_VERB.test(text)) return text;
   switch (action.kind) {
-    case 'navigation': return text;
     case 'input': return `Enter value in ${text}`;
     case 'hover': return `Hover over ${text}`;
     default: return `Click ${text}`;
@@ -146,13 +160,14 @@ export function generateTestCase(
     steps,
     status: 'draft',
     generatedAt: now,
+    generatorVersion: GENERATOR_VERSION,
   };
 }
 
-/** Steps a reviewer should look at: inferred assertions and failed checkpoints. */
+/** Steps a reviewer has not confirmed yet: anything recorded, guessed or failed that was not edited. */
 export function stepsNeedingAttention(testCase: TestCase): TestCaseStep[] {
   return testCase.steps.filter(
-    (s) => s.included && !s.edited && (s.validation === 'failed' || s.validation === 'inferred')
+    (s) => s.included && !s.edited && s.validation !== 'passed'
   );
 }
 

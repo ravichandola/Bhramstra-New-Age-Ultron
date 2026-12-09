@@ -76,3 +76,10 @@ test('works inside a cross-origin-style iframe document', async ({ page }) => {
   });
   expect(outcome?.appeared).toEqual([{ role: 'alert', text: 'Saved', selector: '#a' }]);
 });
+
+test('ignores the Next.js route announcer', async ({ page }) => {
+  await page.setContent(PAGE);
+  expect(await observe(page, `
+    const a = document.createElement('p'); a.id = '__next-route-announcer__'; a.setAttribute('aria-live','assertive'); a.setAttribute('role','alert');
+    a.textContent = 'Watch The Avengers'; document.body.append(a);`)).toBeNull();
+});

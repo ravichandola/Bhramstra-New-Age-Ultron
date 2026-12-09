@@ -44,6 +44,8 @@ export interface TestCase {
   steps: TestCaseStep[];
   status: TestCaseStatus;
   generatedAt: number;
+  /** Which version of the generator wrote the steps, so an untouched draft can be refreshed after improvements. */
+  generatorVersion?: number;
   submittedBy?: string;
   submittedAt?: number;
   reviewer?: string;

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { db } from '../../storage/db';
 import { useTestCaseStore } from '../../store/useTestCaseStore';
 import type { ActionItem, CheckpointItem, RecordingSession } from '../../types/session';
 import { buildTestCaseMarkdown, buildTestCasePlaywright } from '../export';
@@ -51,20 +52,65 @@ describe('generateTestCase', () => {
   });
 });
 
+describe('action wording', () => {
+  it('does not repeat a verb the label already has', () => {
+    const t = generateTestCase(session, [act({ label: 'Click on "Play" link' }), act({ id: 'b', step: 2, label: 'button "Save"' })], []);
+    expect(t.steps[0]!.action).toBe('Click on "Play" link');
+    expect(t.steps[1]!.action).toBe('Click button "Save"');
+  });
+});
+
 describe('sign-off', () => {
   it('needs a different person to authorize', async () => {
     const store = useTestCaseStore;
+    store.getState().reset();
     await store.getState().generate(session, [act({})], []);
-    expect(await store.getState().submit('Asha')).toBe(false); // spec check not confirmed
-    await store.getState().setChecked('author', true);
-    expect(await store.getState().submit('Asha')).toBe(true);
-    expect(await store.getState().decide('asha', 'approved', '')).toBe(false);
-    expect(await store.getState().decide('Ben', 'rejected', '')).toBe(false);
-    expect(await store.getState().decide('Ben', 'approved', '')).toBe(false); // reviewer has not confirmed
-    await store.getState().setChecked('reviewer', true);
-    expect(await store.getState().decide('Ben', 'approved', '')).toBe(true);
-    expect(store.getState().testCase?.status).toBe('approved');
-    expect(await store.getState().submit('Asha')).toBe(false); // locked
+    const id = session.id;
+    const status = () => store.getState().testCases.find((t) => t.id === id)?.status;
+    expect(await store.getState().submit(id, 'Asha')).toBe(false); // spec check not confirmed
+    await store.getState().setChecked(id, 'author', true);
+    expect(await store.getState().submit(id, 'Asha')).toBe(true);
+    expect(await store.getState().decide(id, 'asha', 'approved', '')).toBe(false);
+    expect(await store.getState().decide(id, 'Ben', 'rejected', '')).toBe(false);
+    expect(await store.getState().decide(id, 'Ben', 'approved', '')).toBe(false); // reviewer has not confirmed
+    await store.getState().setChecked(id, 'reviewer', true);
+    expect(await store.getState().decide(id, 'Ben', 'approved', '')).toBe(true);
+    expect(status()).toBe('approved');
+    expect(await store.getState().submit(id, 'Asha')).toBe(false); // locked
+    expect(store.getState().error).toMatchObject({ id });
+  });
+
+  it('keeps several test cases, newest first, and deletes one', async () => {
+    const store = useTestCaseStore;
+    store.getState().reset();
+    await store.getState().generate({ ...session, id: 'old' }, [act({ sessionId: 'old' })], []);
+    await new Promise((r) => setTimeout(r, 5));
+    await store.getState().generate({ ...session, id: 'new' }, [act({ sessionId: 'new' })], []);
+    expect(store.getState().testCases.map((t) => t.id)).toEqual(['new', 'old']);
+    await store.getState().remove('old');
+    expect(store.getState().testCases.map((t) => t.id)).toEqual(['new']);
+  });
+
+  it('refreshes an untouched old draft but never an edited one', async () => {
+    const store = useTestCaseStore;
+    store.getState().reset();
+    const noisy = act({
+      id: 'n', label: 'Click on "Play" link',
+      outcome: { appeared: [{ role: 'alert', text: 'Watch It', selector: '#__next-route-announcer__' }], disappeared: [] },
+    });
+    const old = { ...generateTestCase({ ...session, id: 'stale' }, [noisy], []), generatorVersion: 1, steps: [{ ...generateTestCase(session, [noisy], []).steps[0]!, action: 'Click Click on "Play" link', expected: 'Message "Watch It" is shown' }] };
+    await db.testCases.put(old);
+    await store.getState().loadAll();
+    await store.getState().refreshStale({ ...session, id: 'stale' }, [{ ...noisy, sessionId: 'stale' }], []);
+    const fresh = store.getState().testCases.find((t) => t.id === 'stale')!;
+    expect(fresh.steps[0]).toMatchObject({ action: 'Click on "Play" link', assertion: null });
+    expect(fresh.generatorVersion).toBeGreaterThan(1);
+
+    await store.getState().updateStep('stale', fresh.steps[0]!.id, { expected: 'My own words' });
+    await db.testCases.put({ ...store.getState().testCases[0]!, generatorVersion: 1 });
+    await store.getState().loadAll();
+    await store.getState().refreshStale({ ...session, id: 'stale' }, [{ ...noisy, sessionId: 'stale' }], []);
+    expect(store.getState().testCases[0]!.steps[0]!.expected).toBe('My own words');
   });
 });
 
@@ -114,10 +160,10 @@ describe('iframe and fragile selectors', () => {
 
   it('editing the target clears the fragile warning', async () => {
     const store = useTestCaseStore;
-    await store.getState().reset();
+    store.getState().reset();
     await store.getState().generate({ ...session, id: 's9' }, [{ ...frameAction, sessionId: 's9' }], []);
-    const id = store.getState().testCase!.steps[0]!.id;
-    await store.getState().updateStep(id, { target: '[data-testid="paid"]' });
-    expect(store.getState().testCase!.steps[0]).toMatchObject({ target: '[data-testid="paid"]', fragile: false });
+    const stepId = store.getState().testCases[0]!.steps[0]!.id;
+    await store.getState().updateStep('s9', stepId, { target: '[data-testid="paid"]' });
+    expect(store.getState().testCases[0]!.steps[0]).toMatchObject({ target: '[data-testid="paid"]', fragile: false });
   });
 });

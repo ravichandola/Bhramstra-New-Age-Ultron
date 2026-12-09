@@ -15,6 +15,12 @@ const SIGNAL_SELECTORS: Array<{ role: OutcomeSignal['role']; css: string }> = [
 ];
 
 const MAX_PER_ROLE = 12;
+
+/**
+ * Framework plumbing that looks like a message but is not part of the app's behavior, e.g. the
+ * visually hidden live region Next.js uses to announce route changes.
+ */
+const NOISE_SELECTOR = '#__next-route-announcer__, next-route-announcer, [id*="route-announcer" i], [class*="route-announcer" i], [data-nextjs-toast], [data-nextjs-dialog-overlay]';
 const MAX_TEXT = 80;
 
 export type VisibilityCheck = (el: Element) => boolean;
@@ -123,7 +129,7 @@ export function takeSnapshot(
       if (count >= MAX_PER_ROLE) break;
       const text = signalText(el);
       const key = `${role}|${text}`;
-      if (!text || seen.has(key) || !isVisible(el)) continue;
+      if (!text || seen.has(key) || el.closest(NOISE_SELECTOR) || !isVisible(el)) continue;
       seen.add(key);
       count += 1;
       const stable = stableSelector(el, doc);

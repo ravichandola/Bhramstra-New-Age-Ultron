@@ -191,7 +191,10 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
         activeService.getRunHistory ? activeService.getRunHistory() : Promise.resolve([]),
       ]);
 
-      if (snapshot.session) await useTestCaseStore.getState().load(snapshot.session.id);
+      await useTestCaseStore.getState().loadAll();
+      if (snapshot.session) {
+        await useTestCaseStore.getState().refreshStale(snapshot.session, snapshot.actions, snapshot.checkpoints);
+      }
 
       const seenIds = new Set(baseTargets.map((t) => t.id));
       const targets = [
@@ -437,8 +440,9 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
       unsubscribeStream();
       unsubscribeStream = null;
     }
+    const discarded = get().session?.id;
     await activeService.resetSession();
-    useTestCaseStore.getState().reset();
+    if (discarded) await useTestCaseStore.getState().discardDraftFor(discarded);
     set({
       session: null,
       actions: [],

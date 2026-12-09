@@ -1,4 +1,5 @@
 import { confirmAndDelete } from '../../shared/confirm';
+import { ThemedSelect } from '../ui/ThemedSelect';
 import { Activity, BarChart3, Download, GitCompareArrows, ListFilter, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ScanRun } from '../../scan/contracts';
@@ -81,7 +82,7 @@ export function MetricsTab() {
           setSelectedRecord(null);
         } else if (!session && !userPickedSourceRef.current) {
           setSource('deep-scan');
-                  setView((current) => current === 'activity' ? 'performance' : current);
+          setView((current) => (current === 'activity' ? 'performance' : current));
         }
       })
       .catch(() => {});
@@ -139,7 +140,7 @@ export function MetricsTab() {
     if (!metricsFocusPageId || effectiveDeepRuns.length === 0) return;
     userPickedSourceRef.current = true;
     setSource('deep-scan');
-                  setView((current) => current === 'activity' ? 'performance' : current);
+          setView((current) => (current === 'activity' ? 'performance' : current));
     const targetRec =
       currentPageVitals.find((rec) => rec.pageId === metricsFocusPageId) ??
       currentPageVitals[0] ??
@@ -270,7 +271,7 @@ export function MetricsTab() {
                 onClick={() => {
                   userPickedSourceRef.current = true;
                   setSource('deep-scan');
-                  setView((current) => current === 'activity' ? 'performance' : current);
+          setView((current) => (current === 'activity' ? 'performance' : current));
                 }}
                 className="px-2 py-1 font-medium text-muted hover:text-text"
               >
@@ -310,9 +311,9 @@ export function MetricsTab() {
     ? computeSessionMetrics(session, actions, checkpoints, activeDurationMs)
     : null;
   const gapSublabel =
-    session && session.gaps.length === 0
+    !session || session.gaps.length === 0
       ? 'No gaps recorded'
-      : `${session?.gaps.length ?? 0} gap recorded`;
+      : `${session.gaps.length} ${session.gaps.length === 1 ? 'gap' : 'gaps'} recorded`;
 
   const activeRecords =
     source === 'recording' ? currentStepVitals : currentPageVitals;
@@ -342,6 +343,7 @@ export function MetricsTab() {
             <button
               type="button"
               data-testid="metrics-source-recording"
+              aria-pressed={source === 'recording'}
               onClick={() => {
                 userPickedSourceRef.current = true;
                 setSource('recording');
@@ -358,10 +360,11 @@ export function MetricsTab() {
             <button
               type="button"
               data-testid="metrics-source-deepscan"
+              aria-pressed={source === 'deep-scan'}
               onClick={() => {
                 userPickedSourceRef.current = true;
                 setSource('deep-scan');
-                  setView((current) => current === 'activity' ? 'performance' : current);
+          setView((current) => (current === 'activity' ? 'performance' : current));
                 setSelectedRecord(null);
               }}
               className={`rounded-[calc(var(--radius-btn)-2px)] px-2 py-1 font-semibold ${
@@ -388,8 +391,7 @@ export function MetricsTab() {
       <div
         role="group"
         aria-label="Metrics view"
-        className="surface grid gap-1 p-1"
-        style={{ gridTemplateColumns: `repeat(${source === 'recording' ? 4 : 3}, minmax(0, 1fr))` }}
+        className="surface flex gap-1 p-1"
       >
         {([
           { id: 'performance', label: 'Health', icon: Activity },
@@ -402,12 +404,13 @@ export function MetricsTab() {
             type="button"
             aria-pressed={view === id}
             onClick={() => setView(id as typeof view)}
-            className={`btn-ghost flex min-h-[40px] min-w-0 items-center justify-center gap-1.5 rounded-[var(--radius-btn)] px-1 text-[12px] font-semibold ${
+            data-testid={`metrics-view-${id}`}
+            className={`btn-ghost flex min-h-[48px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-[var(--radius-btn)] px-1 text-[11.5px] font-semibold leading-tight ${
               view === id ? 'bg-accent text-accent-ink shadow-glow' : 'text-muted hover:bg-bg hover:text-text'
             }`}
           >
-            <Icon size={14} aria-hidden="true" className="shrink-0" />
-            <span className="truncate">{label}</span>
+            <Icon size={15} aria-hidden="true" className="shrink-0" />
+            <span className="whitespace-nowrap">{label}</span>
           </button>
         ))}
       </div>
@@ -552,30 +555,33 @@ export function MetricsTab() {
         </h2>
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-btn)] border border-line bg-card px-3 py-2">
         {source === 'recording' ? (
-          <label className="flex items-center gap-1.5 text-[11px] text-muted">
-            Wait after each action
-            <select
-              data-testid="vitals-settle-select"
-              value={settleMs}
-              onChange={(e) => void setVitalsSettleWindowMs(Number(e.target.value))}
-              className="rounded-[var(--radius-btn)] border border-line bg-bg px-1.5 py-0.5 font-mono text-[11px] text-text"
-            >
-              <option value={300}>300 ms</option>
-              <option value={500}>500 ms</option>
-              <option value={800}>800 ms</option>
-              <option value={1000}>1000 ms</option>
-            </select>
-          </label>
+          <div className="flex min-w-0 items-center gap-2">
+            <label htmlFor="vitals-settle-select" className="text-[11.5px] text-muted">
+              Wait after each action
+            </label>
+            <div className="w-[96px]">
+              <ThemedSelect
+                id="vitals-settle-select"
+                testId="vitals-settle-select"
+                compact
+                value={String(settleMs)}
+                onChange={(v) => void setVitalsSettleWindowMs(Number(v))}
+                options={[300, 500, 800, 1000].map((ms) => ({ value: String(ms), label: `${ms} ms` }))}
+              />
+            </div>
+          </div>
         ) : (
-          <span className="text-[11px] text-muted">Per-page hard navigation vitals</span>
+          <span className="text-[11.5px] text-muted">Per-page hard navigation vitals</span>
         )}
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             data-testid="export-vitals-json"
+            disabled={activeRecords.length === 0}
+            title={activeRecords.length === 0 ? 'Nothing to export yet' : undefined}
             onClick={() => void handleExportVitals('json')}
-            className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-line bg-bg px-2 py-1 text-[11px] font-medium text-text hover:border-accent"
+            className="inline-flex min-h-[32px] items-center gap-1 rounded-[var(--radius-btn)] border border-line bg-bg px-2.5 py-1 text-[11.5px] font-medium text-text hover:border-accent disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Download size={12} aria-hidden="true" />
             JSON
@@ -583,8 +589,10 @@ export function MetricsTab() {
           <button
             type="button"
             data-testid="export-vitals-csv"
+            disabled={activeRecords.length === 0}
+            title={activeRecords.length === 0 ? 'Nothing to export yet' : undefined}
             onClick={() => void handleExportVitals('csv')}
-            className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-line bg-bg px-2 py-1 text-[11px] font-medium text-text hover:border-accent"
+            className="inline-flex min-h-[32px] items-center gap-1 rounded-[var(--radius-btn)] border border-line bg-bg px-2.5 py-1 text-[11.5px] font-medium text-text hover:border-accent disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Download size={12} aria-hidden="true" />
             CSV
@@ -599,7 +607,7 @@ export function MetricsTab() {
                 details: [`${runHistory.length} saved ${runHistory.length === 1 ? 'recording' : 'recordings'}`],
                 confirmLabel: 'Delete history',
               }, () => useSessionStore.getState().clearRunHistory(), 'Recording history deleted')}
-              className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-line bg-bg px-2 py-1 text-[11px] font-medium text-muted hover:border-danger/50 hover:text-danger"
+              className="inline-flex min-h-[32px] items-center gap-1 rounded-[var(--radius-btn)] border border-line bg-bg px-2.5 py-1 text-[11.5px] font-medium text-muted hover:border-danger/50 hover:text-danger"
             >
               <Trash2 size={12} aria-hidden="true" />
               Clear history
@@ -610,7 +618,7 @@ export function MetricsTab() {
               type="button"
               data-testid="metrics-clear-scans-btn"
               onClick={() => void handleClearDeepScans()}
-              className="inline-flex items-center gap-1 rounded-[var(--radius-btn)] border border-line bg-bg px-2 py-1 text-[11px] font-medium text-muted hover:border-danger/50 hover:text-danger"
+              className="inline-flex min-h-[32px] items-center gap-1 rounded-[var(--radius-btn)] border border-line bg-bg px-2.5 py-1 text-[11.5px] font-medium text-muted hover:border-danger/50 hover:text-danger"
             >
               <Trash2 size={12} aria-hidden="true" />
               Clear all

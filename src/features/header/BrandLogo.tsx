@@ -5,14 +5,14 @@ export function BrandLogo() {
 
   return (
     <svg
-      width="28"
-      height="28"
+      width="38"
+      height="38"
       viewBox="0 0 48 48"
       role="img"
       aria-label="Bhramastra logo"
       data-testid="brand-logo"
       data-logo-variant={logoVariant}
-      className="h-7 w-7 shrink-0"
+      className="h-[38px] w-[38px] shrink-0"
     >
       <rect
         x=".5"

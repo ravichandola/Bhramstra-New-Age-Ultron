@@ -21,17 +21,20 @@ export function ActivityChart({
       <figcaption className="mb-3 flex items-center justify-between gap-2">
         <span className="text-[13.5px] font-semibold text-text">
           Activity over time
+          <span className="ml-2 text-[11.5px] font-normal text-muted">
+            {totalEvents} {totalEvents === 1 ? 'action' : 'actions'}
+          </span>
         </span>
         <span className="font-mono text-[11px] uppercase tracking-wider text-muted">
-          8 intervals
+          {buckets.length} intervals
         </span>
       </figcaption>
 
       <svg
         role="img"
-        aria-label={`Activity over time bar chart showing ${totalEvents} recorded actions across 8 intervals`}
+        aria-label={`Activity over time bar chart showing ${totalEvents} recorded actions across ${buckets.length} intervals`}
         viewBox={`0 0 ${width} ${height}`}
-        className="h-[88px] w-full overflow-visible"
+        className="mt-3 h-[88px] w-full overflow-visible"
       >
         {buckets.map((count, index) => {
           const normalized = count / maxCount;
@@ -39,10 +42,13 @@ export function ActivityChart({
           const x = index * (barWidth + barGap);
           const y = height - barHeight;
           const isLatest = index === buckets.length - 1;
+          const span = activeDurationMs / buckets.length;
+          const tip = `${formatDurationMmSs(span * index)}–${formatDurationMmSs(span * (index + 1))}: ${count} ${count === 1 ? 'action' : 'actions'}`;
 
           return (
+            <g key={index}>
+              <title>{tip}</title>
             <rect
-              key={index}
               x={x}
               y={y}
               width={barWidth}
@@ -51,6 +57,19 @@ export function ActivityChart({
               fill="var(--accent)"
               fillOpacity={count === 0 ? 0.16 : isLatest ? 1 : 0.45}
             />
+            {count > 0 && (
+              <text
+                x={x + barWidth / 2}
+                y={y - 4}
+                textAnchor="middle"
+                fontSize="10"
+                fontFamily="var(--font-mono)"
+                fill="var(--muted)"
+              >
+                {count}
+              </text>
+            )}
+            </g>
           );
         })}
       </svg>
