@@ -220,7 +220,7 @@ This needs the local companion; the in-browser scan reports that it skipped it. 
 
 Switch on **Test on a slow connection (experimental)** in the Deep scan form, or pass `--throttle slow_4g` (or `--throttle all`) to the CLI. It is off by default because it adds page loads that take seconds, and it gives the scan about 30 extra seconds.
 
-After the crawl (and the failure simulation, if on), Deep loads up to 5 pages twice: once normally and once on a slow 4G connection (400 ms latency, 50 KB/s) with a CPU four times slower. Both loads are measured the same way and compared, so a slow scan machine does not create findings by itself:
+After the crawl (and the failure simulation, if on), Deep loads up to 5 pages twice: once normally and once on a slow 4G connection (150 ms latency, 200 KB/s, like Lighthouse's Slow 4G) with a CPU four times slower. Both loads are measured the same way and compared, so a slow scan machine does not create findings by itself:
 
 | What happened on the slow connection | Result |
 | --- | --- |

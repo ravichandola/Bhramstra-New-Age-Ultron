@@ -158,7 +158,8 @@ export interface ThrottleProfile {
 }
 
 export const THROTTLE_PROFILES: Record<ThrottleProfileId, ThrottleProfile> = {
-  slow_4g: { latencyMs: 400, throughputBytesPerSecond: 50_000, cpuSlowdown: 4 },
+  // Lighthouse's "Slow 4G": 150 ms round trip, 1.6 Mbit/s (200 KB/s), CPU 4x slower.
+  slow_4g: { latencyMs: 150, throughputBytesPerSecond: 200_000, cpuSlowdown: 4 },
 };
 
 /** Opt-in slow-network testing. Absent or an empty `profiles` list means it is off. */

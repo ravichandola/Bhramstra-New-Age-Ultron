@@ -576,7 +576,7 @@ ${flood}
       res.end(
         method === 'HEAD'
           ? undefined
-          : `/*${'x'.repeat(1_200_000)}*/
+          : `/*${'x'.repeat(3_500_000)}*/
 document.getElementById('app').removeAttribute('aria-busy');
 document.getElementById('app').textContent = ${JSON.stringify('The content that appears once the application script has arrived. '.repeat(8))};`
       );
@@ -611,13 +611,13 @@ document.getElementById('app').textContent = ${JSON.stringify('The content that 
 
     if (pathname === '/assets/banner-weight.js') {
       res.writeHead(200, { 'Content-Type': 'application/javascript' });
-      res.end(method === 'HEAD' ? undefined : `/*${'x'.repeat(150_000)}*/`);
+      res.end(method === 'HEAD' ? undefined : `/*${'x'.repeat(400_000)}*/`);
       return;
     }
 
     if (pathname === '/assets/heavy-bundle.js') {
       res.writeHead(200, { 'Content-Type': 'application/javascript' });
-      res.end(method === 'HEAD' ? undefined : `/*${'x'.repeat(500_000)}*/`);
+      res.end(method === 'HEAD' ? undefined : `/*${'x'.repeat(2_200_000)}*/`);
       return;
     }
 

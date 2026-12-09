@@ -14,7 +14,7 @@ It follows the shape of [failure simulation](./fault-injection-design.md): an op
 | --- | --- |
 | On by default? | No. Opt-in (`ScanRequest.throttling`), because it adds one page load per page and the slow loads take seconds. |
 | Time budget | +30 s (`THROTTLE_EXTRA_DEADLINE_MS`) only when on, added the same way as `RESILIENCE_EXTRA_DEADLINE_MS`. The pass stops at the page cap or the deadline and says so under Coverage. |
-| Profiles | One built-in profile to start: `slow_4g` (latency 400 ms, 50 KB/s down and up, CPU 4x slower). Numbers live in one constant so they can be tuned or extended later. |
+| Profiles | One built-in profile to start: `slow_4g` (latency 150 ms, 200 KB/s down and up, CPU 4x slower; Lighthouse's "Slow 4G"). Numbers live in one constant so they can be tuned or extended later. |
 | Page cap | At most 5 pages per run, taken in crawl order, so the cost stays bounded. |
 | Wording | Findings say "possible problem". Timing depends on the machine running the scan, so a finding is a hint to check by hand, not proof. |
 | Runtimes | Both. The `chrome.debugger` check passed, so the in-browser runtime can run it too; `throttling_unavailable` stays only as a fallback if a command is refused on some Chrome version. |
@@ -117,9 +117,18 @@ Run on two public demo sites with `--throttle slow_4g`, 3 pages at most (GET onl
 | httpbin.org | 2 pages PASS `slow-ok` (1.3 s against 0.8 to 1.0 s normally), repeated twice. The first two attempts failed before the pass started because httpbin did not answer the normal crawl in time, which is that site being flaky, not the pass. |
 | petstore.swagger.io | `throttling_skipped`: its page needs a 1.5 MB script, a 250 KB script and a 155 KB stylesheet, which take about 38 s at 50 KB/s, so the page cannot start within the 15 s limit. |
 
-What this showed:
+After retuning `slow_4g` to 150 ms and 200 KB/s the same two sites gave:
 
-- **The profile is mislabeled.** 400 ms latency and 50 KB/s (400 kbit/s) is Chrome's "Slow 3G" preset. Lighthouse's "Slow 4G" is about 150 ms and 1.6 Mbit/s (about 200 KB/s). At 50 KB/s most real pages never finish loading, so the pass measures "unusable" rather than "slow". The numbers or the name need to change before the feature is relied on.
+| Site | Result |
+| --- | --- |
+| petstore.swagger.io | FAIL `slow-load`: 12.4 s on the slow connection against 3.2 s normally; slowest `/swagger-ui-bundle.js` (1475 KB). It was `throttling_skipped` at the old speed. |
+| httpbin.org | `/` FAIL `slow-load`: 14.7 s against 2.8 s; slowest is its 1.6 MB `swagger-ui-bundle.js`. `/forms/post` and `/headers` PASS `slow-ok` (about 1.0 s against 0.8 s). |
+
+Both FAILs name a real 1.5 MB script that the page needs before it shows anything, so they are reasonable "possible problem" findings, and the small pages stay quiet. Still only three distinct pages, so the thresholds are not tuned on a wide sample.
+
+What the first trial (old numbers) showed:
+
+- **The profile was mislabeled, and has been retuned.** The first numbers (400 ms, 50 KB/s) are Chrome's "Slow 3G" preset, at which most real pages never finish loading, so the pass measured "unusable" rather than "slow". `slow_4g` is now 150 ms and 200 KB/s, like Lighthouse's "Slow 4G". The fixtures were enlarged to match (`/heavy` 2.2 MB, `/slow-spinner` 3.5 MB, `/slow-banner` 400 KB), and the figures in the Verified section above are from the older numbers.
 - **A page that cannot load within the limit is reported as skipped.** For a user that is the worst slow-load result, so it should probably be a finding ("did not finish loading in 15 s") rather than a coverage note.
 - **Blocked third-party requests make pages look lighter.** httpbin's real page pulls assets from other origins, which the scan blocks, so its throttled load is cheaper than a real visitor's.
 - **No false alarms** in the cases that did run, but only two pages were measured, so the thresholds (3x, 8 s, 0.1) are not tested on real data yet.
