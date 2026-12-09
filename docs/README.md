@@ -12,6 +12,7 @@ Bhramastra records manual web testing sessions in a Chrome side panel. The exten
 | Trace a captured action or change the data model | [Data and recording collector](./data-layer-and-collector.md) |
 | Change the side panel’s theme or styling | [Theme and design tokens](./theming-and-design-tokens.md) |
 | Run a Quick or Deep audit and interpret its results | [Exploratory Scan guide](./exploratory-scan-implementation.md) |
+| See the proposed regression suite (run all authorized tests, report) | [Regression suite plan](./regression-suite-plan.md) |
 
 ## Repository map
 
