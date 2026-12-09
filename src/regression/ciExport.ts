@@ -60,7 +60,7 @@ const url = process.argv[2] ?? process.env.BASE_URL;
 if (!url) throw new Error('Pass the address to sign in at: node login.mjs https://staging.example.com');
 // A new empty profile every time, removed afterwards: no history, cookies or saved passwords are left behind.
 const profile = mkdtempSync(join(tmpdir(), 'bhramastra-login-'));
-const options = { headless: false, viewport: null, ignoreDefaultArgs: ['--enable-automation'], args: ['--disable-blink-features=AutomationControlled', '--no-first-run'] };
+const options = { headless: false, viewport: null, chromiumSandbox: true, ignoreDefaultArgs: ['--enable-automation'], args: ['--disable-blink-features=AutomationControlled', '--no-first-run'] };
 let context;
 for (const channel of ['chrome', 'msedge', undefined]) {
   try { context = await chromium.launchPersistentContext(profile, { ...options, ...(channel ? { channel } : {}) }); break; } catch {}

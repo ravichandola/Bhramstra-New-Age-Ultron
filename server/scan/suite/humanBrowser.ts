@@ -35,7 +35,8 @@ export function humanLoginLauncher(opts: { makeProfileDir?: () => string; load?:
     const { chromium } = await load();
     const dir = makeProfileDir();
     const cleanup = () => rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
-    const base = { headless, viewport: null, ignoreDefaultArgs: DROPPED_DEFAULT_ARGS, args: BROWSER_ARGS };
+    // Playwright adds --no-sandbox unless chromiumSandbox is on; that flag shows Chrome's "unsupported command-line flag" bar.
+    const base = { headless, viewport: null, chromiumSandbox: true, ignoreDefaultArgs: DROPPED_DEFAULT_ARGS, args: BROWSER_ARGS };
     let context: LoginContextLike | undefined;
     let lastError: unknown;
     for (const channel of ['chrome', 'msedge', undefined]) {

@@ -22,7 +22,7 @@ describe('humanLoginLauncher', () => {
     const launch = vi.fn(async () => context);
     const browser = await humanLoginLauncher({ makeProfileDir, load: async () => ({ chromium: { launchPersistentContext: launch } }) })({ headless: false, profile: 'shop' });
     const [dir, options] = launch.mock.calls[0] as unknown as [string, Record<string, unknown>];
-    expect(options).toMatchObject({ channel: 'chrome', headless: false, ignoreDefaultArgs: DROPPED_DEFAULT_ARGS, args: BROWSER_ARGS });
+    expect(options).toMatchObject({ channel: 'chrome', headless: false, chromiumSandbox: true, ignoreDefaultArgs: DROPPED_DEFAULT_ARGS, args: BROWSER_ARGS });
     expect(DROPPED_DEFAULT_ARGS).toEqual(['--enable-automation']);
     expect(BROWSER_ARGS).toContain('--disable-blink-features=AutomationControlled');
     expect(await browser.newContext()).toBe(context);
