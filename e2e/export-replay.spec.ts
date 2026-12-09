@@ -152,3 +152,31 @@ test('exported spec returns to the original tab after working in a popup', async
   expect(broken).not.toBe(spec);
   expect((await runExported(broken, 'tabs-broken')).passed).toBe(false);
 });
+
+test('companion /v1/replays runs the journey and reports green / red with step results', async () => {
+  const { startScanCompanionServer } = await import('../server/scan/companion');
+  const companion = await startScanCompanionServer({ port: 0, pairingToken: 'tok', extraAllowedOrigins: [baseUrl] });
+  const post = async (payload: unknown) => {
+    const res = await fetch(`${companion.baseUrl}/v1/replays`, {
+      method: 'POST', headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    });
+    return { status: res.status, body: await res.json() as any };
+  };
+  try {
+    const good = checkpoint('c1', 'text_equals', 200, { expectedValue: 'Total: $5', locator: plan([{ kind: 'testId', value: 'total' }]) });
+    const ok = await post({ session: { ...session, origin: baseUrl }, actions: [cpAction(1, good)], checkpoints: [good] });
+    expect(ok.status).toBe(200);
+    expect(ok.body.passed).toBe(true);
+    expect(ok.body.steps.length).toBeGreaterThan(0);
+
+    const bad = checkpoint('c2', 'text_equals', 200, { expectedValue: 'Total: $999', locator: plan([{ kind: 'testId', value: 'total' }]) });
+    const red = await post({ session: { ...session, origin: baseUrl }, actions: [cpAction(1, bad)], checkpoints: [bad] });
+    expect(red.body.passed).toBe(false);
+    expect(red.body.steps.some((s: any) => s.status === 'failed')).toBe(true);
+
+    const blocked = await post({ session: { ...session, origin: 'http://127.0.0.1:1' }, actions: [], checkpoints: [] });
+    expect(blocked.status).toBe(403);
+  } finally {
+    await companion.close();
+  }
+});

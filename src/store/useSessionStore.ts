@@ -85,9 +85,10 @@ function attachStreamIfRecording(
 
   unsubscribeStream = activeService.subscribeActions(session.id, (update) => {
     set((state) => {
-      const nextActions = update.action
-        ? [...state.actions, update.action]
+      const base = update.replacesActionId
+        ? state.actions.filter((a) => a.id !== update.replacesActionId)
         : state.actions;
+      const nextActions = update.action ? [...base, update.action] : base;
       const nextSession =
         update.gap && state.session
           ? { ...state.session, gaps: [...state.session.gaps, update.gap] }

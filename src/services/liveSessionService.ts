@@ -147,6 +147,27 @@ export class LiveSessionService extends MockSessionService {
             const exists = await db.actions.get(item.payload.id);
             if (exists) continue;
 
+            // A double-click arrives as click + double-click on the same element; keep one step.
+            let replaced: ActionItem | undefined;
+            if (/^Double-click\b/.test(item.payload.label) && currentCount > 0) {
+              const prev = await db.actions
+                .where('sessionId')
+                .equals(session.id)
+                .and((a) => a.step === currentCount)
+                .first();
+              if (
+                prev &&
+                prev.kind === 'click' &&
+                !/^Double-click\b/.test(prev.label) &&
+                prev.selector === item.payload.selector &&
+                prev.sourceTabId === item.payload.sourceTabId &&
+                item.payload.timestamp - prev.timestamp < 1000
+              ) {
+                replaced = prev;
+                await db.actions.delete(prev.id);
+                currentCount -= 1;
+              }
+            }
             currentCount += 1;
             const action: ActionItem = {
               id: item.payload.id,
@@ -169,7 +190,7 @@ export class LiveSessionService extends MockSessionService {
             };
             await db.actions.put(action);
             vitalsChanged = true;
-            onUpdate?.({ action });
+            onUpdate?.({ action, replacesActionId: replaced?.id });
           } else if (item.kind === 'gap') {
             if (item.recordingId !== session.id) continue;
             const gap: CaptureGap = {

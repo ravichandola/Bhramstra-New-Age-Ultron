@@ -26,6 +26,7 @@ import {
 } from '../../src/scan/redact.ts';
 import { validateScanRequest } from '../../src/scan/validate.ts';
 import { runDeepCrawl } from './crawler.ts';
+import { replayOrigin, runReplay, validateReplayRequest } from './replay.ts';
 
 export interface CompanionServerOptions {
   host?: string;
@@ -57,6 +58,7 @@ interface CompanionJob {
 
 const MAX_RETAINED_JOBS = 25;
 const MAX_BODY_BYTES = 32 * 1024;
+const MAX_REPLAY_BODY_BYTES = 2 * 1024 * 1024;
 const EXTENSION_ORIGIN = /^chrome-extension:\/\/[a-p]{32}$/;
 
 function isLoopbackHostHeader(hostHeader: string | undefined): boolean {
@@ -102,13 +104,13 @@ function sendJson(res: ServerResponse, statusCode: number, body: unknown): void 
   res.end(JSON.stringify(body));
 }
 
-async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+async function readJsonBody(req: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<unknown> {
   const chunks: Buffer[] = [];
   let total = 0;
   for await (const chunk of req) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     total += buf.length;
-    if (total > MAX_BODY_BYTES) {
+    if (total > maxBytes) {
       throw new Error('Payload too large');
     }
     chunks.push(buf);
@@ -140,6 +142,7 @@ export async function startScanCompanionServer(
     ])
   );
 
+  let replayActive = false;
   const jobs = new Map<string, CompanionJob>();
   const requestDedupeIndex = new Map<string, string>();
 
@@ -218,6 +221,52 @@ export async function startScanCompanionServer(
         allowedOrigins: configuredAllowedOrigins,
         allowPublicReadonly,
       });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/v1/replays') {
+      let body: unknown;
+      try {
+        body = await readJsonBody(req, MAX_REPLAY_BODY_BYTES);
+      } catch {
+        sendJson(res, 400, { error: 'Invalid JSON request body' });
+        return;
+      }
+      const replay = validateReplayRequest(body);
+      if (!replay) {
+        sendJson(res, 400, { error: 'Invalid replay request payload' });
+        return;
+      }
+      const origin = replayOrigin(replay.session);
+      if (!origin || !/^https?:/.test(origin)) {
+        sendJson(res, 400, { error: 'Replay target must use http or https' });
+        return;
+      }
+      if (!configuredAllowedOrigins.includes(origin)) {
+        sendJson(res, 403, {
+          error: `Origin ${origin} is not permitted by server policy. Launch companion with BHRAMASTRA_ALLOWED_ORIGIN=${origin}.`,
+        });
+        return;
+      }
+      if (replayActive) {
+        sendJson(res, 409, { error: 'Another replay is already running in companion.' });
+        return;
+      }
+      replayActive = true;
+      const abort = new AbortController();
+      res.on('close', () => { if (!res.writableEnded) abort.abort(); });
+      try {
+        const result = await runReplay(replay, {
+          signal: abort.signal,
+          headless: options.headless ?? true,
+          storageStatePath: options.storageStatePath,
+        });
+        sendJson(res, 200, result);
+      } catch {
+        sendJson(res, 500, { error: 'Replay runner failed unexpectedly.' });
+      } finally {
+        replayActive = false;
+      }
       return;
     }
 

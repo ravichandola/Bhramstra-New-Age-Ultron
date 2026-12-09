@@ -147,6 +147,8 @@ export interface NewCheckpointInput {
 
 export interface MockStreamUpdate {
   action?: ActionItem;
+  /** Id of an earlier action this one supersedes (e.g. the click folded into a double-click). */
+  replacesActionId?: string;
   gap?: CaptureGap;
   stepVitals?: StepVitalsRecord[];
 }
