@@ -1,6 +1,6 @@
 # Slow network and CPU pass for Deep scan
 
-Status: design only. Nothing here is implemented yet.
+Status: design; step 1 (the `chrome.debugger` check) is done and passed. Nothing is implemented yet.
 
 ## Goal
 
@@ -17,7 +17,7 @@ It follows the shape of [failure simulation](./fault-injection-design.md): an op
 | Profiles | One built-in profile to start: `slow_4g` (latency 400 ms, 50 KB/s down and up, CPU 4x slower). Numbers live in one constant so they can be tuned or extended later. |
 | Page cap | At most 5 pages per run, taken in crawl order, so the cost stays bounded. |
 | Wording | Findings say "possible problem". Timing depends on the machine running the scan, so a finding is a hint to check by hand, not proof. |
-| Runtimes | Playwright companion first. The in-browser runtime is added only after the `chrome.debugger` check below; until then it reports `throttling_unavailable`. |
+| Runtimes | Both. The `chrome.debugger` check passed, so the in-browser runtime can run it too; `throttling_unavailable` stays only as a fallback if a command is refused on some Chrome version. |
 
 ## How it works
 
@@ -49,7 +49,15 @@ A spike with a real Chromium and a local server (a 100 ms blocking script plus a
 
 So the commands apply on Playwright's CDP session and have a large, measurable effect.
 
-Not yet verified: the same two commands through `chrome.debugger`. The first implementation step is a live check in `e2e/extension-cdp-diagnostics-live.spec.ts`. If either command is refused there, the in-browser runtime stays `throttling_unavailable` and the rest of the feature ships for the companion only.
+The same page through `chrome.debugger`, run inside the built extension's service worker on a background tab:
+
+| Step | Load until the fetch finished |
+| --- | --- |
+| Baseline | 206 ms |
+| `Network.emulateNetworkConditions` + `Emulation.setCPUThrottlingRate` + `Network.setCacheDisabled` (all accepted) | 7013 ms |
+| After resetting all three | 161 ms |
+
+So both runtimes can do it, and resetting restores normal speed on the reused tab. The in-browser Deep scan reuses one background tab, so it must always reset in a `finally` before the next page.
 
 ## What it reports
 
@@ -74,7 +82,7 @@ Page text never leaves the browser; probes return counts only, as in failure sim
 
 ## Implementation steps
 
-1. Live check of both CDP commands through `chrome.debugger`; record the result here.
+1. ~~Live check of both CDP commands through `chrome.debugger`~~ Done, see Verified.
 2. Contracts, validation, budget clamp, coverage codes.
 3. Pure evaluator `src/scan/checks/throttleEvaluator.ts` with unit tests for every rule and for the PASS case.
 4. `server/scan/throttlePass.ts` and the crawler wiring, after the failure pass.
