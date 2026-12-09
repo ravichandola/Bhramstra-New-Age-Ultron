@@ -45,19 +45,21 @@ export default defineConfig({
 `;
 
 /**
- * `npm run login`: opens installed Chrome the way a person uses it (no automation switches, a profile kept between
- * logins), waits while you sign in, then saves auth.json. Google and Microsoft usually show a captcha or "this
+ * `npm run login`: opens installed Chrome the way a person uses it (no automation switches, a fresh empty profile
+ * each time), waits while you sign in, then saves auth.json. Google and Microsoft usually show a captcha or "this
  * browser may not be secure" to `playwright codegen`, which starts a blank, inspected, automation-flagged browser.
  */
 const LOGIN_SCRIPT = `// Usage: node login.mjs <address to sign in at>   (then sign in, and press Enter here)
 import { chromium } from '@playwright/test';
-import { mkdirSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 
 const url = process.argv[2] ?? process.env.BASE_URL;
 if (!url) throw new Error('Pass the address to sign in at: node login.mjs https://staging.example.com');
-const profile = '.login-profile';
-mkdirSync(profile, { recursive: true });
+// A new empty profile every time, removed afterwards: no history, cookies or saved passwords are left behind.
+const profile = mkdtempSync(join(tmpdir(), 'bhramastra-login-'));
 const options = { headless: false, viewport: null, ignoreDefaultArgs: ['--enable-automation'], args: ['--disable-blink-features=AutomationControlled', '--no-first-run'] };
 let context;
 for (const channel of ['chrome', 'msedge', undefined]) {
@@ -69,6 +71,7 @@ await page.goto(url);
 await createInterface({ input: process.stdin, output: process.stdout }).question('Sign in in the browser window, then press Enter here to save the login... ');
 await context.storageState({ path: 'auth.json' });
 await context.close();
+rmSync(profile, { recursive: true, force: true });
 console.log('Saved auth.json. Run the tests with: AUTH_STATE_PATH=auth.json npx playwright test');
 `;
 
@@ -168,7 +171,7 @@ export function buildCiProject(suite: Suite, testCases: readonly TestCase[]): { 
     { path: 'playwright.config.ts', content: CONFIG },
     { path: 'login.mjs', content: LOGIN_SCRIPT },
     { path: '.github/workflows/regression.yml', content: WORKFLOW },
-    { path: '.gitignore', content: 'node_modules\nplaywright-report\ntest-results\nresults\nauth.json\n.login-profile\n' },
+    { path: '.gitignore', content: 'node_modules\nplaywright-report\ntest-results\nresults\nauth.json\n' },
     { path: 'environments/example.json', content: `${JSON.stringify({ BASE_URL: suite.baseUrl || 'https://qa.example.com' }, null, 2)}\n` },
     { path: 'README.md', content: readme(suite, names) }
   );

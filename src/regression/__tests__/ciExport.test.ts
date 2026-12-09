@@ -109,13 +109,15 @@ describe('data files and environments', () => {
 describe('login helper', () => {
   const { files } = buildCiProject(syncSuiteItems(addItems(newSuite(), [approved.id]), [approved]), [approved]);
   const get = (p: string) => files.find((f) => f.path === p)?.content ?? '';
-  it('opens installed Chrome without the automation switches and keeps its profile out of git', () => {
+  it('opens installed Chrome without the automation switches in a fresh profile each time', () => {
     const script = get('login.mjs');
     expect(script).toContain("ignoreDefaultArgs: ['--enable-automation']");
     expect(script).toContain("'--disable-blink-features=AutomationControlled'");
     expect(script).toContain("['chrome', 'msedge', undefined]");
     expect(script).toContain("storageState({ path: 'auth.json' })");
-    expect(get('.gitignore')).toContain('.login-profile');
+    expect(script).toContain("mkdtempSync(join(tmpdir(), 'bhramastra-login-'))");
+    expect(script).toContain('rmSync(profile, { recursive: true, force: true })');
+    expect(get('.gitignore')).not.toContain('login-profile');
     expect(JSON.parse(get('package.json')).scripts.login).toBe('node login.mjs');
     expect(get('README.md')).toContain('node login.mjs');
   });
