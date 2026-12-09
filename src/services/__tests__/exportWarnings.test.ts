@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildPlaywrightSpec, buildTestStepsMarkdown } from '../exportService';
+import { buildPlaywrightSpec, buildTestCaseHtml, buildTestStepsMarkdown } from '../exportService';
 
 const session: any = { id: 's', origin: 'x.test', targetLabel: 'T', entryRoute: '/' };
 const plan = (matchCount: number, fragile = false, unsupported?: string): any => ({
@@ -83,5 +83,22 @@ describe('AI session summary', () => {
   it('keeps the original header and test name without a summary', () => {
     expect(buildPlaywrightSpec(session, [], [])).toContain('test("T journey", async ({ page }) => {');
     expect(buildTestStepsMarkdown(session, [], [])).toContain('# Test Case: T (x.test)');
+  });
+
+  it('renders a branded, self-contained HTML test case with escaped content, the warnings and the script', () => {
+    const risky = [{ ...act(1, plan(3)), label: '<img src=x onerror=alert(1)>', result: 'Clicked' }, act(2)];
+    const html = buildTestCaseHtml({ ...session, startedAt: 0, gaps: [] }, risky, [
+      { id: 'c', sessionId: 's', kind: 'visible', selector: '#ok', expectedValue: 'visible', actualValue: 'visible', status: 'pass', createdAt: 0 } as any,
+    ]);
+    expect(html).toContain('<!doctype html>');
+    expect(html).toContain('Bhramastra');
+    expect(html).toContain('Test steps');
+    expect(html).toContain('Verification checkpoints');
+    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+    expect(html).not.toContain('<img src=x');
+    expect(html).toContain('Locator matched 3 elements');
+    expect(html).toContain('data-copy="spec"');
+    expect(html).toContain("import { test, expect } from '@playwright/test';".replace(/'/g, '&#39;'));
+    expect(html).not.toMatch(/https?:\/\/[^"' ]*\.(css|js)/);
   });
 });

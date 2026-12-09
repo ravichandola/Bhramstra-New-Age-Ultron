@@ -1,4 +1,5 @@
 import { renderLocator } from '../locators/playwright';
+import { brandFooter, brandHeader, escapeHtml, htmlDocument } from '../exporters/brandHtml';
 import type {
   ActionItem,
   CheckpointItem,
@@ -489,6 +490,89 @@ export function buildPlaywrightSpec(
     lines.splice(at, 0, '// Runtime inputs (set as environment variables):', ...runtimeInputs.map((r) => `//   ${r}`), '');
   }
   return lines.join('\n');
+}
+
+const COPY_SCRIPT = `document.querySelectorAll('[data-copy]').forEach(function(b){b.addEventListener('click',function(){var t=document.getElementById(b.getAttribute('data-copy'));navigator.clipboard.writeText(t.textContent).then(function(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy script'},1500)})})})`;
+
+function htmlDuration(ms: number): string {
+  if (ms < 1000) return `${ms} ms`;
+  return `${(ms / 1000).toFixed(1)} s`;
+}
+
+/** Branded, self-contained HTML of the recorded test: what was done, what is checked, and the Playwright script to rerun it. */
+export function buildTestCaseHtml(
+  session: RecordingSession,
+  actions: ActionItem[],
+  checkpoints: CheckpointItem[]
+): string {
+  const ai = session.aiSummary;
+  const title = ai ? ai.title : `${session.targetLabel} journey`;
+  const startedAt = new Date(session.startedAt);
+  const dateLabel = Number.isNaN(startedAt.getTime())
+    ? '—'
+    : `${startedAt.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+  const totalMs = actions.reduce((sum, action) => sum + (action.durationMs || 0), 0);
+
+  const kpis: [string, string][] = [
+    [String(actions.length), 'Steps'],
+    [String(checkpoints.length), 'Verification checkpoints'],
+    [String(new Set(actions.map((a) => a.pageName).filter(Boolean)).size || 1), 'Pages visited'],
+    [htmlDuration(totalMs), 'Recorded time'],
+  ];
+
+  const stepRows = actions.map((action) => {
+    const fullSelector = action.frameSelector ? `${action.frameSelector} >> ${action.selector}` : action.selector;
+    const warnings = locatorWarnings(action);
+    return `<tr><td>${action.step}</td><td>${escapeHtml(action.pageName || '—')}</td>
+<td><strong>${escapeHtml(stepTitle(action))}</strong>${warnings.map((w) => `<div class="note">⚠ ${escapeHtml(w)}</div>`).join('')}</td>
+<td><span class="chip c-info">${escapeHtml(action.elementType || action.kind)}</span></td>
+<td><code>${escapeHtml(fullSelector)}</code></td><td>${escapeHtml(action.result)}</td></tr>`;
+  }).join('');
+
+  const testDataBlock = session.testData?.length
+    ? `<section><h2>Test data</h2><table><thead><tr><th>Variable</th><th>Environment variable</th><th>Field</th><th>Value</th></tr></thead><tbody>${
+        session.testData.map((v) => `<tr><td><code>${escapeHtml(v.name)}</code></td><td><code>${escapeHtml(v.envName)}</code></td><td>${escapeHtml(v.fieldLabel || v.kind)}</td><td>${v.secret ? '<span class="note">secret: set the environment variable</span>' : `<code>${escapeHtml(v.defaultValue)}</code>`}</td></tr>`).join('')
+      }</tbody></table></section>`
+    : '';
+
+  const externalGaps = (session.gaps ?? []).filter((gap) => gap.externalOrigin);
+  const warningsBlock = externalGaps.length
+    ? `<section><h2>Warnings</h2><div class="card"><ul>${externalGaps.map((gap) => `<li>⚠ ${escapeHtml(gap.reason)}</li>`).join('')}</ul></div></section>`
+    : '';
+
+  const checkpointBlock = checkpoints.length
+    ? `<section><h2>Verification checkpoints</h2><table><thead><tr><th>#</th><th>Page</th><th>Check</th><th>Target</th><th>Expected</th><th>Result</th></tr></thead><tbody>${
+        checkpoints.map((cp, index) => `<tr><td>${index + 1}</td><td>${escapeHtml(cp.pageName || '—')}</td><td>${escapeHtml(cp.kind)}${cp.kind === 'hidden' ? (cp.requireExists === false ? '<div class="note">⚠ passes if the element is removed</div>' : '<div class="note">element must exist</div>') : ''}</td><td><code>${escapeHtml(cp.selector)}</code></td><td>${escapeHtml(cp.expectedValue)}</td><td><span class="chip c-${cp.status}">${escapeHtml(cp.status)}</span><div class="note">${escapeHtml(cp.actualValue)}</div></td></tr>`).join('')
+      }</tbody></table></section>`
+    : '';
+
+  const failedCheckpoints = checkpoints.filter((cp) => cp.status === 'fail').length;
+  const summaryCard = ai
+    ? `<section><div class="card"><h3>Summary</h3><p style="margin:4px 0 0">${escapeHtml(ai.summary)}</p>${ai.tags.length ? `<p class="note">${ai.tags.map((t) => `<span class="chip c-info">${escapeHtml(t)}</span>`).join(' ')}</p>` : ''}</div></section>`
+    : '';
+
+  const header = brandHeader({
+    title: `Test case: ${title}`,
+    subtitle: `${session.targetLabel} · ${session.origin}`,
+    meta: [`Entry route ${session.entryRoute}`, `Recorded ${dateLabel}`, `Session ${session.id.slice(0, 8)}`],
+  });
+
+  const body = `<section><div class="kpis" style="margin-top:0">${kpis
+    .map(([n, l]) => `<div class="kpi"><div class="n">${escapeHtml(n)}</div><div class="l">${escapeHtml(l)}</div></div>`)
+    .join('')}${failedCheckpoints > 0 ? `<div class="kpi"><div class="n" style="color:var(--high)">${failedCheckpoints}</div><div class="l">Checkpoints failed when recorded</div></div>` : ''}</div></section>
+${summaryCard}
+<section><h2>Test steps</h2>${actions.length
+    ? `<table><thead><tr><th>Step</th><th>Page</th><th>Action</th><th>Element</th><th>Selector</th><th>Expected result</th></tr></thead><tbody>${stepRows}</tbody></table>`
+    : '<p class="empty">No steps were recorded.</p>'}</section>
+${checkpointBlock}
+${testDataBlock}
+${warningsBlock}
+<section><h2>Playwright script<button class="copy" type="button" data-copy="spec">Copy script</button></h2>
+<pre class="script" id="spec">${escapeHtml(buildPlaywrightSpec(session, actions, checkpoints))}</pre>
+<p class="note">Run it with <code>npx playwright test</code>. Set <code>BASE_URL</code> to point it at another environment.</p></section>
+${brandFooter(`Session ${session.id}`, 'Generated by Bhramastra from a recorded session.')}`;
+
+  return htmlDocument({ title: `Bhramastra Test Case: ${title}`, header, body, script: COPY_SCRIPT });
 }
 
 export async function downloadFile(

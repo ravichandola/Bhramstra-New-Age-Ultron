@@ -406,3 +406,54 @@ describe('cross-page issue merging', () => {
     expect(JSON.parse(buildScanReportJson(report)).issues[0].affectedPageCount).toBe(3);
   });
 });
+
+describe('management HTML report', () => {
+  const issue = (severity: 'high' | 'medium' | 'low', category: any, id: string): any => ({
+    id, ruleId: id, checkType: 'X', status: 'FAIL', category, severity, pageId: 'p', pageUrl: 'https://s.test/', target: '/t',
+    evidence: { expected: 'e', observed: 'o' }, occurrenceCount: 1,
+  });
+  const reportWith = (issues: any[], passed = 5, completeness: any = 'complete'): any => ({
+    schemaVersion: 1, generatedAt: 0,
+    run: { runId: 'run-abcdef12', mode: 'deep', sanitizedTarget: 'https://s.test/', origin: 'https://s.test', domainProfileId: 'generic', domainProfileVersion: '1', status: 'completed', completeness, startedAt: 0, finishedAt: 1500, durationMs: 1500 },
+    summary: { attemptedPages: 1, maxPages: 5, inspectedPages: 1, restrictedPages: 0, incompletePages: 0, pendingPages: 0, unrecordedPages: 0, probedLinks: 0, reachableLinks: 0, passedChecks: passed, failedChecks: issues.length, skippedChecks: 0, restrictedChecks: 0, passRatePct: 50, completeness },
+    pages: [], issues, coverageReasons: [], coverageDetails: [],
+  });
+
+  it('leads with a verdict that follows the worst severity, then lists priorities and a brand header', () => {
+    const high = buildScanReportHtml(reportWith([issue('low', 'BROKEN_IMAGE', 'a'), issue('high', 'SECURITY_HEADER', 'b')]));
+    expect(high).toContain('Action required');
+    expect(high).toContain('Exploratory QA toolkit');
+    expect(high).toContain('Priority issues');
+    expect(high).toContain('Security headers');
+    expect(high).toContain('Suggested next step');
+    expect(buildScanReportHtml(reportWith([issue('medium', 'PERFORMANCE_BUDGET', 'c')]))).toContain('Needs attention');
+    expect(buildScanReportHtml(reportWith([issue('low', 'BROKEN_IMAGE', 'd')]))).toContain('Minor issues only');
+    expect(buildScanReportHtml(reportWith([]))).toContain('No issues found');
+  });
+
+  it('shows an overall risk level, why it was set, how far to trust it and a heatmap', () => {
+    const html = buildScanReportHtml(reportWith([issue('high', 'SECURITY_HEADER', 'a'), issue('medium', 'PERFORMANCE_BUDGET', 'b'), issue('low', 'BROKEN_IMAGE', 'c')]));
+    expect(html).toContain('Overall risk');
+    expect(html).toContain('High risk');
+    expect(html).toContain('Why this rating');
+    expect(html).toContain('1 high-severity issue in security headers');
+    expect(html).toContain('Confidence: high');
+    expect(html).toContain('Risk heatmap');
+    expect(buildScanReportHtml(reportWith([issue('medium', 'PERFORMANCE_BUDGET', 'b')]))).toContain('Medium risk');
+    expect(buildScanReportHtml(reportWith([issue('low', 'BROKEN_IMAGE', 'c')]))).toContain('Low risk');
+    expect(buildScanReportHtml(reportWith([]))).toContain('No risk found');
+  });
+
+  it('lowers confidence when the scan was partial, so a clean result is not overstated', () => {
+    const html = buildScanReportHtml(reportWith([], 5, 'partial'));
+    expect(html).toContain('Confidence: low');
+    expect(html).toContain('part of the site was never checked');
+  });
+
+  it('never calls a partial or empty run clean', () => {
+    const partial = buildScanReportHtml(reportWith([], 5, 'partial'));
+    expect(partial).toContain('was partial');
+    expect(buildScanReportHtml(reportWith([], 0))).toContain('Nothing evaluated');
+  });
+});
+
