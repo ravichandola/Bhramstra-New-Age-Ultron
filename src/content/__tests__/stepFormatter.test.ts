@@ -182,7 +182,7 @@ describe('stepFormatter element rules and test-step exports', () => {
       []
     );
     expect(rolePw).toContain(
-      'await page.getByRole("button", { name: "Add to Cart" }).click();'
+      'await page.getByRole("button", { name: "Add to Cart", exact: true }).click();'
     );
 
     const iframeStep = applyFrameContext(
@@ -214,7 +214,7 @@ describe('stepFormatter element rules and test-step exports', () => {
     ];
     const iframePw = buildPlaywrightSpec(session, iframeActions, []);
     expect(iframePw).toContain(
-      'await page.frameLocator("iframe#payment-frame").getByRole("button", { name: "Pay Now" }).click();'
+      'await page.frameLocator("iframe#payment-frame").getByRole("button", { name: "Pay Now", exact: true }).click();'
     );
     const iframeMd = buildTestStepsMarkdown(session, iframeActions, []);
     expect(iframeMd).toContain('(in iframe: Payment)');

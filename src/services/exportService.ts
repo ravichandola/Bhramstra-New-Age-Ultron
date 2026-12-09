@@ -1,3 +1,4 @@
+import { renderLocator } from '../locators/playwright';
 import type {
   ActionItem,
   CheckpointItem,
@@ -129,8 +130,10 @@ export function buildTestStepsMarkdown(
     const fullSelector = action.frameSelector
       ? `${action.frameSelector} >> ${action.selector}`
       : action.selector;
+    const warning = locatorWarnings(action).join(' ');
+    const label = warning ? `⚠ ${action.label} (${warning})` : action.label;
     lines.push(
-      `| ${action.step} | ${escapeMarkdownCell(action.pageName || '—')} | ${escapeMarkdownCell(action.label)} | ${escapeMarkdownCell(action.elementType || action.kind)} | \`${escapeMarkdownCell(fullSelector)}\` | ${escapeMarkdownCell(action.result)} |`
+      `| ${action.step} | ${escapeMarkdownCell(action.pageName || '—')} | ${escapeMarkdownCell(label)} | ${escapeMarkdownCell(action.elementType || action.kind)} | \`${escapeMarkdownCell(fullSelector)}\` | ${escapeMarkdownCell(action.result)} |`
     );
   }
 
@@ -159,9 +162,19 @@ function toPlaywrightLocator(selector: string, frameSelector?: string): string {
   }
   const roleMatch = selector.match(/^role=([a-z]+)\[name="([\s\S]+)"\]$/i);
   if (roleMatch?.[1] && roleMatch[2]) {
-    return `${root}.getByRole(${JSON.stringify(roleMatch[1])}, { name: ${JSON.stringify(roleMatch[2])} })`;
+    return `${root}.getByRole(${JSON.stringify(roleMatch[1])}, { name: ${JSON.stringify(roleMatch[2])}, exact: true })`;
   }
   return `${root}.locator(${JSON.stringify(selector)})`;
+}
+
+function locatorWarnings(action: ActionItem): string[] {
+  if (!action.locator || action.kind === 'navigation') return [];
+  const warnings: string[] = [];
+  const review = renderLocator(action.locator).review;
+  if (review) warnings.push(review);
+  const selected = action.locator.candidates.find((c) => c.id === action.locator?.selectedId);
+  if (selected?.fragile) warnings.push('Positional CSS locator may break when the layout changes.');
+  return warnings;
 }
 
 export function buildPlaywrightSpec(
@@ -187,11 +200,15 @@ export function buildPlaywrightSpec(
 
   let inputCounter = 0;
   for (const action of actions) {
-    const stepLabel = action.pageName
+    const baseLabel = action.pageName
       ? `[${action.pageName}] Step ${action.step}: ${action.label}`
       : `Step ${action.step}: ${action.label}`;
+    const warnings = locatorWarnings(action);
+    const stepLabel = warnings.length > 0 ? `⚠ ${baseLabel}` : baseLabel;
     lines.push(`  await test.step(${JSON.stringify(stepLabel)}, async () => {`);
-    const loc = toPlaywrightLocator(action.selector, action.frameSelector);
+    const resolved = action.locator ? renderLocator(action.locator) : null;
+    const loc = resolved?.expression ?? toPlaywrightLocator(action.selector, action.frameSelector);
+    for (const warning of warnings) lines.push(`    // WARNING: ${warning.replace(/\s+/g, ' ')}`);
     if (action.kind === 'hover') {
       lines.push(`    await ${loc}.hover();`);
     } else if (action.kind === 'click') {

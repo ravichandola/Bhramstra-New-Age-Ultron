@@ -1,0 +1,110 @@
+import { computeAccessibleName, getRole, isInaccessible } from 'dom-accessibility-api';
+import { isStableId, sanitizeDiagnosticText } from '../content/locatorUtils';
+import type { LocatorOption, LocatorPlan, LocatorStep } from './types';
+
+function elements(root: Document | ShadowRoot | Element): Element[] {
+  const result: Element[] = [];
+  for (const el of Array.from(root.querySelectorAll('*'))) {
+    result.push(el);
+    if (el.shadowRoot) result.push(...elements(el.shadowRoot));
+  }
+  return result;
+}
+const normalize = (text: string) => text.replace(/\s+/g, ' ').trim();
+const safe = (value: string) => sanitizeDiagnosticText(value) === value;
+const attr = (key: string, value: string) => `[${key}="${CSS.escape(value)}"]`;
+
+export function matchSteps(steps: LocatorStep[], doc: Document = document): Element[] {
+  let roots: (Document | Element)[] = [doc];
+  for (const step of steps) {
+    roots = [...new Set(roots.flatMap((root) => {
+      const pool = elements(root);
+      return pool.filter((el) => {
+        if (step.kind === 'css') { try { return el.matches(step.value); } catch { return false; } }
+        if (step.kind === 'testId') return el.getAttribute('data-testid') === step.value;
+        if (step.kind === 'role') return getRole(el) === step.role && !isInaccessible(el) && computeAccessibleName(el) === step.name;
+        if (step.kind === 'placeholder') return el.getAttribute('placeholder') === step.value;
+        if (step.kind === 'label') return el.matches('input, textarea, select, button, [aria-label], [aria-labelledby]') && computeAccessibleName(el) === step.value;
+        return normalize(el.textContent ?? '') === step.value && !Array.from(el.children).some((child) => normalize(child.textContent ?? '') === step.value);
+      });
+    }))];
+  }
+  return roots as Element[];
+}
+
+function cssPath(el: Element): string {
+  const parts: string[] = [];
+  let node: Element | null = el;
+  const root = el.getRootNode() as Document | ShadowRoot;
+  while (node) {
+    if (node.id && isStableId(node.id)) { parts.unshift(`#${CSS.escape(node.id)}`); break; }
+    const tag = node.tagName.toLowerCase();
+    const siblings = node.parentElement ? Array.from(node.parentElement.children).filter((item) => item.tagName === node!.tagName) : [];
+    parts.unshift(siblings.length > 1 ? `${tag}:nth-of-type(${siblings.indexOf(node) + 1})` : tag);
+    if (root.querySelectorAll(parts.join(' > ')).length === 1) break;
+    node = node.parentElement;
+  }
+  return parts.join(' > ');
+}
+
+function shadowScope(el: Element): LocatorStep[] {
+  const root = el.getRootNode();
+  if (root instanceof ShadowRoot) return [...shadowScope(root.host), { kind: 'css', value: cssPath(root.host) }];
+  return [];
+}
+
+export function captureLocator(el: Element, documentId: string): LocatorPlan {
+  const doc = el.ownerDocument;
+  const candidates: LocatorOption[] = [];
+  const add = (steps: LocatorStep[], reason: string, fragile = false) => {
+    const matches = matchSteps(steps, doc);
+    if (!matches.includes(el)) return;
+    candidates.push({ id: `candidate-${candidates.length}`, steps, matchCount: matches.length, fragile, reason });
+  };
+  const testId = el.getAttribute('data-testid');
+  if (testId && safe(testId)) add([{ kind: 'testId', value: testId }], 'Explicit test ID');
+  const role = getRole(el);
+  const name = computeAccessibleName(el);
+  const semantic: LocatorStep | undefined = role && name && safe(name) ? { kind: 'role', role, name } : undefined;
+  if (semantic) add([semantic], 'Exact role and accessible name');
+  if (el.matches('input, textarea, select') && name && safe(name) && (el.hasAttribute('aria-label') || el.hasAttribute('aria-labelledby') || (el as HTMLInputElement).labels?.length)) add([{ kind: 'label', value: name }], 'Associated label');
+  const placeholder = el.getAttribute('placeholder');
+  if (placeholder && safe(placeholder)) add([{ kind: 'placeholder', value: placeholder }], 'Exact placeholder');
+  const text = normalize(el.textContent ?? '');
+  if (!el.matches('input, textarea, select') && text && text.length <= 120 && safe(text)) add([{ kind: 'text', value: text }], 'Exact visible text');
+  let ancestor = el.parentElement;
+  while (ancestor && ancestor !== doc.documentElement) {
+    let scope: LocatorStep | undefined;
+    const rowId = ancestor.getAttribute('data-row-id');
+    const scopeTestId = ancestor.getAttribute('data-testid');
+    const ancestorRole = getRole(ancestor);
+    const ancestorName = computeAccessibleName(ancestor);
+    if (rowId && safe(rowId)) scope = { kind: 'css', value: attr('data-row-id', rowId) };
+    else if (scopeTestId && safe(scopeTestId)) scope = { kind: 'testId', value: scopeTestId };
+    else if (['dialog', 'form', 'region'].includes(ancestorRole ?? '') && ancestorName && safe(ancestorName)) scope = { kind: 'role', role: ancestorRole!, name: ancestorName };
+    if (scope && semantic) add([scope, semantic], 'Scoped to a named container or stable row');
+    ancestor = ancestor.parentElement;
+  }
+  const shadow = shadowScope(el);
+  if (shadow.length && semantic) add([...shadow, semantic], 'Scoped to an open shadow host');
+  if (el.id && isStableId(el.id) && safe(el.id)) add([...shadow, { kind: 'css', value: `#${CSS.escape(el.id)}` }], 'Stable element ID');
+  const fieldName = el.getAttribute('name');
+  if (fieldName && safe(fieldName)) add([...shadow, { kind: 'css', value: `${el.tagName.toLowerCase()}${attr('name', fieldName)}` }], 'Named element');
+  add([...shadow, { kind: 'css', value: cssPath(el) }], 'DOM position fallback; review after layout changes', true);
+  const selected = candidates.find((c) => c.matchCount === 1 && !c.fragile) ?? candidates.find((c) => c.matchCount === 1) ?? candidates[0];
+  const frames: string[] = [];
+  let unsupported: string | undefined;
+  let win: Window | null = doc.defaultView;
+  try {
+    while (win && win !== win.top) {
+      const frame = win.frameElement;
+      if (!frame) { unsupported = 'Cross-origin frame ancestry cannot be verified. Review frame context before replay.'; break; }
+      const framePath = cssPath(frame);
+      if (frame.ownerDocument.querySelectorAll(framePath).length !== 1) { unsupported = 'Frame locator is ambiguous.'; break; }
+      frames.unshift(framePath);
+      win = win.parent;
+    }
+  } catch { unsupported = 'Cross-origin frame ancestry cannot be verified.'; }
+  if (el.getRootNode() instanceof ShadowRoot && (el.getRootNode() as ShadowRoot).mode === 'closed') unsupported = 'Closed shadow roots cannot be replayed with standard locators.';
+  return { version: 1, selector: selected?.steps.map((s) => s.kind === 'role' ? `role=${s.role}[name=${JSON.stringify(s.name)}]` : s.kind === 'css' ? s.value : `${s.kind}=${JSON.stringify(s.value)}`).join(' >> ') ?? '', candidates, selectedId: selected?.id ?? '', frames, documentId, unsupported };
+}

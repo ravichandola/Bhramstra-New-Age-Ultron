@@ -1,3 +1,4 @@
+import type { LocatorPlan } from '../locators/types';
 import { ExtensionCollectorInjector } from '../collector/extensionInjector';
 import { correlateStepsAndVitals } from '../collector/stepVitalsWindow';
 import { buildVitalsCollectorScript } from '../collector/vitalsCollector';
@@ -33,6 +34,9 @@ interface PendingLiveAction {
     frameLabel?: string;
     frameSelector?: string;
     selector: string;
+  locator?: LocatorPlan;
+  sourceTabId?: number;
+  sourceFrameId?: number;
     inputValue?: string;
     durationMs: number;
     result: string;
@@ -156,6 +160,9 @@ export class LiveSessionService extends MockSessionService {
               frameSelector: item.payload.frameSelector,
               timestamp: item.payload.timestamp,
               selector: item.payload.selector,
+              locator: item.payload.locator,
+              sourceTabId: item.payload.sourceTabId,
+              sourceFrameId: item.payload.sourceFrameId,
               inputValue: item.payload.inputValue,
               durationMs: item.payload.durationMs,
               result: item.payload.result,

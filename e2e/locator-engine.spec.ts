@@ -1,0 +1,95 @@
+import { test, expect, type Page, type Frame } from '@playwright/test';
+import { build } from 'esbuild';
+import { captureLocator } from '../src/locators/engine';
+import { renderLocator } from '../src/locators/playwright';
+import type { LocatorPlan } from '../src/locators/types';
+
+test.use({ headless: true });
+let bundle: string;
+test.beforeAll(async () => {
+  const result = await build({ stdin: { contents: "export { captureLocator } from './src/locators/engine';", resolveDir: process.cwd() }, bundle: true, write: false, format: 'iife', globalName: 'LocatorEngine', platform: 'browser' });
+  bundle = result.outputFiles[0]!.text;
+});
+async function capture(frame: Page | Frame, selector: string): Promise<LocatorPlan> {
+  await frame.addScriptTag({ content: bundle });
+  return frame.evaluate((selector) => {
+    const api = (window as unknown as { LocatorEngine: { captureLocator: typeof captureLocator } }).LocatorEngine;
+    const el = document.querySelector(selector)!;
+    return api.captureLocator(el, 'fixture-document');
+  }, selector);
+}
+async function replay(page: Page, plan: LocatorPlan, method = 'click', value?: string) {
+  const resolved = renderLocator(plan);
+  expect(resolved.review).toBeUndefined();
+  // Execute the exact locator expression emitted by the production serializer.
+  await new Function('page', 'value', `return ${resolved.expression}.${method}(value);`)(page, value);
+}
+
+test('replays scoped duplicate buttons after row reorder without selecting a sibling', async ({ page }) => {
+  await page.setContent('<div data-row-id="one"><button data-testid="edit">Edit</button></div><div data-row-id="two"><div id="target" role="button" tabindex="0">Edit</div></div>');
+  const plan = await capture(page, '#target');
+  expect(plan.candidates.find((c) => c.reason === 'Exact role and accessible name')?.matchCount).toBe(2);
+  await page.evaluate(() => {
+    const target = document.querySelector('#target')!;
+    target.addEventListener('click', () => target.setAttribute('data-clicked', 'yes'));
+    document.body.prepend(document.querySelector('[data-row-id="two"]')!);
+  });
+  await replay(page, plan);
+  await expect(page.locator('#target')).toHaveAttribute('data-clicked', 'yes');
+});
+
+test('replays aria-labelledby, wrapping labels, exact names and quoted test IDs', async ({ page }) => {
+  await page.setContent('<span id="label">Customer email</span><input aria-labelledby="label"><label>Account password<input type="password"></label><button>Save changes</button><button id="save">Save</button><button id="quoted">Quoted</button>');
+  await page.locator('#quoted').evaluate((el) => el.setAttribute('data-testid', 'say"hello\\world'));
+  const email = await capture(page, 'input[aria-labelledby]');
+  await replay(page, email, 'fill', 'hello@example.com');
+  await expect(page.locator('input[aria-labelledby]')).toHaveValue('hello@example.com');
+  const password = await capture(page, 'input[type=password]');
+  await replay(page, password, 'fill', 'fixture-only');
+  await expect(page.locator('input[type=password]')).toHaveValue('fixture-only');
+  await replay(page, await capture(page, '#save'));
+  await replay(page, await capture(page, '#quoted'));
+});
+
+test('replays open shadow root locators with duplicate controls', async ({ page }) => {
+  await page.setContent('<div id="first"></div><div id="second"></div>');
+  await page.evaluate(() => {
+    for (const id of ['first', 'second']) {
+      const host = document.getElementById(id)!;
+      const root = host.attachShadow({ mode: 'open' });
+      root.innerHTML = '<button>Continue</button>';
+      root.querySelector('button')!.onclick = () => host.setAttribute('data-clicked', 'yes');
+    }
+  });
+  await page.addScriptTag({ content: bundle });
+  const plan = await page.evaluate(() => (window as unknown as { LocatorEngine: { captureLocator: typeof captureLocator } }).LocatorEngine.captureLocator(document.querySelector('#second')!.shadowRoot!.querySelector('button')!, 'fixture-document'));
+  await replay(page, plan);
+  await expect(page.locator('#second')).toHaveAttribute('data-clicked', 'yes');
+  await expect(page.locator('#first')).not.toHaveAttribute('data-clicked', 'yes');
+});
+
+test('replays a complete nested same-origin frame chain', async ({ page }) => {
+  await page.setContent('<iframe id="outer"></iframe>');
+  const outer = await page.locator('#outer').elementHandle();
+  const outerFrame = (await outer!.contentFrame())!;
+  await outerFrame.setContent('<iframe id="inner"></iframe>');
+  const inner = await outerFrame.locator('#inner').elementHandle();
+  const frame = (await inner!.contentFrame())!;
+  await frame.setContent('<button id="pay">Confirm</button>');
+  const plan = await capture(frame, '#pay');
+  expect(plan.frames).toHaveLength(2);
+  await replay(page, plan);
+});
+
+test('reports cross-origin frame ancestry and refuses ambiguous export', async ({ page }) => {
+  await page.route('https://frame.test/**', (route) => route.fulfill({ body: '<button>Continue</button>', contentType: 'text/html' }));
+  await page.setContent('<iframe src="https://frame.test/page"></iframe>');
+  const frame = await (await page.locator('iframe').elementHandle())!.contentFrame();
+  await frame!.waitForSelector('button');
+  const plan = await capture(frame!, 'button');
+  expect(renderLocator(plan).review).toContain('Cross-origin');
+  plan.unsupported = undefined;
+  plan.candidates = plan.candidates.map((c) => ({ ...c, matchCount: 2 }));
+  expect(renderLocator(plan).review).toContain('2 elements');
+  expect(renderLocator(plan).expression).not.toContain('.first()');
+});

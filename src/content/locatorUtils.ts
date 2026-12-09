@@ -1,3 +1,4 @@
+import { computeAccessibleName, getRole } from 'dom-accessibility-api';
 export function isStableId(id: string): boolean {
   if (!id) return false;
   if (id.startsWith(':') || id.includes(':r')) return false;
@@ -19,55 +20,11 @@ export function sanitizeDiagnosticText(text: string): string {
 }
 
 export function getAccessibleName(el: Element): string {
-  const clean = (s: string) => sanitizeDiagnosticText(s.replace(/\s+/g, ' ').trim());
-
-  const ariaLabel = el.getAttribute('aria-label');
-  if (ariaLabel) return clean(ariaLabel);
-
-  if (
-    el instanceof HTMLInputElement ||
-    el instanceof HTMLTextAreaElement ||
-    el instanceof HTMLSelectElement
-  ) {
-    if (el.id) {
-      const label = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
-      if (label?.textContent) return clean(label.textContent);
-    }
-    const parentLabel = el.closest('label');
-    if (parentLabel?.textContent) {
-      return clean(parentLabel.textContent);
-    }
-    if (el instanceof HTMLInputElement && el.placeholder) {
-      return clean(el.placeholder);
-    }
-    if (
-      el instanceof HTMLInputElement &&
-      (el.type === 'submit' || el.type === 'button') &&
-      el.value
-    ) {
-      return clean(el.value);
-    }
-  }
-
-  const text = el.textContent ?? '';
-  return clean(text).slice(0, 80);
+  return computeAccessibleName(el);
 }
 
 export function getImplicitRole(el: Element): string | null {
-  const explicit = el.getAttribute('role');
-  if (explicit) return explicit;
-  const tag = el.tagName.toLowerCase();
-  if (tag === 'button') return 'button';
-  if (tag === 'a' && el.hasAttribute('href')) return 'link';
-  if (tag === 'select') return 'combobox';
-  if (tag === 'input') {
-    const type = (el as HTMLInputElement).type;
-    if (type === 'checkbox') return 'checkbox';
-    if (type === 'radio') return 'radio';
-    if (type === 'submit' || type === 'button') return 'button';
-    return 'textbox';
-  }
-  return null;
+  return getRole(el);
 }
 
 export function buildUniqueCssPath(el: Element): string | null {

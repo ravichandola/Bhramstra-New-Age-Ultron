@@ -1,3 +1,4 @@
+import type { LocatorPlan } from '../locators/types';
 import type {
   StepVitalsRecord,
   VitalsCollectorConfig,
@@ -86,6 +87,9 @@ export interface ActionItem {
   frameSelector?: string;
   timestamp: number;
   selector: string;
+  locator?: LocatorPlan;
+  sourceTabId?: number;
+  sourceFrameId?: number;
   inputValue?: string;
   durationMs: number;
   result: string;
@@ -102,6 +106,9 @@ export interface CheckpointItem {
   kind: CheckpointKind;
   pageName?: string;
   selector: string;
+  locator?: LocatorPlan;
+  sourceTabId?: number;
+  sourceFrameId?: number;
   expectedValue: string;
   actualValue: string;
   status: CheckpointStatus;
@@ -117,6 +124,9 @@ export interface SessionSnapshot {
 
 export interface PickedElement {
   selector: string;
+  locator?: LocatorPlan;
+  sourceTabId?: number;
+  sourceFrameId?: number;
   label: string;
   sampleText: string;
   currentUrl: string;
@@ -127,6 +137,9 @@ export interface NewCheckpointInput {
   kind: CheckpointKind;
   pageName?: string;
   selector: string;
+  locator?: LocatorPlan;
+  sourceTabId?: number;
+  sourceFrameId?: number;
   expectedValue: string;
 }
 
