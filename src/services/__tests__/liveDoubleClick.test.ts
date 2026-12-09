@@ -17,6 +17,15 @@ describe('live capture double-click', () => {
     stored = {};
     listeners.length = 0;
     (globalThis as any).chrome = {
+      // The background hands over (and empties) the queued events when asked.
+      runtime: {
+        sendMessage: async (m: { type: string }) => {
+          if (m.type !== 'BHRAMASTRA_TAKE_PENDING') return undefined;
+          const events = (stored[KEY] as unknown[] | undefined) ?? [];
+          stored[KEY] = [];
+          return { ok: true, events };
+        },
+      },
       storage: {
         local: {
           get: async (k: string) => ({ [k]: stored[k] }),
