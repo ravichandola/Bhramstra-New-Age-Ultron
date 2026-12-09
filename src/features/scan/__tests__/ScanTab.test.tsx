@@ -303,6 +303,43 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
     expect(screen.getByTestId('export-preview')).toHaveTextContent("import { test, expect } from '@playwright/test';");
   });
 
+  it('offers link checks on any http(s) page through a read-only seed, with no target chosen', async () => {
+    const user = userEvent.setup();
+    const startSpy = vi.fn().mockRejectedValue(new Error('stop here'));
+    setScanService({
+      getActiveTabInfo: vi.fn().mockResolvedValue({
+        supported: true,
+        tabId: 7,
+        windowId: 1,
+        url: 'https://www.example.org/docs',
+        sanitizedUrl: 'https://www.example.org/docs',
+        origin: 'https://www.example.org',
+        pathname: '/docs',
+      }),
+      startScan: startSpy,
+      getScan: vi.fn().mockResolvedValue(null),
+      cancelScan: vi.fn().mockResolvedValue(null),
+      clearAllScans: vi.fn().mockResolvedValue(undefined),
+      checkCompanionHealth: vi.fn().mockResolvedValue({ ok: false, protocolVersion: 1, status: 'unavailable', error: 'x' }),
+      saveCompanionSettings: vi.fn().mockResolvedValue({ ok: false, protocolVersion: 1, status: 'unavailable' }),
+    } as ScanService);
+
+    render(<App />);
+    await user.click(screen.getByTestId('tab-scan'));
+    await waitFor(() => expect(screen.getByTestId('quick-active-tab-url')).toHaveTextContent('example.org'));
+
+    await user.click(screen.getByTestId('scan-advanced-toggle'));
+    expect(screen.getByTestId('scan-target-profile-select')).toHaveTextContent(/seed origin \(read-only/i);
+
+    await user.click(screen.getByTestId('quick-preset-select'));
+    await user.click(screen.getByTestId('quick-preset-select-option-page_plus_links'));
+    expect(screen.queryByTestId('quick-links-hint')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('start-scan-btn'));
+    await waitFor(() => expect(startSpy).toHaveBeenCalled());
+    expect(startSpy.mock.calls[0]![0]).toMatchObject({ mode: 'quick', quickPreset: 'page_plus_links', maxLinkProbes: 4 });
+    expect(startSpy.mock.calls[0]![0].targetProfileId).toBeUndefined();
+  });
+
   it('shows actionable error when active tab is unsupported or Deep companion is unavailable', async () => {
     const user = userEvent.setup();
     const fakeService: ScanService = {

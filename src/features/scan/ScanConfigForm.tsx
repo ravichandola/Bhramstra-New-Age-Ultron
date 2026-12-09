@@ -168,7 +168,9 @@ export function ScanConfigForm({
 
   const advancedOpen = advancedOpenState ?? targetMismatch;
 
-  const linkChecksBlocked = mode === 'quick' && quickPreset === 'page_plus_links' && !activeOriginMatchesTarget;
+  // With no explicit target, link checks use a read-only profile for the open tab's own origin.
+  const linkChecksAvailable = Boolean(activeTabInfo?.supported) && (selectedTarget ? activeOriginMatchesTarget : true);
+  const linkChecksBlocked = mode === 'quick' && quickPreset === 'page_plus_links' && !linkChecksAvailable;
   const quickTabBlocked = mode === 'quick' && activeTabInfo !== null && !activeTabInfo.supported;
   const startBlockReason: string | null =
     mode === 'deep' && deepUrlError
@@ -176,7 +178,7 @@ export function ScanConfigForm({
       : quickTabBlocked
         ? 'Open an http or https page in the active tab to scan it.'
         : linkChecksBlocked
-          ? 'Link checks need an approved target that matches this page. Pick one under Advanced options, or switch to "Current page only".'
+          ? 'Link checks need an approved target that matches this page. Choose "Seed origin (read-only)" under Advanced options, or switch to "Current page only".'
           : targetMismatch && selectedTarget
             ? `${selectedTarget.label} only permits ${selectedTarget.allowedOrigins[0]}. Switch to read-only under Advanced options.`
             : null;
@@ -394,7 +396,7 @@ export function ScanConfigForm({
                 value: '',
                 label:
                   mode === 'quick'
-                    ? 'Active tab only (passive domain checks)'
+                    ? 'Seed origin (read-only, no fixture actions)'
                     : 'Seed origin (read-only, no fixture actions)',
               },
               ...targets.map((t) => ({ value: t.id, label: t.label })),
@@ -447,15 +449,21 @@ export function ScanConfigForm({
                   value: 'page_plus_links',
                   label: 'Page + up to 4 link checks',
                   description: 'Also probes a few links found on the page.',
-                  disabled: !activeOriginMatchesTarget,
-                  disabledReason: 'Needs an approved target that matches this page (see Advanced options).',
+                  disabled: !linkChecksAvailable,
+                  disabledReason: selectedTarget
+                    ? `${selectedTarget.label} does not match this page. Switch the approved target to "Seed origin" under Advanced options.`
+                    : 'Open an http or https page to check its links.',
                 },
               ]}
             />
             {linkChecksBlocked && (
               <p data-testid="quick-links-hint" className="flex items-start gap-1.5 text-[11.5px] text-warning">
                 <AlertCircle size={12} aria-hidden="true" className="mt-0.5 shrink-0" />
-                <span>Link checks need an approved target that matches this page. Choose one under Advanced options.</span>
+                <span>
+                  {selectedTarget
+                    ? 'The selected target does not match this page. Choose "Seed origin (read-only)" under Advanced options.'
+                    : 'Open an http or https page to check its links.'}
+                </span>
               </p>
             )}
           </div>

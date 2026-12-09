@@ -19,6 +19,7 @@ import {
   mergeDuplicateOutcomes,
 } from './checks/evaluators';
 import {
+  createReadonlySeedTargetProfile,
   findQuickEligibleFixtureRule,
   getDomainProfile,
   getTargetProfile,
@@ -38,6 +39,21 @@ import {
   getScanRun,
   updateScanRunMonotonic,
 } from '../storage/scanStore';
+
+/**
+ * The target a Quick run uses: an explicit or matching built-in profile, else, only when the tester asked for
+ * link checks, a read-only profile for the open tab's origin (deny routes such as /logout and /checkout still apply).
+ */
+function resolveQuickTarget(request: ScanRequest, tabUrl: string | undefined): TargetProfile | null {
+  const known =
+    getTargetProfile(request.targetProfileId) ??
+    (tabUrl ? matchTargetProfileForUrl(tabUrl, request.domainProfileId) : null);
+  if (known) return known;
+  if (request.quickPreset === 'page_plus_links' && tabUrl) {
+    return createReadonlySeedTargetProfile(tabUrl, request.domainProfileId);
+  }
+  return null;
+}
 
 const LIVE_CAPTURE_KEY = 'bhramastra:liveCapture';
 
@@ -469,12 +485,7 @@ export async function runQuickScan(
 ): Promise<void> {
   const budgets = clampScanBudgets(request);
   const domainProfile = getDomainProfile(request.domainProfileId);
-  const explicitTarget = getTargetProfile(request.targetProfileId);
-  const targetProfile =
-    explicitTarget ??
-    (tabInfo.url
-      ? matchTargetProfileForUrl(tabInfo.url, request.domainProfileId)
-      : null);
+  const targetProfile = resolveQuickTarget(request, tabInfo.url);
 
   const tabId = tabInfo.tabId!;
   const boundOrigin = tabInfo.origin!;
@@ -933,11 +944,7 @@ export function createInitialQuickRun(
 ): ScanRun {
   const budgets = clampScanBudgets(request);
   const domainProfile = getDomainProfile(request.domainProfileId);
-  const targetProfile =
-    getTargetProfile(request.targetProfileId) ??
-    (tabInfo.url
-      ? matchTargetProfileForUrl(tabInfo.url, request.domainProfileId)
-      : null);
+  const targetProfile = resolveQuickTarget(request, tabInfo.url);
 
   return {
     schemaVersion: SCAN_SCHEMA_VERSION,
