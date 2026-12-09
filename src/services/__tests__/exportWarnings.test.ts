@@ -63,3 +63,25 @@ describe('AI step names', () => {
     expect(buildPlaywrightSpec(session, [act(1, plan(1))], [])).toContain('test.step("Step 1: Click 1"');
   });
 });
+
+describe('AI session summary', () => {
+  const ai = { ...session, aiSummary: { title: 'Pay For An Order', summary: 'Pays for the order.', tags: ['checkout', 'payments'] } };
+
+  it('names the test, adds Playwright tags and a summary comment', () => {
+    const pw = buildPlaywrightSpec(ai, [act(1, plan(1))], []);
+    expect(pw).toContain('// Pays for the order.');
+    expect(pw).toContain('test("Pay For An Order", { tag: ["@checkout","@payments"] }, async ({ page }) => {');
+  });
+
+  it('adds the title, summary and tags to the Markdown', () => {
+    const md = buildTestStepsMarkdown(ai, [act(1, plan(1))], []);
+    expect(md).toContain('# Test Case: Pay For An Order');
+    expect(md).toContain('> Pays for the order.');
+    expect(md).toContain('**Tags:** `checkout` `payments`');
+  });
+
+  it('keeps the original header and test name without a summary', () => {
+    expect(buildPlaywrightSpec(session, [], [])).toContain('test("T journey", async ({ page }) => {');
+    expect(buildTestStepsMarkdown(session, [], [])).toContain('# Test Case: T (x.test)');
+  });
+});

@@ -1,6 +1,7 @@
 import * as Collapsible from '@radix-ui/react-collapsible';
 import { ChevronDown, Download } from 'lucide-react';
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { applyAiSummary } from '../../ai/sessionSummarizer';
 import { applyAiLabels } from '../../ai/stepLabeler';
 import type { ScanReport } from '../../scan/contracts';
 import { buildScanReportHtml, buildScanReportJson, buildScanReportMarkdown } from '../../scan/report';
@@ -11,10 +12,10 @@ import {
   buildTestStepsMarkdown,
   downloadFile,
 } from '../../services/exportService';
-import { useAiLabelStore } from '../../store/useAiLabelStore';
+import { useAiStore } from '../../store/useAiStore';
 import { loadLatestScanReport } from '../../store/useScanStore';
 import { useSessionStore } from '../../store/useSessionStore';
-import { AiStepNamesPanel } from './AiStepNamesPanel';
+import { AiAssistSection } from './AiAssistSection';
 import { ExportPreview } from './ExportPreview';
 import { ExportSummary } from './ExportSummary';
 import { ReplayButton } from './ReplayButton';
@@ -150,12 +151,14 @@ function ScanReportExport() {
 }
 
 function FunctionalReportExport() {
-  const session = useSessionStore((state) => state.session);
+  const recordedSession = useSessionStore((state) => state.session);
   const recordedActions = useSessionStore((state) => state.actions);
   const checkpoints = useSessionStore((state) => state.checkpoints);
   const activeDurationMs = useSessionStore((state) => state.activeDurationMs);
-  const aiLabels = useAiLabelStore((state) => state.labels);
+  const aiLabels = useAiStore((state) => state.labels);
+  const aiSummary = useAiStore((state) => state.summary);
   const actions = useMemo(() => applyAiLabels(recordedActions, aiLabels), [recordedActions, aiLabels]);
+  const session = useMemo(() => (recordedSession ? applyAiSummary(recordedSession, aiSummary) : null), [recordedSession, aiSummary]);
 
   if (!session || (actions.length === 0 && checkpoints.length === 0)) {
     return (
@@ -174,7 +177,7 @@ function FunctionalReportExport() {
         activeDurationMs={activeDurationMs}
       />
       <ReplayButton session={session} actions={actions} checkpoints={checkpoints} />
-      <AiStepNamesPanel actions={recordedActions} />
+      <AiAssistSection session={session} actions={recordedActions} checkpoints={checkpoints} />
       <ReportDownload
         filenameBase={`bhramastra-session-${session.id.slice(0, 8)}`}
         formats={[

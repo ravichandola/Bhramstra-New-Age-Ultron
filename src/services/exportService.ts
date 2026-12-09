@@ -18,6 +18,11 @@ export function stepTitle(action: Pick<ActionItem, 'label' | 'aiLabel'>): string
   return action.aiLabel || action.label;
 }
 
+/** Test name: the AI/edited title when present, otherwise derived from the environment label. */
+export function testTitle(session: Pick<RecordingSession, 'targetLabel' | 'aiSummary'>): string {
+  return session.aiSummary?.title || `${session.targetLabel} journey`;
+}
+
 export function buildSessionJson(
   session: RecordingSession,
   actions: ActionItem[],
@@ -119,9 +124,11 @@ export function buildTestStepsMarkdown(
   actions: ActionItem[],
   checkpoints: CheckpointItem[]
 ): string {
+  const ai = session.aiSummary;
   const lines: string[] = [
-    `# Test Case: ${session.targetLabel} (${session.origin})`,
+    ai ? `# Test Case: ${escapeMarkdownCell(ai.title)}` : `# Test Case: ${session.targetLabel} (${session.origin})`,
     '',
+    ...(ai ? [`> ${escapeMarkdownCell(ai.summary)}`, '', ...(ai.tags.length ? [`**Tags:** ${ai.tags.map((t) => `\`${t}\``).join(' ')}`, ''] : [])] : []),
     `- **Environment:** ${session.targetLabel}`,
     `- **Origin:** \`${session.origin}\``,
     `- **Entry Route:** \`${session.entryRoute}\``,
@@ -299,6 +306,12 @@ function resolveBaseOrigin(session: RecordingSession): string {
   return `${isLocalHost(session.origin) ? 'http' : 'https'}://${session.origin}`;
 }
 
+/** Playwright `{ tag: [...] }` details argument (empty when there are no tags). Run with `--grep @tag`. */
+function testTagOption(session: Pick<RecordingSession, 'aiSummary'>): string {
+  const tags = session.aiSummary?.tags ?? [];
+  return tags.length ? `{ tag: ${JSON.stringify(tags.map((t) => `@${t}`))} }, ` : '';
+}
+
 export function buildPlaywrightSpec(
   session: RecordingSession,
   actions: ActionItem[],
@@ -317,7 +330,8 @@ export function buildPlaywrightSpec(
     `if (process.env.AUTH_STATE_PATH) test.use({ storageState: process.env.AUTH_STATE_PATH });`,
     '',
     ...gapWarningLines(session, ''),
-    `test(${JSON.stringify(`${session.targetLabel} journey`)}, async ({ page }) => {`,
+    ...(session.aiSummary ? [`// ${session.aiSummary.summary.replace(/\s+/g, ' ')}`] : []),
+    `test(${JSON.stringify(testTitle(session))}, ${testTagOption(session)}async ({ page }) => {`,
     `  await page.goto(\`\${BASE_URL}${session.entryRoute}\`);`,
     '',
   ];

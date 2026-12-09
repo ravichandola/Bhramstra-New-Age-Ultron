@@ -1,4 +1,5 @@
 import type { ActionItem } from '../types/session';
+import { chunk, cleanText, describeAction, hashText } from './text';
 import type { AiProvider } from './types';
 
 export type LabelableAction = Pick<ActionItem, 'id' | 'step' | 'kind' | 'label' | 'elementType' | 'pageName' | 'inputValue'>;
@@ -13,6 +14,7 @@ export type AiLabelMap = Record<string, AiLabelEntry>;
 /** Navigation and checkpoint labels are already generated from structured data; only user gestures are polished. */
 const LABELABLE_KINDS = new Set<ActionItem['kind']>(['click', 'input', 'hover']);
 export const LABEL_BATCH_SIZE = 12;
+const MIN_LABEL_LENGTH = 3;
 const MAX_LABEL_LENGTH = 90;
 
 const SYSTEM_PROMPT = [
@@ -43,39 +45,8 @@ export function isLabelable(action: LabelableAction): boolean {
   return LABELABLE_KINDS.has(action.kind);
 }
 
-/** The recorded label may embed what the user typed; typed values never reach the model. */
-function redactedText(action: LabelableAction): string {
-  const value = action.inputValue?.trim();
-  return value ? action.label.split(value).join('<value>') : action.label;
-}
-
-function describe(action: LabelableAction): string {
-  const page = action.pageName ? ` | page: ${action.pageName}` : '';
-  return `${action.kind} | ${action.elementType ?? 'element'} | ${redactedText(action)}${page}`;
-}
-
-/** Small, stable string hash (djb2); only used to detect that a step's input changed. */
-function hash(text: string): string {
-  let h = 5381;
-  for (let i = 0; i < text.length; i += 1) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
-  return (h >>> 0).toString(36);
-}
-
 export function fingerprint(action: LabelableAction): string {
-  return hash(describe(action));
-}
-
-function chunk<T>(items: readonly T[], size: number): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
-  return out;
-}
-
-/** Accepts only a short single-line string; anything else is dropped so the original label stays. */
-function cleanLabel(raw: unknown): string | null {
-  if (typeof raw !== 'string') return null;
-  const text = raw.replace(/\s+/g, ' ').trim().replace(/^["'`]+|["'`.]+$/g, '').trim();
-  return text.length >= 3 && text.length <= MAX_LABEL_LENGTH ? text : null;
+  return hashText(describeAction(action));
 }
 
 function parseBatch(output: unknown, batch: LabelableAction[]): AiLabelMap {
@@ -86,7 +57,7 @@ function parseBatch(output: unknown, batch: LabelableAction[]): AiLabelMap {
   for (const entry of entries) {
     const { n, label } = (entry ?? {}) as { n?: unknown; label?: unknown };
     const action = typeof n === 'number' ? byStep.get(n) : undefined;
-    const clean = cleanLabel(label);
+    const clean = cleanText(label, MIN_LABEL_LENGTH, MAX_LABEL_LENGTH);
     if (action && clean) result[action.id] = { hash: fingerprint(action), label: clean };
   }
   return result;
@@ -110,7 +81,7 @@ export async function labelSteps({ provider, actions, cache = {}, signal, onProg
   let lastError: unknown;
   for (const [index, batch] of batches.entries()) {
     signal?.throwIfAborted();
-    const prompt = `Steps:\n${batch.map((a) => `n=${a.step}: ${describe(a)}`).join('\n')}`;
+    const prompt = `Steps:\n${batch.map((a) => `n=${a.step}: ${describeAction(a)}`).join('\n')}`;
     try {
       Object.assign(result, parseBatch(await provider.generateJson({ system: SYSTEM_PROMPT, prompt, schema: RESPONSE_SCHEMA, signal }), batch));
     } catch (error) {

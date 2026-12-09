@@ -56,6 +56,8 @@ export interface RecordingSession {
   stepVitals?: StepVitalsRecord[];
   vitalsEvents?: VitalsEvent[];
   vitalsConfig?: VitalsCollectorConfig;
+  /** Set by the export layer from the AI summary; absent in stored sessions. */
+  aiSummary?: SessionAiSummary;
 }
 
 export interface StoredVitalsEvent {
@@ -173,4 +175,11 @@ export interface MockStreamUpdate {
   replacesActionId?: string;
   gap?: CaptureGap;
   stepVitals?: StepVitalsRecord[];
+}
+
+/** Optional on-device AI metadata for a recording. Display/export only; never drives replay. */
+export interface SessionAiSummary {
+  title: string;
+  summary: string;
+  tags: string[];
 }
