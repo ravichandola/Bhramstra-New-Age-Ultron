@@ -27,7 +27,7 @@ export function NextStepCard({ actionCount, checkpointCount }: { actionCount: nu
         <button
           type="button"
           data-testid="next-steps-btn"
-          onClick={() => document.getElementById('steps-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+          onClick={() => document.dispatchEvent(new CustomEvent('bhramastra:open-section', { detail: 'steps' }))}
           className={buttonClass('ghost', 'default', false)}
         >
           <ListChecks size={15} aria-hidden="true" /> See steps

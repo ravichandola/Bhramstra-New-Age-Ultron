@@ -103,6 +103,33 @@ describe('Bhramastra Side Panel UI', () => {
     expect(screen.queryByTestId('journey-bar')).not.toBeInTheDocument();
   });
 
+  it('folds the Record tab into one-line sections where opening one closes the others', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await waitFor(() => expect(useSessionStore.getState().hydrated).toBe(true));
+    await act(() => useSessionStore.getState().loadDemoSession());
+    const ids: Record<string, string> = { steps: 'section-steps', checkpoints: 'checkpoints-collapsible', gaps: 'capture-gaps-collapsible' };
+    const open = (id: string) => screen.getByTestId(ids[id]!).getAttribute('aria-expanded') === 'true';
+
+    // After a recording the steps are what you want first, everything else is folded.
+    expect(open('steps')).toBe(true);
+    expect(open('checkpoints')).toBe(false);
+    expect(open('gaps')).toBe(false);
+
+    await user.click(screen.getByTestId('checkpoints-collapsible'));
+    expect(screen.getByTestId('checkpoints-collapsible')).toHaveAttribute('aria-expanded', 'true');
+    expect(open('steps')).toBe(false);
+
+    // And back: opening Steps folds the others.
+    await user.click(screen.getByTestId('section-steps'));
+    expect(open('steps')).toBe(true);
+    expect(screen.getByTestId('checkpoints-collapsible')).toHaveAttribute('aria-expanded', 'false');
+
+    // Opening the open one folds everything.
+    await user.click(screen.getByTestId('section-steps'));
+    expect(['steps', 'checkpoints', 'gaps'].some(open)).toBe(false);
+  });
+
   it('keeps a panel error outside the scrolling page so it is always visible, and lets it be dismissed', async () => {
     const user = userEvent.setup();
     useSessionStore.setState({ error: 'Select an environment before starting.' });

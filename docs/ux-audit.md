@@ -16,3 +16,13 @@ Complaints: people forget the flow, test cases are messy, alerts are easy to mis
 | 10 | Messages from the page itself (alerts, toasts the page shows) are not the extension's; the extension cannot restyle them. | Nothing to change. Panel messages are in the panel; page messages are recorded as steps. | n/a |
 
 Not measured: whether any of this changes sign-ups or sales. That needs analytics on the first-run funnel (start recording, stop, authorize, export), which the panel does not collect today.
+
+## Rule for every tab: about one screen, the rest folds
+
+This is a side panel, so scrolling is the cost. A tab shows what the person is doing now; everything else is a one-line section with a count, and only one section is open at a time (`AccordionSection` in `src/features/ui/Accordion.tsx`).
+
+- Record: controls always visible; below them Live timeline (while recording), All steps, Checkpoints, Capture gaps, Session details. Recording opens the timeline, Stop opens All steps; opening one folds the others. "Add checkpoint" stays outside the folds because it is used mid-recording.
+- Page padding is 16 px with 12 px between blocks (was 20 / 16).
+- Measured in the built panel at 400 x 800: Record (idle), Review (empty), Export, Repository, Scan and Metrics (empty) all fit without scrolling.
+- Metrics already splits its content into Health / Details / Compare / Activity views, which does the same job.
+- Still to check with real data: a long test case in Review and a large scan report in Export. They should adopt `AccordionSection` when they are next touched.

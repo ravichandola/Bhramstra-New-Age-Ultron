@@ -1,11 +1,15 @@
+import { useEffect, useState, type ComponentProps } from 'react';
 import { buttonClass } from '../ui/Button';
 import { Circle, Pause, Play, Square } from 'lucide-react';
 import { formatDurationMmSs } from '../../store/timer';
+import type { ActionItem, CaptureGap, CheckpointItem } from '../../types/session';
 import { useSessionStore } from '../../store/useSessionStore';
 import { StepsPanel } from '../actions/ActionsTab';
+import { ActionTimeline } from './ActionTimeline';
+import { AccordionSection, nextOpen } from '../ui/Accordion';
 import { ExternalOriginBanner } from './ExternalOriginBanner';
 import { CaptureGapsSection } from './CaptureGapsSection';
-import { CheckpointSection } from './CheckpointSection';
+import { AddCheckpoint, CheckpointSection } from './CheckpointSection';
 import { EnvironmentSelector } from './EnvironmentSelector';
 import { PageSelector } from './PageSelector';
 import { SessionDetailsCard } from './SessionDetailsCard';
@@ -115,9 +119,8 @@ export function OverviewTab() {
         />
 
         <ExternalOriginBanner gaps={session.gaps} />
-        <StepsPanel />
-        <CheckpointSection checkpoints={checkpoints} isRecordingMode />
-        <CaptureGapsSection gaps={session.gaps} />
+        <AddCheckpoint />
+        <RecordSections phase="live" actions={actions} checkpoints={checkpoints} gaps={session.gaps} />
       </div>
     );
   }
@@ -171,17 +174,84 @@ export function OverviewTab() {
             : 'The page you are on right now will be recorded.'}
       </p>
 
-      <SessionDetailsCard
-        origin={session?.origin ?? selectedTarget?.origin ?? null}
-        entryRoute={session?.entryRoute ?? selectedTarget?.entryRoute ?? null}
-        activeDurationMs={activeDurationMs}
-        collector={session?.collector ?? 'Idle'}
-      />
-
       <ExternalOriginBanner gaps={session?.gaps ?? []} />
-      <CheckpointSection checkpoints={checkpoints} isRecordingMode={false} />
-      {actions.length > 0 && <StepsPanel />}
-      <CaptureGapsSection gaps={session?.gaps ?? []} />
+      <RecordSections
+        phase={hasFinished ? 'finished' : 'idle'}
+        actions={actions}
+        checkpoints={checkpoints}
+        gaps={session?.gaps ?? []}
+        details={{
+          origin: session?.origin ?? selectedTarget?.origin ?? null,
+          entryRoute: session?.entryRoute ?? selectedTarget?.entryRoute ?? null,
+          activeDurationMs,
+          collector: session?.collector ?? 'Idle',
+        }}
+      />
+    </div>
+  );
+}
+
+type Phase = 'idle' | 'live' | 'finished';
+
+/** The section that opens by itself for each phase: what is happening now, or what was just captured. */
+const defaultSection = (phase: Phase, actionCount: number): string | null =>
+  phase === 'live' ? 'timeline' : phase === 'finished' && actionCount > 0 ? 'steps' : null;
+
+/** Event the "See steps" button sends to open the Steps section. */
+export const OPEN_SECTION_EVENT = 'bhramastra:open-section';
+
+/**
+ * Everything under the controls is folded to one line each, with a count. Only one is open at a time, so the page
+ * stays about one screen long: open Steps and the rest fold away, open another and Steps folds.
+ */
+function RecordSections({
+  phase,
+  actions,
+  checkpoints,
+  gaps,
+  details,
+}: {
+  phase: Phase;
+  actions: ActionItem[];
+  checkpoints: CheckpointItem[];
+  gaps: CaptureGap[];
+  details?: ComponentProps<typeof SessionDetailsCard>;
+}) {
+  const [open, setOpen] = useState<string | null>(() => defaultSection(phase, actions.length));
+  const hasActions = actions.length > 0;
+  useEffect(() => {
+    setOpen(defaultSection(phase, hasActions ? 1 : 0));
+  }, [phase, hasActions]);
+  useEffect(() => {
+    const onOpen = (event: Event) => setOpen(String((event as CustomEvent).detail));
+    document.addEventListener(OPEN_SECTION_EVENT, onOpen);
+    return () => document.removeEventListener(OPEN_SECTION_EVENT, onOpen);
+  }, []);
+  const toggle = (id: string) => setOpen((current) => nextOpen(current, id));
+
+  return (
+    <div data-testid="record-sections" className="flex flex-col gap-2">
+      {phase === 'live' && (
+        <AccordionSection id="timeline" title="Live timeline" count={Math.min(actions.length, 8)} open={open === 'timeline'} onToggle={toggle}>
+          <ActionTimeline actions={actions} />
+        </AccordionSection>
+      )}
+      {(phase === 'live' || hasActions) && (
+        <AccordionSection id="steps" title="All steps" count={actions.length} open={open === 'steps'} onToggle={toggle}>
+          <StepsPanel />
+        </AccordionSection>
+      )}
+      <AccordionSection id="checkpoints" title="Checkpoints" count={checkpoints.length} testId="checkpoints-collapsible" open={open === 'checkpoints'} onToggle={toggle}>
+        <CheckpointSection checkpoints={checkpoints} />
+      </AccordionSection>
+      <AccordionSection id="gaps" title="Capture gaps" count={gaps.length} testId="capture-gaps-collapsible" open={open === 'gaps'} onToggle={toggle}>
+        <CaptureGapsSection gaps={gaps} />
+      </AccordionSection>
+      {details && (
+        <AccordionSection id="details" title="Session details" open={open === 'details'} onToggle={toggle}>
+          <SessionDetailsCard {...details} />
+        </AccordionSection>
+      )}
     </div>
   );
 }

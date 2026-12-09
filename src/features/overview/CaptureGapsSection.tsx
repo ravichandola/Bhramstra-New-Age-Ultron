@@ -1,42 +1,14 @@
-import * as Collapsible from '@radix-ui/react-collapsible';
-import { AlertTriangle, CheckCircle2, ChevronDown } from 'lucide-react';
-import { useState } from 'react';
+import { AlertTriangle, CheckCircle2 } from 'lucide-react';
 import type { CaptureGap } from '../../types/session';
 
 interface CaptureGapsSectionProps {
   gaps: CaptureGap[];
 }
 
+/** The inside of the Capture gaps section. */
 export function CaptureGapsSection({ gaps }: CaptureGapsSectionProps) {
-  const [open, setOpen] = useState(false);
-
   return (
-    <Collapsible.Root
-      open={open}
-      onOpenChange={setOpen}
-      className="theme-surface rounded-[var(--radius-card)] border border-line bg-card"
-    >
-      <Collapsible.Trigger asChild>
-        <button
-          type="button"
-          data-testid="capture-gaps-collapsible"
-          className="flex min-h-[48px] w-full items-center justify-between gap-2 px-4 py-3 text-left text-[13.5px] font-semibold text-text"
-        >
-          <span>Capture gaps</span>
-          <span className="flex items-center gap-2">
-            <span className="rounded-full border border-line bg-bg px-2.5 py-0.5 font-mono text-[12px] font-medium text-muted">
-              {gaps.length}
-            </span>
-            <ChevronDown
-              size={16}
-              aria-hidden="true"
-              className={`text-muted transition-transform ${open ? 'rotate-180' : ''}`}
-            />
-          </span>
-        </button>
-      </Collapsible.Trigger>
-
-      <Collapsible.Content className="border-t border-line px-4 py-3">
+    <div>
         {gaps.length === 0 ? (
           <div
             data-testid="gaps-zero-state"
@@ -62,7 +34,6 @@ export function CaptureGapsSection({ gaps }: CaptureGapsSectionProps) {
             ))}
           </ul>
         )}
-      </Collapsible.Content>
-    </Collapsible.Root>
+    </div>
   );
 }

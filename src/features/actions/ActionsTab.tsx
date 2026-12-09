@@ -1,4 +1,4 @@
-import { EmptyState, PAGE_SUBTITLE } from '../ui/EmptyState';
+import { EmptyState } from '../ui/EmptyState';
 import { ArrowUpDown, MousePointerClick, Trash2 } from 'lucide-react';
 import { confirmAndDelete } from '../../shared/confirm';
 import { useMemo, useState } from 'react';
@@ -46,13 +46,10 @@ export function StepsPanel() {
   };
 
   return (
-    <section id="steps-section" aria-labelledby="steps-heading" className="flex scroll-mt-3 flex-col gap-4">
+    <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <h2 id="steps-heading" className="m-0 text-[15px] font-bold text-text">
-            Steps ({actions.length})
-          </h2>
-          <p className={PAGE_SUBTITLE}>
+          <p className="m-0 text-[12.5px] text-muted">
             {visibleActions.length} of {actions.length} shown. Tap a step for details.
           </p>
         </div>
@@ -136,6 +133,6 @@ export function StepsPanel() {
           ))}
         </ul>
       )}
-    </section>
+    </div>
   );
 }
