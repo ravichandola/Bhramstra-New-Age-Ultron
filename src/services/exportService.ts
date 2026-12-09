@@ -344,6 +344,11 @@ function testTagOption(session: Pick<RecordingSession, 'aiSummary'>): string {
   return tags.length ? `{ tag: ${JSON.stringify(tags.map((t) => `@${t}`))} }, ` : '';
 }
 
+/** Text placed inside a generated template literal: a recorded route must never close it or start `${`. */
+function inTemplate(text: string): string {
+  return text.replace(/[`\\]/g, '\\$&').replace(/\$\{/g, '\\${');
+}
+
 export interface SpecOptions {
   /**
    * Regression run. Adds a safety net that fails the test on an uncaught page error, a 5xx from the
@@ -425,7 +430,7 @@ export function buildPlaywrightSpec(
           ...REGRESSION_GUARD('  '),
         ]
       : []),
-    `  await page.goto(\`\${BASE_URL}${session.entryRoute}\`);`,
+    `  await page.goto(\`\${BASE_URL}${inTemplate(session.entryRoute)}\`);`,
     '',
   ];
 
@@ -518,7 +523,7 @@ export function buildPlaywrightSpec(
         const route = JSON.stringify(navRoute);
         lines.push(`    await page.waitForURL((url) => url.pathname + url.search === ${route});`);
       } else if (navRoute) {
-        lines.push(`    await page.goto(\`\${BASE_URL}${navRoute}\`);`);
+        lines.push(`    await page.goto(\`\${BASE_URL}${inTemplate(navRoute)}\`);`);
         if (regression) {
           lines.push(`    await expect(page).toHaveURL((url) => url.pathname + url.search === ${JSON.stringify(navRoute)});`);
         }

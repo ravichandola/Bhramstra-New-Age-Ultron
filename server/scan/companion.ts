@@ -26,7 +26,10 @@ import {
 } from '../../src/scan/redact.ts';
 import { validateScanRequest } from '../../src/scan/validate.ts';
 import { runDeepCrawl } from './crawler.ts';
+import { readJsonBody as readJson, sendJson } from './http.ts';
 import { isLocalDevOrigin, replayOrigin, runReplay, validateReplayRequest } from './replay.ts';
+import { SuiteRunManager, type SuiteRunner } from './suite/runManager.ts';
+import { handleSuiteRoute } from './suite/routes.ts';
 
 export interface CompanionServerOptions {
   host?: string;
@@ -38,6 +41,10 @@ export interface CompanionServerOptions {
   storageStatePath?: string;
   headless?: boolean;
   deadlineMs?: number;
+  /** Where regression runs keep their evidence. Default `~/.bhramastra/runs`. */
+  runsDir?: string;
+  /** Replaces the Playwright runner (tests only). */
+  suiteRunner?: SuiteRunner;
 }
 
 export interface CompanionServerHandle {
@@ -96,30 +103,6 @@ function timingSafeTokenMatches(actual: string, expected: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-function sendJson(res: ServerResponse, statusCode: number, body: unknown): void {
-  res.writeHead(statusCode, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store',
-  });
-  res.end(JSON.stringify(body));
-}
-
-async function readJsonBody(req: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<unknown> {
-  const chunks: Buffer[] = [];
-  let total = 0;
-  for await (const chunk of req) {
-    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    total += buf.length;
-    if (total > maxBytes) {
-      throw new Error('Payload too large');
-    }
-    chunks.push(buf);
-  }
-  const text = Buffer.concat(chunks).toString('utf8').trim();
-  if (!text) return {};
-  return JSON.parse(text);
-}
-
 export async function startScanCompanionServer(
   options: CompanionServerOptions = {}
 ): Promise<CompanionServerHandle> {
@@ -143,6 +126,12 @@ export async function startScanCompanionServer(
   );
 
   let replayActive = false;
+  const suiteManager = new SuiteRunManager({ runsDir: options.runsDir, runner: options.suiteRunner });
+  /** One policy for every test run: local development addresses, or an origin listed with BHRAMASTRA_ALLOWED_ORIGIN. */
+  const originError = (origin: string): string | null =>
+    isLocalDevOrigin(origin) || configuredAllowedOrigins.includes(origin)
+      ? null
+      : `Origin ${origin} is not a local development address, so it must be allowed explicitly. Launch companion with BHRAMASTRA_ALLOWED_ORIGIN=${origin}.`;
   const jobs = new Map<string, CompanionJob>();
   const requestDedupeIndex = new Map<string, string>();
 
@@ -227,7 +216,7 @@ export async function startScanCompanionServer(
     if (method === 'POST' && pathname === '/v1/replays') {
       let body: unknown;
       try {
-        body = await readJsonBody(req, MAX_REPLAY_BODY_BYTES);
+        body = await readJson(req, MAX_REPLAY_BODY_BYTES);
       } catch {
         sendJson(res, 400, { error: 'Invalid JSON request body' });
         return;
@@ -242,13 +231,12 @@ export async function startScanCompanionServer(
         sendJson(res, 400, { error: 'Replay target must use http or https' });
         return;
       }
-      if (!isLocalDevOrigin(origin) && !configuredAllowedOrigins.includes(origin)) {
-        sendJson(res, 403, {
-          error: `Origin ${origin} is not a local development address, so it must be allowed explicitly. Launch companion with BHRAMASTRA_ALLOWED_ORIGIN=${origin}.`,
-        });
+      const blocked = originError(origin);
+      if (blocked) {
+        sendJson(res, 403, { error: blocked });
         return;
       }
-      if (replayActive) {
+      if (replayActive || suiteManager.active) {
         sendJson(res, 409, { error: 'Another replay is already running in companion.' });
         return;
       }
@@ -270,10 +258,14 @@ export async function startScanCompanionServer(
       return;
     }
 
+    if (pathname === '/v1/suites' || pathname.startsWith('/v1/runs/')) {
+      if (await handleSuiteRoute({ req, res, method, pathname, manager: suiteManager, originError, replayBusy: () => replayActive })) return;
+    }
+
     if (method === 'POST' && pathname === '/v1/scans') {
       let body: unknown;
       try {
-        body = await readJsonBody(req);
+        body = await readJson(req, MAX_BODY_BYTES);
       } catch {
         sendJson(res, 400, { error: 'Invalid JSON request body' });
         return;
@@ -562,6 +554,7 @@ export async function startScanCompanionServer(
     baseUrl: `http://${host}:${port}`,
     pairingToken,
     close: async () => {
+      await suiteManager.closeAll();
       for (const job of jobs.values()) {
         if (!isTerminalScanStatus(job.snapshot.status)) {
           job.abortController.abort();
