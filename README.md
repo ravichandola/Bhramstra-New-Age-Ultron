@@ -48,3 +48,4 @@ The [testing and deployment guide](./docs/testing-and-deployment.md) covers the 
 | [Theme and design tokens](./docs/theming-and-design-tokens.md) | Theme state, styling, typography, and accessibility |
 | [Testing and deployment](./docs/testing-and-deployment.md) | Local setup, build commands, test suites, and troubleshooting |
 | [Exploratory Scan guide](./docs/exploratory-scan-implementation.md) | Quick and Deep workflows, setup, architecture, domain rules, and report interpretation |
+| [Automation failure scenarios](./docs/automation-failure-scenarios.md) | Why recorded tests break on the next run (tabs, dialogs, dates, duplicate data, environments) and how the export handles each case |

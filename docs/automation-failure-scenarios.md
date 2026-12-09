@@ -1,0 +1,86 @@
+# Why recorded tests fail on the next run, and what Bhramastra does about it
+
+A recorded test can pass on the day it was recorded and still fail the next day, even though the app works. Usually the test kept something that was only true during the recording: a date, an email address, a tab, or a popup.
+
+This page lists those cases. For each one it says what the exported Playwright spec does about it, and what you have to do. In most cases you do nothing: the recorder detects the problem and the spec handles it. Environment variables only override the default.
+
+The same handling applies to the panel export (Export and Review tabs), the regression runs made by the companion, and the CI project.
+
+## Windows, tabs, frames
+
+| Failure | What happens now | You do |
+| --- | --- | --- |
+| A link with `target="_blank"` opens a tab | The spec waits for the new tab and moves to it. | Nothing |
+| A tab opens from a script (`window.open`) or from a form with a target | When a step was recorded in a tab that no link opened, the spec waits for the next new page and uses it. If the popup never opens, the step fails with "Expected a new tab or window to open here". | Nothing |
+| A popup closes, or the order of windows changes | The spec keeps its own list of tabs, so it does not depend on the order the browser reports. If a step belongs to a tab the replay already closed, it uses the newest open tab. | Nothing |
+| The element is in an iframe or an open shadow root | The locator records the frame chain and the shadow host. | Nothing |
+| Cross-origin or closed-shadow-root elements | The step is flagged for review in the export. | Review the flagged step |
+
+## Dialogs, downloads, permissions
+
+| Failure | What happens now | You do |
+| --- | --- | --- |
+| `alert`, `confirm` or `prompt` blocks the page, or Playwright dismisses it | While recording, the extension notes each dialog and how you answered it: OK, Cancel, or the text you typed into a prompt. The replay gives the same answer, then checks that the dialog appeared. | Nothing |
+| A prompt answer looks like a password or code | The answer is not stored. The spec reads it from `PROMPT_<n>`. | Set `PROMPT_<n>` |
+| A link with a `download` attribute starts a download | The spec waits for the download and checks that it finished. | Nothing |
+| The page asks for location, notifications, camera, microphone or clipboard | The permissions the page used while recording are granted before the test starts, so no prompt appears. The location defaults to `0,0`. | To test from a specific place, set `GEOLOCATION="lat,lng"` |
+
+The dialog and permission hooks wrap `alert`, `confirm`, `prompt` and the permission APIs only while a recording is running in that tab. The page gets its own functions back when the recording stops.
+
+## Timing and loading
+
+| Failure | What happens now | You do |
+| --- | --- | --- |
+| An element is in the DOM but not ready yet | Playwright waits until the element can be used. The spec also waits for the API calls and loading spinners recorded with the step. It never uses a fixed sleep. | Nothing |
+| A cookie or consent banner covers the page | A Playwright locator handler accepts the banner whenever it appears. It only clicks known vendor buttons, or buttons inside an element named for cookies or consent, never an app button that just says "Accept". If you clicked the banner while recording, that step becomes optional. | Nothing. Set `KEEP_BANNERS=1` to turn this off |
+| A popup appears for some accounts or some data only (KYC, a survey, an offer) | Clicks that dismiss such a popup ("Skip", "Not now", "Maybe later", "No thanks", "Remind me later") are optional by default. In Review, **Only when it appears** makes any step optional. An optional step waits up to 5 seconds. If its element appears, the step runs; if not, the step and its check are skipped and the report notes it. | Tick **Only when it appears** for other steps of this kind |
+
+## Elements and locators
+
+| Failure | What happens now | You do |
+| --- | --- | --- |
+| IDs or classes are generated on each load (`btn-83fj2`, `css-1x2y3z`, `Button_root__a8Fj2`, `headlessui-menu-3`) | IDs like these are treated as unstable and are not used as locators. Test IDs and `name` attributes that look generated are marked fragile. | Nothing |
+| A locator's text holds data (an order number, date or amount) | The locator is marked fragile, and a stable alternative is used if one exists. The export warning says why the locator is fragile. | Add a `data-testid` if the warning stays |
+| The same text appears on several elements | The locator is scoped to its row, dialog or form. If it still matches several elements, the step is flagged. | Review the flagged step |
+| Drag and drop | HTML5 drag and drop is recorded as one step and replayed with `dragTo()`. | Nothing |
+| A keyboard shortcut (Ctrl/Cmd/Alt + key) | It is recorded as `ControlOrMeta+K`, so a shortcut recorded on a Mac also replays on Linux CI. Copy, paste, select all and undo inside a text field are not recorded, because the typed value already covers them. | Nothing |
+| Arrow keys in a combobox, list, menu, slider, grid or tab list | They are recorded and replayed. | Nothing |
+
+## Data
+
+| Failure | What happens now | You do |
+| --- | --- | --- |
+| A date was typed as "today" or "tomorrow" | A date within 60 days of the recording day replays as the same number of days from the day the test runs, in the recorded format (`2026-12-11`, `11/12/2026`, `12/11/2026`, `5-1-2027`). Text checks that show that date use the new date too. Dates further away, such as a birth date, stay as recorded. | Nothing |
+| Registering again fails with "already exists" | On a sign-up page (detected from the address, the page name or the button that submits the form), the email and username get a short suffix that changes on every run and every retry. Emails use plus addressing (`name+k3j9x2@domain`), so verification mail still reaches the same inbox. Every later step and check that repeats the value uses the new one. Login pages are not changed. | Nothing. Set `UNIQUE_DATA=0` to type the recorded values |
+| An order number, ticket ID or similar is different on every run | If a value you typed was shown just before in a message or in the page address, the replay reads this run's value from the same place and uses it in later steps and checks. | Nothing |
+| A dropdown option changed | Options are matched by their text, ignoring spacing and case. If the option no longer exists, the error lists the options that are there. | Nothing |
+| Emails, phone numbers, card numbers, OTPs and tokens are hardcoded | These are moved to `TEST_DATA`. Secret values are never written to the file. | Set the secret values as environment variables |
+| The same test needs to run with other data | The spec runs once per row of a CSV or JSON file (`DATA_FILE`). The columns are the field names you saw while recording. An empty cell keeps the recorded value. Text checks that show a typed value use the row's value. In a CI project each spec comes with `data/<test>.csv`, which already contains one row of recorded values. | Add rows to the CSV |
+| Data handled automatically (relative dates, sign-up values, generated IDs) | These cells start empty in the CSV, so the automatic handling stays on. | Nothing |
+
+## Environment
+
+| Failure | What happens now | You do |
+| --- | --- | --- |
+| A different address per environment | Set `BASE_URL`, or the base URL of the suite. In a CI project, `TEST_ENV=qa` loads `environments/qa.json`, which holds the address and any test data. Environment variables set in the shell or CI take priority over the file. | Copy `environments/example.json` to one file per environment |
+| Login state | Suites log in once and reuse the saved login (see the regression suite settings). Plain exports read `AUTH_STATE_PATH`. | Set the login once |
+| Window size, language, time zone | The tab size, browser language and time zone from the recording are reused. They decide responsive layouts, number formats (`1,00,000` vs `100,000`) and date formats. | Nothing. Override with `VIEWPORT_WIDTH`, `VIEWPORT_HEIGHT`, `LOCALE` or `TIMEZONE` |
+| Headed vs headless | Because the window size is fixed, headless and headed runs lay out the page the same way. | Nothing |
+
+## Checks and evidence
+
+| Failure | What happens now | You do |
+| --- | --- | --- |
+| The test passes without checking anything | Regression runs report how many steps have a real assertion. A safety net also fails the run on an uncaught page error, a 5xx from the app or a console error. | Add checks in Review where coverage is low |
+| A failure is hard to diagnose | Failed runs keep a masked screenshot of every open tab, the address, an ARIA snapshot, console errors, failed requests and the list of open tabs. | Nothing |
+
+## Not handled
+
+The spec cannot fix these on its own:
+
+- **Captcha, bot detection and rate limits.** Turn them off for the test environment, or use a test key.
+- **Feature flags and A/B tests.** Pin the flag for the test user or environment.
+- **A staging database that was reset, and tests that delete each other's data.** Seed the data the suite needs before the run. Sign-up values are already unique per run.
+- **Time-based business rules** (cut-off times, month end, holidays). Run those tests at a fixed time, or set the time on the server.
+- **Drag and drop built on mouse events** (some board and kanban libraries) instead of HTML5 drag events. These are recorded as clicks and need a manual step.
+- **Payment and OAuth pages in cross-origin frames.** These are flagged in the export. Use the provider's test mode.
