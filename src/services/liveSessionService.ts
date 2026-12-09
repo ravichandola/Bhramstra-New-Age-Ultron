@@ -367,15 +367,19 @@ export class LiveSessionService extends MockSessionService {
     const tabId = await getBoundTabId();
     if (tabId !== null) {
       try {
+        const selected = input.locator?.candidates.find(
+          (candidate) => candidate.id === input.locator?.selectedId
+        );
         const evalResult = (await chrome.tabs.sendMessage(
           tabId,
           {
             type: 'BHRAMASTRA_EVALUATE_CHECKPOINT',
             kind: input.kind,
             selector: input.selector,
+            steps: selected?.steps,
             expectedValue: expected,
           },
-          { frameId: 0 }
+          { frameId: input.sourceFrameId ?? 0 }
         )) as { status?: CheckpointItem['status']; actualValue?: string } | undefined;
         if (evalResult?.status && evalResult.actualValue !== undefined) {
           status = evalResult.status;
@@ -394,6 +398,9 @@ export class LiveSessionService extends MockSessionService {
       kind: input.kind,
       pageName: resolvedPage,
       selector: input.selector || '[data-testid="target-element"]',
+      locator: input.locator,
+      sourceTabId: input.sourceTabId,
+      sourceFrameId: input.sourceFrameId,
       expectedValue: expected || 'Visible',
       actualValue,
       status,
@@ -414,6 +421,9 @@ export class LiveSessionService extends MockSessionService {
       pageName: resolvedPage,
       timestamp: checkpoint.createdAt,
       selector: checkpoint.selector,
+      locator: checkpoint.locator,
+      sourceTabId: checkpoint.sourceTabId,
+      sourceFrameId: checkpoint.sourceFrameId,
       durationMs: 0,
       result: checkpoint.status === 'pass' ? 'Passed' : 'Failed',
       verified: checkpoint.status === 'pass',

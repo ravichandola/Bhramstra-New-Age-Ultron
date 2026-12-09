@@ -1,7 +1,7 @@
 import { Crosshair } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { useSessionStore } from '../../store/useSessionStore';
-import type { CheckpointKind } from '../../types/session';
+import type { CheckpointKind, PickedElement } from '../../types/session';
 
 interface CheckpointComposerProps {
   onSubmitted: () => void;
@@ -10,17 +10,19 @@ interface CheckpointComposerProps {
 export function CheckpointComposer({ onSubmitted }: CheckpointComposerProps) {
   const [kind, setKind] = useState<CheckpointKind>('visible');
   const [selector, setSelector] = useState('');
+  const [picked, setPicked] = useState<PickedElement | null>(null);
   const [expectedValue, setExpectedValue] = useState('');
 
   const pickElement = useSessionStore((state) => state.pickElement);
   const addCheckpoint = useSessionStore((state) => state.addCheckpoint);
 
   const handlePickElement = async () => {
-    const picked = await pickElement();
-    setSelector(picked.selector);
+    const el = await pickElement();
+    setPicked(el);
+    setSelector(el.selector);
     if (!expectedValue) {
       setExpectedValue(
-        kind === 'url_matches' ? picked.currentUrl : picked.sampleText
+        kind === 'url_matches' ? el.currentUrl : el.sampleText
       );
     }
   };
@@ -31,9 +33,14 @@ export function CheckpointComposer({ onSubmitted }: CheckpointComposerProps) {
       kind,
       selector,
       expectedValue,
+      // Keep the stable locator and frame the tester actually picked.
+      locator: picked?.selector === selector ? picked.locator : undefined,
+      sourceTabId: picked?.selector === selector ? picked.sourceTabId : undefined,
+      sourceFrameId: picked?.selector === selector ? picked.sourceFrameId : undefined,
     });
     setExpectedValue('');
     setSelector('');
+    setPicked(null);
     onSubmitted();
   };
 

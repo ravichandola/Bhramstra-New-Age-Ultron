@@ -4,6 +4,8 @@ import type { LocatorOption, LocatorPlan, LocatorStep } from './types';
 
 function elements(root: Document | ShadowRoot | Element): Element[] {
   const result: Element[] = [];
+  // A scope root that is itself a shadow host must also expose its own shadow tree.
+  if (root instanceof Element && root.shadowRoot) result.push(...elements(root.shadowRoot));
   for (const el of Array.from(root.querySelectorAll('*'))) {
     result.push(el);
     if (el.shadowRoot) result.push(...elements(el.shadowRoot));

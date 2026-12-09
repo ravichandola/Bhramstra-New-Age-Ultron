@@ -167,7 +167,7 @@ function toPlaywrightLocator(selector: string, frameSelector?: string): string {
   return `${root}.locator(${JSON.stringify(selector)})`;
 }
 
-function locatorWarnings(action: ActionItem): string[] {
+function locatorWarnings(action: Pick<ActionItem, 'locator' | 'kind'>): string[] {
   if (!action.locator || action.kind === 'navigation') return [];
   const warnings: string[] = [];
   const review = renderLocator(action.locator).review;
@@ -175,6 +175,35 @@ function locatorWarnings(action: ActionItem): string[] {
   const selected = action.locator.candidates.find((c) => c.id === action.locator?.selectedId);
   if (selected?.fragile) warnings.push('Positional CSS locator may break when the layout changes.');
   return warnings;
+}
+
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function checkpointLines(cp: CheckpointItem, indent: string): string[] {
+  const lines: string[] = [];
+  if (cp.status === 'fail') {
+    lines.push(`${indent}// NOTE: this checkpoint FAILED when recorded (${cp.actualValue.replace(/\s+/g, ' ')}).`);
+  }
+  if (cp.kind === 'url_matches') {
+    // The recorded value is a literal path/query, so escape it before building a RegExp.
+    lines.push(`${indent}await expect(page).toHaveURL(new RegExp(${JSON.stringify(escapeRegExp(cp.expectedValue))}));`);
+    return lines;
+  }
+  const resolved = cp.locator ? renderLocator(cp.locator) : null;
+  for (const warning of locatorWarnings({ locator: cp.locator, kind: 'checkpoint' })) {
+    lines.push(`${indent}// WARNING: ${warning.replace(/\s+/g, ' ')}`);
+  }
+  const loc = resolved?.expression ?? toPlaywrightLocator(cp.selector);
+  if (cp.kind === 'text_equals') {
+    // Matches the live check: exact text, or contains when the sample was truncated at 120 chars.
+    const method = cp.expectedValue.length >= 120 ? 'toContainText' : 'toHaveText';
+    lines.push(`${indent}await expect(${loc}).${method}(${JSON.stringify(cp.expectedValue)});`);
+  } else if (cp.kind === 'visible') {
+    lines.push(`${indent}await expect(${loc}).toBeVisible();`);
+  } else {
+    lines.push(`${indent}// UNSUPPORTED checkpoint kind "${String(cp.kind)}" was not exported.`);
+  }
+  return lines;
 }
 
 export function buildPlaywrightSpec(
@@ -198,6 +227,7 @@ export function buildPlaywrightSpec(
     '',
   ];
 
+  const unplaced = [...checkpoints].sort((a, b) => a.createdAt - b.createdAt);
   let inputCounter = 0;
   for (const action of actions) {
     const baseLabel = action.pageName
@@ -238,23 +268,24 @@ export function buildPlaywrightSpec(
         lines.push(`    await ${loc}.click();`);
       }
     } else if (action.kind === 'checkpoint') {
-      lines.push(`    await expect(${loc}).toBeVisible();`);
+      // A checkpoint is recorded as a timeline action too. Emit the real assertion
+      // (URL / text / visibility) here, at the point in the journey it was added.
+      const cp = unplaced.find(
+        (c) => c.createdAt === action.timestamp && c.selector === action.selector
+      );
+      if (cp) {
+        unplaced.splice(unplaced.indexOf(cp), 1);
+        lines.push(...checkpointLines(cp, '    '));
+      }
     }
     lines.push(`  });`);
   }
 
-  for (const cp of checkpoints) {
-    if (cp.pageName) {
-      lines.push(`  // Page: ${cp.pageName}`);
-    }
-    const loc = toPlaywrightLocator(cp.selector);
-    if (cp.kind === 'url_matches') {
-      lines.push(`  await expect(page).toHaveURL(new RegExp(${JSON.stringify(cp.expectedValue)}));`);
-    } else if (cp.kind === 'text_equals') {
-      lines.push(`  await expect(${loc}).toHaveText(${JSON.stringify(cp.expectedValue)});`);
-    } else {
-      lines.push(`  await expect(${loc}).toBeVisible();`);
-    }
+  // Checkpoints that have no matching timeline action (e.g. imported sessions) go last.
+  for (const cp of unplaced) {
+    lines.push(`  await test.step(${JSON.stringify(`Checkpoint: ${cp.kind} ${cp.expectedValue}`)}, async () => {`);
+    lines.push(...checkpointLines(cp, '    '));
+    lines.push(`  });`);
   }
 
   lines.push(`});`);

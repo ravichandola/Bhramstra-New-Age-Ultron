@@ -1,5 +1,5 @@
 import { captureLocator, matchSteps } from '../locators/engine';
-import type { LocatorPlan } from '../locators/types';
+import type { LocatorPlan, LocatorStep } from '../locators/types';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 import { resolveTarget } from '../content/locators';
 import { buildUniqueCssPath, sanitizeDiagnosticText } from '../content/locatorUtils';
@@ -546,9 +546,10 @@ export default defineContentScript({
       }
 
       if (msg?.type === 'BHRAMASTRA_EVALUATE_CHECKPOINT') {
-        const { kind, selector, expectedValue } = msg as {
+        const { kind, selector, expectedValue, steps } = msg as {
           kind: CheckpointKind;
           selector: string;
+          steps?: LocatorStep[];
   locator?: LocatorPlan;
   sourceTabId?: number;
   sourceFrameId?: number;
@@ -568,7 +569,13 @@ export default defineContentScript({
         }
 
         let el: Element | null = null;
-        if (selector) {
+        if (steps && steps.length > 0) {
+          try {
+            el = matchSteps(steps)[0] ?? null;
+          } catch {
+            el = null;
+          }
+        } else if (selector) {
           const roleMatch = selector.match(/^role=([a-z]+)\[name="(.+)"\]$/i);
           if (roleMatch?.[2]) {
             const name = roleMatch[2];
@@ -601,8 +608,14 @@ export default defineContentScript({
         }
 
         if (kind === 'text_equals') {
-          const actualText = (el.textContent ?? '').trim().slice(0, 120);
-          const passed = actualText === expectedValue || actualText.includes(expectedValue);
+          const fullText = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+          const actualText = fullText.slice(0, 120);
+          // Must agree with the exported assertion: exact text, or a prefix match when
+          // the picked sample was truncated to 120 characters.
+          const passed =
+            expectedValue.length >= 120
+              ? fullText.includes(expectedValue)
+              : fullText === expectedValue.replace(/\s+/g, ' ').trim();
           sendResponse({
             status: passed ? 'pass' : 'fail',
             actualValue: actualText || '(empty)',
