@@ -1,4 +1,5 @@
 import { renderLocator } from '../locators/playwright';
+import { computeCoverage } from '../regression/coverage';
 import { brandFooter, brandHeader, escapeHtml, htmlDocument } from '../exporters/brandHtml';
 import type {
   ActionItem,
@@ -343,15 +344,69 @@ function testTagOption(session: Pick<RecordingSession, 'aiSummary'>): string {
   return tags.length ? `{ tag: ${JSON.stringify(tags.map((t) => `@${t}`))} }, ` : '';
 }
 
+export interface SpecOptions {
+  /**
+   * Regression run. Adds a safety net that fails the test on an uncaught page error, a 5xx from the
+   * app's own requests or a console error; answers dialogs; checks the URL after each navigation;
+   * and records how many steps have a real assertion. Plain exports are unchanged.
+   */
+  regression?: boolean;
+  /** Test name; defaults to the session's. */
+  title?: string;
+}
+
+/** Same-origin API paths the replay may wait for: a plain path, no query string, no whitespace. */
+const SAFE_PATH = /^\/[A-Za-z0-9._~!$&'()*+,;=:@%/-]{0,300}$/;
+const SAFE_METHOD = /^[A-Z]{3,7}$/;
+
+/** Wrap one action so the replay waits for the API calls and loaders recorded with it, never a fixed sleep. */
+function waitedAction(actionCall: string, action: ActionItem, indent: string): string[] {
+  const responses = (action.waits?.responses ?? []).filter((r) => SAFE_METHOD.test(r.method) && SAFE_PATH.test(r.path)).slice(0, 5);
+  const loaders = (action.waits?.loadersHidden ?? []).filter((s) => typeof s === 'string' && s.length > 0 && s.length <= 300).slice(0, 5);
+  const out: string[] = [];
+  if (responses.length > 0) {
+    out.push(`${indent}await Promise.all([`);
+    for (const r of responses) {
+      out.push(
+        `${indent}  page.waitForResponse((r) => r.request().method() === ${JSON.stringify(r.method)} && new URL(r.url()).pathname === ${JSON.stringify(r.path)}),`
+      );
+    }
+    out.push(`${indent}  ${actionCall},`, `${indent}]);`);
+  } else {
+    out.push(`${indent}await ${actionCall};`);
+  }
+  for (const sel of loaders) out.push(`${indent}await expect(${toPlaywrightLocator(sel)}).toBeHidden();`);
+  return out;
+}
+
+const REGRESSION_GUARD = (indent: string) => [
+  `${indent}// Safety net: a run fails on these whatever the steps checked.`,
+  `${indent}const problems: string[] = [];`,
+  `${indent}const appOrigin = new URL(BASE_URL).origin;`,
+  `${indent}const watch = (p: Page) => {`,
+  `${indent}  p.on('pageerror', (e) => problems.push(\`Uncaught page error: \${e.message}\`));`,
+  `${indent}  // "Failed to load resource" lines are the browser's note about a status code; the 5xx rule below covers the ones that matter.`,
+  `${indent}  p.on('console', (m) => { if (m.type() === 'error' && !/^Failed to load resource/.test(m.text())) problems.push(\`Console error: \${m.text()}\`); });`,
+  `${indent}  p.on('response', (r) => { if (r.status() >= 500 && r.url().startsWith(appOrigin)) problems.push(\`\${r.status()} from \${r.request().method()} \${new URL(r.url()).pathname}\`); });`,
+  `${indent}  p.on('dialog', (d) => { test.info().annotations.push({ type: 'dialog', description: \`\${d.type()}: \${d.message()}\` }); void d.accept().catch(() => {}); });`,
+  `${indent}};`,
+  `${indent}watch(page);`,
+  `${indent}page.context().on('page', watch);`,
+  '',
+];
+
 export function buildPlaywrightSpec(
   session: RecordingSession,
   actions: ActionItem[],
-  checkpoints: CheckpointItem[]
+  checkpoints: CheckpointItem[],
+  options: SpecOptions = {}
 ): string {
   const baseOrigin = resolveBaseOrigin(session);
+  const regression = options.regression === true;
+  const coverage = computeCoverage(actions);
 
   const lines: string[] = [
-    `import { test, expect } from '@playwright/test';`,
+    regression ? `import { test, expect, type Page } from '@playwright/test';` : `import { test, expect } from '@playwright/test';`,
     '',
     `const BASE_URL = process.env.BASE_URL ?? ${JSON.stringify(baseOrigin)};`,
     '',
@@ -363,7 +418,13 @@ export function buildPlaywrightSpec(
     ...testDataLines(session),
     ...gapWarningLines(session, ''),
     ...(session.aiSummary ? [`// ${session.aiSummary.summary.replace(/\s+/g, ' ')}`] : []),
-    `test(${JSON.stringify(testTitle(session))}, ${testTagOption(session)}async ({ page }) => {`,
+    `test(${JSON.stringify(options.title ?? testTitle(session))}, ${testTagOption(session)}async ({ page }) => {`,
+    ...(regression
+      ? [
+          `  test.info().annotations.push({ type: 'coverage', description: ${JSON.stringify(`${coverage.asserted}/${coverage.steps}`)} });`,
+          ...REGRESSION_GUARD('  '),
+        ]
+      : []),
     `  await page.goto(\`\${BASE_URL}${session.entryRoute}\`);`,
     '',
   ];
@@ -413,14 +474,14 @@ export function buildPlaywrightSpec(
     } else if (action.kind === 'click') {
       const pressMatch = action.label.match(/^Press (Enter|Escape)\b/);
       if (pressMatch?.[1]) {
-        lines.push(`    await ${loc}.press(${JSON.stringify(pressMatch[1])});`);
+        lines.push(...waitedAction(`${loc}.press(${JSON.stringify(pressMatch[1])})`, action, '    '));
       } else if (action.elementType === 'checkbox') {
         const method = action.result === 'Unchecked' ? 'uncheck' : 'check';
-        lines.push(`    await ${loc}.${method}();`);
+        lines.push(...waitedAction(`${loc}.${method}()`, action, '    '));
       } else if (/^Double-click\b/.test(action.label)) {
-        lines.push(`    await ${loc}.dblclick();`);
+        lines.push(...waitedAction(`${loc}.dblclick()`, action, '    '));
       } else if (/^Right-click\b/.test(action.label)) {
-        lines.push(`    await ${loc}.click({ button: 'right' });`);
+        lines.push(...waitedAction(`${loc}.click({ button: 'right' })`, action, '    '));
       } else if (/\(opens in new tab\)$/.test(action.result)) {
         // The click opens a new tab: follow it so later steps run in the right page.
         lines.push(`    const [popup] = await Promise.all([page.context().waitForEvent('page'), ${loc}.click()]);`);
@@ -431,7 +492,7 @@ export function buildPlaywrightSpec(
         pendingPopups.push(pageCount);
         pageCount += 1;
       } else {
-        lines.push(`    await ${loc}.click();`);
+        lines.push(...waitedAction(`${loc}.click()`, action, '    '));
       }
     } else if (action.kind === 'input') {
       if (action.elementType === 'file') {
@@ -458,6 +519,9 @@ export function buildPlaywrightSpec(
         lines.push(`    await page.waitForURL((url) => url.pathname + url.search === ${route});`);
       } else if (navRoute) {
         lines.push(`    await page.goto(\`\${BASE_URL}${navRoute}\`);`);
+        if (regression) {
+          lines.push(`    await expect(page).toHaveURL((url) => url.pathname + url.search === ${JSON.stringify(navRoute)});`);
+        }
       } else if (action.externalOrigin) {
         lines.push(`    // Recorded: the browser left the app here (${action.externalOrigin}). Nothing to replay.`);
       } else {
@@ -484,6 +548,15 @@ export function buildPlaywrightSpec(
     lines.push(`  });`);
   }
 
+  if (regression) {
+    lines.push(
+      `  await test.step("Safety checks: no page error, no 5xx, no console error", async () => {`,
+      `    // Let late requests and errors from the last step arrive (bounded; apps that never go idle are not waited on).`,
+      `    await Promise.all(page.context().pages().map((p) => p.waitForLoadState('networkidle', { timeout: 2000 }).catch(() => {})));`,
+      `    expect(problems, "The app reported problems during the run").toEqual([]);`,
+      `  });`
+    );
+  }
   lines.push(`});`);
   if (runtimeInputs.length > 0) {
     const at = lines.indexOf('// Logged-in app? Save a session once, then pass it in:');
