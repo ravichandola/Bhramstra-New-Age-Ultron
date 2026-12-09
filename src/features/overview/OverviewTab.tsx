@@ -128,7 +128,7 @@ export function OverviewTab() {
         <NextStepCard actionCount={actions.length} checkpointCount={checkpoints.length} />
       ) : (
         <div>
-          <h1 className="m-0 text-[20px] font-bold tracking-tight text-text">
+          <h1 className="m-0 text-[18px] font-bold tracking-tight text-text">
             Ready to test?
           </h1>
           <p className="mt-1 text-[13px] text-muted">

@@ -1,3 +1,4 @@
+import { EmptyState } from '../ui/EmptyState';
 import { confirmAndDelete } from '../../shared/confirm';
 import { ThemedSelect } from '../ui/ThemedSelect';
 import { Activity, BarChart3, Download, GitCompareArrows, ListFilter, Trash2 } from 'lucide-react';
@@ -281,25 +282,13 @@ export function MetricsTab() {
           )}
         </div>
 
-        <div
-          data-testid="metrics-empty"
-          className="theme-surface flex flex-col items-center gap-2 rounded-[var(--radius-card)] border border-line bg-card px-4 py-8 text-center"
-        >
-          <BarChart3 size={22} className="text-muted" aria-hidden="true" />
-          <p className="m-0 text-[14px] font-semibold text-text">
-            No session metrics yet
-          </p>
-          <p className="m-0 text-[12.5px] text-muted">
-            Record a session to see coverage, pass rate, and Core Web Vitals here.
-          </p>
-          <button
-            type="button"
-            onClick={() => useSessionStore.getState().setActiveTab('overview')}
-            className="btn-primary mt-2 inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--radius-btn)] px-4 text-[13px] font-semibold"
-          >
-            Go to Record
-          </button>
-        </div>
+        <EmptyState
+          testId="metrics-empty"
+          icon={BarChart3}
+          title="No session metrics yet"
+          hint="Record a session to see coverage, pass rate, and Core Web Vitals here."
+          action={{ label: 'Go to Record', onClick: () => useSessionStore.getState().setActiveTab('overview') }}
+        />
 
       </div>
     );

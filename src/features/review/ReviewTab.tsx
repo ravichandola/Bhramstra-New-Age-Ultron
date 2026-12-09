@@ -1,3 +1,4 @@
+import { EmptyState, PAGE_TITLE } from '../ui/EmptyState';
 import { AlertTriangle, Check, CheckCircle2, ChevronDown, ClipboardList, Plus, ShieldCheck, Trash2, XCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { CHECKPOINT_KINDS, CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../../shared/checkpointKinds';
@@ -376,19 +377,20 @@ export function ReviewTab() {
 
   if (testCases.length === 0) {
     return (
-      <section data-testid="tc-empty" className="surface flex flex-col items-center gap-2 p-6 text-center">
-        <span className="flex size-11 items-center justify-center rounded-full bg-accent/12 text-accent-text"><ClipboardList size={22} aria-hidden="true" /></span>
-        <h2 className="m-0 text-[15px] font-bold text-text">No test cases yet</h2>
-        <p className="m-0 max-w-[30ch] text-[12.5px] text-muted">Record a journey and press Stop. Its test case appears here for you to review.</p>
-        <button type="button" className={`${ghostBtn} mt-1 !w-auto`} onClick={() => setActiveTab('overview')}>Go to Record</button>
-      </section>
+      <EmptyState
+        testId="tc-empty"
+        icon={ClipboardList}
+        title="No test cases yet"
+        hint="Record a journey and press Stop. Its test case appears here for you to review."
+        action={{ label: 'Go to Record', onClick: () => setActiveTab('overview') }}
+      />
     );
   }
 
   return (
     <section aria-label="Test cases" data-testid="tc-section" className="flex flex-col gap-3">
       <header className="flex items-center justify-between px-1">
-        <h1 className="m-0 flex items-center gap-2 text-[15px] font-bold text-text">
+        <h1 className={`${PAGE_TITLE} flex items-center gap-2`}>
           <ClipboardList size={17} className="text-accent-text" aria-hidden="true" /> Test cases
         </h1>
         <span className="rounded-full border border-line bg-card px-2.5 py-0.5 font-mono text-[12px] text-muted">{pending.length}</span>

@@ -1,3 +1,4 @@
+import { PAGE_TITLE } from '../ui/EmptyState';
 import { Library } from 'lucide-react';
 import { useState } from 'react';
 import { useSessionStore } from '../../store/useSessionStore';
@@ -26,7 +27,7 @@ export function TestRepositoryTab() {
   return (
     <section aria-label="Test repository" data-testid="repo-section" className="flex flex-col gap-3">
       <header className="flex items-center justify-between px-1">
-        <h1 className="m-0 flex items-center gap-2 text-[15px] font-bold text-text">
+        <h1 className={`${PAGE_TITLE} flex items-center gap-2`}>
           <Library size={17} className="text-accent-text" aria-hidden="true" /> Test repository
         </h1>
         <span className="rounded-full border border-line bg-card px-2.5 py-0.5 font-mono text-[12px] text-muted" title="Authorized test cases" data-testid="repo-count">{authorized}</span>

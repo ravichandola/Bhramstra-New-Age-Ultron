@@ -84,7 +84,7 @@ export function App() {
           </button>
         </div>
       )}
-      {stageOfTab(activeTab) && <JourneyBar stage={stageOfTab(activeTab)!} onSelect={setActiveTab} />}
+      {stageOfTab(activeTab) && <JourneyBar stage={stageOfTab(activeTab)!} recorded={actionCount > 0} onSelect={setActiveTab} />}
 
       <main
         key={activeTab}
