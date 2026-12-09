@@ -3,13 +3,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { buildWrapper, parseInstallArgs, readWrapperOrigins } from './nativeHostWrapper.mjs';
+import { buildWrapper, parseInstallArgs, readWrapperOrigins, resolveOrigins } from './nativeHostWrapper.mjs';
 
 const HOST_NAME = 'com.bhramastra.companion';
-const USAGE = `Usage: pnpm run companion:install-host -- <32-letter-extension-id> [--allow-origin <address>]... [--clear-allowed-origins]
-  --allow-origin <address>    let the companion run tests against this address (repeatable, or comma separated)
+const USAGE = `Usage: pnpm run companion:install-host -- <32-letter-extension-id> [--add-origin <address>]... [--allow-origin <address>]... [--clear-allowed-origins]
+  --add-origin <address>      also let the companion test this address; addresses allowed earlier stay (repeatable, or comma separated)
+  --allow-origin <address>    replace every allowed address with just these (repeatable, or comma separated)
   --clear-allowed-origins     remove every address allowed by an earlier install
-  With neither option, addresses allowed by an earlier install are kept.`;
+  With none of these options, addresses allowed by an earlier install are kept.`;
 
 function getTargetNativeHostDirs() {
   const home = os.homedir();
@@ -50,7 +51,7 @@ async function main() {
   await fs.mkdir(distServerDir, { recursive: true });
   // No flag: keep the origins an earlier install allowed. --clear-allowed-origins removes them.
   const existing = await fs.readFile(wrapperPath, 'utf8').catch(() => '');
-  const allowOrigins = parsed.allowOrigins ?? readWrapperOrigins(existing);
+  const allowOrigins = resolveOrigins(parsed, readWrapperOrigins(existing));
   const wrapperContent = buildWrapper({ nodePath: process.execPath, nativeHostPath: nativeHostJs, allowOrigins });
   await fs.writeFile(wrapperPath, wrapperContent, { encoding: 'utf8', mode: 0o755 });
   await fs.chmod(wrapperPath, 0o755);
@@ -86,7 +87,7 @@ async function main() {
   console.log(
     allowOrigins.length > 0
       ? `Companion may test: local addresses and ${allowOrigins.join(', ')}`
-      : 'Companion may test: local addresses only (add more with --allow-origin <address>)'
+      : 'Companion may test: local addresses only (add more with --add-origin <address>)'
   );
   console.log('Stop a companion that is already running so the next one starts with these settings.');
 }
