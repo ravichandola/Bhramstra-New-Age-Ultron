@@ -30,6 +30,10 @@ const CHECK_LABELS: Record<string, string> = {
   'browser-audit-issue': 'Browser-reported issues',
   'network-asset-budget': 'Network asset budget',
   'security-header': 'Security response headers',
+  'ax-name': 'Accessible names of controls',
+  'ax-image-alt': 'Image text alternatives',
+  'ax-heading': 'Heading structure',
+  'ax-landmark': 'Page landmarks',
 };
 
 const COVERAGE_LABELS: Record<CoverageReasonCode, string> = {

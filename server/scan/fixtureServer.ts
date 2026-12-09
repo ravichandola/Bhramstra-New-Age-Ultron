@@ -378,6 +378,31 @@ export async function startScanFixtureServer(options?: {
       return;
     }
 
+    // Not linked from `/`. Unnamed icon controls, an image with no alt, a skipped heading level,
+    // a second <main> and two unlabeled <nav> landmarks.
+    if (pathname === '/a11y-issues') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(
+        method === 'HEAD'
+          ? undefined
+          : renderHtml(
+              'Accessibility Issues Probe',
+              `
+          <h1>Accessibility probe</h1>
+          <h3>Skipped a level</h3>
+          <button data-testid="icon-btn"><span style="display:inline-block;width:16px;height:16px;background:#999"></span></button>
+          <a href="/about" data-testid="icon-link"><span style="display:inline-block;width:16px;height:16px;background:#999"></span></a>
+          <img data-testid="no-alt-img" src="/assets/ok.svg" width="40" height="40">
+          <button data-testid="named-btn">Named button</button>
+          <nav><a href="/about">About</a></nav>
+          <nav><a href="/">Home</a></nav>
+          <main><p>A second main landmark.</p></main>
+          `
+            )
+      );
+      return;
+    }
+
     // ~1.2 MB JavaScript with no Content-Encoding and no cache headers: trips the heavy,
     // uncompressed and uncached network checks.
     if (pathname === '/assets/heavy.js') {

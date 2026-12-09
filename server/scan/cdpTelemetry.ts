@@ -1,5 +1,7 @@
 import type { CDPSession, Page } from 'playwright';
 import { startAuditsCollector, type AuditsCollector } from '../../src/scan/cdp/auditsCollector.ts';
+import { collectAxObservations } from '../../src/scan/cdp/axCollector.ts';
+import type { CdpTransport } from '../../src/scan/cdp/transport.ts';
 import { startNetworkCollector, type NetworkCollector } from '../../src/scan/cdp/networkCollector.ts';
 import { createPlaywrightTransport } from './cdpPlaywrightTransport.ts';
 import {
@@ -24,12 +26,13 @@ export async function attachCdpTelemetry(page: Page): Promise<CdpTelemetrySessio
   let cssTrackingActive = false;
   let audits: AuditsCollector | null = null;
   let network: NetworkCollector | null = null;
+  let transport: CdpTransport | null = null;
   const cssSheetLengths = new Map<string, number>();
 
   try {
     client = await page.context().newCDPSession(page);
     await client.send('Performance.enable').catch(() => {});
-    const transport = createPlaywrightTransport(client);
+    transport = createPlaywrightTransport(client);
     audits = await startAuditsCollector(transport).catch(() => null);
     network = await startNetworkCollector(transport).catch(() => null);
 
@@ -88,6 +91,9 @@ export async function attachCdpTelemetry(page: Page): Promise<CdpTelemetrySessio
         | { documents?: number; nodes?: number; jsEventListeners?: number }
         | null;
 
+      // Read the AX tree while the page is still attached, before profilers are stopped.
+      const ax = transport ? await collectAxObservations(transport) : undefined;
+
       let jsCoverage: V8ScriptCoverage[] | undefined;
       if (profilerActive) {
         const covRes = (await client
@@ -128,6 +134,7 @@ export async function attachCdpTelemetry(page: Page): Promise<CdpTelemetrySessio
         ...telemetry,
         ...(auditsCollector?.supported ? { auditIssues: auditsCollector.collect() } : {}),
         ...(networkCollector?.supported ? { network: networkCollector.collect() } : {}),
+        ...(ax ? { ax } : {}),
       };
     } finally {
       await dispose();

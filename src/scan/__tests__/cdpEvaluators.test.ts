@@ -3,6 +3,8 @@ import { evaluateAuditIssues, classifyAuditIssue } from '../checks/auditsEvaluat
 import { evaluateNetwork } from '../checks/networkEvaluator';
 import { startNetworkCollector, type ObservedResponse } from '../cdp/networkCollector';
 import { DEFAULT_PERF_BUDGET } from '../profiles';
+import { findAxViolations, evaluateAxObservations, type AxNodeSummary } from '../checks/axEvaluator';
+import { collectAxObservations, describeElement } from '../cdp/axCollector';
 import { startAuditsCollector } from '../cdp/auditsCollector';
 import type { CdpTransport } from '../cdp/transport';
 import { evaluateCdpTelemetry } from '../checks/cdpEvaluators';
@@ -206,5 +208,88 @@ describe('network', () => {
     expect(out.responses).toHaveLength(2);
     expect(out.mainDocument).toMatchObject({ url: 'http://x/', encodedBytes: 900, durationMs: 250 });
     expect(Object.keys(out.mainDocument?.headers ?? {})).toEqual(['content-security-policy']);
+  });
+});
+
+describe('accessibility tree', () => {
+  const n = (role: string, name = 'x', extra: Partial<AxNodeSummary> = {}): AxNodeSummary => ({ role, name, ...extra });
+
+  it('flags unnamed buttons, links, tabs and images but not form fields or named controls', () => {
+    const v = findAxViolations([
+      n('button', ''), n('link', '  '), n('img', ''), n('image', ''),
+      n('textbox', ''), n('button', 'Save'), n('img', 'Logo'),
+    ]);
+    expect(v.map((x) => [x.rule, x.role])).toEqual([
+      ['ax-name', 'button'], ['ax-name', 'link'], ['ax-image-alt', 'img'], ['ax-image-alt', 'image'],
+    ]);
+  });
+
+  it('flags skipped and empty headings only', () => {
+    const ok = findAxViolations([n('heading', 'A', { headingLevel: 1 }), n('heading', 'B', { headingLevel: 2 }), n('heading', 'C', { headingLevel: 1 })]);
+    expect(ok).toEqual([]);
+    const skip = findAxViolations([n('heading', 'A', { headingLevel: 1 }), n('heading', 'B', { headingLevel: 3 })]);
+    expect(skip).toMatchObject([{ rule: 'ax-heading', observed: 'h1 is followed by h3', weight: 'minor' }]);
+    expect(findAxViolations([n('heading', '', { headingLevel: 2 })])[0]?.observed).toBe('empty h2 heading');
+  });
+
+  it('flags duplicate main (default weight) and unlabeled repeated navigation (minor)', () => {
+    const v = findAxViolations([n('main'), n('main'), n('navigation', ''), n('navigation', ''), n('banner')]);
+    expect(v.map((x) => [x.role, x.weight])).toEqual([['main', 'default'], ['navigation', 'minor']]);
+    expect(findAxViolations([n('navigation', 'Primary'), n('navigation', 'Footer')])).toEqual([]);
+  });
+
+  const obs = (violations: Array<{ rule: any; target: string; weight?: 'default' | 'minor'; observed?: string }>) => ({
+    nodeCount: 40,
+    truncated: false,
+    violations: violations.map((x) => ({ role: 'button', expected: 'e', observed: x.observed ?? 'button has no accessible name', weight: x.weight ?? 'default', rule: x.rule, target: x.target })),
+  });
+
+  it('passes with node count when there are no violations', () => {
+    const r = evaluateAxObservations({ pageId: 'p1', pageUrl: 'http://x/', ax: obs([]), defaultSeverity: 'medium' });
+    expect(r.outcomes[0]).toMatchObject({ status: 'PASS', checkType: 'Accessibility' });
+    expect(r.outcomes[0]?.evidence.observed).toContain('40 accessibility nodes');
+  });
+
+  it('groups identical violations, uses profile severity for default and low for minor, default first', () => {
+    const r = evaluateAxObservations({
+      pageId: 'p1', pageUrl: 'http://x/', defaultSeverity: 'medium',
+      ax: obs([
+        { rule: 'ax-heading', target: 'h3', weight: 'minor', observed: 'h1 is followed by h3' },
+        { rule: 'ax-name', target: 'button.icon' }, { rule: 'ax-name', target: 'button.icon' },
+      ]),
+    });
+    expect(r.outcomes[0]).toMatchObject({ ruleId: 'ax-name', severity: 'medium', occurrenceCount: 2, category: 'A11Y_VIOLATION', target: 'button.icon' });
+    expect(r.outcomes[1]).toMatchObject({ ruleId: 'ax-heading', severity: 'low' });
+  });
+
+  it('caps findings and reports the overflow', () => {
+    const many = Array.from({ length: 14 }, (_, i) => ({ rule: 'ax-name', target: `button#b${i}` }));
+    const r = evaluateAxObservations({ pageId: 'p1', pageUrl: 'http://x/', defaultSeverity: 'medium', ax: obs(many) });
+    expect(r.outcomes).toHaveLength(10);
+    expect(r.truncated).toBe(4);
+  });
+
+  it('describes elements without leaking attribute values other than id, test id or first class', () => {
+    expect(describeElement('BUTTON', ['id', 'save', 'class', 'a b'])).toBe('button#save');
+    expect(describeElement('A', ['data-testid', 'icon-link', 'href', '/x?token=1'])).toBe('a[data-testid="icon-link"]');
+    expect(describeElement('SPAN', ['class', 'icon big'])).toBe('span.icon');
+    expect(describeElement('DIV', undefined)).toBe('div');
+  });
+
+  it('collector summarises the tree, skips ignored nodes and resolves selectors; failure yields undefined', async () => {
+    const tree = { nodes: [
+      { ignored: true, role: { value: 'button' }, name: { value: '' }, backendDOMNodeId: 1 },
+      { role: { value: 'button' }, name: { value: '' }, backendDOMNodeId: 2 },
+      { role: { value: 'heading' }, name: { value: 'T' }, properties: [{ name: 'level', value: { value: 1 } }] },
+    ] };
+    const t: CdpTransport = {
+      runtime: 'playwright', on: () => {},
+      send: (async (m: string) => m === 'Accessibility.getFullAXTree' ? tree : m === 'DOM.describeNode' ? { node: { nodeName: 'BUTTON', attributes: ['data-testid', 'icon-btn'] } } : undefined) as CdpTransport['send'],
+    };
+    const out = await collectAxObservations(t);
+    expect(out?.nodeCount).toBe(2);
+    expect(out?.violations).toMatchObject([{ rule: 'ax-name', target: 'button[data-testid="icon-btn"]' }]);
+    const broken: CdpTransport = { runtime: 'playwright', on: () => {}, send: async () => { throw new Error('x'); } };
+    expect(await collectAxObservations(broken)).toBeUndefined();
   });
 });

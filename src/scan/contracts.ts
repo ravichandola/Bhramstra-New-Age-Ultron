@@ -32,6 +32,7 @@ export type CheckType =
   | 'BrowserIssue'
   | 'NetworkBudget'
   | 'SecurityHeader'
+  | 'Accessibility'
   | 'LinkProbe';
 
 export type IssueSeverity = 'high' | 'medium' | 'low';
@@ -45,7 +46,8 @@ export type IssueCategory =
   | 'PERFORMANCE_BUDGET'
   | 'BROWSER_ISSUE'
   | 'NETWORK_BUDGET'
-  | 'SECURITY_HEADER';
+  | 'SECURITY_HEADER'
+  | 'A11Y_VIOLATION';
 
 export type CoverageReasonCode =
   | 'unsupported_tab'

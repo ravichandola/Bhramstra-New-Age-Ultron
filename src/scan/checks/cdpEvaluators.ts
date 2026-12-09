@@ -3,6 +3,7 @@ import type { CheckOutcome, CoverageEvent, IssueSeverity } from '../contracts';
 import type { CheckRuleId, DomainProfile } from '../profiles';
 import { evaluateAuditIssues } from './auditsEvaluator';
 import { evaluateNetwork } from './networkEvaluator';
+import { evaluateAxObservations } from './axEvaluator';
 import { sanitizeScanDisplayUrl } from '../redact';
 
 export interface CdpEvaluationContext {
@@ -178,6 +179,33 @@ export function evaluateCdpTelemetry(ctx: CdpEvaluationContext): CdpEvaluationRe
     coverageEvents.push({
       code: 'cdp_domain_unsupported',
       message: 'Network and security-header checks are unavailable in this scan runtime',
+      pageId: ctx.pageId,
+      target: pageUrl,
+      count: 1,
+    });
+  }
+
+  if (ctx.telemetry.ax) {
+    const ax = evaluateAxObservations({
+      pageId: ctx.pageId,
+      pageUrl: ctx.pageUrl,
+      ax: ctx.telemetry.ax,
+      defaultSeverity: ctx.domainProfile.severityDefaults.A11Y_VIOLATION,
+    });
+    outcomes.push(...ax.outcomes);
+    if (ax.truncated > 0 || ctx.telemetry.ax.truncated) {
+      coverageEvents.push({
+        code: 'collection_limit',
+        message: 'Some accessibility findings or nodes were not listed',
+        pageId: ctx.pageId,
+        target: pageUrl,
+        count: Math.max(1, ax.truncated),
+      });
+    }
+  } else {
+    coverageEvents.push({
+      code: 'cdp_domain_unsupported',
+      message: 'Accessibility tree checks are unavailable in this scan runtime',
       pageId: ctx.pageId,
       target: pageUrl,
       count: 1,

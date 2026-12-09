@@ -38,6 +38,7 @@ export const GENERIC_DOMAIN_PROFILE: DomainProfile = {
     BROWSER_ISSUE: 'medium',
     NETWORK_BUDGET: 'low',
     SECURITY_HEADER: 'high',
+    A11Y_VIOLATION: 'medium',
   },
   blockedConcepts: [
     'sign-out',
@@ -83,6 +84,7 @@ export const ECOMMERCE_DOMAIN_PROFILE: DomainProfile = {
     BROWSER_ISSUE: 'medium',
     NETWORK_BUDGET: 'low',
     SECURITY_HEADER: 'high',
+    A11Y_VIOLATION: 'medium',
   },
   blockedConcepts: [
     'checkout',
@@ -130,6 +132,7 @@ export const BANKING_DOMAIN_PROFILE: DomainProfile = {
     BROWSER_ISSUE: 'medium',
     NETWORK_BUDGET: 'low',
     SECURITY_HEADER: 'high',
+    A11Y_VIOLATION: 'medium',
   },
   blockedConcepts: [
     'transfer',

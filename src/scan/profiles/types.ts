@@ -23,7 +23,11 @@ export type CheckRuleId =
   | 'perf-unused-css'
   | 'browser-audit-issue'
   | 'network-asset-budget'
-  | 'security-header';
+  | 'security-header'
+  | 'ax-name'
+  | 'ax-image-alt'
+  | 'ax-heading'
+  | 'ax-landmark';
 
 /** Thresholds for CDP-derived performance checks. `warn` yields a low finding, `fail` a domain-severity finding. */
 export interface PerfBudget {

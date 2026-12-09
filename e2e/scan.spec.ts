@@ -426,6 +426,37 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
     }
   });
 
+  test('Deep scan reads the accessibility tree and flags unnamed controls, missing alt, headings and landmarks', async () => {
+    const fixture = await startScanFixtureServer({ port: 0 });
+    try {
+      const run = await runDeepCrawl(
+        {
+          requestId: 'e2e-deep-a11y',
+          mode: 'deep',
+          targetUrl: `${fixture.origin}/a11y-issues`,
+          domainProfileId: 'generic',
+          targetProfileId: 'local-fixture-generic',
+          maxPages: 1,
+          checkInteractions: false,
+        },
+        { extraAllowedOrigins: [fixture.origin], headless: true }
+      );
+      const a11y = run.pages.flatMap((p) => p.outcomes).filter((o) => o.category === 'A11Y_VIOLATION');
+      const summary = a11y.map((o) => `${o.ruleId}|${o.severity}|${o.target}|${o.evidence.observed}`);
+      console.log('A11Y', JSON.stringify(summary));
+      expect(summary.some((t) => /^ax-name\|medium\|button\[data-testid="icon-btn"\]/.test(t))).toBe(true);
+      expect(summary.some((t) => /^ax-name\|medium\|a\[data-testid="icon-link"\]/.test(t))).toBe(true);
+      expect(summary.some((t) => /^ax-image-alt\|medium\|img\[data-testid="no-alt-img"\]/.test(t))).toBe(true);
+      expect(summary.some((t) => /^ax-heading\|low\|.*h1 is followed by h3/.test(t))).toBe(true);
+      expect(summary.some((t) => /^ax-landmark\|medium\|.*2 main landmarks/.test(t))).toBe(true);
+      expect(summary.some((t) => /^ax-landmark\|low\|.*navigation landmarks share no label/.test(t))).toBe(true);
+      // The named button must not be reported.
+      expect(summary.join('\n')).not.toContain('named-btn');
+    } finally {
+      await fixture.close();
+    }
+  });
+
   test('Deep crawler detects HTTP/runtime/domain/control findings, skips/restricts safely, enforces zero banned writes, and passes E-commerce/Banking/auth/redaction checks', async () => {
     const fixture = await startScanFixtureServer({ port: 0 });
     try {

@@ -1,5 +1,6 @@
 import type { RawAuditIssue } from '../scan/cdp/auditsCollector';
 import type { NetworkObservations } from '../scan/cdp/networkCollector';
+import type { AxObservations } from '../scan/checks/axEvaluator';
 import type {
   ClientPerfTelemetry,
   CpuHotFunctionEntry,
@@ -19,6 +20,8 @@ export interface CdpCollectedTelemetry {
   auditIssues?: RawAuditIssue[];
   /** Passive network observations; `undefined` means the Network domain was unavailable. */
   network?: NetworkObservations;
+  /** Accessibility-tree violations; `undefined` means the tree could not be read. */
+  ax?: AxObservations;
 }
 
 export interface RawCpuProfileCallFrame {
