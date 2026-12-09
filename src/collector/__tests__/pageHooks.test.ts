@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { installPageHooks, PAGE_EVENT, type PageHookEvent } from '../pageHooks';
+import { installPageHooks, listenForPageHooks, PAGE_EVENT, PAGE_HOOKS_SWITCH, type PageHookEvent } from '../pageHooks';
 import { withPageEvent } from '../../services/liveSessionService';
 
 function fakeWindow(answers: { confirm?: boolean; prompt?: string | null }) {
@@ -52,6 +52,47 @@ describe('page hooks', () => {
     installPageHooks(win);
     win.alert('x');
     expect(events).toHaveLength(1);
+  });
+});
+
+describe('page hooks switch', () => {
+  it('wraps nothing until a recording starts, and gives the page its own functions back when it stops', () => {
+    const doc = document.implementation.createHTMLDocument('t');
+    const alert = vi.fn();
+    const getUserMedia = vi.fn();
+    const win: any = { document: doc, alert, confirm: vi.fn(), prompt: vi.fn(), navigator: { mediaDevices: { getUserMedia } } };
+    const events: unknown[] = [];
+    doc.addEventListener(PAGE_EVENT, (e) => events.push(e));
+    const flip = (detail: string) => doc.dispatchEvent(new CustomEvent(PAGE_HOOKS_SWITCH, { detail }));
+
+    listenForPageHooks(win);
+    expect(win.alert).toBe(alert);
+    expect(win.navigator.mediaDevices.getUserMedia).toBe(getUserMedia);
+
+    flip('on');
+    expect(win.alert).not.toBe(alert);
+    win.alert('x');
+    expect(events).toHaveLength(1);
+
+    flip('off');
+    expect(win.alert).toBe(alert);
+    expect(win.navigator.mediaDevices.getUserMedia).toBe(getUserMedia);
+    win.alert('y');
+    expect(events).toHaveLength(1);
+
+    flip('on');
+    win.alert('z');
+    expect(events).toHaveLength(2);
+  });
+
+  it('leaves a function the page replaced itself while recording', () => {
+    const doc = document.implementation.createHTMLDocument('t');
+    const win: any = { document: doc, alert: vi.fn(), confirm: vi.fn(), prompt: vi.fn(), navigator: {} };
+    const uninstall = installPageHooks(win);
+    const pageOwn = vi.fn();
+    win.alert = pageOwn;
+    uninstall();
+    expect(win.alert).toBe(pageOwn);
   });
 });
 

@@ -23,7 +23,7 @@ import {
 } from '../scan/domSnapshotCollector';
 import { finalizeDomSnapshot } from '../scan/snapshot';
 import { NETWORK_EVENT } from '../collector/networkTracker';
-import { PAGE_EVENT, type PageHookEvent } from '../collector/pageHooks';
+import { PAGE_EVENT, PAGE_HOOKS_SWITCH, type PageHookEvent } from '../collector/pageHooks';
 import { classifyValue } from '../testdata/classify';
 import { VITALS_COLLECTOR_CHANNEL } from '../collector/vitalsCollector';
 import type { VitalsEvent } from '../features/metrics/webVitalsTypes';
@@ -240,6 +240,11 @@ export default defineContentScript({
       if (kind !== 'navigation') observeOutcome(payload.recordingId, payload.id, baseline);
       if (kind !== 'navigation') lastAction = { recordingId: payload.recordingId, id: payload.id };
     }
+
+    /** Turn the MAIN-world dialog and permission hooks on only while recording (see pageHooks.ts). */
+    const switchPageHooks = (on: boolean) => {
+      document.dispatchEvent(new CustomEvent(PAGE_HOOKS_SWITCH, { detail: on ? 'on' : 'off' }));
+    };
 
     /** The step a native dialog or permission request belongs to: the last one this frame recorded. */
     let lastAction: { recordingId: string; id: string } | null = null;
@@ -705,6 +710,7 @@ export default defineContentScript({
       }
       if (msg?.type === 'BHRAMASTRA_SET_RECORDING') {
         activeRecordingId = typeof msg.recordingId === 'string' ? msg.recordingId : null;
+        switchPageHooks(activeRecordingId !== null);
         if (activeRecordingId) {
           flushPendingVitals(activeRecordingId);
         } else {
@@ -946,6 +952,7 @@ export default defineContentScript({
           typeof (res as { recordingId?: unknown }).recordingId === 'string'
         ) {
           activeRecordingId = (res as { recordingId: string }).recordingId;
+          switchPageHooks(true);
           flushPendingVitals(activeRecordingId);
         }
       })
