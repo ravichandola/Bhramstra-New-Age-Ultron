@@ -1,5 +1,7 @@
 import { renderLocator } from '../locators/playwright';
 import { computeCoverage } from '../regression/coverage';
+import { PII_LABEL, redactSensitiveText, redactTypedValue, SENSITIVE_LABEL } from '../regression/redact';
+import { clampDetail, MAX_STEP_DETAILS, STEP_DETAILS_ANNOTATION, type StepDetail } from '../regression/stepDetail';
 import { brandFooter, brandHeader, escapeHtml, htmlDocument } from '../exporters/brandHtml';
 import type {
   ActionItem,
@@ -358,6 +360,24 @@ export interface SpecOptions {
   regression?: boolean;
   /** Test name; defaults to the session's. */
   title?: string;
+  /** What the reviewer expects after a step, by step number. Shown in a regression report next to the result. */
+  stepExpected?: Record<number, string>;
+}
+
+const SAFETY_STEP_TITLE = 'Safety checks: no page error, no 5xx, no console error';
+
+/** The value a step used, in words a report can show. Never a secret: hidden fields and secrets say so. */
+function stepData(action: ActionItem, session: Pick<RecordingSession, 'testData'>): string | undefined {
+  if (action.kind !== 'input') return undefined;
+  if (action.elementType === 'file') return action.inputValue ? `File: ${redactSensitiveText(action.inputValue)}` : 'A file chosen when the test runs';
+  if (action.elementType === 'password' || SENSITIVE_LABEL.test(action.label)) return '(hidden)';
+  if (action.dataRef) {
+    const variable = session.testData?.find((v) => v.name === action.dataRef);
+    if (variable?.secret) return '(secret, set when the test runs)';
+    const value = variable?.defaultValue || action.inputValue;
+    return value ? redactTypedValue({ label: variable?.fieldLabel || action.label, elementType: action.elementType }, value) : `(test data ${action.dataRef})`;
+  }
+  return action.inputValue ? redactTypedValue({ label: action.label, elementType: action.elementType }, action.inputValue) : '(supplied when the test runs)';
 }
 
 /** Same-origin API paths the replay may wait for: a plain path, no query string, no whitespace. */
@@ -384,14 +404,12 @@ function waitedAction(actionCall: string, action: ActionItem, indent: string): s
   return out;
 }
 
-/** Fields whose values must never appear in a screenshot: password boxes, one-time codes, and recorded sensitive inputs. */
-const SENSITIVE_LABEL = /\b(password|passcode|secret|token|api[-_ ]?key|otp|one[- ]time|cvv|cvc|pin|ssn)\b/i;
-
+/** Fields whose values must never appear in a screenshot: passwords, one-time codes, email, phone and card fields, and recorded personal or secret inputs. */
 function maskTargets(actions: ActionItem[]): string[] {
-  const out = [`p.locator('input[type="password"], input[autocomplete="one-time-code"]')`];
+  const out = [`p.locator('input[type="password"], input[type="email"], input[type="tel"], input[autocomplete="one-time-code"], input[autocomplete~="email"], input[autocomplete~="tel"], input[autocomplete~="username"], input[autocomplete^="cc-"]')`];
   const seen = new Set<string>();
   for (const a of actions) {
-    if (a.kind !== 'input' || !SENSITIVE_LABEL.test(a.label)) continue;
+    if (a.kind !== 'input' || !(PII_LABEL.test(a.label) || a.elementType === 'email' || a.elementType === 'tel')) continue;
     const loc = toPlaywrightLocator(a.selector, a.frameSelector).replace(/^page\b/, 'p');
     if (!seen.has(loc)) {
       seen.add(loc);
@@ -456,6 +474,9 @@ export function buildPlaywrightSpec(
   const baseOrigin = resolveBaseOrigin(session);
   const regression = options.regression === true;
   const coverage = computeCoverage(actions);
+  /** What each step does and expects, for the regression report. Filled while the steps are written. */
+  const stepDetails: StepDetail[] = [];
+  const STEP_DETAILS_AT = '  // @@step-details@@';
 
   const lines: string[] = [
     regression ? `import { test, expect, type Page } from '@playwright/test';\nimport { writeFileSync } from 'node:fs';` : `import { test, expect } from '@playwright/test';`,
@@ -475,6 +496,7 @@ export function buildPlaywrightSpec(
     ...(regression
       ? [
           `  test.info().annotations.push({ type: 'coverage', description: ${JSON.stringify(`${coverage.asserted}/${coverage.steps}`)} });`,
+          STEP_DETAILS_AT,
           ...REGRESSION_GUARD('  '),
         ]
       : []),
@@ -505,6 +527,14 @@ export function buildPlaywrightSpec(
     const warnings = locatorWarnings(action);
     const stepLabel = warnings.length > 0 ? `⚠ ${baseLabel}` : baseLabel;
     lines.push(`  await test.step(${JSON.stringify(stepLabel)}, async () => {`);
+    if (regression) {
+      const expected = options.stepExpected?.[action.step];
+      stepDetails.push(
+        action.kind === 'checkpoint'
+          ? { title: stepLabel, type: 'check', action: 'Check the page', verify: redactSensitiveText(stepTitle(action)), ...(expected ? { expected: redactSensitiveText(expected) } : {}) }
+          : { title: stepLabel, type: 'action', action: redactSensitiveText(stepTitle(action)), ...(stepData(action, session) ? { data: stepData(action, session) } : {}), ...(expected ? { expected: redactSensitiveText(expected) } : {}) }
+      );
+    }
     const resolved = action.locator ? renderLocator(action.locator) : null;
     const loc = resolved?.expression ?? toPlaywrightLocator(action.selector, action.frameSelector);
     for (const warning of warnings) lines.push(`    // WARNING: ${warning.replace(/\s+/g, ' ')}`);
@@ -596,14 +626,19 @@ export function buildPlaywrightSpec(
 
   // Checkpoints that have no matching timeline action (e.g. imported sessions) go last.
   for (const cp of unplaced) {
+    if (regression) {
+      const title = `Checkpoint: ${cp.kind} ${cp.expectedValue}`;
+      stepDetails.push({ title, type: 'check', action: 'Check the page', verify: redactSensitiveText(title) });
+    }
     lines.push(`  await test.step(${JSON.stringify(`Checkpoint: ${cp.kind} ${cp.expectedValue}`)}, async () => {`);
     lines.push(...checkpointLines(cp, '    '));
     lines.push(`  });`);
   }
 
   if (regression) {
+    stepDetails.push({ title: SAFETY_STEP_TITLE, type: 'safety', action: 'Watch the page while the test runs', expected: 'No uncaught page error, no 5xx from the app, no console error', verify: 'Nothing reported a problem' });
     lines.push(
-      `  await test.step("Safety checks: no page error, no 5xx, no console error", async () => {`,
+      `  await test.step(${JSON.stringify(SAFETY_STEP_TITLE)}, async () => {`,
       `    // Let late requests and errors from the last step arrive (bounded; apps that never go idle are not waited on).`,
       `    await Promise.all(page.context().pages().map((p) => p.waitForLoadState('networkidle', { timeout: 2000 }).catch(() => {})));`,
       `    expect(problems, "The app reported problems during the run").toEqual([]);`,
@@ -611,6 +646,11 @@ export function buildPlaywrightSpec(
     );
   }
   lines.push(`});`);
+  if (regression) {
+    const at = lines.indexOf(STEP_DETAILS_AT);
+    const details = stepDetails.slice(0, MAX_STEP_DETAILS).map(clampDetail);
+    if (at !== -1) lines[at] = `  test.info().annotations.push({ type: ${JSON.stringify(STEP_DETAILS_ANNOTATION)}, description: ${JSON.stringify(JSON.stringify(details))} });`;
+  }
   if (runtimeInputs.length > 0) {
     const at = lines.indexOf('// Logged-in app? Save a session once, then pass it in:');
     lines.splice(at, 0, '// Runtime inputs (set as environment variables):', ...runtimeInputs.map((r) => `//   ${r}`), '');

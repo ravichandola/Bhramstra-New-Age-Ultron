@@ -50,7 +50,7 @@ export function buildTestCasePlaywright(
   options: SpecOptions = {}
 ): string {
   const plan = planTestCase(tc, actions, checkpoints);
-  const { outActions, outChecks, manual, fragile } = plan;
+  const { outActions, outChecks, manual, fragile, expected } = plan;
   const header = [
     `// Test case: ${oneLine(tc.title)}`,
     `// ${tc.status === 'approved' ? approvalLine(tc) : `NOT AUTHORIZED (status: ${tc.status})`}`,
@@ -67,10 +67,12 @@ export function buildTestCasePlaywright(
       : []),
     '',
   ];
-  return [...header, buildPlaywrightSpec(session, outActions, outChecks, options)].join('\n');
+  return [...header, buildPlaywrightSpec(session, outActions, outChecks, { ...options, stepExpected: expected })].join('\n');
 }
 
 export interface TestCasePlan {
+  /** What the reviewer expects after a step, by the step number in `outActions`. Only steps that have a sentence. */
+  expected: Record<number, string>;
   outActions: ActionItem[];
   outChecks: CheckpointItem[];
   manual: TestCaseStep[];
@@ -84,6 +86,7 @@ export function planTestCase(tc: TestCase, actions: ActionItem[], checkpoints: C
   const outChecks: CheckpointItem[] = [];
   const manual: TestCaseStep[] = [];
   const fragile: TestCaseStep[] = [];
+  const expected: Record<number, string> = {};
   let step = 0;
 
   for (const s of tc.steps.filter((x) => x.included)) {
@@ -97,6 +100,7 @@ export function planTestCase(tc: TestCase, actions: ActionItem[], checkpoints: C
       if (cp && s.assertion) {
         step += 1;
         outActions.push({ ...action, step });
+        if (s.expected.trim()) expected[step] = s.expected.trim();
         outChecks.push({ ...cp, kind: s.assertion, expectedValue: s.assertValue || cp.expectedValue, selector: s.target || cp.selector });
       }
       continue;
@@ -104,12 +108,15 @@ export function planTestCase(tc: TestCase, actions: ActionItem[], checkpoints: C
     if (action) {
       step += 1;
       outActions.push({ ...action, step });
+      // A step with no automatic check keeps its expectation on the action itself; with one, the check carries it.
+      if (!automated && s.expected.trim()) expected[step] = s.expected.trim();
     }
     if (action && automated && s.assertion) {
       // Place the assertion right after its action as a checkpoint step.
       const createdAt = action.timestamp + 1;
       const selector = s.target || action.selector;
       step += 1;
+      if (s.expected.trim()) expected[step] = s.expected.trim();
       outActions.push({
         ...action,
         id: `${action.id}-assert`,
@@ -136,5 +143,5 @@ export function planTestCase(tc: TestCase, actions: ActionItem[], checkpoints: C
     }
   }
 
-  return { outActions, outChecks, manual, fragile };
+  return { outActions, outChecks, manual, fragile, expected };
 }

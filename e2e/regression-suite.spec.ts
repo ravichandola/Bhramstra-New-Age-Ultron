@@ -120,17 +120,25 @@ test('pass, fail and flaky tests run in one Playwright run and are reported sepa
   expect(ctx.aria).toContain('button');
   expect(Array.isArray(ctx.consoleErrors)).toBe(true);
   expect(byId.get('fail1')!.artifacts.some((a) => a.kind === 'trace')).toBe(true);
-  // The steps that ran are listed, in order, with the failed one marked; steps after it never ran.
+  // Every step is listed with what it did and expected; the failed one is marked and the ones after it did not run.
   const failedSteps = byId.get('fail1')!.steps ?? [];
-  expect(failedSteps.length).toBeGreaterThan(0);
-  expect(failedSteps.some((st) => st.status === 'failed')).toBe(true);
-  expect(failedSteps.at(-1)!.status).toBe('failed');
-  expect(byId.get('pass1')!.steps?.every((st) => st.status === 'passed' && typeof st.durationMs === 'number')).toBe(true);
-  expect(html).toContain('Steps that ran (');
-  expect(html).toContain(failedSteps[0]!.title.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'));
+  const failedAt = failedSteps.findIndex((st) => st.status === 'failed');
+  expect(failedAt).toBeGreaterThanOrEqual(0);
+  expect(failedSteps.slice(0, failedAt).every((st) => st.status === 'passed' && typeof st.durationMs === 'number')).toBe(true);
+  expect(failedSteps.slice(failedAt + 1).every((st) => st.status === 'not-run')).toBe(true);
+  expect(failedSteps.every((st) => typeof st.action === 'string' && st.action.length > 0)).toBe(true);
+  expect(failedSteps.at(-1)).toMatchObject({ type: 'safety', status: 'not-run' });
+  const passedSteps = byId.get('pass1')!.steps ?? [];
+  expect(passedSteps.length).toBeGreaterThan(1);
+  expect(passedSteps.every((st) => st.status === 'passed')).toBe(true);
+  expect(passedSteps.at(-1)).toMatchObject({ type: 'safety', status: 'passed' });
+  expect(html).toContain('<th>Data used</th><th>Expected</th><th>Result</th>');
+  expect(html).toContain('did not run because an earlier step failed');
   const jsonReport = JSON.parse(await (await api(`/v1/runs/${runId}/report.json`)).text());
   expect(jsonReport.results.find((r: { testCaseId: string }) => r.testCaseId === 'fail1').steps).toEqual(failedSteps);
-  expect(await (await api(`/v1/runs/${runId}/report.xml`)).text()).toContain('step FAILED:');
+  const junit = await (await api(`/v1/runs/${runId}/report.xml`)).text();
+  expect(junit).toMatch(/step (Failed|Not met):/);
+  expect(junit).toContain('step Not run:');
   expect(JSON.parse(await (await api(`/v1/runs/${runId}/report.json`)).text()).run.summary).toMatchObject({ failed: 1, flaky: 1, passed: 1 });
   expect(await (await api(`/v1/runs/${runId}/report.xml`)).text()).toContain('<failure');
   const zip = Buffer.from(await (await api(`/v1/runs/${runId}/bundle.zip`)).arrayBuffer());

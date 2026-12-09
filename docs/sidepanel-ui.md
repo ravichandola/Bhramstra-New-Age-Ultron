@@ -115,6 +115,14 @@ The **Repository** tab sits next to Review. It has two tabs at the top.
 
 A test case can be in any number of manual and automation suites. If it is deleted or no longer authorized, it drops out of all of them.
 
+### Steps in the automation report
+
+The HTML report lists every step of each test in a table: **Step** (what was done, and for a check what is compared), **Data used** (the value typed or chosen; password fields and secrets show as hidden), **Expected** (what the reviewer wrote the step should do) and **Result**. A check says **Verified** or **Not met**, an action says **Done** or **Failed**, and steps that never started because an earlier one failed say **Not run**. The JSON report carries the same fields per step and JUnit writes one line per step. Runs made before this change show step titles only.
+
+### The companion follows your build
+
+Rebuilding the companion (`pnpm run build:server`) does not stop one that is already running, so the panel used to keep talking to the old code. The companion now reports a fingerprint of its own file in `/v1/health`. Before the panel uses it, and again if it answers "Not found", the extension asks the native host to replace a running companion that is older than the file on disk. It starts a new one on a fresh port and updates the saved address only if the old one was the saved one. It never stops a companion that is in the middle of a run, a replay, a scan or an open login window, and it never starts one just to check. Addresses you allowed in the panel are kept in `~/.bhramastra/allowed-origins.json`, so they survive the restart. If the native host is not installed, or the file cannot be replaced, the panel says the companion is out of date and names the command to run.
+
 ## AI Tester: browser diagnostics
 
 The Chrome debugger is attached to the test window while it is still blank, then the page is opened, so the very first request is seen. Chrome shows its "started debugging this browser" bar in that window; leave it.
@@ -122,3 +130,12 @@ The Chrome debugger is attached to the test window while it is still blank, then
 It collects uncaught exceptions, console errors and warnings, failed requests and HTTP 4xx/5xx, Chrome's own issues (mixed content, CSP, cookies, CORS), security-header and asset-size checks, and request totals. They appear under **Browser diagnostics** after the run and can be downloaded as JSON. New problems are also shown to the model after each step, so a bug it reports can cite them.
 
 Query strings are removed from URLs and the typed username and password are replaced with `[secret]` in every message. If DevTools is already open on the tab, Chrome allows only one debugger there, so diagnostics are reported as not collected and the test itself still runs. Code: [diagnostics.ts](../src/agent/diagnostics.ts) reads the events and [diagnosticsSession.ts](../src/agent/diagnosticsSession.ts) attaches and detaches.
+
+## Sensitive data in the automation report
+
+Reports (HTML, JSON, JUnit), the run record and the saved failure evidence are redacted before they are written:
+emails become `[email]`, phones `[phone]`, card numbers `[card number]`, tokens and `key=value` secrets `[redacted]`,
+passwords `(hidden)`; URL credentials and sensitive query values are removed. Typed values are redacted by the
+field they went into (an email, phone, card or name field), then by text patterns. A failing test still saves a
+full-page screenshot; password, email, phone, one-time-code and card inputs are masked in it. Limits: text the
+page itself prints (not an input) cannot be masked in a screenshot, and Playwright traces in the bundle hold raw data.

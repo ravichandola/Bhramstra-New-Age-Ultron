@@ -103,43 +103,62 @@ describe('buildJUnit', () => {
   });
 });
 
-describe('executed steps in the reports', () => {
+describe('step details in the reports', () => {
   const withSteps = res('s1', 'failed', {
-    failedStep: 'Step 2: click "Pay" <b>',
+    failedStep: 'Step 3: Check the total',
     error: 'boom',
     steps: [
-      { title: 'Step 1: open the cart', status: 'passed', durationMs: 40 },
-      { title: 'Step 2: click "Pay" <b>', status: 'failed', durationMs: 5000 },
+      { title: 'Step 1: Open the cart', status: 'passed', durationMs: 40, type: 'action', action: 'Open the cart' },
+      { title: 'Step 2: Enter the coupon', status: 'passed', durationMs: 90, type: 'action', action: 'Enter the "Coupon" field', data: 'SAVE10 <b>', expected: 'The discount line appears' },
+      { title: 'Step 3: Check the total', status: 'failed', durationMs: 5000, type: 'check', action: 'Check the page', verify: 'Text equals: $90.00', expected: 'The total is reduced by 10%' },
+      { title: 'Step 4: Pay', status: 'not-run', type: 'action', action: 'Click "Pay"' },
+      { title: 'Safety checks', status: 'not-run', type: 'safety', action: 'Watch the page while the test runs', expected: 'No page error' },
     ],
   });
-  const passing = res('s2', 'passed', { steps: [{ title: 'Step 1: open', status: 'passed' }] });
-  const input = { run: run([withSteps, passing, res('s3', 'skipped')]), suiteName: 'S' };
+  const old = res('s2', 'passed', { steps: [{ title: 'Step 1: open', status: 'passed' }] });
+  const input = { run: run([withSteps, old, res('s3', 'skipped')]), suiteName: 'S' };
 
-  it('lists every executed step in the HTML, once in the failure and once under All tests', () => {
+  it('shows each step with what was done, the data used, what was expected and the result', () => {
     const html = buildRunHtml(input);
-    expect(html).toContain('Steps that ran (2)');
-    expect(html).toContain('Steps that ran (1)');
-    expect(html).toContain('Step 1: open the cart');
-    expect(html).toContain('Steps after the failed one did not run.');
+    expect(html).toContain('Steps (5)');
+    expect(html).toContain('<th>Data used</th><th>Expected</th><th>Result</th>');
+    const row2 = html.match(/<tr data-step="2"[\s\S]*?<\/tr>/)![0];
+    expect(row2).toContain('Enter the &quot;Coupon&quot; field');
+    expect(row2).toContain('<code>SAVE10 &lt;b&gt;</code>');
+    expect(row2).toContain('The discount line appears');
+    expect(row2).toContain('Done');
+    const row3 = html.match(/<tr data-step="3"[\s\S]*?<\/tr>/)![0];
+    expect(row3).toContain('Checks: Text equals: $90.00');
+    expect(row3).toContain('The total is reduced by 10%');
+    expect(row3).toContain('Not met');
+    expect(html).toContain('2 steps did not run because an earlier step failed.');
     expect(html.match(/data-testid="steps-s1"/g)).toHaveLength(2);
   });
 
-  it('escapes step titles', () => {
-    const html = buildRunHtml(input);
-    expect(html).not.toContain('Pay" <b>');
-    expect(html).toContain('Pay&quot; &lt;b&gt;');
+  it('says Verified for a check that held, Not run for a step that never started, and keeps old runs readable', () => {
+    const html = buildRunHtml({ run: run([res('p', 'passed', { steps: [{ title: 't', status: 'passed', type: 'check', action: 'Check the page', verify: 'Visible: Pay' }, { title: 'u', status: 'not-run', type: 'action', action: 'Next' }] }), old]), suiteName: 'S' });
+    expect(html).toContain('Verified');
+    expect(html).toContain('Not run');
+    expect(html).toContain('Steps (1)');
+    expect(html).toContain('<td>1</td><td>Step 1: open</td><td>—</td><td>—</td>');
   });
 
-  it('puts the steps in the JSON and leaves them out for a test that ran none', () => {
+  it('escapes every field', () => {
+    const html = buildRunHtml(input);
+    expect(html).not.toContain('SAVE10 <b>');
+    expect(html).toContain('SAVE10 &lt;b&gt;');
+  });
+
+  it('puts the details in the JSON and leaves steps out for a test that ran none', () => {
     const json = JSON.parse(buildRunJson(input));
     expect(json.results[0].steps).toEqual(withSteps.steps);
     expect(json.results[2]).not.toHaveProperty('steps');
   });
 
-  it('writes the steps into the JUnit system-out', () => {
+  it('writes one line per step with result, action, data and expectation into the JUnit system-out', () => {
     const xml = buildJUnit(input);
-    expect(xml).toContain('step passed: Step 1: open the cart (40 ms)');
-    expect(xml).toContain('step FAILED: Step 2: click &quot;Pay&quot; &lt;b&gt; (5.0 s)');
+    expect(xml).toContain('step Done: Enter the &quot;Coupon&quot; field | data: SAVE10 &lt;b&gt; | expected: The discount line appears (90 ms)');
+    expect(xml).toContain('step Not met: Check the page | checks: Text equals: $90.00 | expected: The total is reduced by 10% (5.0 s)');
+    expect(xml).toContain('step Not run: Click &quot;Pay&quot;');
   });
 });
-

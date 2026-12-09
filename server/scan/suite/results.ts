@@ -1,4 +1,6 @@
+import { redactSensitiveText } from '../../../src/regression/redact';
 import { isAbsolute, relative, sep } from 'node:path';
+import { parseStepDetails, STEP_DETAILS_ANNOTATION } from '../../../src/regression/stepDetail.ts';
 import type { ArtifactRef, ExecutedStep, RegressionResult, ResultStatus, StepCoverage } from '../../../src/regression/types.ts';
 
 export interface RawAttempt {
@@ -14,7 +16,7 @@ export interface RawAttempt {
 const ANSI = /\u001b\[[0-9;]*m/g;
 export const MAX_ERROR_CHARS = 2000;
 
-export const cleanError = (text: string): string => text.replace(ANSI, '').trim().slice(0, MAX_ERROR_CHARS);
+export const cleanError = (text: string): string => redactSensitiveText(text.replace(ANSI, '').trim().slice(0, MAX_ERROR_CHARS));
 
 function parseCoverage(attempts: readonly RawAttempt[]): StepCoverage | undefined {
   for (const attempt of attempts) {
@@ -30,13 +32,39 @@ function parseCoverage(attempts: readonly RawAttempt[]): StepCoverage | undefine
 export const MAX_STEPS_PER_TEST = 300;
 const MAX_STEP_TITLE = 300;
 
-/** The steps of one attempt as the report lists them. */
+/**
+ * The steps of one attempt as the report lists them. The spec's own plan (what each step does, its data and what it
+ * expects) is joined with what ran by step title; planned steps that never started are listed as not run.
+ */
 export function executedSteps(attempt: RawAttempt | undefined): ExecutedStep[] {
-  return (attempt?.steps ?? []).slice(0, MAX_STEPS_PER_TEST).map((s) => ({
+  const ran = (attempt?.steps ?? []).map((s) => ({
     title: s.title.slice(0, MAX_STEP_TITLE),
-    status: s.failed ? 'failed' : 'passed',
+    status: s.failed ? ('failed' as const) : ('passed' as const),
     ...(typeof s.durationMs === 'number' && s.durationMs >= 0 ? { durationMs: s.durationMs } : {}),
   }));
+  const plan = parseStepDetails(attempt?.annotations?.find((a) => a.type === STEP_DETAILS_ANNOTATION)?.description);
+  const out: ExecutedStep[] = [];
+  const used = new Set<number>();
+  for (const d of plan) {
+    const at = ran.findIndex((r, i) => !used.has(i) && r.title === d.title);
+    const r = at === -1 ? undefined : ran[at];
+    if (at !== -1) used.add(at);
+    out.push({
+      title: d.title,
+      status: r ? r.status : 'not-run',
+      ...(r?.durationMs !== undefined ? { durationMs: r.durationMs } : {}),
+      type: d.type,
+      action: d.action,
+      ...(d.data ? { data: d.data } : {}),
+      ...(d.expected ? { expected: d.expected } : {}),
+      ...(d.verify ? { verify: d.verify } : {}),
+    });
+  }
+  // Steps the plan does not know (an older spec, or a step added by Playwright itself) keep their place at the end.
+  ran.forEach((r, i) => {
+    if (!used.has(i)) out.push(r);
+  });
+  return out.slice(0, MAX_STEPS_PER_TEST);
 }
 
 /** Artifact path relative to the run folder, or null when it points outside it (never expose other files). */

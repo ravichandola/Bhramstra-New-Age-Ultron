@@ -159,3 +159,18 @@ describe('allowed address routes', () => {
     expect((await call('/v1/allowed-origins', { body: {} })).status).toBe(400);
   });
 });
+
+describe('health fingerprint', () => {
+  it('reports its build, its process id and whether it is busy', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bh-health-'));
+    const handle = await startScanCompanionServer({ port: 0, pairingToken: 'secret-token', allowedExtensionOrigin: EXT, buildId: 'build-xyz', allowedOriginsFile: join(dir, 'a.json'), runsDir: join(dir, 'runs'), authDir: join(dir, 'auth') });
+    try {
+      const res = await fetch(`${handle.baseUrl}/v1/health`, { headers: { Authorization: 'Bearer secret-token', 'X-Bhramastra-Extension-Origin': EXT } });
+      expect(await res.json()).toMatchObject({ ok: true, buildId: 'build-xyz', pid: process.pid, busy: false });
+    } finally {
+      await handle.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+

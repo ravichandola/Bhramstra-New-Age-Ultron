@@ -32,6 +32,7 @@ import { AuthStore, LoginOnceManager, type LoginLauncher } from './suite/auth.ts
 import { SuiteRunManager, type SuiteRunner } from './suite/runManager.ts';
 import { handleSuiteRoute } from './suite/routes.ts';
 import { AllowedOriginStore } from './allowedOrigins.ts';
+import { fileBuildId } from './buildId.ts';
 import { handleAllowedOriginsRoute } from './allowedOriginsRoutes.ts';
 
 export interface CompanionServerOptions {
@@ -40,6 +41,8 @@ export interface CompanionServerOptions {
   pairingToken?: string;
   allowedExtensionOrigin?: string;
   extraAllowedOrigins?: string[];
+  /** Fingerprint reported in /v1/health. Default: the fingerprint of this companion's own file (tests set it). */
+  buildId?: string;
   /** Where addresses allowed from the panel are kept. Default `~/.bhramastra/allowed-origins.json`. */
   allowedOriginsFile?: string;
   allowPublicReadonly?: boolean;
@@ -135,6 +138,7 @@ export async function startScanCompanionServer(
   const configuredAllowedOrigins = (): string[] =>
     Array.from(new Set([...BUILTIN_TARGET_PROFILES.flatMap((t) => t.allowedOrigins), ...extraAllowedOrigins]));
 
+  const buildId = options.buildId ?? fileBuildId(fileURLToPath(import.meta.url));
   let replayActive = false;
   const authStore = new AuthStore(options.authDir);
   const suiteManager = new SuiteRunManager({ runsDir: options.runsDir, runner: options.suiteRunner, authStore });
@@ -149,6 +153,9 @@ export async function startScanCompanionServer(
       ? null
       : `Origin ${origin} is not a local development address, so it must be allowed explicitly. Launch companion with BHRAMASTRA_ALLOWED_ORIGIN=${origin}.`;
   const jobs = new Map<string, CompanionJob>();
+  /** Something is running that a restart would cut short: a suite, a replay, a scan or an open login window. */
+  const isBusy = (): boolean =>
+    replayActive || suiteManager.active !== null || loginOnce.active || [...jobs.values()].some((job) => !isTerminalScanStatus(job.snapshot.status));
   const requestDedupeIndex = new Map<string, string>();
 
   const pruneOldTerminalJobs = () => {
@@ -225,6 +232,10 @@ export async function startScanCompanionServer(
         status: 'ready',
         allowedOrigins: configuredAllowedOrigins(),
         allowPublicReadonly,
+        // Lets the native host recognise a companion that is older than the file on disk, and not stop one that is working.
+        buildId,
+        pid: process.pid,
+        busy: isBusy(),
       });
       return;
     }
