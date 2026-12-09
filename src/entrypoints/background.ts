@@ -91,11 +91,13 @@ async function ensureContentScriptAndState(
   recordingId: string | null
 ): Promise<void> {
   try {
-    await chrome.tabs.sendMessage(tabId, {
+    const ack = (await chrome.tabs.sendMessage(tabId, {
       type: 'BHRAMASTRA_SET_RECORDING',
       recordingId,
-    });
-    return;
+    })) as { ok?: boolean } | undefined;
+    // Only the recorder's own reply counts. sendMessage also resolves (with undefined) when some OTHER script of this
+    // extension is listening in the tab, such as the AI tester's, and that used to hide a missing recorder.
+    if (ack?.ok) return;
   } catch {
     // Content script not yet injected on an already-open tab; inject now if recording
   }

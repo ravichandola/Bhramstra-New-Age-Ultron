@@ -36,7 +36,8 @@ const idOf = (prompt: string, name: string) => {
 type Action = { thought: string; type: string; id: number | null; text: string | null; expected: string | null; severity: string | null };
 const act = (type: string, over: Partial<Action> = {}): Action => ({ thought: `step ${type}`, type, id: null, text: null, expected: null, severity: null, ...over });
 
-test('agent logs in, skips a risky delete, reports a bug, and hands a draft test case to Review', async () => {
+for (const openedBeforeReload of [false, true]) {
+test(`agent logs in, skips a risky delete, reports a bug, and hands a draft test case to Review${openedBeforeReload ? ' (page was open before the extension was reloaded)' : ''}`, async () => {
   test.setTimeout(120_000);
   fs.mkdirSync(SHOTS, { recursive: true });
   const server = http.createServer((_q, res) => { res.setHeader('content-type', 'text/html'); res.end(SITE); });
@@ -73,6 +74,20 @@ test('agent logs in, skips a risky delete, reports a bug, and hands a draft test
     const extensionId = sw.url().split('/')[2] ?? '';
     const app = await context.newPage();
     await app.goto(`${origin}/`);
+    if (openedBeforeReload) {
+      // Turning the extension off and on leaves this tab with dead scripts and no new ones, exactly like a tab that
+      // was open before the extension was installed or reloaded. The recorder and the agent must both be attached.
+      const manager = await context.newPage();
+      await manager.goto('chrome://extensions/');
+      await manager.evaluate(async (id) => {
+        const api = (globalThis as unknown as { chrome: { management: { setEnabled(id: string, on: boolean): Promise<void> } } }).chrome.management;
+        await api.setEnabled(id, false);
+        await new Promise((r) => setTimeout(r, 800));
+        await api.setEnabled(id, true);
+      }, extensionId);
+      await manager.close();
+      await app.waitForTimeout(1500);
+    }
     const panel = await context.newPage();
     await panel.setViewportSize({ width: 420, height: 900 });
     await panel.goto(`chrome-extension://${extensionId}/sidepanel.html`);
@@ -125,3 +140,4 @@ test('agent logs in, skips a risky delete, reports a bug, and hands a draft test
     server.close();
   }
 });
+}
