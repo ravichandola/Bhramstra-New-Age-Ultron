@@ -37,3 +37,16 @@ describe('export warnings', () => {
     expect(md).not.toContain('⚠ Click 3');
   });
 });
+
+describe('external-origin warning', () => {
+  const ext = { ...act(1, plan(1)), externalOrigin: 'https://docs.other.com', result: 'Clicked link "Docs" (opens in new tab)' };
+  const actions = [ext, act(2, plan(1))];
+
+  it('flags a step that leaves the app, in the spec and in the Markdown', () => {
+    const pw = buildPlaywrightSpec(session, actions, []);
+    expect(pw).toContain('test.step("⚠ Step 1: Click 1"');
+    expect(pw).toContain('// WARNING: External origin: opens https://docs.other.com');
+    expect(pw).toContain('test.step("Step 2: Click 2"');
+    expect(buildTestStepsMarkdown(session, actions, [])).toContain('External origin: opens https://docs.other.com');
+  });
+});

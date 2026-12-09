@@ -137,6 +137,13 @@ export function buildTestStepsMarkdown(
     );
   }
 
+  const externalGaps = (session.gaps ?? []).filter((gap) => gap.externalOrigin);
+  if (externalGaps.length > 0) {
+    lines.push('');
+    lines.push('## Warnings');
+    for (const gap of externalGaps) lines.push(`- ⚠ ${escapeMarkdownCell(gap.reason)}`);
+  }
+
   if (checkpoints.length > 0) {
     lines.push('');
     lines.push('## Verification Checkpoints');
@@ -167,9 +174,26 @@ function toPlaywrightLocator(selector: string, frameSelector?: string): string {
   return `${root}.locator(${JSON.stringify(selector)})`;
 }
 
-function locatorWarnings(action: Pick<ActionItem, 'locator' | 'kind'>): string[] {
-  if (!action.locator || action.kind === 'navigation') return [];
+/** Off-app origins seen while recording: the test may be incomplete and the user must know. */
+function gapWarningLines(session: RecordingSession, indent: string): string[] {
+  const external = (session.gaps ?? []).filter((gap) => gap.externalOrigin);
+  if (external.length === 0) return [];
+  return [
+    ...external.map((gap) => `${indent}// WARNING: ${gap.reason.replace(/\s+/g, ' ')}`),
+    '',
+  ];
+}
+
+function locatorWarnings(action: Pick<ActionItem, 'locator' | 'kind' | 'externalOrigin' | 'externalEmbedded'>): string[] {
   const warnings: string[] = [];
+  if (action.externalOrigin) {
+    warnings.push(
+      action.externalEmbedded
+        ? `External origin: loads ${action.externalOrigin} in an embedded frame, outside the app under test. The result depends on a third-party page.`
+        : `External origin: opens ${action.externalOrigin}, outside the app under test. The replay leaves your app and the result depends on a third-party site.`
+    );
+  }
+  if (!action.locator || action.kind === 'navigation') return warnings;
   const review = renderLocator(action.locator).review;
   if (review) warnings.push(review);
   const selected = action.locator.candidates.find((c) => c.id === action.locator?.selectedId);
@@ -274,6 +298,7 @@ export function buildPlaywrightSpec(
     '//   AUTH_STATE_PATH=auth.json npx playwright test',
     `if (process.env.AUTH_STATE_PATH) test.use({ storageState: process.env.AUTH_STATE_PATH });`,
     '',
+    ...gapWarningLines(session, ''),
     `test(${JSON.stringify(`${session.targetLabel} journey`)}, async ({ page }) => {`,
     `  await page.goto(\`\${BASE_URL}${session.entryRoute}\`);`,
     '',
@@ -365,6 +390,8 @@ export function buildPlaywrightSpec(
         lines.push(`    await page.waitForURL((url) => url.pathname + url.search === ${route});`);
       } else if (routeMatch?.[1]) {
         lines.push(`    await page.goto(\`\${BASE_URL}${routeMatch[1]}\`);`);
+      } else if (action.externalOrigin) {
+        lines.push(`    // Recorded: the browser left the app here (${action.externalOrigin}). Nothing to replay.`);
       } else {
         lines.push(`    await ${loc}.click();`);
       }

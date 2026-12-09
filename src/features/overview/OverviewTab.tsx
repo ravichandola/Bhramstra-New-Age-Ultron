@@ -2,6 +2,7 @@ import { Circle, Pause, Play, Square } from 'lucide-react';
 import { formatDurationMmSs } from '../../store/timer';
 import { useSessionStore } from '../../store/useSessionStore';
 import { ActionTimeline } from './ActionTimeline';
+import { ExternalOriginBanner } from './ExternalOriginBanner';
 import { CaptureGapsSection } from './CaptureGapsSection';
 import { CheckpointSection } from './CheckpointSection';
 import { EnvironmentSelector } from './EnvironmentSelector';
@@ -102,6 +103,7 @@ export function OverviewTab() {
           onAddPage={addPage}
         />
 
+        <ExternalOriginBanner gaps={session.gaps} />
         <ActionTimeline actions={actions} />
         <CheckpointSection checkpoints={checkpoints} isRecordingMode />
         <CaptureGapsSection gaps={session.gaps} />
@@ -152,6 +154,7 @@ export function OverviewTab() {
         collector={session?.collector ?? 'Idle'}
       />
 
+      <ExternalOriginBanner gaps={session?.gaps ?? []} />
       <CheckpointSection checkpoints={checkpoints} isRecordingMode={false} />
       <CaptureGapsSection gaps={session?.gaps ?? []} />
     </div>

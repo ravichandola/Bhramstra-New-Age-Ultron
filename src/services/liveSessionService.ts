@@ -41,6 +41,7 @@ interface PendingLiveAction {
     durationMs: number;
     result: string;
     timestamp: number;
+    externalOrigin?: string;
   };
 }
 
@@ -58,7 +59,18 @@ interface PendingLiveVitals {
   event: VitalsEvent;
 }
 
-type PendingLiveEvent = PendingLiveAction | PendingLiveGap | PendingLiveVitals;
+interface PendingLiveExternal {
+  kind: 'external';
+  recordingId: string;
+  origin: string;
+  timestamp: number;
+  frame?: boolean;
+}
+
+type PendingLiveEvent = PendingLiveAction | PendingLiveGap | PendingLiveVitals | PendingLiveExternal;
+
+/** A navigation off the app within this window is blamed on the step just before it. */
+const EXTERNAL_ATTRIBUTION_WINDOW_MS = 10_000;
 
 function createId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -187,10 +199,71 @@ export class LiveSessionService extends MockSessionService {
               inputValue: item.payload.inputValue,
               durationMs: item.payload.durationMs,
               result: item.payload.result,
+              ...(item.payload.externalOrigin ? { externalOrigin: item.payload.externalOrigin } : {}),
             };
             await db.actions.put(action);
             vitalsChanged = true;
             onUpdate?.({ action, replacesActionId: replaced?.id });
+          } else if (item.kind === 'external') {
+            if (item.recordingId !== session.id) continue;
+            const embedded = item.frame === true;
+            // Always tell the user, once per origin and kind, so they are never left guessing.
+            if (!nextGaps.some((g) => g.externalOrigin === item.origin && Boolean(g.embedded) === embedded)) {
+              const gap: CaptureGap = {
+                id: createId(),
+                reason: embedded
+                  ? `Embedded frame from ${item.origin} (outside the app). Steps inside it are recorded, but replaying them depends on that third-party page.`
+                  : `Left the app for ${item.origin}. Recording does not continue there: steps on that site are NOT captured. Return to the app to keep recording.`,
+                route: item.origin,
+                timestamp: item.timestamp,
+                externalOrigin: item.origin,
+                embedded,
+              };
+              nextGaps = [...nextGaps, gap];
+              gapsChanged = true;
+              onUpdate?.({ gap });
+            }
+            const last = currentCount > 0
+              ? await db.actions
+                  .where('sessionId')
+                  .equals(session.id)
+                  .and((a) => a.step === currentCount)
+                  .first()
+              : undefined;
+            const causedByLast =
+              !!last &&
+              last.kind !== 'checkpoint' &&
+              item.timestamp - last.timestamp >= 0 &&
+              item.timestamp - last.timestamp < EXTERNAL_ATTRIBUTION_WINDOW_MS;
+            if (last && causedByLast) {
+              if (last.externalOrigin) continue;
+              const updated: ActionItem = {
+                ...last,
+                externalOrigin: item.origin,
+                ...(embedded ? { externalEmbedded: true } : {}),
+              };
+              await db.actions.put(updated);
+              onUpdate?.({ action: updated, replacesActionId: last.id });
+            } else if (!embedded) {
+              // Typed URL, bookmark, etc.: no step caused it, so record the departure itself.
+              currentCount += 1;
+              const action: ActionItem = {
+                id: createId(),
+                sessionId: session.id,
+                step: currentCount,
+                kind: 'navigation',
+                elementType: 'navigation',
+                label: `Leave app for ${item.origin}`,
+                pageName: session.currentPageName,
+                selector: 'window.location.origin',
+                timestamp: item.timestamp,
+                durationMs: 0,
+                result: `Left the app (${item.origin})`,
+                externalOrigin: item.origin,
+              };
+              await db.actions.put(action);
+              onUpdate?.({ action });
+            }
           } else if (item.kind === 'gap') {
             if (item.recordingId !== session.id) continue;
             const gap: CaptureGap = {

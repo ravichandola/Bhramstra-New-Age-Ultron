@@ -31,6 +31,10 @@ export interface CaptureGap {
   reason: string;
   route: string;
   timestamp: number;
+  /** Set when the gap is an off-app page or embedded frame; drives the always-visible warning. */
+  externalOrigin?: string;
+  /** The external origin is an iframe inside the app (recorded) rather than a page we left (not recorded). */
+  embedded?: boolean;
 }
 
 export interface RecordingSession {
@@ -96,6 +100,10 @@ export interface ActionItem {
   durationMs: number;
   result: string;
   verified?: boolean;
+  /** Origin of an off-app link this step follows (e.g. https://docs.example.com). */
+  externalOrigin?: string;
+  /** The external origin is loaded in an iframe inside the app rather than navigated to. */
+  externalEmbedded?: boolean;
 }
 
 export type CheckpointKind = 'visible' | 'text_equals' | 'url_matches';

@@ -6,6 +6,7 @@ import {
   getOrigin,
   isSupportedPageUrl,
 } from '../shared/sanitize';
+import { classifyNavigation } from '../shared/classifyNavigation';
 import type { VitalsEvent } from '../features/metrics/webVitalsTypes';
 import type { ActionKind } from '../types/session';
 
@@ -38,11 +39,13 @@ export interface LiveCapturedActionPayload {
   durationMs: number;
   result: string;
   timestamp: number;
+  externalOrigin?: string;
 }
 
 export type PendingLiveEvent =
   | { kind: 'action'; payload: LiveCapturedActionPayload }
   | { kind: 'gap'; recordingId: string; reason: string; route: string; timestamp: number }
+  | { kind: 'external'; recordingId: string; origin: string; timestamp: number; frame?: boolean }
   | { kind: 'vitals'; recordingId: string; event: VitalsEvent };
 
 let eventQueueLock: Promise<void> = Promise.resolve();
@@ -368,14 +371,33 @@ export default defineBackground(() => {
     url: string,
     source: 'committed' | 'history'
   ) => {
-    if (frameId !== 0 || !isSupportedPageUrl(url)) return;
     const binding = await getBinding();
     if (!binding || binding.status !== 'recording' || !isSessionTab(binding, tabId)) return;
 
-    const origin = getOrigin(url);
+    const cls = classifyNavigation({
+      frameId,
+      url,
+      allowedOrigin: binding.allowedOrigin,
+      isSupportedUrl: isSupportedPageUrl(url),
+      originOf: getOrigin,
+    });
+    if (cls.kind === 'ignore') return;
+    if (cls.kind === 'external' && cls.frame) {
+      // A frame (at any nesting depth) committed to another origin: the app embeds a third party.
+      await enqueuePendingEvent({
+        kind: 'external',
+        recordingId: binding.recordingId,
+        origin: cls.origin,
+        timestamp: Date.now(),
+        frame: true,
+      });
+      return;
+    }
+
+    const origin = cls.kind === 'external' ? cls.origin : binding.allowedOrigin;
     const route = formatNavigationRoute(url);
 
-    if (origin === binding.allowedOrigin) {
+    if (cls.kind === 'in-app') {
       await ensureContentScriptAndState(tabId, binding.recordingId);
       const now = Date.now();
       if (binding.lastRoute === route) {
@@ -425,13 +447,24 @@ export default defineBackground(() => {
         },
       });
     } else {
-      await enqueuePendingEvent({
-        kind: 'gap',
-        recordingId: binding.recordingId,
-        reason: `Navigated away from ${binding.allowedOrigin}`,
-        route,
-        timestamp: Date.now(),
-      });
+      // Any main-frame commit outside the app (link, window.open, form submit, redirect,
+      // script navigation) lands here; the drain ties it to the step that caused it.
+      if (origin) {
+        await enqueuePendingEvent({
+          kind: 'external',
+          recordingId: binding.recordingId,
+          origin,
+          timestamp: Date.now(),
+        });
+      } else {
+        await enqueuePendingEvent({
+          kind: 'gap',
+          recordingId: binding.recordingId,
+          reason: `Navigated away from ${binding.allowedOrigin}. Recording is paused until you return.`,
+          route,
+          timestamp: Date.now(),
+        });
+      }
     }
   };
 

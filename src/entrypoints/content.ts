@@ -47,6 +47,7 @@ export interface LiveCapturedPayload {
   durationMs: number;
   result: string;
   timestamp: number;
+  externalOrigin?: string;
 }
 
 export default defineContentScript({
@@ -192,7 +193,8 @@ export default defineContentScript({
       selector: string | LocatorPlan,
       result: string,
       durationMs = 0,
-      inputValue?: string
+      inputValue?: string,
+      externalOrigin?: string
     ): void {
       if (!activeRecordingId) return;
       const frameCtx = resolveFrameContext();
@@ -216,10 +218,24 @@ export default defineContentScript({
         durationMs: Math.max(0, Math.round(durationMs)),
         result: sanitizeDiagnosticText(formatted.result),
         timestamp: Date.now(),
+        ...(externalOrigin ? { externalOrigin } : {}),
       };
       chrome.runtime
         .sendMessage({ type: 'BHRAMASTRA_CONTENT_ACTION', payload })
         .catch(() => {});
+    }
+
+    /** Origin of the off-app page a link click leads to, or undefined for same-origin / non-http links. */
+    function externalOriginOf(el: Element): string | undefined {
+      const href = el.closest('a[href]')?.getAttribute('href');
+      if (!href) return undefined;
+      try {
+        const url = new URL(href, location.href);
+        if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined;
+        return url.origin !== location.origin ? url.origin : undefined;
+      } catch {
+        return undefined;
+      }
     }
 
     function flushPendingInput(): void {
@@ -521,7 +537,10 @@ export default defineContentScript({
           step.elementType,
           step.label,
           pickSelector(actionable),
-          opensNewTab ? `${step.result} (opens in new tab)` : step.result
+          opensNewTab ? `${step.result} (opens in new tab)` : step.result,
+          0,
+          undefined,
+          externalOriginOf(actionable)
         );
       },
       true

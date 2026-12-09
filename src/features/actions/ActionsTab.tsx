@@ -1,7 +1,8 @@
 import { ArrowUpDown, MousePointerClick } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useSessionStore } from '../../store/useSessionStore';
-import type { ActionKind } from '../../types/session';
+import type { ActionKind, CaptureGap } from '../../types/session';
+import { ExternalOriginBanner } from '../overview/ExternalOriginBanner';
 import { ActionRow } from './ActionRow';
 import { VirtualizedActionList } from './VirtualizedActionList';
 
@@ -9,9 +10,11 @@ type FilterKind = 'all' | ActionKind;
 type SortOrder = 'oldest' | 'newest';
 
 const VIRTUALIZE_THRESHOLD = 200;
+const EMPTY_GAPS: CaptureGap[] = [];
 
 export function ActionsTab() {
   const actions = useSessionStore((state) => state.actions);
+  const gaps = useSessionStore((state) => state.session?.gaps ?? EMPTY_GAPS);
   const [filterKind, setFilterKind] = useState<FilterKind>('all');
   const [sortOrder, setSortOrder] = useState<SortOrder>('oldest');
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
@@ -48,6 +51,8 @@ export function ActionsTab() {
           </p>
         </div>
       </div>
+
+      <ExternalOriginBanner gaps={gaps} />
 
       <div className="flex items-center gap-2">
         <label htmlFor="action-filter-select" className="sr-only">
