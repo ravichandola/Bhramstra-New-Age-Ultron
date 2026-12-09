@@ -33,7 +33,7 @@ function toPlaywrightLocator(
   } else if (candidate.strategy === 'role') {
     const match = candidate.value.match(/^(\w+)\[name="(.+)"\]$/);
     if (match) {
-      base = `page.getByRole(${JSON.stringify(match[1])}, { name: ${JSON.stringify(match[2])} })`;
+      base = `page.getByRole(${JSON.stringify(match[1])}, { name: ${JSON.stringify(match[2])}, exact: true })`;
     }
   } else if (candidate.strategy === 'label') {
     base = `page.getByLabel(${JSON.stringify(candidate.value)})`;
@@ -46,7 +46,7 @@ function toPlaywrightLocator(
   }
 
   if (!base) return null;
-  return target.ambiguous || !candidate.unique ? `${base}.first()` : base;
+  return target.ambiguous || !candidate.unique ? null : base;
 }
 
 export function exportPlaywrightSpec(
@@ -89,7 +89,7 @@ export function exportPlaywrightSpec(
         continue;
       }
       const loc = toPlaywrightLocator(action, step.locatorOverride);
-      if (!loc) continue;
+      if (!loc) return { ok: false, blockedReason: `Action ${action.actionId} needs a unique locator before export.` };
 
       if (action.kind === 'click') {
         lines.push(`    await ${loc}.click();`);

@@ -1,3 +1,5 @@
+import { captureLocator, matchSteps } from '../locators/engine';
+import type { LocatorPlan } from '../locators/types';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 import { resolveTarget } from '../content/locators';
 import { buildUniqueCssPath, sanitizeDiagnosticText } from '../content/locatorUtils';
@@ -35,6 +37,9 @@ export interface LiveCapturedPayload {
   frameLabel?: string;
   frameSelector?: string;
   selector: string;
+  locator?: LocatorPlan;
+  sourceTabId?: number;
+  sourceFrameId?: number;
   inputValue?: string;
   durationMs: number;
   result: string;
@@ -126,43 +131,9 @@ export default defineContentScript({
       return /(otp|pin|cvv|cvc|card|credit|ssn|secret|token)/.test(hint);
     }
 
-    function pickSelector(el: Element): string {
-      const target = resolveTarget(el);
-      const testId = target.candidates.find((c) => c.strategy === 'testId');
-      if (testId?.unique) {
-        return `[data-testid="${testId.value}"]`;
-      }
-
-      const cssId = target.candidates.find(
-        (c) => c.strategy === 'css' && c.unique && c.value.startsWith('#')
-      );
-      if (cssId) {
-        return cssId.value;
-      }
-
-      const roleCand = target.candidates.find(
-        (c) => c.strategy === 'role' && c.unique
-      );
-      if (roleCand) {
-        return `role=${roleCand.value}`;
-      }
-
-      const placeholderCand = target.candidates.find(
-        (c) => c.strategy === 'placeholder' && c.unique
-      );
-      if (placeholderCand) {
-        return `[placeholder="${CSS.escape(placeholderCand.value)}"]`;
-      }
-
-      if (testId) {
-        return `[data-testid="${testId.value}"]`;
-      }
-
-      const css = target.candidates.find((c) => c.strategy === 'css');
-      if (css) {
-        return css.value;
-      }
-      return buildUniqueCssPath(el) ?? el.tagName.toLowerCase();
+    const locatorDocumentId = crypto.randomUUID();
+    function pickSelector(el: Element): LocatorPlan {
+      return captureLocator(el, locatorDocumentId);
     }
 
     function resolveFrameContext(): { frameLabel?: string; frameSelector?: string } {
@@ -215,7 +186,7 @@ export default defineContentScript({
       kind: ActionKind,
       elementType: string,
       label: string,
-      selector: string,
+      selector: string | LocatorPlan,
       result: string,
       durationMs = 0,
       inputValue?: string
@@ -236,7 +207,8 @@ export default defineContentScript({
           ? sanitizeDiagnosticText(frameCtx.frameLabel)
           : undefined,
         frameSelector: frameCtx.frameSelector,
-        selector: sanitizeDiagnosticText(selector),
+        selector: typeof selector === 'string' ? selector : selector.selector,
+        locator: typeof selector === 'string' ? undefined : selector,
         inputValue: inputValue ? sanitizeDiagnosticText(inputValue) : undefined,
         durationMs: Math.max(0, Math.round(durationMs)),
         result: sanitizeDiagnosticText(formatted.result),
@@ -365,7 +337,7 @@ export default defineContentScript({
       'input',
       (e) => {
         if (!activeRecordingId) return;
-        const target = e.target;
+        const target = e.composedPath()[0] ?? e.target;
         if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) {
           return;
         }
@@ -391,7 +363,7 @@ export default defineContentScript({
       'change',
       (e) => {
         if (!activeRecordingId) return;
-        const target = e.target;
+        const target = e.composedPath()[0] ?? e.target;
         if (target instanceof HTMLInputElement) {
           if (target.type === 'checkbox' || target.type === 'radio') {
             flushPendingInput();
@@ -458,7 +430,7 @@ export default defineContentScript({
       'mouseover',
       (e) => {
         if (!activeRecordingId || pickerMode) return;
-        const rawTarget = e.target;
+        const rawTarget = e.composedPath()[0] ?? e.target;
         if (!(rawTarget instanceof Element)) return;
 
         const trigger = findHoverTrigger(rawTarget);
@@ -507,7 +479,7 @@ export default defineContentScript({
     document.addEventListener(
       'click',
       (e) => {
-        const rawTarget = e.target;
+        const rawTarget = e.composedPath()[0] ?? e.target;
         if (!(rawTarget instanceof Element)) return;
 
         if (pickerMode) {
@@ -515,7 +487,7 @@ export default defineContentScript({
           e.stopPropagation();
           pickerMode = false;
           const picked = {
-            selector: pickSelector(rawTarget),
+            selector: buildUniqueCssPath(rawTarget) ?? rawTarget.tagName.toLowerCase(),
             label: getCleanElementLabel(rawTarget, rawTarget.tagName.toLowerCase()),
             sampleText: sanitizeDiagnosticText((rawTarget.textContent ?? '').trim().slice(0, 80)),
             currentUrl: location.pathname || '/',
@@ -577,6 +549,9 @@ export default defineContentScript({
         const { kind, selector, expectedValue } = msg as {
           kind: CheckpointKind;
           selector: string;
+  locator?: LocatorPlan;
+  sourceTabId?: number;
+  sourceFrameId?: number;
           expectedValue: string;
         };
 
@@ -641,6 +616,25 @@ export default defineContentScript({
           status: visible ? 'pass' : 'fail',
           actualValue: visible ? 'Visible in viewport' : 'Element hidden',
         });
+        return true;
+      }
+
+      if (msg?.type === 'BHRAMASTRA_LOCATOR_PREVIEW') {
+        if (msg.documentId !== locatorDocumentId) {
+          sendResponse({ ok: false, error: 'The recorded document has changed. Record this step again to validate its locator.' });
+          return true;
+        }
+        try {
+          const matches = matchSteps(msg.steps);
+          for (const el of matches.slice(0, 20)) {
+            const box = el.getBoundingClientRect();
+            const overlay = document.createElement('div');
+            Object.assign(overlay.style, { position: 'fixed', pointerEvents: 'none', zIndex: '2147483647', border: '3px solid #7c3aed', background: '#7c3aed22', left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
+            document.documentElement.appendChild(overlay);
+            setTimeout(() => overlay.remove(), 1600);
+          }
+          sendResponse({ ok: true, count: matches.length });
+        } catch { sendResponse({ ok: false, error: 'Unable to validate this locator.' }); }
         return true;
       }
 

@@ -1,3 +1,4 @@
+import type { LocatorPlan } from '../locators/types';
 import { defineBackground } from 'wxt/utils/define-background';
 import { handleScanRuntimeMessage } from '../scan/extensionWorker';
 import {
@@ -30,6 +31,9 @@ export interface LiveCapturedActionPayload {
   frameLabel?: string;
   frameSelector?: string;
   selector: string;
+  locator?: LocatorPlan;
+  sourceTabId?: number;
+  sourceFrameId?: number;
   inputValue?: string;
   durationMs: number;
   result: string;
@@ -230,7 +234,7 @@ export default defineBackground(() => {
                       : `${payload.label} (in iframe)`,
                   }
                 : payload;
-            await enqueuePendingEvent({ kind: 'action', payload: enrichedPayload });
+            await enqueuePendingEvent({ kind: 'action', payload: { ...enrichedPayload, sourceTabId: sender.tab?.id, sourceFrameId: sender.frameId } });
           }
           sendResponse({ ok: true });
           return;

@@ -1,3 +1,4 @@
+import { renderLocator } from '../locators/playwright';
 import type {
   ActionItem,
   CheckpointItem,
@@ -159,7 +160,7 @@ function toPlaywrightLocator(selector: string, frameSelector?: string): string {
   }
   const roleMatch = selector.match(/^role=([a-z]+)\[name="([\s\S]+)"\]$/i);
   if (roleMatch?.[1] && roleMatch[2]) {
-    return `${root}.getByRole(${JSON.stringify(roleMatch[1])}, { name: ${JSON.stringify(roleMatch[2])} })`;
+    return `${root}.getByRole(${JSON.stringify(roleMatch[1])}, { name: ${JSON.stringify(roleMatch[2])}, exact: true })`;
   }
   return `${root}.locator(${JSON.stringify(selector)})`;
 }
@@ -191,7 +192,14 @@ export function buildPlaywrightSpec(
       ? `[${action.pageName}] Step ${action.step}: ${action.label}`
       : `Step ${action.step}: ${action.label}`;
     lines.push(`  await test.step(${JSON.stringify(stepLabel)}, async () => {`);
-    const loc = toPlaywrightLocator(action.selector, action.frameSelector);
+    const resolved = action.locator ? renderLocator(action.locator) : null;
+    const loc = resolved?.expression ?? toPlaywrightLocator(action.selector, action.frameSelector);
+    if (resolved?.review && action.kind !== 'navigation') {
+      lines.push(`    throw new Error(${JSON.stringify(resolved.review)});`);
+    }
+    if (action.locator?.candidates.find((candidate) => candidate.id === action.locator?.selectedId)?.fragile) {
+      lines.push('    // Review: positional CSS locator may change when the layout changes.');
+    }
     if (action.kind === 'hover') {
       lines.push(`    await ${loc}.hover();`);
     } else if (action.kind === 'click') {

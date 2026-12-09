@@ -26,7 +26,7 @@ export function resolveTarget(el: Element): ActionTarget {
   const name = getAccessibleName(el);
   if (role && name) {
     const tag = el.tagName.toLowerCase();
-    const matching = Array.from(document.querySelectorAll(tag)).filter(
+    const matching = Array.from(el.ownerDocument.querySelectorAll('*')).filter(
       (node) => getImplicitRole(node) === role && getAccessibleName(node) === name
     );
     candidates.push({
@@ -78,7 +78,7 @@ export function resolveTarget(el: Element): ActionTarget {
     const rawText = el.textContent?.trim() ?? '';
     if (rawText.length > 0 && rawText.length <= 60) {
       const tag = el.tagName.toLowerCase();
-      const matches = Array.from(document.querySelectorAll(tag)).filter(
+      const matches = Array.from(el.ownerDocument.querySelectorAll('*')).filter(
         (node) => (node.textContent?.trim() ?? '') === rawText
       );
       candidates.push({

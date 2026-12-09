@@ -1,3 +1,4 @@
+import { LocatorReview } from './LocatorReview';
 import {
   CheckCircle2,
   ChevronDown,
@@ -75,7 +76,7 @@ export function ActionRow({ action, expanded, onToggle }: ActionRowProps) {
       {expanded && (
         <dl
           data-testid={`action-details-${action.step}`}
-          className="m-0 grid grid-cols-[76px_1fr] gap-x-2 gap-y-1.5 border-t border-line bg-bg/60 px-3 py-2.5 text-[12px]"
+          className="m-0 grid grid-cols-[76px_minmax(0,1fr)] gap-x-2 gap-y-1.5 border-t border-line bg-bg/60 px-3 py-2.5 text-[12px]"
         >
           {action.pageName && (
             <>
@@ -103,6 +104,8 @@ export function ActionRow({ action, expanded, onToggle }: ActionRowProps) {
           <dd className="m-0 break-all font-mono text-[11.5px] text-text">
             {action.selector}
           </dd>
+          <dt className="text-muted">Locator</dt>
+          <dd className="m-0 min-w-0"><LocatorReview action={action} /></dd>
           <dt className="text-muted">Duration</dt>
           <dd className="m-0 font-mono text-text">{action.durationMs} ms</dd>
           <dt className="text-muted">Result</dt>
