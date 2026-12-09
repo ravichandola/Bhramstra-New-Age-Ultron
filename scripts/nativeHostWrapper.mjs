@@ -20,23 +20,28 @@ export function normalizeOrigin(raw) {
 }
 
 /**
- * Read `<extension-id> [--allow-origin <origin>]... [--clear-allowed-origins]`.
- * `allowOrigins` is null when no flag was given, so the caller can keep what is already installed.
+ * Read `<extension-id> [--allow-origin <origin>]... [--add-origin <origin>]... [--clear-allowed-origins]`.
+ * `allowOrigins` replaces the installed list and is null when no such flag was given, so the caller can keep
+ * what is already installed. `addOrigins` are added on top of whichever list results.
  */
 export function parseInstallArgs(argv) {
   const args = argv.filter((arg) => arg && arg !== '--');
   let extensionId;
   let clear = false;
-  const origins = [];
+  const allow = [];
+  const add = [];
+  const split = (value) => value.split(',').filter((part) => part.trim()).map(normalizeOrigin);
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
-    if (arg === '--allow-origin') {
-      const value = args[i + 1];
-      if (!value || value.startsWith('--')) throw new Error('--allow-origin needs an address after it.');
-      origins.push(...value.split(',').filter((part) => part.trim()).map(normalizeOrigin));
-      i += 1;
-    } else if (arg.startsWith('--allow-origin=')) {
-      origins.push(...arg.slice('--allow-origin='.length).split(',').filter((part) => part.trim()).map(normalizeOrigin));
+    const named = ['--allow-origin', '--add-origin'].find((flag) => arg === flag || arg.startsWith(`${flag}=`));
+    if (named) {
+      let value = arg.slice(named.length + 1);
+      if (arg === named) {
+        value = args[i + 1];
+        if (!value || value.startsWith('--')) throw new Error(`${named} needs an address after it.`);
+        i += 1;
+      }
+      (named === '--allow-origin' ? allow : add).push(...split(value));
     } else if (arg === '--clear-allowed-origins') {
       clear = true;
     } else if (arg.startsWith('--')) {
@@ -50,10 +55,19 @@ export function parseInstallArgs(argv) {
   if (!extensionId || !EXTENSION_ID.test(extensionId)) {
     throw new Error('A 32-letter Chrome extension id is required (letters a-p, from chrome://extensions).');
   }
-  if (clear && origins.length > 0) {
+  if (clear && allow.length > 0) {
     throw new Error('Use either --allow-origin or --clear-allowed-origins, not both.');
   }
-  return { extensionId, allowOrigins: clear ? [] : origins.length > 0 ? [...new Set(origins)] : null };
+  return {
+    extensionId,
+    allowOrigins: clear ? [] : allow.length > 0 ? [...new Set(allow)] : null,
+    addOrigins: [...new Set(add)],
+  };
+}
+
+/** The list to install: the replacement list if one was given, else what is installed, plus the added origins. */
+export function resolveOrigins({ allowOrigins, addOrigins = [] }, installed = []) {
+  return [...new Set([...(allowOrigins ?? installed), ...addOrigins])];
 }
 
 /** The wrapper script Chrome runs; allowed origins go to the companion as BHRAMASTRA_ALLOWED_ORIGIN. */

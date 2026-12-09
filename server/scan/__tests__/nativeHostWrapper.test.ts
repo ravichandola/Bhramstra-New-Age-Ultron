@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildWrapper, normalizeOrigin, parseInstallArgs, readWrapperOrigins } from '../../../scripts/nativeHostWrapper.mjs';
+import { buildWrapper, normalizeOrigin, parseInstallArgs, readWrapperOrigins, resolveOrigins } from '../../../scripts/nativeHostWrapper.mjs';
 
 const ID = 'abcdefghijklmnopabcdefghijklmnop';
 
@@ -11,7 +11,7 @@ describe('parseInstallArgs', () => {
   });
 
   it('keeps what is installed when no origin option is given', () => {
-    expect(parseInstallArgs(['--', ID])).toEqual({ extensionId: ID, allowOrigins: null });
+    expect(parseInstallArgs(['--', ID])).toEqual({ extensionId: ID, allowOrigins: null, addOrigins: [] });
   });
 
   it('collects repeated and comma separated origins as bare origins without duplicates', () => {
@@ -24,8 +24,16 @@ describe('parseInstallArgs', () => {
     expect(() => parseInstallArgs([ID, '--clear-allowed-origins', '--allow-origin', 'https://a.test'])).toThrow('not both');
   });
 
+  it('collects --add-origin separately from the replacing list', () => {
+    const parsed = parseInstallArgs([ID, '--add-origin', 'https://a.test/x', '--add-origin=https://b.test,https://a.test']);
+    expect(parsed.allowOrigins).toBeNull();
+    expect(parsed.addOrigins).toEqual(['https://a.test', 'https://b.test']);
+  });
+
   it('rejects a missing value, a non-web address and an unknown option', () => {
     expect(() => parseInstallArgs([ID, '--allow-origin'])).toThrow('needs an address');
+    expect(() => parseInstallArgs([ID, '--add-origin'])).toThrow('--add-origin needs an address');
+    expect(() => parseInstallArgs([ID, '--add-origin', 'ftp://a.test'])).toThrow('http');
     expect(() => parseInstallArgs([ID, '--allow-origin', 'ftp://a.test'])).toThrow('http');
     expect(() => parseInstallArgs([ID, '--allow-origin', 'not a url'])).toThrow('not an address');
     expect(() => parseInstallArgs([ID, '--nope'])).toThrow('Unknown option');
@@ -55,5 +63,29 @@ describe('wrapper script', () => {
 
   it('turns an address with a path into its origin', () => {
     expect(normalizeOrigin('https://staging.example.com/app?x=1')).toBe('https://staging.example.com');
+  });
+});
+
+describe('resolveOrigins', () => {
+  const installed = ['https://www.youtube.com'];
+
+  it('keeps the installed origins when no option is given', () => {
+    expect(resolveOrigins({ allowOrigins: null, addOrigins: [] }, installed)).toEqual(installed);
+  });
+
+  it('adds to the installed origins without duplicates', () => {
+    expect(resolveOrigins({ allowOrigins: null, addOrigins: ['https://a.test', 'https://www.youtube.com'] }, installed)).toEqual([
+      'https://www.youtube.com',
+      'https://a.test',
+    ]);
+  });
+
+  it('replaces the installed origins with --allow-origin, and adds on top of that', () => {
+    expect(resolveOrigins({ allowOrigins: ['https://b.test'], addOrigins: ['https://a.test'] }, installed)).toEqual(['https://b.test', 'https://a.test']);
+  });
+
+  it('starts from nothing after --clear-allowed-origins', () => {
+    expect(resolveOrigins({ allowOrigins: [], addOrigins: ['https://a.test'] }, installed)).toEqual(['https://a.test']);
+    expect(resolveOrigins({ allowOrigins: [], addOrigins: [] }, installed)).toEqual([]);
   });
 });
