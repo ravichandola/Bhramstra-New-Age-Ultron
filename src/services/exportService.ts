@@ -242,7 +242,9 @@ function locatorWarnings(action: Pick<ActionItem, 'locator' | 'kind' | 'external
   const review = renderLocator(action.locator).review;
   if (review) warnings.push(review);
   const selected = action.locator.candidates.find((c) => c.id === action.locator?.selectedId);
-  if (selected?.fragile) warnings.push('Positional CSS locator may break when the layout changes.');
+  if (selected?.fragile) {
+    warnings.push(/^DOM position/.test(selected.reason) || !selected.reason ? 'Positional CSS locator may break when the layout changes.' : `${selected.reason}.`);
+  }
   return warnings;
 }
 

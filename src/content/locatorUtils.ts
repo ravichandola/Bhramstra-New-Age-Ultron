@@ -1,10 +1,27 @@
 import { computeAccessibleName, getRole } from 'dom-accessibility-api';
+/** Prefixes UI libraries and CSS-in-JS tools put on ids they generate per render or per build. */
+const GENERATED_PREFIX = /^(ember|yui_|ext-gen|mui-|radix-|headlessui-|react-select-|react-aria|downshift-|rc-[a-z]+-|css-|sc-|jsx-|emotion-|chakra-|mantine-|ng-|cdk-|mat-[a-z-]*-\d|tippy-|popper-|__)/i;
+
+/**
+ * A segment that reads like a random token rather than a word: letters and digits interleaved
+ * (`83fj2`, `a8Fj2x`, `x9k2`). `item12`, `step-2` and `h1` change letter/digit only once, so they stay stable.
+ */
+export function looksGenerated(segment: string): boolean {
+  if (segment.length < 4 || segment.length > 16) return false;
+  const digits = segment.replace(/\D/g, '').length;
+  if (digits < 2 || !/[a-z]/i.test(segment)) return false;
+  const switches = segment.split('').filter((ch, i, all) => i > 0 && /\d/.test(ch) !== /\d/.test(all[i - 1]!)).length;
+  return switches >= 2;
+}
+
 export function isStableId(id: string): boolean {
   if (!id) return false;
   if (id.startsWith(':') || id.includes(':r')) return false;
-  if (/^(ember|yui_|ext-gen|mui-|radix-)/i.test(id)) return false;
+  if (GENERATED_PREFIX.test(id)) return false;
   if (/\d{4,}/.test(id)) return false;
   if (/[a-f0-9]{8,}/i.test(id)) return false;
+  // `btn-83fj2`, `Button_root__a8Fj2`: a word plus a generated suffix is regenerated on every load or build.
+  if (id.split(/[-_:.]+/).some(looksGenerated)) return false;
   return true;
 }
 

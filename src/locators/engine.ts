@@ -1,5 +1,5 @@
 import { computeAccessibleName, getRole, isInaccessible } from 'dom-accessibility-api';
-import { isStableId, sanitizeDiagnosticText } from '../content/locatorUtils';
+import { isStableId, looksGenerated, sanitizeDiagnosticText } from '../content/locatorUtils';
 import type { LocatorOption, LocatorPlan, LocatorStep } from './types';
 
 function elements(root: Document | ShadowRoot | Element): Element[] {
@@ -14,6 +14,11 @@ function elements(root: Document | ShadowRoot | Element): Element[] {
 }
 const normalize = (text: string) => text.replace(/\s+/g, ' ').trim();
 const safe = (value: string) => sanitizeDiagnosticText(value) === value;
+/** Text that holds record data (an order number, a date, an amount) and so changes with the data, not the UI. */
+const DATA_IN_TEXT = /\d{4,}|\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b|\b\d{4}-\d{2}-\d{2}\b|[$€£₹]\s?\d|\d[\d,]*\.\d{2}\b/;
+export const DATA_DEPENDENT_REASON = 'Matches text that holds data (a number, date or amount); it changes when the data does';
+const GENERATED_TEST_ID_REASON = 'Test ID looks generated per render; it may change on the next load';
+const generatedValue = (value: string) => /\d{4,}/.test(value) || value.split(/[-_:.]+/).some(looksGenerated);
 const attr = (key: string, value: string) => `[${key}="${CSS.escape(value)}"]`;
 
 export function matchSteps(steps: LocatorStep[], doc: Document = document): Element[] {
@@ -58,7 +63,12 @@ function shadowScope(el: Element): LocatorStep[] {
 export function captureLocator(el: Element, documentId: string): LocatorPlan {
   const doc = el.ownerDocument;
   const candidates: LocatorOption[] = [];
-  const add = (steps: LocatorStep[], reason: string, fragile = false) => {
+  const add = (steps: LocatorStep[], givenReason: string, givenFragile = false) => {
+    // A name or text with record data in it finds this element only while the data stays the same.
+    const dataStep = steps.find((st) => (st.kind === 'role' ? DATA_IN_TEXT.test(st.name) : ['text', 'label'].includes(st.kind) && 'value' in st && DATA_IN_TEXT.test(st.value)));
+    const generatedId = steps.find((st) => st.kind === 'testId' && generatedValue(st.value));
+    const fragile = givenFragile || !!dataStep || !!generatedId;
+    const reason = givenFragile ? givenReason : generatedId ? GENERATED_TEST_ID_REASON : dataStep ? DATA_DEPENDENT_REASON : givenReason;
     const matches = matchSteps(steps, doc);
     if (!matches.includes(el)) return;
     candidates.push({ id: `candidate-${candidates.length}`, steps, matchCount: matches.length, fragile, reason });
@@ -91,7 +101,7 @@ export function captureLocator(el: Element, documentId: string): LocatorPlan {
   if (shadow.length && semantic) add([...shadow, semantic], 'Scoped to an open shadow host');
   if (el.id && isStableId(el.id) && safe(el.id)) add([...shadow, { kind: 'css', value: `#${CSS.escape(el.id)}` }], 'Stable element ID');
   const fieldName = el.getAttribute('name');
-  if (fieldName && safe(fieldName)) add([...shadow, { kind: 'css', value: `${el.tagName.toLowerCase()}${attr('name', fieldName)}` }], 'Named element');
+  if (fieldName && safe(fieldName) && !generatedValue(fieldName)) add([...shadow, { kind: 'css', value: `${el.tagName.toLowerCase()}${attr('name', fieldName)}` }], 'Named element');
   add([...shadow, { kind: 'css', value: cssPath(el) }], 'DOM position fallback; review after layout changes', true);
   const selected = candidates.find((c) => c.matchCount === 1 && !c.fragile) ?? candidates.find((c) => c.matchCount === 1) ?? candidates[0];
   const frames: string[] = [];

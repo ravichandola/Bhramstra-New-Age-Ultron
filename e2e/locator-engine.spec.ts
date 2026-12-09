@@ -93,3 +93,17 @@ test('reports cross-origin frame ancestry and refuses ambiguous export', async (
   expect(renderLocator(plan).review).toContain('2 elements');
   expect(renderLocator(plan).expression).not.toContain('.first()');
 });
+
+test('prefers a stable locator over a generated id or text that holds record data', async ({ page }) => {
+  // The id and test id are regenerated per load; the button text holds an order number.
+  await page.setContent('<form aria-label="Checkout"><button id="btn-83fj2" data-testid="pay-a8Fj2x" name="pay">Pay order 48213</button></form><a id="row-ab12cd" href="#">Order 48213</a>');
+  const pay = await capture(page, 'button');
+  const selected = pay.candidates.find((c) => c.id === pay.selectedId)!;
+  expect(selected.steps).toEqual([{ kind: 'css', value: 'button[name="pay"]' }]);
+  expect(pay.candidates.some((c) => c.steps.some((s) => s.kind === 'css' && s.value.includes('btn-83fj2')))).toBe(false);
+  expect(pay.candidates.find((c) => c.steps[0]?.kind === 'testId')?.fragile).toBe(true);
+  // Nothing stable at all: the data-dependent choice is kept but flagged with its reason.
+  const link = await capture(page, 'a');
+  const chosen = link.candidates.find((c) => c.id === link.selectedId)!;
+  expect(chosen.fragile).toBe(true);
+});
