@@ -40,6 +40,7 @@ import {
   sanitizeCoverageEvent,
   sanitizeScanDisplayUrl,
 } from './redact';
+import type { RunPlanEntry, RunSnapshot } from '../regression/protocol';
 import { clearScanDatabase } from '../storage/db';
 import {
   claimScanRun,
@@ -740,6 +741,54 @@ async function handleReplay(payload: ReplayPayload): Promise<ScanWorkerResponse>
   };
 }
 
+/** Run a companion call; if the companion is not running, start it through the native host once and retry. */
+async function companionWithLaunch<T>(
+  call: () => ReturnType<typeof fetchCompanionJson<T>>,
+  unavailableMessage: string
+): Promise<{ res: Awaited<ReturnType<typeof fetchCompanionJson<T>>>; failure?: ScanWorkerResponse }> {
+  let res = await call();
+  if (!res.ok && (res.networkError || res.status === 0 || res.status === 401)) {
+    const launched = await ensureCompanionViaNativeHost();
+    if (launched.ok) res = await call();
+    else if (launched.installCommand) {
+      return {
+        res,
+        failure: { ok: false, code: 'companion_unavailable', error: `${unavailableMessage} Install it with: ${launched.installCommand}` },
+      };
+    }
+  }
+  return { res };
+}
+
+const failureOf = (res: { status: number; error?: string }, fallback: string): ScanWorkerResponse => ({
+  ok: false,
+  code: res.status === 403 ? 'origin_not_allowed' : res.status === 409 ? 'run_in_progress' : 'companion_unavailable',
+  error: res.error ?? fallback,
+});
+
+async function handleSuiteStart(payload: unknown): Promise<ScanWorkerResponse> {
+  const body = JSON.stringify(payload);
+  const { res, failure } = await companionWithLaunch(
+    () => fetchCompanionJson<{ runId: string; tests: RunPlanEntry[] }>('/v1/suites', { method: 'POST', body }, 60_000),
+    'Running a suite needs the local companion.'
+  );
+  if (failure) return failure;
+  if (res.ok && res.data?.runId) return { ok: true, suiteRun: res.data };
+  return failureOf(res, 'Could not start the suite.');
+}
+
+async function handleRunGet(runId: string): Promise<ScanWorkerResponse> {
+  const res = await fetchCompanionJson<{ snapshot: RunSnapshot }>(`/v1/runs/${runId}`, {}, 8000);
+  if (res.ok && res.data?.snapshot) return { ok: true, runSnapshot: res.data.snapshot };
+  return failureOf(res, 'Could not read the run.');
+}
+
+async function handleRunStop(runId: string): Promise<ScanWorkerResponse> {
+  const res = await fetchCompanionJson<{ snapshot: RunSnapshot }>(`/v1/runs/${runId}/stop`, { method: 'POST', body: '{}' }, 20_000);
+  if (res.ok && res.data?.snapshot) return { ok: true, runSnapshot: res.data.snapshot };
+  return failureOf(res, 'Could not stop the run.');
+}
+
 export async function dispatchScanPanelMessage(
   msg: ScanPanelToWorkerMessage
 ): Promise<ScanWorkerResponse> {
@@ -764,6 +813,12 @@ export async function dispatchScanPanelMessage(
     }
     case 'BHRAMASTRA_SCAN_REPLAY':
       return handleReplay(msg.payload);
+    case 'BHRAMASTRA_SCAN_SUITE_START':
+      return handleSuiteStart(msg.payload);
+    case 'BHRAMASTRA_SCAN_RUN_GET':
+      return handleRunGet(msg.runId);
+    case 'BHRAMASTRA_SCAN_RUN_STOP':
+      return handleRunStop(msg.runId);
     case 'BHRAMASTRA_SCAN_START':
       return handleStartScan(msg.payload);
     case 'BHRAMASTRA_SCAN_GET':

@@ -7,6 +7,7 @@ import type {
   ScanRun,
   SnapshotCollectorOptions,
 } from './contracts';
+import type { RunPlanEntry, RunSnapshot, SuiteRunRequest } from '../regression/protocol';
 import { validateScanRequest } from './validate';
 
 export interface ReplayPayload {
@@ -30,7 +31,10 @@ export type ScanPanelToWorkerMessage =
   | { type: 'BHRAMASTRA_SCAN_GET_ACTIVE_TAB'; windowId?: number }
   | { type: 'BHRAMASTRA_SCAN_COMPANION_HEALTH' }
   | { type: 'BHRAMASTRA_SCAN_SAVE_COMPANION_SETTINGS'; settings: CompanionSettings }
-  | { type: 'BHRAMASTRA_SCAN_REPLAY'; payload: ReplayPayload };
+  | { type: 'BHRAMASTRA_SCAN_REPLAY'; payload: ReplayPayload }
+  | { type: 'BHRAMASTRA_SCAN_SUITE_START'; payload: SuiteRunRequest }
+  | { type: 'BHRAMASTRA_SCAN_RUN_GET'; runId: string }
+  | { type: 'BHRAMASTRA_SCAN_RUN_STOP'; runId: string };
 
 export type ScanWorkerToContentMessage =
   | {
@@ -60,6 +64,10 @@ export interface ScanWorkerResponse {
   activeTab?: ActiveTabInfo;
   health?: CompanionHealth;
   replay?: ReplayResult;
+  /** Regression: a run was started. */
+  suiteRun?: { runId: string; tests: RunPlanEntry[] };
+  /** Regression: the live state of a run. */
+  runSnapshot?: RunSnapshot;
 }
 
 export function isScanMessageType(type: unknown): boolean {
@@ -148,6 +156,16 @@ export function validateScanPanelMessage(
         payload: { session: p.session, actions: p.actions, checkpoints: p.checkpoints },
       };
     }
+    case 'BHRAMASTRA_SCAN_SUITE_START': {
+      const p = raw.payload;
+      // Shallow check only: the companion validates every test case before building anything.
+      if (!isPlainObject(p) || typeof p.suiteId !== 'string' || !Array.isArray(p.items)) return null;
+      return { type: 'BHRAMASTRA_SCAN_SUITE_START', payload: p as unknown as SuiteRunRequest };
+    }
+    case 'BHRAMASTRA_SCAN_RUN_GET':
+    case 'BHRAMASTRA_SCAN_RUN_STOP':
+      if (typeof raw.runId !== 'string' || !/^[A-Za-z0-9-]{8,64}$/.test(raw.runId)) return null;
+      return { type: raw.type, runId: raw.runId };
     default:
       return null;
   }

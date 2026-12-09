@@ -11,6 +11,7 @@ import { snapshotRecording } from '../../testcase/recording';
 import type { TestCase, TestCaseStatus, TestCaseStep } from '../../testcase/types';
 import type { ActionItem, CheckpointItem, CheckpointKind, RecordingSession } from '../../types/session';
 import { ReportDownload } from '../export/ReportDownload';
+import { RegressionPanel } from '../regression/RegressionPanel';
 
 const field =
   'w-full min-w-0 rounded-[var(--radius-btn)] border border-line bg-bg px-3 py-2 text-[13px] text-text outline-none transition-colors placeholder:text-muted focus:border-accent disabled:opacity-70';
@@ -376,6 +377,7 @@ export function ReviewTab() {
         </h1>
         <span className="rounded-full border border-line bg-card px-2.5 py-0.5 font-mono text-[12px] text-muted">{testCases.length}</span>
       </header>
+      <RegressionPanel />
       {testCases.map((tc, index) => (
         <TestCaseCard key={tc.id} testCase={tc} defaultOpen={index === 0} />
       ))}

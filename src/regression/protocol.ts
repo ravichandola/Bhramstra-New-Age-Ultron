@@ -45,4 +45,6 @@ export interface RunSnapshot {
   tests: RunPlanEntry[];
   results: RegressionResult[];
   statuses: Record<number, ResultStatus | 'queued' | 'running'>;
+  /** Present once the run is over. */
+  finished?: { outcome: 'completed' | 'stopped' | 'error'; summary: RunSummary; durationMs: number; errorMessage?: string };
 }

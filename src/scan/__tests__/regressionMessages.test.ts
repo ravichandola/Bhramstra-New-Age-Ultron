@@ -1,0 +1,22 @@
+import { describe, expect, it } from 'vitest';
+import { validateScanPanelMessage } from '../messages';
+
+describe('regression panel messages', () => {
+  it('accepts a suite start with items and passes it on untouched for the companion to validate', () => {
+    const payload = { suiteId: 'default-suite', items: [{ testCase: { id: 'a' } }] };
+    expect(validateScanPanelMessage({ type: 'BHRAMASTRA_SCAN_SUITE_START', payload })).toEqual({ type: 'BHRAMASTRA_SCAN_SUITE_START', payload });
+  });
+
+  it('rejects a suite start without a suite id or items', () => {
+    expect(validateScanPanelMessage({ type: 'BHRAMASTRA_SCAN_SUITE_START', payload: { items: [] } })).toBeNull();
+    expect(validateScanPanelMessage({ type: 'BHRAMASTRA_SCAN_SUITE_START', payload: { suiteId: 's' } })).toBeNull();
+    expect(validateScanPanelMessage({ type: 'BHRAMASTRA_SCAN_SUITE_START' })).toBeNull();
+  });
+
+  it('accepts run get and stop only with a well-formed run id', () => {
+    expect(validateScanPanelMessage({ type: 'BHRAMASTRA_SCAN_RUN_GET', runId: '0b9f3c1e-aaaa-bbbb-cccc-123456789abc' })).toMatchObject({ type: 'BHRAMASTRA_SCAN_RUN_GET' });
+    expect(validateScanPanelMessage({ type: 'BHRAMASTRA_SCAN_RUN_STOP', runId: '0b9f3c1e-aaaa-bbbb-cccc-123456789abc' })).toMatchObject({ type: 'BHRAMASTRA_SCAN_RUN_STOP' });
+    expect(validateScanPanelMessage({ type: 'BHRAMASTRA_SCAN_RUN_GET', runId: '../../admin' })).toBeNull();
+    expect(validateScanPanelMessage({ type: 'BHRAMASTRA_SCAN_RUN_STOP' })).toBeNull();
+  });
+});

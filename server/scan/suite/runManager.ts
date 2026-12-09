@@ -154,6 +154,7 @@ export class SuiteRunManager {
     for (const event of state.events) {
       if (event.type === 'test-start' && !state.results.has(event.index)) statuses[event.index] = 'running';
     }
+    const end = state.events.find((e): e is Extract<RunEvent, { type: 'run-end' }> => e.type === 'run-end');
     return {
       runId: state.runId,
       phase: state.phase,
@@ -162,6 +163,7 @@ export class SuiteRunManager {
       tests: state.plan,
       results: state.plan.map((e) => state.results.get(e.index)).filter((r): r is RegressionResult => !!r),
       statuses,
+      ...(end ? { finished: { outcome: end.outcome, summary: end.summary, durationMs: end.durationMs, ...(end.errorMessage ? { errorMessage: end.errorMessage } : {}) } } : {}),
     };
   }
 

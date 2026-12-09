@@ -1,0 +1,163 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { RunSnapshot } from '../../../regression/protocol';
+import type { RegressionResult } from '../../../regression/types';
+import { RegressionError, type RegressionClient } from '../../../services/regressionService';
+import { clearAllDatabases, db } from '../../../storage/db';
+import { configureRegression, useRegressionStore } from '../../../store/useRegressionStore';
+import { useSuiteStore } from '../../../store/useSuiteStore';
+import { useTestCaseStore } from '../../../store/useTestCaseStore';
+import { generateTestCase } from '../../../testcase/generate';
+import { snapshotRecording } from '../../../testcase/recording';
+import type { TestCase } from '../../../testcase/types';
+import type { ActionItem, RecordingSession } from '../../../types/session';
+import { RegressionPanel } from '../RegressionPanel';
+
+const session = { id: 's', targetId: 't', targetLabel: 'Shop', origin: 'x', baseUrl: 'http://127.0.0.1:9', entryRoute: '/', status: 'stopped', collector: 'Stopped', startedAt: 0, stoppedAt: 1, segments: [], gaps: [] } as RecordingSession;
+const action = { id: 'a', sessionId: 's', step: 1, kind: 'click', label: 'button "Go"', timestamp: 1, selector: 'b', durationMs: 0, result: 'ok' } as ActionItem;
+const authorized = (id: string, title: string, over: Partial<TestCase> = {}): TestCase => ({
+  ...generateTestCase({ ...session, id }, [action], []), title, status: 'approved', reviewer: 'Rita', decidedAt: 1,
+  recording: snapshotRecording(session, [action], []), ...over,
+});
+const res = (id: string, status: RegressionResult['status'], extra: Partial<RegressionResult> = {}): RegressionResult => ({ testCaseId: id, title: id, status, attempts: 1, durationMs: 120, artifacts: [], ...extra });
+
+function snapshot(partial: Partial<RunSnapshot>): RunSnapshot {
+  return { runId: 'run-12345678', phase: 'running', startedAt: 1, baseUrl: '', tests: [{ index: 0, testCaseId: 'a', title: 'A' }, { index: 1, testCaseId: 'b', title: 'B' }], results: [], statuses: { 0: 'queued', 1: 'queued' }, ...partial };
+}
+
+let client: RegressionClient & { startMock: ReturnType<typeof vi.fn>; getMock: ReturnType<typeof vi.fn>; stopMock: ReturnType<typeof vi.fn> };
+function makeClient(frames: RunSnapshot[]) {
+  const startMock = vi.fn(async () => ({ runId: 'run-12345678', tests: snapshot({}).tests }));
+  let i = 0;
+  const getMock = vi.fn(async () => frames[Math.min(i++, frames.length - 1)]!);
+  const stopMock = vi.fn(async () => snapshot({ phase: 'stopped', statuses: { 0: 'skipped', 1: 'skipped' }, results: [res('a', 'skipped'), res('b', 'skipped')], finished: { outcome: 'stopped', durationMs: 5, summary: { total: 2, passed: 0, failed: 0, flaky: 0, skipped: 2 } } }));
+  client = { start: startMock, get: getMock, stop: stopMock, startMock, getMock, stopMock };
+  configureRegression({ client, pollIntervalMs: 10 });
+}
+
+async function setup() {
+  await db.open();
+  await clearAllDatabases();
+  useRegressionStore.getState().reset();
+  useTestCaseStore.setState({ testCases: [authorized('a', 'Login journey'), authorized('b', 'Checkout journey'), authorized('old', 'Legacy', { recording: undefined })] });
+  await useSuiteStore.getState().load();
+  await useSuiteStore.getState().sync(useTestCaseStore.getState().testCases);
+}
+
+describe('RegressionPanel', () => {
+  beforeEach(async () => {
+    await setup();
+  });
+
+  it('lists authorized test cases with a Run suite (N) button and warns about the one without a recording', async () => {
+    makeClient([]);
+    render(<RegressionPanel />);
+    expect(await screen.findByTestId('reg-run')).toHaveTextContent('Run suite (2)');
+    expect(screen.getByTestId('reg-row-a')).toHaveTextContent('Login journey');
+    expect(screen.getByTestId('reg-row-b')).toHaveTextContent('Checkout journey');
+    expect(screen.queryByTestId('reg-row-old')).toBeNull();
+    expect(screen.getByTestId('reg-unrunnable')).toHaveTextContent('no stored recording');
+  });
+
+  it('shows live status as the run progresses, then the summary and the failure detail', async () => {
+    makeClient([
+      snapshot({ statuses: { 0: 'running', 1: 'queued' } }),
+      snapshot({ statuses: { 0: 'passed', 1: 'running' }, results: [res('a', 'passed', { coverage: { steps: 2, asserted: 1 } })] }),
+      snapshot({
+        phase: 'completed', statuses: { 0: 'passed', 1: 'failed' },
+        results: [res('a', 'passed', { coverage: { steps: 2, asserted: 1 } }), res('b', 'failed', { failedStep: 'Step 2: click', error: 'Locator not found', attempts: 2 })],
+        finished: { outcome: 'completed', durationMs: 500, summary: { total: 2, passed: 1, failed: 1, flaky: 0, skipped: 0 } },
+      }),
+    ]);
+    render(<RegressionPanel />);
+    fireEvent.click(await screen.findByTestId('reg-run'));
+
+    expect(client.startMock).toHaveBeenCalledTimes(1);
+    const sent = (client.startMock.mock.calls[0] as unknown as [{ items: { testCase: { id: string } }[]; headed?: boolean }])[0];
+    expect(sent.items.map((i) => i.testCase.id)).toEqual(['a', 'b']);
+    expect(sent.headed).toBeUndefined();
+    await waitFor(() => expect(screen.getByTestId('reg-status-a')).toHaveTextContent('Running'));
+    await waitFor(() => expect(screen.getByTestId('reg-status-a')).toHaveTextContent('Passed'));
+    await waitFor(() => expect(screen.getByTestId('reg-status-b')).toHaveTextContent('Running'));
+    await waitFor(() => expect(screen.getByTestId('reg-status-b')).toHaveTextContent('Failed'));
+    expect(screen.getByTestId('reg-summary')).toHaveTextContent('1 passed, 1 failed, 0 flaky');
+    expect(screen.getByTestId('reg-detail-b')).toHaveTextContent('Step 2: click');
+    expect(screen.getByTestId('reg-detail-b')).toHaveTextContent('Locator not found');
+    expect(screen.getByTestId('reg-coverage-a')).toHaveTextContent('1 of 2 steps have a check');
+    expect(await screen.findByTestId('reg-rerun-failed')).toBeInTheDocument();
+    expect(useSuiteStore.getState().runs[0]).toMatchObject({ id: 'run-12345678', summary: { failed: 1 } });
+    expect((await db.regressionRuns.toArray())).toHaveLength(1);
+  });
+
+  it('Re-run failed sends only the failed test cases', async () => {
+    makeClient([snapshot({
+      phase: 'completed', statuses: { 0: 'passed', 1: 'failed' }, results: [res('a', 'passed'), res('b', 'failed')],
+      finished: { outcome: 'completed', durationMs: 5, summary: { total: 2, passed: 1, failed: 1, flaky: 0, skipped: 0 } },
+    })]);
+    render(<RegressionPanel />);
+    fireEvent.click(await screen.findByTestId('reg-run'));
+    fireEvent.click(await screen.findByTestId('reg-rerun-failed'));
+    await waitFor(() => expect(client.startMock).toHaveBeenCalledTimes(2));
+    const second = (client.startMock.mock.calls[1] as unknown as [{ items: { testCase: { id: string } }[] }])[0];
+    expect(second.items.map((i) => i.testCase.id)).toEqual(['b']);
+  });
+
+  it('Stop asks the companion to stop and shows the rest as skipped', async () => {
+    makeClient([snapshot({ statuses: { 0: 'running', 1: 'queued' } })]);
+    render(<RegressionPanel />);
+    fireEvent.click(await screen.findByTestId('reg-run'));
+    fireEvent.click(await screen.findByTestId('reg-stop'));
+    await waitFor(() => expect(client.stopMock).toHaveBeenCalledWith('run-12345678'));
+    await waitFor(() => expect(screen.getByTestId('reg-status-a')).toHaveTextContent('Skipped'));
+    expect(await screen.findByTestId('reg-run')).toBeInTheDocument();
+  });
+
+  it('sends the address and Show browser choice', async () => {
+    makeClient([snapshot({ phase: 'completed', statuses: { 0: 'passed', 1: 'passed' }, results: [res('a', 'passed'), res('b', 'passed')], finished: { outcome: 'completed', durationMs: 5, summary: { total: 2, passed: 2, failed: 0, flaky: 0, skipped: 0 } } })]);
+    render(<RegressionPanel />);
+    const input = await screen.findByTestId('reg-base-url');
+    fireEvent.change(input, { target: { value: 'https://staging.example.com/app' } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(useSuiteStore.getState().suite?.baseUrl).toBe('https://staging.example.com'));
+    fireEvent.click(screen.getByTestId('reg-headed'));
+    fireEvent.click(screen.getByTestId('reg-run'));
+    await waitFor(() => expect(client.startMock).toHaveBeenCalled());
+    const sent = (client.startMock.mock.calls[0] as unknown as [{ baseUrl?: string; headed?: boolean }])[0];
+    expect(sent).toMatchObject({ baseUrl: 'https://staging.example.com', headed: true });
+  });
+
+  it('rejects a bad address with a message and keeps the old one', async () => {
+    makeClient([]);
+    render(<RegressionPanel />);
+    const input = await screen.findByTestId('reg-base-url');
+    fireEvent.change(input, { target: { value: 'not a url' } });
+    fireEvent.blur(input);
+    expect(await screen.findByTestId('reg-base-url-error')).toBeInTheDocument();
+    await waitFor(() => expect(input).toHaveValue(''));
+  });
+
+  it('says clearly when the companion is not running', async () => {
+    makeClient([]);
+    client.startMock.mockRejectedValueOnce(new RegressionError('Local Playwright companion is unavailable.', 'companion_unavailable'));
+    render(<RegressionPanel />);
+    fireEvent.click(await screen.findByTestId('reg-run'));
+    expect(await screen.findByTestId('reg-error')).toHaveTextContent('local companion is not running');
+    expect(screen.getByTestId('reg-run')).toBeEnabled();
+  });
+
+  it('tells the user how to allow a public address', async () => {
+    makeClient([]);
+    client.startMock.mockRejectedValueOnce(new RegressionError('Origin https://x.com is not a local development address.', 'origin_not_allowed'));
+    render(<RegressionPanel />);
+    fireEvent.click(await screen.findByTestId('reg-run'));
+    expect(await screen.findByTestId('reg-error')).toHaveTextContent('BHRAMASTRA_ALLOWED_ORIGIN');
+  });
+
+  it('can leave a test case out of the run', async () => {
+    makeClient([]);
+    render(<RegressionPanel />);
+    fireEvent.click(await screen.findByTestId('reg-include-b'));
+    await waitFor(() => expect(screen.getByTestId('reg-run')).toHaveTextContent('Run suite (1)'));
+    await act(async () => {});
+  });
+});

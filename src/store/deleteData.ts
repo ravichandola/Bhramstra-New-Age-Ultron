@@ -3,6 +3,7 @@ import { clearAllDatabases, db } from '../storage/db';
 import { clearUserPreferences } from '../services/storageService';
 import { useAiStore } from './useAiStore';
 import { useCleanupStore } from './useCleanupStore';
+import { useRegressionStore } from './useRegressionStore';
 import { useReplayStore } from './useReplayStore';
 import { useScanStore } from './useScanStore';
 import { useSessionStore } from './useSessionStore';
@@ -71,6 +72,7 @@ export async function deleteEverything(): Promise<void> {
   });
   useCleanupStore.getState().reset();
   useTestCaseStore.getState().reset();
+  useRegressionStore.getState().reset();
   useReplayStore.getState().setResult('', null);
   useScanStore.getState().clearError();
   notify('All data deleted. Starting fresh.');
