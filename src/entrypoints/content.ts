@@ -11,10 +11,12 @@ import {
   formatDoubleClickStep,
   formatHoverStep,
   formatInputStep,
+  formatDragStep,
   formatKeyStep,
   formatSelectStep,
   formatUploadStep,
   getCleanElementLabel,
+  shortcutFor,
 } from '../content/stepFormatter';
 import {
   collectDomSnapshotInPage,
@@ -23,9 +25,11 @@ import {
 } from '../scan/domSnapshotCollector';
 import { finalizeDomSnapshot } from '../scan/snapshot';
 import { NETWORK_EVENT } from '../collector/networkTracker';
+import { PAGE_EVENT, PAGE_HOOKS_SWITCH, type PageHookEvent } from '../collector/pageHooks';
+import { classifyValue } from '../testdata/classify';
 import { VITALS_COLLECTOR_CHANNEL } from '../collector/vitalsCollector';
 import type { VitalsEvent } from '../features/metrics/webVitalsTypes';
-import type { ActionKind, CheckpointKind } from '../types/session';
+import type { ActionKind, ActionPageEvent, CheckpointKind, DropTarget } from '../types/session';
 
 /** The page counts as settled after this long without DOM changes; a hard cap avoids waiting forever. */
 const OUTCOME_QUIET_MS = 350;
@@ -57,6 +61,7 @@ export interface LiveCapturedPayload {
   result: string;
   timestamp: number;
   externalOrigin?: string;
+  dropTarget?: DropTarget;
 }
 
 export default defineContentScript({
@@ -203,7 +208,8 @@ export default defineContentScript({
       result: string,
       durationMs = 0,
       inputValue?: string,
-      externalOrigin?: string
+      externalOrigin?: string,
+      dropTarget?: DropTarget
     ): void {
       if (!activeRecordingId) return;
       const frameCtx = resolveFrameContext();
@@ -228,6 +234,7 @@ export default defineContentScript({
         result: sanitizeDiagnosticText(formatted.result),
         timestamp: Date.now(),
         ...(externalOrigin ? { externalOrigin } : {}),
+        ...(dropTarget ? { dropTarget } : {}),
       };
       // Close earlier observations at the current state; it is also this action's starting point.
       const baseline = takeSnapshot();
@@ -236,7 +243,48 @@ export default defineContentScript({
         .sendMessage({ type: 'BHRAMASTRA_CONTENT_ACTION', payload })
         .catch(() => {});
       if (kind !== 'navigation') observeOutcome(payload.recordingId, payload.id, baseline);
+      if (kind !== 'navigation') lastAction = { recordingId: payload.recordingId, id: payload.id };
     }
+
+    /** Turn the MAIN-world dialog and permission hooks on only while recording (see pageHooks.ts). */
+    const switchPageHooks = (on: boolean) => {
+      document.dispatchEvent(new CustomEvent(PAGE_HOOKS_SWITCH, { detail: on ? 'on' : 'off' }));
+    };
+
+    /** The step a native dialog or permission request belongs to: the last one this frame recorded. */
+    let lastAction: { recordingId: string; id: string } | null = null;
+    document.addEventListener(PAGE_EVENT, (event) => {
+      if (!activeRecordingId || !lastAction || lastAction.recordingId !== activeRecordingId) return;
+      let data: PageHookEvent;
+      try {
+        data = JSON.parse(String((event as CustomEvent).detail)) as PageHookEvent;
+      } catch {
+        return;
+      }
+      let pageEvent: ActionPageEvent | null = null;
+      if (data.kind === 'permission') {
+        pageEvent = { kind: 'permission', permission: data.permission };
+      } else if (data.kind === 'dialog' && ['alert', 'confirm', 'prompt'].includes(data.type)) {
+        const message = sanitizeDiagnosticText(String(data.message ?? '').slice(0, 300));
+        const typed = typeof data.promptText === 'string' ? data.promptText : undefined;
+        // A prompt answer that looks like a password, OTP or token is never stored.
+        const secret = typed !== undefined && classifyValue(typed, message)?.secret === true;
+        pageEvent = {
+          kind: 'dialog',
+          dialog: {
+            type: data.type,
+            message,
+            accepted: data.accepted === true,
+            ...(typed !== undefined && !secret ? { promptText: sanitizeDiagnosticText(typed) } : {}),
+            ...(secret ? { promptSecret: true } : {}),
+          },
+        };
+      }
+      if (!pageEvent) return;
+      chrome.runtime
+        .sendMessage({ type: 'BHRAMASTRA_CONTENT_ACTION_EVENT', recordingId: lastAction.recordingId, actionId: lastAction.id, event: pageEvent })
+        .catch(() => {});
+    });
 
     /** fetch/XHR requests in this frame that have started and not finished, with their start time. */
     const inflightRequests = new Map<number, number>();
@@ -524,10 +572,12 @@ export default defineContentScript({
       'keydown',
       (e) => {
         if (!activeRecordingId) return;
-        if (e.key !== 'Enter' && e.key !== 'Escape') return;
+        const rawTarget = e.composedPath()[0] ?? e.target;
+        const target = rawTarget instanceof Element ? rawTarget : document.body;
+        const key = shortcutFor(e, target);
+        if (!key) return;
         flushPendingInput();
-        const target = e.target instanceof Element ? e.target : document.body;
-        const step = formatKeyStep(target, e.key);
+        const step = formatKeyStep(target, key);
         emitAction('click', step.elementType, step.label, pickSelector(target), step.result);
       },
       true
@@ -619,7 +669,10 @@ export default defineContentScript({
           e.detail === 2 && !isCheckable
             ? formatDoubleClickStep(actionable)
             : formatClickStep(actionable);
+        // A download link saves a file instead of navigating: the replay waits for the download.
+        const startsDownload = actionable.closest('a[download]') !== null;
         const opensNewTab =
+          !startsDownload &&
           actionable.closest('a[target="_blank"]') !== null &&
           !(e.metaKey || e.ctrlKey || e.shiftKey);
         emitAction(
@@ -627,7 +680,7 @@ export default defineContentScript({
           step.elementType,
           step.label,
           pickSelector(actionable),
-          opensNewTab ? `${step.result} (opens in new tab)` : step.result,
+          startsDownload ? `${step.result} (starts a download)` : opensNewTab ? `${step.result} (opens in new tab)` : step.result,
           0,
           undefined,
           externalOriginOf(actionable)
@@ -635,6 +688,41 @@ export default defineContentScript({
       },
       true
     );
+
+    // HTML5 drag and drop: the dragged element and where it landed become one step (replayed with dragTo).
+    let dragSource: Element | null = null;
+    document.addEventListener(
+      'dragstart',
+      (e) => {
+        if (!activeRecordingId || pickerMode) return;
+        const rawTarget = e.composedPath()[0] ?? e.target;
+        if (!(rawTarget instanceof Element)) return;
+        flushPendingInput();
+        dragSource = rawTarget.closest('[draggable="true"]') ?? rawTarget;
+      },
+      true
+    );
+    document.addEventListener(
+      'drop',
+      (e) => {
+        const source = dragSource;
+        dragSource = null;
+        if (!activeRecordingId || !source) return;
+        const rawTarget = e.composedPath()[0] ?? e.target;
+        if (!(rawTarget instanceof Element) || source.contains(rawTarget)) return;
+        // The drop zone is the nearest element a person (and a locator) would name, not an inner text node wrapper.
+        const zone = rawTarget.closest('[data-testid], [role], [aria-label], [id], li, td, section') ?? rawTarget;
+        const step = formatDragStep(source, zone);
+        const zoneLocator = pickSelector(zone);
+        emitAction('click', step.elementType, step.label, pickSelector(source), step.result, 0, undefined, undefined, {
+          selector: zoneLocator.selector,
+          locator: zoneLocator,
+          label: sanitizeDiagnosticText(step.targetName),
+        });
+      },
+      true
+    );
+    document.addEventListener('dragend', () => { dragSource = null; }, true);
 
     document.addEventListener(
       'contextmenu',
@@ -664,6 +752,7 @@ export default defineContentScript({
       }
       if (msg?.type === 'BHRAMASTRA_SET_RECORDING') {
         activeRecordingId = typeof msg.recordingId === 'string' ? msg.recordingId : null;
+        switchPageHooks(activeRecordingId !== null);
         if (activeRecordingId) {
           flushPendingVitals(activeRecordingId);
         } else {
@@ -905,6 +994,7 @@ export default defineContentScript({
           typeof (res as { recordingId?: unknown }).recordingId === 'string'
         ) {
           activeRecordingId = (res as { recordingId: string }).recordingId;
+          switchPageHooks(true);
           flushPendingVitals(activeRecordingId);
         }
       })

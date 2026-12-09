@@ -1,12 +1,15 @@
 import { renderLocator } from '../locators/playwright';
+import { fieldNameOf } from '../testdata/classify';
 import { computeCoverage } from '../regression/coverage';
 import { PII_LABEL, redactSensitiveText, redactTypedValue, SENSITIVE_LABEL } from '../regression/redact';
 import { clampDetail, MAX_STEP_DETAILS, STEP_DETAILS_ANNOTATION, type StepDetail } from '../regression/stepDetail';
+import { captureLines, dynamicDataHelperLines, findCaptures, signupValues, valueExpression, type DynamicData } from './dynamicData';
 import { brandFooter, brandHeader, escapeHtml, htmlDocument } from '../exporters/brandHtml';
 import type {
   ActionItem,
   CheckpointItem,
   RecordingSession,
+  TestVariable,
 } from '../types/session';
 
 export interface ExportPayload {
@@ -192,13 +195,21 @@ export function buildTestStepsMarkdown(
 }
 
 /** `const TEST_DATA`: personal data keeps a recorded default; secrets have none and must come from the environment. */
-function testDataLines(session: Pick<RecordingSession, 'testData'>): string[] {
+function testDataLines(session: Pick<RecordingSession, 'testData'>, data?: DynamicData): string[] {
   const variables = session.testData ?? [];
   if (variables.length === 0) return [];
+  const recorded = (v: TestVariable) => {
+    if (v.secret) return '""';
+    if (data?.uniqueVariables.has(v.name)) {
+      data.used.unique = true;
+      return `unique(${JSON.stringify(v.defaultValue)})`;
+    }
+    return JSON.stringify(v.defaultValue);
+  };
   return [
     '// Test data. Override any value with its environment variable; secrets are never stored in this file.',
     'const TEST_DATA = {',
-    ...variables.map((v) => `  ${v.name}: process.env.${v.envName} ?? ${JSON.stringify(v.secret ? '' : v.defaultValue)},`),
+    ...variables.map((v) => `  ${v.name}: process.env.${v.envName} ?? ${recorded(v)},`),
     '};',
     '',
   ];
@@ -242,13 +253,15 @@ function locatorWarnings(action: Pick<ActionItem, 'locator' | 'kind' | 'external
   const review = renderLocator(action.locator).review;
   if (review) warnings.push(review);
   const selected = action.locator.candidates.find((c) => c.id === action.locator?.selectedId);
-  if (selected?.fragile) warnings.push('Positional CSS locator may break when the layout changes.');
+  if (selected?.fragile) {
+    warnings.push(/^DOM position/.test(selected.reason) || !selected.reason ? 'Positional CSS locator may break when the layout changes.' : `${selected.reason}.`);
+  }
   return warnings;
 }
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-function checkpointLines(cp: CheckpointItem, indent: string): string[] {
+function checkpointLines(cp: CheckpointItem, indent: string, data?: DynamicData): string[] {
   const lines: string[] = [];
   if (cp.status === 'fail') {
     lines.push(`${indent}// NOTE: this checkpoint FAILED when recorded (${cp.actualValue.replace(/\s+/g, ' ')}).`);
@@ -266,9 +279,9 @@ function checkpointLines(cp: CheckpointItem, indent: string): string[] {
   if (cp.kind === 'text_equals') {
     // Matches the live check: exact text, or contains when the sample was truncated at 120 chars.
     const method = cp.expectedValue.length >= 120 ? 'toContainText' : 'toHaveText';
-    lines.push(`${indent}await expect(${loc}).${method}(${JSON.stringify(cp.expectedValue)});`);
+    lines.push(`${indent}await expect(${loc}).${method}(${valueExpression(cp.expectedValue, data)});`);
   } else if (cp.kind === 'text_contains') {
-    lines.push(`${indent}await expect(${loc}).toContainText(${JSON.stringify(cp.expectedValue)});`);
+    lines.push(`${indent}await expect(${loc}).toContainText(${valueExpression(cp.expectedValue, data)});`);
   } else if (cp.kind === 'visible') {
     lines.push(`${indent}await expect(${loc}).toBeVisible();`);
   } else if (cp.kind === 'hidden') {
@@ -362,7 +375,216 @@ export interface SpecOptions {
   title?: string;
   /** What the reviewer expects after a step, by step number. Shown in a regression report next to the result. */
   stepExpected?: Record<number, string>;
+  /**
+   * Data-driven: the test runs once per row of a CSV or JSON file (DATA_FILE, or `file` when given). Columns
+   * are field names; an empty or missing cell keeps the recorded value. Without a file it runs once, as
+   * recorded. Not for companion runs, which expect one test per spec.
+   */
+  dataDriven?: { file?: string };
 }
+
+/** A typed value a data file can replace: its column name and the recorded value. */
+export interface DataColumn {
+  actionId: string;
+  column: string;
+  /** Recorded value; empty for secrets and for values the spec makes up itself (relative dates, unique sign-up data). */
+  recorded: string;
+}
+
+/**
+ * The data-file columns of a recording, one per typed value, named after the field. Values the app generates
+ * (read from the page) and uploads are not columns.
+ */
+export function dataColumns(
+  session: Pick<RecordingSession, 'testData' | 'entryRoute' | 'startedAt'>,
+  actions: ActionItem[]
+): DataColumn[] {
+  const steps = collapseDoubleClicks(actions);
+  const captured = new Set([...findCaptures(steps).values()].flat().map((c) => c.value));
+  const signup = signupValues(session, steps, navigationRoute);
+  const probe: DynamicData = { recordedAt: session.startedAt || steps[0]?.timestamp || 0, unique: signup.inline, uniqueVariables: signup.variables, used: { date: false, unique: false } };
+  const used = new Set<string>();
+  const out: DataColumn[] = [];
+  for (const action of steps) {
+    if (action.kind !== 'input' || !action.inputValue || ['file', 'checkbox'].includes(action.elementType ?? '') || captured.has(action.inputValue.trim())) continue;
+    const variable = action.dataRef ? session.testData?.find((v) => v.name === action.dataRef) : undefined;
+    const base = (variable?.fieldLabel || fieldNameOf(action.label) || `Value ${out.length + 1}`).replace(/[\r\n,"]+/g, ' ').trim().slice(0, 40) || `Value ${out.length + 1}`;
+    let column = base;
+    for (let n = 2; used.has(column); n += 1) column = `${base} (${n})`;
+    used.add(column);
+    const dynamic = variable
+      ? variable.secret || signup.variables.has(variable.name)
+      : valueExpression(action.inputValue, probe) !== JSON.stringify(action.inputValue);
+    out.push({ actionId: action.id, column, recorded: dynamic ? '' : variable ? variable.defaultValue : action.inputValue });
+  }
+  return out;
+}
+
+/** The data file a CI project ships with each spec: the columns and one row with the recorded values. */
+export function dataTemplateCsv(columns: readonly DataColumn[]): string {
+  const cell = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  return `${columns.map((c) => cell(c.column)).join(',')}\n${columns.map((c) => cell(c.recorded)).join(',')}\n`;
+}
+
+/** Reads the data file at run time. Generated into data-driven specs. */
+const dataRowLines = (file: string | undefined): string[] => [
+  '// Data-driven: one run per row of DATA_FILE (.csv or .json). Columns are field names; an empty cell keeps the',
+  '// recorded value. Without a file the test runs once with the recorded values.',
+  'const loadRows = (file: string | undefined): Record<string, string>[] => {',
+  '  if (!file || !existsSync(file)) return [{}];',
+  "  const text = readFileSync(file, 'utf8').replace(/^\\uFEFF/, '');",
+  "  if (/\\.json$/i.test(file)) {",
+  '    const rows = JSON.parse(text) as Record<string, unknown>[];',
+  "    return Array.isArray(rows) && rows.length ? rows.map((r) => Object.fromEntries(Object.entries(r).filter(([, v]) => v !== null && v !== '').map(([k, v]) => [k.trim(), String(v)]))) : [{}];",
+  '  }',
+  '  const cells = (line: string) => {',
+  "    const out: string[] = []; let cur = ''; let quoted = false;",
+  '    for (let i = 0; i < line.length; i += 1) {',
+  '      const ch = line[i];',
+  `      if (quoted) { if (ch === '"' && line[i + 1] === '"') { cur += '"'; i += 1; } else if (ch === '"') quoted = false; else cur += ch; }`,
+  `      else if (ch === '"') quoted = true; else if (ch === ',') { out.push(cur); cur = ''; } else cur += ch;`,
+  '    }',
+  '    return [...out, cur];',
+  '  };',
+  '  const [header, ...lines] = text.split(/\\r?\\n/).filter((l) => l.trim());',
+  '  if (!header) return [{}];',
+  '  const keys = cells(header).map((k) => k.trim());',
+  "  const rows = lines.map((l) => Object.fromEntries(cells(l).map((v, i) => [keys[i] ?? '', v] as const).filter(([k, v]) => k && v !== '')));",
+  '  return rows.length ? rows : [{}];',
+  '};',
+  `const DATA_ROWS = loadRows(process.env.DATA_FILE${file ? ` ?? ${JSON.stringify(file)}` : ''});`,
+  'const pick = (row: Record<string, string>, column: string, recorded: string) => row[column] ?? recorded;',
+  '',
+];
+
+/** "Skip", "Not now", "Maybe later": dismissing an interstitial (tour, survey, offer, app-install prompt) that some runs never show. */
+const INTERSTITIAL_DISMISS = /^Click on "(skip|skip for now|skip tour|later|maybe later|not now|no,? thanks|no thank you|remind me later|ask me later)"/i;
+
+/** Done when its element shows up, skipped when not: marked by the reviewer, or a click that dismisses an interstitial. */
+export function isOptionalStep(action: Pick<ActionItem, 'optional' | 'kind' | 'label'>): boolean {
+  return action.optional === true || (action.kind === 'click' && INTERSTITIAL_DISMISS.test(action.label));
+}
+
+/**
+ * Replay in the window size, language and time zone of the recording: a narrower window hides menus behind a
+ * hamburger, and the locale decides "1,00,000" vs "100,000" and date formats. Each can be overridden.
+ */
+function browserContextLines(session: Pick<RecordingSession, 'browserContext'>): string[] {
+  const ctx = session.browserContext;
+  if (!ctx) return [];
+  const width = ctx.viewport && Number.isInteger(ctx.viewport.width) && ctx.viewport.width >= 200 && ctx.viewport.width <= 7680 ? ctx.viewport.width : undefined;
+  const height = ctx.viewport && Number.isInteger(ctx.viewport.height) && ctx.viewport.height >= 200 && ctx.viewport.height <= 4320 ? ctx.viewport.height : undefined;
+  const locale = ctx.locale && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/.test(ctx.locale) ? ctx.locale : undefined;
+  const timezoneId = ctx.timezoneId && /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(ctx.timezoneId) ? ctx.timezoneId : undefined;
+  const parts = [
+    ...(width && height ? [`viewport: { width: Number(process.env.VIEWPORT_WIDTH ?? ${width}), height: Number(process.env.VIEWPORT_HEIGHT ?? ${height}) }`] : []),
+    ...(locale ? [`locale: process.env.LOCALE ?? ${JSON.stringify(locale)}`] : []),
+    ...(timezoneId ? [`timezoneId: process.env.TIMEZONE ?? ${JSON.stringify(timezoneId)}`] : []),
+  ];
+  if (parts.length === 0) return [];
+  const what = [width && height ? `a ${width}x${height} window` : '', locale ?? '', timezoneId ?? ''].filter(Boolean).join(', ');
+  return [
+    `// Recorded in ${what}. Layout and number/date formats depend on these; override with VIEWPORT_WIDTH, VIEWPORT_HEIGHT, LOCALE, TIMEZONE.`,
+    `test.use({ ${parts.join(', ')} });`,
+    '',
+  ];
+}
+
+/** Browser permissions a recording used, granted up front so no prompt blocks the replay. */
+function permissionLines(actions: ActionItem[]): string[] {
+  const perms = [...new Set(actions.flatMap((a) => a.permissions ?? []))].filter((p) => ['geolocation', 'notifications', 'camera', 'microphone', 'clipboard-read'].includes(p)).sort();
+  if (perms.length === 0) return [];
+  const playwrightNames = perms.flatMap((p) => (p === 'clipboard-read' ? ['clipboard-read', 'clipboard-write'] : [p]));
+  return [
+    `// The app asked for these browser permissions while recording. They are granted so no prompt blocks the run.`,
+    ...(perms.includes('geolocation') ? ['// Location: set GEOLOCATION="<latitude>,<longitude>" to replay from a specific place.', `const [GEO_LAT, GEO_LNG] = (process.env.GEOLOCATION ?? '0,0').split(',').map(Number);`] : []),
+    `test.use({ permissions: ${JSON.stringify(playwrightNames)}${perms.includes('geolocation') ? ', geolocation: { latitude: GEO_LAT || 0, longitude: GEO_LNG || 0 }' : ''} });`,
+    '',
+  ];
+}
+
+/**
+ * One dialog handler for the whole test. A step that opened a native dialog while recording queues the answer it
+ * got (OK, Cancel, the typed prompt text); any other dialog is accepted and noted. Without it Playwright would
+ * dismiss every dialog, so a recorded "OK" on confirm() would replay as Cancel.
+ */
+const dialogHandlerLines = (regression: boolean): string[] => [
+  `  // Native dialogs are answered the way they were answered while recording; any other dialog is accepted.`,
+  `  const dialogPlan: { accept: boolean; promptText?: string }[] = [];`,
+  `  const onDialog = (d: Dialog) => {`,
+  `    const planned = dialogPlan.shift();`,
+  `    test.info().annotations.push({ type: 'dialog', description: \`\${d.type()}: \${d.message()}\`.slice(0, 300) });`,
+  `    void (planned && !planned.accept ? d.dismiss() : d.accept(planned?.promptText)).catch(() => {});`,
+  `  };`,
+  ...(regression ? [] : [`  page.on('dialog', onDialog);`, `  page.context().on('page', (p) => p.on('dialog', onDialog));`]),
+  '',
+];
+
+/** Before a step: queue the recorded dialog answers. Returns the lines to put after it, which check they appeared. */
+function dialogStepLines(action: ActionItem, indent: string, promptInputs: { next: () => string }): { before: string[]; after: string[] } {
+  const dialogs = (action.dialogs ?? []).filter((d) => d && ['alert', 'confirm', 'prompt'].includes(d.type)).slice(0, 5);
+  if (dialogs.length === 0) return { before: [], after: [] };
+  const before = dialogs.map((d) => {
+    if (!d.accepted) return `${indent}dialogPlan.push({ accept: false });`;
+    if (d.type !== 'prompt') return `${indent}dialogPlan.push({ accept: true });`;
+    if (d.promptSecret) return `${indent}dialogPlan.push({ accept: true, promptText: process.env.${promptInputs.next()} ?? '' });`;
+    return `${indent}dialogPlan.push({ accept: true, promptText: ${JSON.stringify(d.promptText ?? '')} });`;
+  });
+  const what = dialogs.map((d) => `${d.type} "${redactSensitiveText(d.message).replace(/\s+/g, ' ').slice(0, 80)}"`).join(', ');
+  return {
+    before: [`${indent}// This step opened ${dialogs.length === 1 ? 'a native dialog' : 'native dialogs'} while recording: ${what.replace(/\*\//g, '* /')}`, ...before],
+    after: [`${indent}await expect.poll(() => dialogPlan.length, { message: ${JSON.stringify(`Expected the recorded dialog to appear: ${what}`)}, timeout: 10000 }).toBe(0);`],
+  };
+}
+
+/** Cookie and consent banner vendors and naming that only such banners use. */
+const CONSENT_HINT = /cookie|consent|gdpr|onetrust|cookiebot|didomi|truste|usercentrics|\bcmp\b|\bcc-(allow|dismiss|btn)\b/i;
+const CONSENT_ACCEPT = /accept|allow|agree|got it|okay|\bok\b|i understand|continue/i;
+
+/**
+ * A click on a cookie or consent banner. Whether the banner shows depends on cookies left by earlier runs,
+ * so such a step must never be required: the banner is dismissed whenever it appears instead.
+ */
+export function isConsentStep(action: Pick<ActionItem, 'kind' | 'label' | 'selector' | 'locator'>): boolean {
+  if (action.kind !== 'click') return false;
+  const where = [action.selector, ...(action.locator?.candidates ?? []).flatMap((c) => c.steps.map((st) => ('value' in st ? st.value : st.name)))].join(' ');
+  return CONSENT_ACCEPT.test(action.label) && (CONSENT_HINT.test(action.label) || CONSENT_HINT.test(where));
+}
+
+/**
+ * Cookie and consent banners cover the page and intercept clicks, and appear only on some runs. Playwright
+ * dismisses them whenever one is visible before an action. Only buttons inside an element named for cookies
+ * or consent (or a known vendor's accept button) are clicked, never an app button that merely says "Accept".
+ */
+const consentHandlerLines = (): string[] => [
+  `  // Cookie or consent banners appear on some runs only: accept one whenever it shows. Set KEEP_BANNERS=1 to turn this off.`,
+  `  const dismissBanners = async (p: typeof page) => {`,
+  `    if (process.env.KEEP_BANNERS === '1') return;`,
+  `    const vendor = p.locator('#onetrust-accept-btn-handler, #CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll, #CybotCookiebotDialogBodyButtonAccept, #didomi-notice-agree-button, #truste-consent-button, .cc-allow, .cc-dismiss, .fc-cta-consent');`,
+  `    const named = p.locator('[id*="cookie" i], [class*="cookie" i], [id*="consent" i], [class*="consent" i], [aria-label*="cookie" i], [aria-label*="consent" i]').getByRole('button', { name: ${CONSENT_ACCEPT.toString()} });`,
+  `    await p.addLocatorHandler(vendor.or(named).first(), async (banner) => { await banner.click({ timeout: 5000 }).catch(() => {}); }, { noWaitAfter: true }).catch(() => {});`,
+  `  };`,
+  `  await dismissBanners(page);`,
+  `  page.context().on('page', (p) => void dismissBanners(p));`,
+  '',
+];
+
+/**
+ * Choose a recorded option by its text. Spacing and case may differ; an option that is gone fails with the
+ * options that are there, instead of a bare timeout.
+ */
+const selectRecordedLines = (): string[] => [
+  '// A recorded dropdown option that is gone or renamed fails with the options that are there.',
+  'const selectRecorded = async (select: Locator, label: string) => {',
+  '  await select.waitFor();',
+  "  const options = (await select.locator('option').allTextContents()).map((t) => t.replace(/\\s+/g, ' ').trim());",
+  "  const wanted = label.replace(/\\s+/g, ' ').trim();",
+  '  const match = options.find((o) => o === wanted) ?? options.find((o) => o.toLowerCase() === wanted.toLowerCase());',
+  '  if (match === undefined) throw new Error(`Dropdown option "${label}" is not in the list. Options now: ${options.slice(0, 25).join(\' | \')}`);',
+  '  await select.selectOption({ label: match });',
+  '};',
+  '',
+];
 
 const SAFETY_STEP_TITLE = 'Safety checks: no page error, no 5xx, no console error';
 
@@ -429,7 +651,7 @@ const REGRESSION_GUARD = (indent: string) => [
   `${indent}  p.on('console', (m) => { if (m.type() === 'error') { evidence.console.push(m.text().slice(0, 300)); if (!/^Failed to load resource/.test(m.text())) problems.push(\`Console error: \${m.text()}\`); } });`,
   `${indent}  p.on('requestfailed', (r) => evidence.failed.push(\`\${r.method()} \${new URL(r.url()).pathname} (\${r.failure()?.errorText ?? 'failed'})\`));`,
   `${indent}  p.on('response', (r) => { if (r.status() >= 400) evidence.failed.push(\`\${r.request().method()} \${new URL(r.url()).pathname} -> \${r.status()}\`); if (r.status() >= 500 && r.url().startsWith(appOrigin)) problems.push(\`\${r.status()} from \${r.request().method()} \${new URL(r.url()).pathname}\`); });`,
-  `${indent}  p.on('dialog', (d) => { test.info().annotations.push({ type: 'dialog', description: \`\${d.type()}: \${d.message()}\` }); void d.accept().catch(() => {}); });`,
+  `${indent}  p.on('dialog', onDialog);`,
   `${indent}};`,
   `${indent}watch(page);`,
   `${indent}page.context().on('page', watch);`,
@@ -477,9 +699,40 @@ export function buildPlaywrightSpec(
   /** What each step does and expects, for the regression report. Filled while the steps are written. */
   const stepDetails: StepDetail[] = [];
   const STEP_DETAILS_AT = '  // @@step-details@@';
+  const hasDialogs = actions.some((a) => (a.dialogs?.length ?? 0) > 0);
+  const hasDropdowns = actions.some((a) => a.kind === 'input' && a.elementType === 'dropdown' && !!a.inputValue);
+  const DATA_HELPERS_AT = '// @@data-helpers@@';
+  const steps = collapseDoubleClicks(actions);
+  const captures = findCaptures(steps);
+  /** Optional steps written so far: action id -> the spec variable that says whether it appeared. */
+  const optionalFlags = new Map<string, string>();
+  const columns = options.dataDriven ? new Map(dataColumns(session, actions).map((c) => [c.actionId, c])) : new Map<string, DataColumn>();
+  const driven = columns.size > 0;
+  /** A recorded value's expression, read from the current data row when the test is data-driven. */
+  const fromRow = (action: ActionItem, expr: string) => {
+    const column = columns.get(action.id);
+    return column ? `pick(row, ${JSON.stringify(column.column)}, ${expr})` : expr;
+  };
+  const signup = signupValues(session, actions, navigationRoute);
+  const data: DynamicData = {
+    recordedAt: session.startedAt || actions[0]?.timestamp || 0,
+    unique: signup.inline,
+    uniqueVariables: signup.variables,
+    captured: new Map(),
+    used: { date: false, unique: false },
+  };
+  let promptCounter = 0;
+  const promptInputs = {
+    next: () => {
+      promptCounter += 1;
+      return `PROMPT_${promptCounter}`;
+    },
+  };
 
   const lines: string[] = [
-    regression ? `import { test, expect, type Page } from '@playwright/test';\nimport { writeFileSync } from 'node:fs';` : `import { test, expect } from '@playwright/test';`,
+    regression
+      ? `import { test, expect, type Dialog, ${hasDropdowns ? 'type Locator, ' : ''}type Page } from '@playwright/test';\nimport { ${driven ? 'existsSync, readFileSync, ' : ''}writeFileSync } from 'node:fs';`
+      : `import { test, expect${hasDialogs ? ', type Dialog' : ''}${hasDropdowns ? ', type Locator' : ''} } from '@playwright/test';${driven ? "\nimport { existsSync, readFileSync } from 'node:fs';" : ''}`,
     '',
     `const BASE_URL = process.env.BASE_URL ?? ${JSON.stringify(baseOrigin)};`,
     '',
@@ -488,18 +741,28 @@ export function buildPlaywrightSpec(
     '//   AUTH_STATE_PATH=auth.json npx playwright test',
     `if (process.env.AUTH_STATE_PATH) test.use({ storageState: process.env.AUTH_STATE_PATH });`,
     '',
-    ...testDataLines(session),
+    ...browserContextLines(session),
+    ...permissionLines(actions),
+    DATA_HELPERS_AT,
+    ...(hasDropdowns ? selectRecordedLines() : []),
+    ...testDataLines(session, data),
+    ...(driven ? dataRowLines(options.dataDriven?.file) : []),
     ...(regression ? evidenceHooks(actions) : []),
     ...gapWarningLines(session, ''),
     ...(session.aiSummary ? [`// ${session.aiSummary.summary.replace(/\s+/g, ' ')}`] : []),
-    `test(${JSON.stringify(options.title ?? testTitle(session))}, ${testTagOption(session)}async ({ page }) => {`,
+    ...(driven ? ['for (const [rowIndex, row] of DATA_ROWS.entries()) {'] : []),
+    driven
+      ? `test(\`${inTemplate(options.title ?? testTitle(session))}\${DATA_ROWS.length > 1 ? \` (data row \${rowIndex + 1})\` : ''}\`, ${testTagOption(session)}async ({ page }) => {`
+      : `test(${JSON.stringify(options.title ?? testTitle(session))}, ${testTagOption(session)}async ({ page }) => {`,
     ...(regression
       ? [
           `  test.info().annotations.push({ type: 'coverage', description: ${JSON.stringify(`${coverage.asserted}/${coverage.steps}`)} });`,
           STEP_DETAILS_AT,
+          ...dialogHandlerLines(true),
           ...REGRESSION_GUARD('  '),
         ]
-      : []),
+      : hasDialogs ? dialogHandlerLines(false) : []),
+    ...consentHandlerLines(),
     `  await page.goto(\`\${BASE_URL}${inTemplate(session.entryRoute)}\`);`,
     '',
   ];
@@ -510,12 +773,31 @@ export function buildPlaywrightSpec(
     .map((v) => `${v.envName}: ${v.fieldLabel || v.kind} (secret, not stored in this file)`);
   let inputCounter = 0;
   let uploadCounter = 0;
-  const steps = collapseDoubleClicks(actions);
+  if (captures.size > 0) {
+    lines.push('  // Values the app generates on each run (order numbers, ids), read from the page when they appear.', '  const captured: Record<string, string> = {};');
+  }
   // Multi-tab journeys: map each recorded browser tab to an entry in `pages` so a step
   // recorded in the original tab doesn't replay inside a popup (and vice versa).
   const opensTab = (a: ActionItem) => /\(opens in new tab\)$/.test(a.result);
-  const usesPopups = steps.some(opensTab);
-  if (usesPopups) lines.push('  const pages = [page];');
+  // A tab can also open from script (window.open) or a form with target="_blank"; the recorder then only
+  // knows that later steps come from another tab. Any journey that spans tabs tracks them.
+  const recordedTabs = new Set(steps.map((a) => a.sourceTabId).filter((id): id is number => typeof id === 'number'));
+  const usesPopups = steps.some(opensTab) || recordedTabs.size > 1;
+  if (usesPopups) {
+    lines.push(
+      '  const pages = [page];',
+      '  // The tab a step opened without a link (window.open, form target): the first page this test has not seen yet.',
+      '  const nextPage = async () => {',
+      '    const known = new Set(pages);',
+      "    const opened = page.context().pages().find((p) => !known.has(p)) ?? (await page.context().waitForEvent('page', { timeout: 15000 }).catch(() => { throw new Error('Expected a new tab or window to open here, but none did (blocked popup or changed flow?)'); }));",
+      '    await opened.waitForLoadState();',
+      '    pages.push(opened);',
+      '    return opened;',
+      '  };',
+      '  // A step recorded in a tab the replay has closed: fall back to the newest open page instead of failing on a dead one.',
+      '  const pageOrOpen = (i: number) => (pages[i] && !pages[i].isClosed() ? pages[i] : [...pages].reverse().find((p) => !p.isClosed()) ?? pages[0]);'
+    );
+  }
   const tabToPage = new Map<number, number>();
   const pendingPopups: number[] = [];
   let currentPage = 0;
@@ -526,6 +808,12 @@ export function buildPlaywrightSpec(
       : `Step ${action.step}: ${stepTitle(action)}`;
     const warnings = locatorWarnings(action);
     const stepLabel = warnings.length > 0 ? `⚠ ${baseLabel}` : baseLabel;
+    const optional = isOptionalStep(action);
+    const assertOf = action.id.endsWith('-assert') ? optionalFlags.get(action.id.slice(0, -'-assert'.length)) : undefined;
+    if (optional && !assertOf) {
+      optionalFlags.set(action.id, `shown${action.step}`);
+      lines.push(`  let shown${action.step} = true;`);
+    }
     lines.push(`  await test.step(${JSON.stringify(stepLabel)}, async () => {`);
     if (regression) {
       const expected = options.stepExpected?.[action.step];
@@ -544,18 +832,49 @@ export function buildPlaywrightSpec(
         // First step seen from this tab: the newest popup (or the original tab, if none yet).
         target = pendingPopups.length > 0 ? pendingPopups[pendingPopups.length - 1] : tabToPage.size === 0 ? 0 : undefined;
         pendingPopups.length = 0;
-        if (target !== undefined) tabToPage.set(action.sourceTabId, target);
+        if (target === undefined) {
+          // A tab the recording never saw open by a link: the previous step opened it some other way.
+          lines.push(`    page = await nextPage();`, `    await page.bringToFront();`);
+          target = pageCount;
+          currentPage = target;
+          pageCount += 1;
+        }
+        tabToPage.set(action.sourceTabId, target);
       }
-      if (target !== undefined && target !== currentPage) {
-        lines.push(`    page = pages[${target}];`);
+      if (target !== currentPage) {
+        lines.push(`    page = pageOrOpen(${target});`);
         lines.push(`    await page.bringToFront();`);
         currentPage = target;
       }
     }
-    if (action.kind === 'hover') {
+    if (assertOf) {
+      // The check of a step that only happens on some runs: skipped with it.
+      lines.push(`    if (!${assertOf}) return;`);
+    } else if (optional && action.kind !== 'navigation' && !(action.kind === 'checkpoint' && unplaced.some((c) => c.createdAt === action.timestamp && c.selector === action.selector && c.kind === 'url_matches'))) {
+      const flag = `shown${action.step}`;
+      lines.push(
+        `    // Shown on some runs only (a prompt, survey or offer): done when it appears, skipped when it does not.`,
+        `    ${flag} = await ${loc}.waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false);`,
+        `    if (!${flag}) {`,
+        `      test.info().annotations.push({ type: 'optional-step', description: ${JSON.stringify(`Step ${action.step} did not appear on this run and was skipped`)} });`,
+        `      return;`,
+        `    }`
+      );
+    }
+    const dialogLines = dialogStepLines(action, '    ', promptInputs);
+    lines.push(...dialogLines.before);
+    if (isConsentStep(action)) {
+      // Shown on some runs only (it depends on cookies from earlier runs); the banner handler above accepts it.
+      lines.push(`    // Cookie or consent banner: accepted whenever it appears, so this step never fails when it does not.`);
+      lines.push(`    await ${loc}.click({ timeout: 3000 }).catch(() => {});`);
+    } else if (action.kind === 'hover') {
       lines.push(`    await ${loc}.hover();`);
+    } else if (action.kind === 'click' && action.dropTarget) {
+      const target = action.dropTarget.locator ? renderLocator(action.dropTarget.locator).expression : toPlaywrightLocator(action.dropTarget.selector, action.frameSelector);
+      lines.push(...waitedAction(`${loc}.dragTo(${target})`, action, '    '));
     } else if (action.kind === 'click') {
-      const pressMatch = action.label.match(/^Press (Enter|Escape)\b/);
+      // A recorded key in Playwright's press() syntax: Enter, ArrowDown, ControlOrMeta+K, Alt+Shift+N...
+      const pressMatch = action.label.match(/^Press ((?:(?:ControlOrMeta|Control|Meta|Alt|Shift)\+)*(?:Enter|Escape|Tab|Backspace|Delete|Home|End|PageUp|PageDown|Space|Arrow(?:Up|Down|Left|Right)|F\d{1,2}|[A-Z0-9])) in "/);
       if (pressMatch?.[1]) {
         lines.push(...waitedAction(`${loc}.press(${JSON.stringify(pressMatch[1])})`, action, '    '));
       } else if (action.elementType === 'checkbox') {
@@ -565,6 +884,11 @@ export function buildPlaywrightSpec(
         lines.push(...waitedAction(`${loc}.dblclick()`, action, '    '));
       } else if (/^Right-click\b/.test(action.label)) {
         lines.push(...waitedAction(`${loc}.click({ button: 'right' })`, action, '    '));
+      } else if (/\(starts a download\)$/.test(action.result)) {
+        // The click saves a file: wait for it and check it finished, instead of a navigation.
+        lines.push(`    const [download] = await Promise.all([page.waitForEvent('download'), ${loc}.click()]);`);
+        lines.push(`    expect(await download.failure(), 'The download did not finish').toBeNull();`);
+        lines.push(`    test.info().annotations.push({ type: 'download', description: download.suggestedFilename() });`);
       } else if (/\(opens in new tab\)$/.test(action.result)) {
         // The click opens a new tab: follow it so later steps run in the right page.
         lines.push(`    const [popup] = await Promise.all([page.context().waitForEvent('page'), ${loc}.click()]);`);
@@ -584,11 +908,11 @@ export function buildPlaywrightSpec(
         runtimeInputs.push(`${name}: path(s) of the file(s) to upload, comma-separated (recorded: ${(action.inputValue ?? '').replace(/\s+/g, ' ')})`);
         lines.push(`    await ${loc}.setInputFiles((process.env.${name} ?? '').split(',').filter(Boolean));`);
       } else if (action.elementType === 'dropdown' && action.inputValue) {
-        lines.push(`    await ${loc}.selectOption({ label: ${JSON.stringify(action.inputValue)} });`);
+        lines.push(`    await selectRecorded(${loc}, ${fromRow(action, valueExpression(action.inputValue, data))});`);
       } else if (action.dataRef) {
-        lines.push(`    await ${loc}.fill(TEST_DATA.${action.dataRef});`);
+        lines.push(`    await ${loc}.fill(${fromRow(action, `TEST_DATA.${action.dataRef}`)});`);
       } else if (action.inputValue) {
-        lines.push(`    await ${loc}.fill(${JSON.stringify(action.inputValue)});`);
+        lines.push(`    await ${loc}.fill(${fromRow(action, valueExpression(action.inputValue, data))});`);
       } else {
         inputCounter += 1;
         runtimeInputs.push(`PARAM_${inputCounter}: value for "${action.label.replace(/\s+/g, ' ')}"`);
@@ -618,9 +942,20 @@ export function buildPlaywrightSpec(
       );
       if (cp) {
         unplaced.splice(unplaced.indexOf(cp), 1);
-        lines.push(...checkpointLines(cp, '    '));
+        lines.push(...checkpointLines(cp, '    ', data));
       }
     }
+    lines.push(...dialogLines.after);
+    for (const c of captures.get(action.id) ?? []) data.captured?.set(c.value, `captured.${c.name}`);
+    const column = columns.get(action.id);
+    if (column && action.inputValue) {
+      // Text checks that show a typed value follow the data row too ("Welcome <name>").
+      const variable = action.dataRef ? session.testData?.find((v) => v.name === action.dataRef) : undefined;
+      const shown = variable ? variable.defaultValue : action.inputValue;
+      const expr = variable ? `TEST_DATA.${variable.name}` : valueExpression(action.inputValue, data);
+      if (shown && shown.length >= 3 && !variable?.secret) data.captured?.set(shown, fromRow(action, expr));
+    }
+    lines.push(...captureLines(captures.get(action.id) ?? [], '    '));
     lines.push(`  });`);
   }
 
@@ -631,7 +966,7 @@ export function buildPlaywrightSpec(
       stepDetails.push({ title, type: 'check', action: 'Check the page', verify: redactSensitiveText(title) });
     }
     lines.push(`  await test.step(${JSON.stringify(`Checkpoint: ${cp.kind} ${cp.expectedValue}`)}, async () => {`);
-    lines.push(...checkpointLines(cp, '    '));
+    lines.push(...checkpointLines(cp, '    ', data));
     lines.push(`  });`);
   }
 
@@ -646,11 +981,15 @@ export function buildPlaywrightSpec(
     );
   }
   lines.push(`});`);
+  if (driven) lines.push('}');
   if (regression) {
     const at = lines.indexOf(STEP_DETAILS_AT);
     const details = stepDetails.slice(0, MAX_STEP_DETAILS).map(clampDetail);
     if (at !== -1) lines[at] = `  test.info().annotations.push({ type: ${JSON.stringify(STEP_DETAILS_ANNOTATION)}, description: ${JSON.stringify(JSON.stringify(details))} });`;
   }
+  const helpersAt = lines.indexOf(DATA_HELPERS_AT);
+  if (helpersAt !== -1) lines.splice(helpersAt, 1, ...dynamicDataHelperLines(data.used));
+  for (let n = 1; n <= promptCounter; n += 1) runtimeInputs.push(`PROMPT_${n}: text to type into a prompt dialog (looked secret, not stored in this file)`);
   if (runtimeInputs.length > 0) {
     const at = lines.indexOf('// Logged-in app? Save a session once, then pass it in:');
     lines.splice(at, 0, '// Runtime inputs (set as environment variables):', ...runtimeInputs.map((r) => `//   ${r}`), '');

@@ -50,3 +50,28 @@ test('the exported project runs with plain playwright test and writes the JUnit 
   expect(existsSync(junit)).toBe(true);
   expect(readFileSync(junit, 'utf8')).toContain('First journey');
 });
+
+test('TEST_ENV points the project at an environment file; a missing one fails clearly', async () => {
+  // Recorded against an address that is down; the qa environment file holds the real one.
+  const cases = [authorizedTestCase('env', 'http://127.0.0.1:9', { title: 'Env journey' })];
+  const suite = syncSuiteItems(addItems(newSuite(), cases.map((c) => c.id)), cases);
+  const project = mkdtempSync(join(process.cwd(), '.replay-tmp', 'ci-env-'));
+  for (const f of buildCiProject(suite, cases).files) {
+    mkdirSync(dirname(join(project, f.path)), { recursive: true });
+    writeFileSync(join(project, f.path), f.content);
+  }
+  writeFileSync(join(project, 'environments', 'qa.json'), JSON.stringify({ BASE_URL: appUrl }));
+  const cli = join(process.cwd(), 'node_modules', '@playwright', 'test', 'cli.js');
+  const runWith = async (testEnv: string) => {
+    const env: NodeJS.ProcessEnv = { ...process.env, CI: '1', TEST_ENV: testEnv };
+    delete env.BASE_URL;
+    const out = await run('node', [cli, 'test'], { cwd: project, env, timeout: 120_000 }).catch((e) => e as { stdout: string; stderr: string });
+    return `${(out as { stdout: string }).stdout}\n${(out as { stderr: string }).stderr}`;
+  };
+  try {
+    expect(await runWith('qa')).toContain('1 passed');
+    expect(await runWith('uat')).toContain('TEST_ENV=uat: environments/uat.json does not exist');
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+  }
+});

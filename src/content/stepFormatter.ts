@@ -346,6 +346,49 @@ export function formatKeyStep(el: Element, key: string): FormattedStep {
   };
 }
 
+/**
+ * The key to record for a keydown, in Playwright's `press()` syntax, or null when replay does not need it.
+ * Enter and Escape always count. Arrow keys count inside widgets that move a selection with them (combobox,
+ * listbox, menu, slider, grid, tabs). A Ctrl/Cmd/Alt shortcut counts unless it is plain text editing (copy,
+ * paste, cut, select all, undo, redo) in a field, whose result the recorded value already holds. Ctrl and
+ * Cmd become `ControlOrMeta`, so a shortcut recorded on a Mac replays on Linux and Windows too.
+ */
+export function shortcutFor(
+  e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'repeat'>,
+  target: Element
+): string | null {
+  if (e.repeat) return null;
+  const { key } = e;
+  if (['Control', 'Meta', 'Alt', 'Shift', 'CapsLock', 'Dead', 'Unidentified', 'Process'].includes(key)) return null;
+  const modifiers = [
+    ...(e.ctrlKey && e.metaKey ? ['Control', 'Meta'] : e.ctrlKey || e.metaKey ? ['ControlOrMeta'] : []),
+    ...(e.altKey ? ['Alt'] : []),
+  ];
+  if (modifiers.length === 0) {
+    if (key === 'Enter' || key === 'Escape') return key;
+    if (/^Arrow(Up|Down|Left|Right)$/.test(key) && target.closest('[role="combobox"], [aria-autocomplete], [role="listbox"], [role="menu"], [role="menubar"], [role="menuitem"], [role="option"], [role="slider"], [role="grid"], [role="tablist"], [role="tab"], [role="tree"], input[list]')) return key;
+    return null;
+  }
+  const editable = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable);
+  if (editable && e.key.length === 1 && /^[acvxzy]$/i.test(e.key) && !e.altKey) return null;
+  // Letters and digits by their key, a few named keys; anything else (layout-specific symbols) is not replayable.
+  const name = /^[a-z0-9]$/i.test(key) ? key.toUpperCase() : /^(Enter|Escape|Tab|Backspace|Delete|Arrow(Up|Down|Left|Right)|Home|End|PageUp|PageDown|F\d{1,2}|Space| )$/.test(key) ? (key === ' ' ? 'Space' : key) : null;
+  if (!name) return null;
+  return [...modifiers, ...(e.shiftKey ? ['Shift'] : []), name].join('+');
+}
+
+export function formatDragStep(source: Element, target: Element): FormattedStep & { targetName: string } {
+  const elementType = CATEGORY_DISPLAY_NAME[classifyElement(source)];
+  const name = getCleanElementLabel(source, elementType);
+  const targetName = getCleanElementLabel(target, CATEGORY_DISPLAY_NAME[classifyElement(target)]);
+  return {
+    elementType,
+    label: `Drag "${name}" ${elementType} to "${targetName}"`,
+    result: `Dropped on "${targetName}"`,
+    targetName,
+  };
+}
+
 export function applyFrameContext(
   step: FormattedStep,
   frameLabel?: string

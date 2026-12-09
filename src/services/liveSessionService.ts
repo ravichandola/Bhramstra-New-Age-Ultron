@@ -10,6 +10,7 @@ import { clearSessionDatabase, db } from '../storage/db';
 import type {
   ActionItem,
   ActionOutcome,
+  ActionPageEvent,
   CaptureGap,
   CheckpointItem,
   MockStreamUpdate,
@@ -44,6 +45,7 @@ interface PendingLiveAction {
     result: string;
     timestamp: number;
     externalOrigin?: string;
+    dropTarget?: ActionItem['dropTarget'];
   };
 }
 
@@ -76,12 +78,46 @@ interface PendingLiveOutcome {
   outcome: ActionOutcome;
 }
 
+interface PendingLiveActionEvent {
+  kind: 'actionEvent';
+  recordingId: string;
+  actionId: string;
+  event: ActionPageEvent;
+}
+
 type PendingLiveEvent =
+  | PendingLiveActionEvent
   | PendingLiveAction
   | PendingLiveGap
   | PendingLiveVitals
   | PendingLiveExternal
   | PendingLiveOutcome;
+
+/**
+ * The recording tab's size and the browser's language and time zone. The panel runs in the same browser, so
+ * its language and time zone are the tab's. Layout (responsive menus), number and date formats depend on them.
+ */
+export function recordedBrowserContext(tab: Pick<chrome.tabs.Tab, 'width' | 'height'>): RecordingSession['browserContext'] {
+  const viewport = tab.width && tab.height ? { width: tab.width, height: tab.height } : undefined;
+  let timezoneId: string | undefined;
+  try {
+    timezoneId = Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    timezoneId = undefined;
+  }
+  const locale = typeof navigator !== 'undefined' ? navigator.language || undefined : undefined;
+  return { ...(viewport ? { viewport } : {}), ...(locale ? { locale } : {}), ...(timezoneId ? { timezoneId } : {}) };
+}
+
+/** A step's record with a native dialog or permission request added. Bounded, so a page that loops on alert() cannot grow it. */
+export function withPageEvent(action: ActionItem, event: ActionPageEvent): ActionItem {
+  if (event.kind === 'dialog') {
+    if ((action.dialogs?.length ?? 0) >= 5) return action;
+    return { ...action, dialogs: [...(action.dialogs ?? []), event.dialog] };
+  }
+  if (action.permissions?.includes(event.permission)) return action;
+  return { ...action, permissions: [...(action.permissions ?? []), event.permission] };
+}
 
 /** A navigation off the app within this window is blamed on the step just before it. */
 const EXTERNAL_ATTRIBUTION_WINDOW_MS = 10_000;
@@ -249,6 +285,7 @@ export class LiveSessionService extends MockSessionService {
               durationMs: item.payload.durationMs,
               result: item.payload.result,
               ...(item.payload.externalOrigin ? { externalOrigin: item.payload.externalOrigin } : {}),
+              ...(item.payload.dropTarget ? { dropTarget: item.payload.dropTarget } : {}),
             };
             await db.actions.put(action);
             vitalsChanged = true;
@@ -318,6 +355,14 @@ export class LiveSessionService extends MockSessionService {
             const target = await db.actions.get(item.actionId);
             if (!target) continue;
             const updated: ActionItem = { ...target, outcome: item.outcome };
+            await db.actions.put(updated);
+            onUpdate?.({ action: updated, replacesActionId: target.id });
+          } else if (item.kind === 'actionEvent') {
+            if (item.recordingId !== session.id) continue;
+            const target = await db.actions.get(item.actionId);
+            if (!target) continue;
+            const updated = withPageEvent(target, item.event);
+            if (updated === target) continue;
             await db.actions.put(updated);
             onUpdate?.({ action: updated, replacesActionId: target.id });
           } else if (item.kind === 'gap') {
@@ -413,6 +458,7 @@ export class LiveSessionService extends MockSessionService {
       gaps: [],
       stepVitals: [],
       vitalsConfig: DEFAULT_VITALS_CONFIG,
+      browserContext: recordedBrowserContext(tab),
     };
     await db.sessions.put(session);
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildPlaywrightSpec } from '../exportService';
+import { buildPlaywrightSpec, isConsentStep } from '../exportService';
 
 const session: any = { id: 's', origin: 'x.test', targetLabel: 'T', entryRoute: '/' };
 const plan = (value: string): any => ({
@@ -70,11 +70,26 @@ describe('interaction export', () => {
     const stepStart = (n: number) => out.indexOf(`test.step("Step ${n}:`);
     const section = (n: number) => out.slice(stepStart(n), stepStart(n + 1) === -1 ? undefined : stepStart(n + 1));
     expect(out).toContain('const pages = [page];');
-    expect(section(4)).not.toContain('page = pages[');
-    expect(section(5)).toContain('page = pages[0];');
-    expect(section(7)).not.toContain('page = pages[');
-    expect(section(8)).toContain('page = pages[0];');
+    expect(section(4)).not.toContain('page = pageOrOpen(');
+    expect(section(5)).toContain('page = pageOrOpen(0);');
+    expect(section(7)).not.toContain('page = pageOrOpen(');
+    expect(section(8)).toContain('page = pageOrOpen(0);');
     expect(section(5)).toContain('pages.push(popup)');
+  });
+
+  it('follows a tab opened by script (window.open) and returns to the opener', () => {
+    const out = buildPlaywrightSpec(session, [
+      act(1, 1000, { sourceTabId: 10 }),
+      act(2, 2000, { sourceTabId: 44 }),
+      act(3, 3000, { sourceTabId: 44 }),
+      act(4, 4000, { sourceTabId: 10 }),
+    ], []);
+    const stepStart = (n: number) => out.indexOf(`test.step("Step ${n}:`);
+    const section = (n: number) => out.slice(stepStart(n), stepStart(n + 1) === -1 ? undefined : stepStart(n + 1));
+    expect(out).toContain('const nextPage = async () =>');
+    expect(section(2)).toContain('page = await nextPage();');
+    expect(section(3)).not.toContain('nextPage');
+    expect(section(4)).toContain('page = pageOrOpen(0);');
   });
 
   it('adds no tab switching for single-tab recordings', () => {
@@ -96,5 +111,94 @@ describe('interaction export', () => {
       act(1, 1000, { kind: 'input', elementType: 'file', inputValue: 'a.txt, b.pdf', label: 'Upload "a.txt, b.pdf"' }),
     ], []);
     expect(out).toContain("(process.env.UPLOAD_1 ?? '').split(',').filter(Boolean)");
+  });
+});
+
+describe('native dialogs, downloads and permissions', () => {
+  it('replays the recorded answers to confirm and prompt, and checks the dialogs appeared', () => {
+    const out = buildPlaywrightSpec(session, [
+      act(1, 1000, { dialogs: [{ type: 'confirm', message: 'Delete order?', accepted: false }] }),
+      act(2, 2000, { dialogs: [{ type: 'prompt', message: 'Reason?', accepted: true, promptText: 'duplicate' }] }),
+      act(3, 3000, { dialogs: [{ type: 'prompt', message: 'PIN?', accepted: true, promptSecret: true }] }),
+    ], []);
+    expect(out).toContain("import { test, expect, type Dialog } from '@playwright/test';");
+    expect(out).toContain("page.on('dialog', onDialog);");
+    expect(out).toContain('dialogPlan.push({ accept: false });');
+    expect(out).toContain('dialogPlan.push({ accept: true, promptText: "duplicate" });');
+    expect(out).toContain("dialogPlan.push({ accept: true, promptText: process.env.PROMPT_1 ?? '' });");
+    expect(out).toContain('//   PROMPT_1: text to type into a prompt dialog');
+    expect(out).toContain('await expect.poll(() => dialogPlan.length');
+  });
+
+  it('routes the regression safety net through the same dialog handler', () => {
+    const out = buildPlaywrightSpec(session, [act(1, 1000, {})], [], { regression: true });
+    expect(out).toContain("p.on('dialog', onDialog);");
+    expect(out.match(/on\('dialog'/g)).toHaveLength(1);
+  });
+
+  it('adds no dialog code to a plain export without dialogs', () => {
+    expect(buildPlaywrightSpec(session, [act(1, 1000, {})], [])).not.toContain('dialog');
+  });
+
+  it('waits for a download and checks it finished', () => {
+    const out = buildPlaywrightSpec(session, [act(1, 1000, { result: 'Clicked link "Invoice" (starts a download)' })], []);
+    expect(out).toContain("const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId(\"b1\").click()]);");
+    expect(out).toContain('expect(await download.failure()');
+  });
+
+  it('grants recorded permissions up front', () => {
+    const out = buildPlaywrightSpec(session, [act(1, 1000, { permissions: ['geolocation', 'clipboard-read'] })], []);
+    expect(out).toContain('test.use({ permissions: ["clipboard-read","clipboard-write","geolocation"], geolocation: { latitude: GEO_LAT || 0, longitude: GEO_LNG || 0 } });');
+  });
+});
+
+describe('cookie and consent banners', () => {
+  it('recognizes banner clicks by vendor or cookie naming, not every Accept button', () => {
+    expect(isConsentStep(act(1, 0, { label: 'Click on "Accept all" button', selector: '#onetrust-accept-btn-handler' }))).toBe(true);
+    expect(isConsentStep(act(1, 0, { label: 'Click on "Accept cookies" button' }))).toBe(true);
+    expect(isConsentStep(act(1, 0, { label: 'Click on "Accept invitation" button', selector: '#invite-accept' }))).toBe(false);
+    expect(isConsentStep(act(1, 0, { kind: 'input', label: 'Enter "cookie" in "Search" field' }))).toBe(false);
+  });
+
+  it('registers one banner handler and makes a recorded banner click optional', () => {
+    const out = buildPlaywrightSpec(session, [act(1, 1000, { label: 'Click on "Accept cookies" button' })], []);
+    expect(out).toContain('await p.addLocatorHandler(');
+    expect(out).toContain('await page.getByTestId("b1").click({ timeout: 3000 }).catch(() => {});');
+  });
+});
+
+describe('recorded window size, language and time zone', () => {
+  it('replays in the recorded browser context, each part overridable', () => {
+    const out = buildPlaywrightSpec({ ...session, browserContext: { viewport: { width: 390, height: 844 }, locale: 'en-IN', timezoneId: 'Asia/Kolkata' } }, [act(1, 1000, {})], []);
+    expect(out).toContain('test.use({ viewport: { width: Number(process.env.VIEWPORT_WIDTH ?? 390), height: Number(process.env.VIEWPORT_HEIGHT ?? 844) }, locale: process.env.LOCALE ?? "en-IN", timezoneId: process.env.TIMEZONE ?? "Asia/Kolkata" });');
+  });
+
+  it('drops values that are not a real size, language or zone, and old sessions without one', () => {
+    const out = buildPlaywrightSpec({ ...session, browserContext: { viewport: { width: 5, height: 5 }, locale: 'en"); evil(', timezoneId: '../x' } }, [act(1, 1000, {})], []);
+    expect(out).not.toContain('test.use({ viewport');
+    expect(out).not.toContain('evil');
+    expect(buildPlaywrightSpec(session, [act(1, 1000, {})], [])).not.toContain('VIEWPORT_WIDTH');
+  });
+});
+
+describe('steps that happen on some runs only', () => {
+  it('treats "Not now" and "Skip" clicks as optional, and a reviewer-marked step too', async () => {
+    const { isOptionalStep } = await import('../exportService');
+    expect(isOptionalStep(act(1, 0, { label: 'Click on "Not now" button' }))).toBe(true);
+    expect(isOptionalStep(act(1, 0, { label: 'Click on "Skip tour" link' }))).toBe(true);
+    expect(isOptionalStep(act(1, 0, { label: 'Click on "Skip to content" link' }))).toBe(false);
+    expect(isOptionalStep(act(1, 0, { label: 'Click on "Pay" button', optional: true }))).toBe(true);
+  });
+
+  it('waits briefly for an optional step, skips it and its check when it does not show', () => {
+    const out = buildPlaywrightSpec(session, [
+      act(1, 1000, { optional: true }),
+      act(2, 1001, { id: 'a1-assert', kind: 'checkpoint', optional: true }),
+      act(3, 2000, {}),
+    ], []);
+    expect(out).toContain('  let shown1 = true;');
+    expect(out).toContain("    shown1 = await page.getByTestId(\"b1\").waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false);");
+    expect(out).toContain('    if (!shown1) return;');
+    expect(out.match(/waitFor\(/g)).toHaveLength(1);
   });
 });

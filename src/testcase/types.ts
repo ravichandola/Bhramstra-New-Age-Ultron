@@ -31,6 +31,11 @@ export interface TestCaseStep {
   observed: string;
   validation: StepValidation;
   included: boolean;
+  /**
+   * The step happens on some runs only (a KYC prompt, a survey, a promo shown to some users). The replay does it
+   * when its element shows up and skips it otherwise, instead of failing.
+   */
+  optional?: boolean;
   /** The reviewer changed the generated text. */
   edited: boolean;
 }

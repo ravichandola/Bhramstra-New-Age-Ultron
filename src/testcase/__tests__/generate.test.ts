@@ -134,6 +134,12 @@ describe('export', () => {
     expect(spec).toMatch(/toContainText\("Order saved"\)/);
     expect(spec).not.toMatch(/#next/);
   });
+  it('carries a reviewer-marked optional step, and its check, into the spec', () => {
+    const marked = { ...tc, steps: [{ ...tc.steps[0]!, optional: true }, tc.steps[1]!] };
+    const spec = buildTestCasePlaywright(marked, session, actions, []);
+    expect(spec).toContain('let shown1 = true;');
+    expect(spec).toContain('if (!shown1) return;');
+  });
   it('renders markdown with the sign-off', () => {
     expect(buildTestCaseMarkdown(tc)).toMatch(/Authorized by Ben/);
   });

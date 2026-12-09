@@ -60,6 +60,16 @@ export interface RecordingSession {
   aiSummary?: SessionAiSummary;
   /** Variables for typed values moved out of the steps (set by the export layer). */
   testData?: TestVariable[];
+  /** Window size, language and time zone of the browser that recorded; the replay uses the same. */
+  browserContext?: RecordedBrowserContext;
+}
+
+export interface RecordedBrowserContext {
+  viewport?: { width: number; height: number };
+  /** BCP 47 language tag, e.g. en-IN. Drives number, date and currency formats. */
+  locale?: string;
+  /** IANA time zone, e.g. Asia/Kolkata. */
+  timezoneId?: string;
 }
 
 export interface StoredVitalsEvent {
@@ -156,7 +166,42 @@ export interface ActionItem {
   outcome?: ActionOutcome;
   /** Waits the replay should use instead of fixed sleeps. */
   waits?: ActionWaits;
+  /** Replay only when its element shows up (set by the export layer from the reviewed test case). */
+  optional?: boolean;
+  /** Drag-and-drop: where the dragged element (`selector`/`locator`) was dropped. */
+  dropTarget?: DropTarget;
+  /** Native dialogs (alert, confirm, prompt) this step opened, with the answer given while recording. */
+  dialogs?: RecordedDialog[];
+  /** Browser permissions the page asked for after this step (geolocation, notifications, camera...). */
+  permissions?: BrowserPermission[];
 }
+
+export interface DropTarget {
+  selector: string;
+  locator?: LocatorPlan;
+  /** Readable name of the drop zone. */
+  label: string;
+}
+
+export type BrowserPermission = 'geolocation' | 'notifications' | 'camera' | 'microphone' | 'clipboard-read';
+
+/** A native dialog is not part of the page, so the replay must know in advance how to answer it. */
+export interface RecordedDialog {
+  type: 'alert' | 'confirm' | 'prompt';
+  /** Dialog text, sanitized. Shown in the spec and the report; never drives the answer. */
+  message: string;
+  /** OK (true) or Cancel (false). An alert is always accepted. */
+  accepted: boolean;
+  /** What was typed into a prompt. Absent when cancelled, or when the text looked secret. */
+  promptText?: string;
+  /** The typed prompt text looked like a secret and was not stored; the replay reads it from the environment. */
+  promptSecret?: boolean;
+}
+
+/** Something the page did after a step that the step's own record must carry (sent from the MAIN-world hooks). */
+export type ActionPageEvent =
+  | { kind: 'dialog'; dialog: RecordedDialog }
+  | { kind: 'permission'; permission: BrowserPermission };
 
 export type CheckpointKind =
   | 'visible'
