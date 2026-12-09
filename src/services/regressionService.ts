@@ -1,5 +1,5 @@
 import type { RunPlanEntry, RunSnapshot, SuiteRunRequest } from '../regression/protocol';
-import type { ScanWorkerResponse } from '../scan/messages';
+import type { AllowedOriginEntry, ScanWorkerResponse } from '../scan/messages';
 
 export class RegressionError extends Error {
   constructor(message: string, readonly code?: string) {
@@ -17,6 +17,10 @@ export interface RegressionClient {
   loginStart(input: { baseUrl: string; loginPath?: string; profile: string }): Promise<{ loginId: string; profile: string }>;
   loginFinish(loginId: string): Promise<void>;
   forget(profile: string): Promise<void>;
+  /** Addresses the companion may test besides local ones. */
+  allowedOrigins(): Promise<AllowedOriginEntry[]>;
+  allowOrigin(origin: string): Promise<AllowedOriginEntry[]>;
+  removeOrigin(origin: string): Promise<AllowedOriginEntry[]>;
   /** A report, the bundle or one artifact (path as in the run results), as base64. */
   runFile(runId: string, file: 'report.html' | 'report.json' | 'report.xml' | 'bundle.zip' | 'artifact', path?: string): Promise<{ base64: string; contentType: string }>;
 }
@@ -55,6 +59,15 @@ export const chromeRegressionClient: RegressionClient = {
   },
   async forget(profile) {
     await send({ type: 'BHRAMASTRA_SCAN_AUTH', action: 'forget', profile });
+  },
+  async allowedOrigins() {
+    return (await send({ type: 'BHRAMASTRA_SCAN_ALLOWED_ORIGINS', action: 'list' })).allowedOrigins ?? [];
+  },
+  async allowOrigin(origin) {
+    return (await send({ type: 'BHRAMASTRA_SCAN_ALLOWED_ORIGINS', action: 'add', origin })).allowedOrigins ?? [];
+  },
+  async removeOrigin(origin) {
+    return (await send({ type: 'BHRAMASTRA_SCAN_ALLOWED_ORIGINS', action: 'remove', origin })).allowedOrigins ?? [];
   },
   async runFile(runId, file, path) {
     const res = await send({ type: 'BHRAMASTRA_SCAN_RUN_FILE', runId, file, ...(path ? { path } : {}) });

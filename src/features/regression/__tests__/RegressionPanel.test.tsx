@@ -37,6 +37,9 @@ function makeClient(frames: RunSnapshot[]) {
     loginStart: vi.fn(async () => ({ loginId: 'login-12345678', profile: '127.0.0.1_9' })),
     loginFinish: vi.fn(async () => {}),
     forget: vi.fn(async () => {}),
+    allowedOrigins: vi.fn(async () => []),
+    allowOrigin: vi.fn(async (origin: string) => [{ origin, source: 'saved' as const }]),
+    removeOrigin: vi.fn(async () => []),
     runFile: vi.fn(async (_id: string, file: string) => ({ base64: btoa(`FILE:${file}`), contentType: file === 'artifact' ? 'image/jpeg' : 'text/plain' })),
   };
   configureRegression({ client, pollIntervalMs: 10 });
@@ -152,12 +155,67 @@ describe('RegressionPanel', () => {
     expect(screen.getByTestId('reg-run')).toBeEnabled();
   });
 
-  it('tells the user how to allow a public address', async () => {
+  it('offers to allow a public address the companion refused, and keeps the install hint when it cannot tell which', async () => {
+    makeClient([]);
+    client.startMock.mockRejectedValueOnce(new RegressionError('Origin https://x.com is not a local development address, so it must be allowed explicitly.', 'origin_not_allowed'));
+    render(<RegressionPanel />);
+    fireEvent.click(await screen.findByTestId('reg-run'));
+    expect(await screen.findByTestId('reg-blocked-origin')).toHaveTextContent('https://x.com');
+    expect(screen.getByTestId('reg-allow-origin')).toHaveTextContent('Allow https://x.com');
+
+    client.startMock.mockRejectedValueOnce(new RegressionError('Something else was refused.', 'origin_not_allowed'));
+    fireEvent.click(screen.getByTestId('reg-run'));
+    await waitFor(() => expect(screen.getByTestId('reg-error')).toHaveTextContent('BHRAMASTRA_ALLOWED_ORIGIN'));
+    expect(screen.queryByTestId('reg-blocked-origin')).not.toBeInTheDocument();
+  });
+
+  it('allows the address only after a confirmation, then clears the error and lists it', async () => {
+    makeClient([]);
+    client.startMock.mockRejectedValueOnce(new RegressionError('Origin https://www.saucedemo.com is not a local development address, so it must be allowed explicitly.', 'origin_not_allowed'));
+    render(<RegressionPanel />);
+    fireEvent.click(await screen.findByTestId('reg-run'));
+    fireEvent.click(await screen.findByTestId('reg-allow-origin'));
+    expect(client.allowOrigin).not.toHaveBeenCalled();
+    expect(screen.getByTestId('reg-allow-confirm')).toHaveTextContent('Only allow sites you own or have permission to test');
+
+    fireEvent.click(screen.getByTestId('reg-allow-confirm-yes'));
+    await waitFor(() => expect(client.allowOrigin).toHaveBeenCalledWith('https://www.saucedemo.com'));
+    await waitFor(() => expect(screen.queryByTestId('reg-error')).not.toBeInTheDocument());
+    expect(screen.getByTestId('reg-allowed-https://www.saucedemo.com')).toHaveTextContent('https://www.saucedemo.com');
+  });
+
+  it('does nothing when the confirmation is cancelled', async () => {
     makeClient([]);
     client.startMock.mockRejectedValueOnce(new RegressionError('Origin https://x.com is not a local development address.', 'origin_not_allowed'));
     render(<RegressionPanel />);
     fireEvent.click(await screen.findByTestId('reg-run'));
-    expect(await screen.findByTestId('reg-error')).toHaveTextContent('BHRAMASTRA_ALLOWED_ORIGIN');
+    fireEvent.click(await screen.findByTestId('reg-allow-origin'));
+    fireEvent.click(screen.getByTestId('reg-allow-confirm-no'));
+    expect(client.allowOrigin).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('reg-allow-confirm')).not.toBeInTheDocument();
+    expect(screen.getByTestId('reg-blocked-origin')).toBeInTheDocument();
+  });
+
+  it('shows why allowing failed and keeps the error so the person can try again', async () => {
+    makeClient([]);
+    client.allowOrigin = vi.fn(async () => { throw new RegressionError('Allowed addresses can only be changed from the Bhramastra panel.', 'allow_failed'); });
+    client.startMock.mockRejectedValueOnce(new RegressionError('Origin https://x.com is not a local development address.', 'origin_not_allowed'));
+    render(<RegressionPanel />);
+    fireEvent.click(await screen.findByTestId('reg-run'));
+    fireEvent.click(await screen.findByTestId('reg-allow-origin'));
+    fireEvent.click(screen.getByTestId('reg-allow-confirm-yes'));
+    expect(await screen.findByTestId('reg-allow-error')).toHaveTextContent('can only be changed');
+    expect(screen.getByTestId('reg-blocked-origin')).toBeInTheDocument();
+  });
+
+  it('lists allowed addresses and removes a saved one, but not one set at install', async () => {
+    makeClient([]);
+    client.allowedOrigins = vi.fn(async () => [{ origin: 'https://installed.test', source: 'startup' as const }, { origin: 'https://saved.test', source: 'saved' as const }]);
+    render(<RegressionPanel />);
+    expect(await screen.findByTestId('reg-allowed-https://installed.test')).toHaveTextContent('set at install');
+    expect(screen.queryByRole('button', { name: 'Stop allowing https://installed.test' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop allowing https://saved.test' }));
+    await waitFor(() => expect(client.removeOrigin).toHaveBeenCalledWith('https://saved.test'));
   });
 
   it('can leave a test case out of the run', async () => {

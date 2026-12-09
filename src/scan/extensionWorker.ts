@@ -16,6 +16,7 @@ import {
   type ReplayPayload,
   type ReplayResult,
   type ScanWorkerResponse,
+  type AllowedOriginEntry,
 } from './messages';
 import {
   getDomainProfile,
@@ -802,6 +803,26 @@ async function handleAuth(msg: Extract<ScanPanelToWorkerMessage, { type: 'BHRAMA
   return res.ok ? { ok: true, auth: { exists: false } } : failureOf(res, 'Could not remove the saved login.');
 }
 
+async function handleAllowedOrigins(
+  msg: Extract<ScanPanelToWorkerMessage, { type: 'BHRAMASTRA_SCAN_ALLOWED_ORIGINS' }>
+): Promise<ScanWorkerResponse> {
+  type Listed = { origins: AllowedOriginEntry[] };
+  if (msg.action === 'list') {
+    const res = await fetchCompanionJson<Listed>('/v1/allowed-origins', {}, 3000);
+    return res.ok && res.data ? { ok: true, allowedOrigins: res.data.origins } : failureOf(res, 'Could not read the allowed addresses.');
+  }
+  const path = msg.action === 'add' ? '/v1/allowed-origins' : '/v1/allowed-origins/remove';
+  const body = JSON.stringify({ origin: msg.origin });
+  const { res, failure } = await companionWithLaunch(
+    () => fetchCompanionJson<Listed>(path, { method: 'POST', body }, 8000),
+    'Allowing an address needs the local companion.'
+  );
+  if (failure) return failure;
+  if (res.ok && res.data) return { ok: true, allowedOrigins: res.data.origins };
+  // A refusal here is about this request, not the address being tested.
+  return { ok: false, code: res.status === 0 || res.networkError ? 'companion_unavailable' : 'allow_failed', error: res.error ?? 'Could not change the allowed addresses.' };
+}
+
 const MAX_FILE_BYTES = 60 * 1024 * 1024;
 
 /** Fetch a binary file from the companion (reports, screenshots, the bundle) with the pairing token. */
@@ -887,6 +908,8 @@ export async function dispatchScanPanelMessage(
       return handleSuiteStart(msg.payload);
     case 'BHRAMASTRA_SCAN_AUTH':
       return handleAuth(msg);
+    case 'BHRAMASTRA_SCAN_ALLOWED_ORIGINS':
+      return handleAllowedOrigins(msg);
     case 'BHRAMASTRA_SCAN_RUNS_PURGE':
       return handleRunsPurge();
     case 'BHRAMASTRA_SCAN_RUN_FILE':
