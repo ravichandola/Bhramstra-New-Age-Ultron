@@ -6,6 +6,7 @@ import { useCleanupStore } from './useCleanupStore';
 import { useReplayStore } from './useReplayStore';
 import { useScanStore } from './useScanStore';
 import { useSessionStore } from './useSessionStore';
+import { useTestCaseStore } from './useTestCaseStore';
 
 export interface DataInventory {
   steps: number;
@@ -69,6 +70,7 @@ export async function deleteEverything(): Promise<void> {
     error: null,
   });
   useCleanupStore.getState().reset();
+  useTestCaseStore.getState().reset();
   useReplayStore.getState().setResult('', null);
   useScanStore.getState().clearError();
   notify('All data deleted. Starting fresh.');

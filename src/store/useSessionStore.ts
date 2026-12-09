@@ -27,6 +27,7 @@ import type {
   TargetApp,
 } from '../types/session';
 import { computeActiveDurationMs } from './timer';
+import { useTestCaseStore } from './useTestCaseStore';
 
 let activeService: SessionService = isLiveChromeExtensionRuntime()
   ? liveSessionService
@@ -189,6 +190,11 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
         activeService.getCurrentSession(),
         activeService.getRunHistory ? activeService.getRunHistory() : Promise.resolve([]),
       ]);
+
+      await useTestCaseStore.getState().loadAll();
+      if (snapshot.session) {
+        await useTestCaseStore.getState().refreshStale(snapshot.session, snapshot.actions, snapshot.checkpoints);
+      }
 
       const seenIds = new Set(baseTargets.map((t) => t.id));
       const targets = [
@@ -420,6 +426,13 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
       activeDurationMs: computeActiveDurationMs(snapshot.session),
       isBusy: false,
     });
+    // Journey is over: turn it into a draft test case and send the user to review it.
+    if (snapshot.session && snapshot.actions.length > 0) {
+      await useTestCaseStore
+        .getState()
+        .generate(snapshot.session, snapshot.actions, snapshot.checkpoints);
+      set({ activeTab: 'review' });
+    }
   },
 
   resetSession: async () => {
@@ -427,7 +440,9 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
       unsubscribeStream();
       unsubscribeStream = null;
     }
+    const discarded = get().session?.id;
     await activeService.resetSession();
+    if (discarded) await useTestCaseStore.getState().discardDraftFor(discarded);
     set({
       session: null,
       actions: [],

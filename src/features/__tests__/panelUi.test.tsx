@@ -59,13 +59,17 @@ describe('Bhramastra Side Panel UI', () => {
     const record = screen.getByRole('tab', { name: 'Record' });
     expect(record).toHaveAttribute('aria-selected', 'true');
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
-      'Record', 'Steps', 'Scan', 'Metrics', 'Export',
+      'Record', 'Steps', 'Review', 'Scan', 'Metrics', 'Export',
     ]);
 
     await user.click(record);
     await user.keyboard('{ArrowRight}');
     expect(screen.getByRole('tab', { name: 'Steps' })).toHaveFocus();
     expect(screen.getByTestId('actions-empty')).toBeVisible();
+
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: 'Review' })).toHaveFocus();
+    expect(screen.getByTestId('tc-empty')).toBeVisible();
 
     await user.keyboard('{ArrowRight}');
     expect(screen.getByRole('tab', { name: 'Scan' })).toHaveFocus();

@@ -23,6 +23,7 @@ export function describeExpectation(cp: Pick<CheckpointItem, 'kind' | 'selector'
     case 'text_equals': return `${target} shows "${cp.expectedValue}"`;
     case 'text_contains': return `${target} contains "${cp.expectedValue}"`;
     case 'url_matches': return `the URL matches "${cp.expectedValue}"`;
+    case 'count': return `${target} matches ${cp.expectedValue} items`;
   }
 }
 

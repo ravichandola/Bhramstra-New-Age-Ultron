@@ -1,0 +1,58 @@
+import type { CheckpointKind } from '../types/session';
+
+/** draft = being reviewed by the recorder, submitted = waiting for a test engineer, approved/rejected = final. */
+export type TestCaseStatus = 'draft' | 'submitted' | 'approved' | 'rejected';
+
+/**
+ * passed/failed: a checkpoint evaluated in the page. observed: this is what the page did when it was
+ * recorded. It is a snapshot of current behavior, NOT proof it is correct. inferred: nothing was seen, so it is a guess.
+ */
+export type StepValidation = 'passed' | 'failed' | 'observed' | 'inferred';
+
+export interface TestCaseStep {
+  id: string;
+  /** The recorded action this step came from. Absent for steps added during review. */
+  actionId?: string;
+  step: number;
+  /** What the tester did, in plain words. */
+  action: string;
+  /** What should happen. This is the assertion; the reviewer fixes it when it is wrong. */
+  expected: string;
+  /** Machine-checkable form of `expected`, when there is one. */
+  assertion: CheckpointKind | null;
+  /** Text, path or number the assertion compares against. Empty for visible/hidden/enabled. */
+  assertValue: string;
+  target: string;
+  /** The target selector is position-based and may break when the layout changes. */
+  fragile?: boolean;
+  /** Iframe the target lives in. */
+  frameSelector?: string;
+  /** What was actually seen while recording. Read-only evidence. */
+  observed: string;
+  validation: StepValidation;
+  included: boolean;
+  /** The reviewer changed the generated text. */
+  edited: boolean;
+}
+
+export interface TestCase {
+  id: string;
+  sessionId: string;
+  title: string;
+  objective: string;
+  preconditions: string;
+  steps: TestCaseStep[];
+  status: TestCaseStatus;
+  generatedAt: number;
+  /** Which version of the generator wrote the steps, so an untouched draft can be refreshed after improvements. */
+  generatorVersion?: number;
+  submittedBy?: string;
+  submittedAt?: number;
+  reviewer?: string;
+  decidedAt?: number;
+  reviewComment?: string;
+  /** The author confirmed the expected results against the spec / acceptance criteria. */
+  authorChecked?: boolean;
+  /** The test engineer confirmed the same before authorizing. */
+  reviewerChecked?: boolean;
+}

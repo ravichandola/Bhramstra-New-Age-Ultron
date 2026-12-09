@@ -119,8 +119,8 @@ export function ScanTab() {
         onCheckFixtureControlChange={setCheckFixtureControl}
         onDeepTargetUrlChange={setDeepTargetUrl}
         onDeepMaxPagesChange={setDeepMaxPages}
-        onRefreshActiveTab={() => void refreshActiveTab()}
-        onSyncDeepUrlToActiveTab={() => void syncDeepUrlToActiveTab()}
+        onRefreshActiveTab={refreshActiveTab}
+        onSyncDeepUrlToActiveTab={syncDeepUrlToActiveTab}
         onSaveCompanionSettings={saveCompanionSettings}
         onStartScan={() => void startScan()}
       />

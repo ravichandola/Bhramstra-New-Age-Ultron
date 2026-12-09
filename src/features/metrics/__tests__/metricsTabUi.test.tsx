@@ -187,11 +187,13 @@ describe('Phase 5, 6, 7, 8 UI: MetricsTab and ScanPageResults', () => {
     expect(screen.getByTestId('vitals-row-c1')).toBeInTheDocument();
     expect(screen.getByTestId('vitals-row-c2')).toBeInTheDocument();
 
-    await user.selectOptions(screen.getByTestId('vitals-nav-filter'), 'spa');
+    await user.click(screen.getByTestId('vitals-nav-filter'));
+    await user.click(screen.getByTestId('vitals-nav-filter-option-spa'));
     expect(screen.queryByTestId('vitals-row-c1')).not.toBeInTheDocument();
     expect(screen.getByTestId('vitals-row-c2')).toBeInTheDocument();
 
-    await user.selectOptions(screen.getByTestId('vitals-nav-filter'), 'all');
+    await user.click(screen.getByTestId('vitals-nav-filter'));
+    await user.click(screen.getByTestId('vitals-nav-filter-option-all'));
     await user.click(screen.getByTestId('vitals-row-c1'));
 
     // Detail drawer shows attribution and long tasks
@@ -206,13 +208,14 @@ describe('Phase 5, 6, 7, 8 UI: MetricsTab and ScanPageResults', () => {
     expect(within(compare).getByTestId('compare-status-new')).toHaveTextContent('new');
     expect(within(compare).getByTestId('compare-status-removed')).toHaveTextContent('removed');
     expect(within(compare).getAllByTestId('compare-trend-regressed').length).toBeGreaterThan(0);
-    const baselineSelector = within(compare).getByTestId('compare-baseline-select') as HTMLSelectElement;
-    const currentSelector = within(compare).getByTestId('compare-current-select') as HTMLSelectElement;
-    const baselineBeforeSwap = baselineSelector.value;
-    const currentBeforeSwap = currentSelector.value;
+    const baselineSelector = within(compare).getByTestId('compare-baseline-select') as HTMLElement;
+    const currentSelector = within(compare).getByTestId('compare-current-select') as HTMLElement;
+    const valueOf = (el: HTMLElement) => el.getAttribute('data-value');
+    const baselineBeforeSwap = valueOf(baselineSelector);
+    const currentBeforeSwap = valueOf(currentSelector);
     await user.click(within(compare).getByRole('button', { name: 'Swap runs' }));
-    expect(baselineSelector.value).toBe(currentBeforeSwap);
-    expect(currentSelector.value).toBe(baselineBeforeSwap);
+    expect(valueOf(baselineSelector)).toBe(currentBeforeSwap);
+    expect(valueOf(currentSelector)).toBe(baselineBeforeSwap);
     await user.click(within(compare).getByRole('button', { name: 'Swap runs' }));
     await user.click(within(compare).getByRole('button', { name: 'regressed' }));
     expect(within(compare).queryByTestId('compare-status-new')).not.toBeInTheDocument();
@@ -539,12 +542,15 @@ describe('Phase 5, 6, 7, 8 UI: MetricsTab and ScanPageResults', () => {
     const loadOlderBtn = await screen.findByTestId('metrics-load-older-runs');
     expect(loadOlderBtn).toHaveTextContent('Load older runs (2 more)');
     await user.click(screen.getByRole('button', { name: 'Compare' }));
-    expect(screen.getByTestId('compare-baseline-select').querySelectorAll('option')).toHaveLength(3);
+    await user.click(screen.getByTestId('compare-baseline-select'));
+    expect(screen.getAllByRole('option')).toHaveLength(3);
+    await user.keyboard('{Escape}');
 
     await user.click(loadOlderBtn);
     await waitFor(() => {
       expect(screen.queryByTestId('metrics-load-older-runs')).not.toBeInTheDocument();
     });
-    expect(screen.getByTestId('compare-baseline-select').querySelectorAll('option')).toHaveLength(5);
+    await user.click(screen.getByTestId('compare-baseline-select'));
+    expect(screen.getAllByRole('option')).toHaveLength(5);
   });
 });

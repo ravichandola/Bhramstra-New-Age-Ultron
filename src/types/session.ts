@@ -7,7 +7,7 @@ import type {
 
 export type ThemeMode = 'dark' | 'light' | 'reading' | 'matrix';
 
-export type TabId = 'overview' | 'actions' | 'metrics' | 'export' | 'scan';
+export type TabId = 'overview' | 'actions' | 'review' | 'metrics' | 'export' | 'scan';
 
 export type SessionStatus = 'idle' | 'recording' | 'paused' | 'stopped';
 
@@ -85,6 +85,35 @@ export interface RecordingRunSnapshot {
 
 export type ActionKind = 'click' | 'input' | 'hover' | 'navigation' | 'checkpoint';
 
+/** Something visible on the page that a test can assert on. Text only; never field values. */
+export interface OutcomeSignal {
+  role: 'dialog' | 'alert' | 'heading' | 'rows';
+  text: string;
+  selector?: string;
+  /** rows only: how many items the table or list holds. `selector` then matches the items. */
+  count?: number;
+  /** The selector is position-based (nth-of-type) because the element has no test id, stable id or label. */
+  fragile?: boolean;
+}
+
+/** A table or list that grew or shrank. `selector` matches its rows/items. */
+export interface CountChange {
+  text: string;
+  selector: string;
+  from: number;
+  to: number;
+  fragile?: boolean;
+}
+
+/** What changed on the page shortly after an action, measured live while recording. */
+export interface ActionOutcome {
+  urlChangedTo?: string;
+  titleChangedTo?: string;
+  appeared: OutcomeSignal[];
+  disappeared: OutcomeSignal[];
+  countChanged?: CountChange[];
+}
+
 export interface ActionItem {
   id: string;
   sessionId: string;
@@ -112,6 +141,8 @@ export interface ActionItem {
   externalOrigin?: string;
   /** The external origin is loaded in an iframe inside the app rather than navigated to. */
   externalEmbedded?: boolean;
+  /** Page change seen right after this action; arrives a moment after the step itself. */
+  outcome?: ActionOutcome;
 }
 
 export type CheckpointKind =
@@ -120,7 +151,8 @@ export type CheckpointKind =
   | 'enabled'
   | 'text_equals'
   | 'text_contains'
-  | 'url_matches';
+  | 'url_matches'
+  | 'count';
 
 export type CheckpointStatus = 'pass' | 'fail';
 
@@ -133,6 +165,8 @@ export interface CheckpointItem {
   locator?: LocatorPlan;
   sourceTabId?: number;
   sourceFrameId?: number;
+  /** Iframe the element lives in, so the replayed assertion looks inside it. */
+  frameSelector?: string;
   expectedValue: string;
   actualValue: string;
   status: CheckpointStatus;

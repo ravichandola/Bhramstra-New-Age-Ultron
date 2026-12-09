@@ -9,6 +9,7 @@ import { formatNavigationRoute, getOrigin, isSupportedPageUrl } from '../shared/
 import { clearSessionDatabase, db } from '../storage/db';
 import type {
   ActionItem,
+  ActionOutcome,
   CaptureGap,
   CheckpointItem,
   MockStreamUpdate,
@@ -68,7 +69,19 @@ interface PendingLiveExternal {
   frame?: boolean;
 }
 
-type PendingLiveEvent = PendingLiveAction | PendingLiveGap | PendingLiveVitals | PendingLiveExternal;
+interface PendingLiveOutcome {
+  kind: 'outcome';
+  recordingId: string;
+  actionId: string;
+  outcome: ActionOutcome;
+}
+
+type PendingLiveEvent =
+  | PendingLiveAction
+  | PendingLiveGap
+  | PendingLiveVitals
+  | PendingLiveExternal
+  | PendingLiveOutcome;
 
 /** A navigation off the app within this window is blamed on the step just before it. */
 const EXTERNAL_ATTRIBUTION_WINDOW_MS = 10_000;
@@ -121,6 +134,36 @@ async function getBoundTabId(): Promise<number | null> {
     // Ignore storage read failure
   }
   return null;
+}
+
+/** Ids of every frame in the tab, so outcomes held by iframes are flushed too. */
+async function listFrameIds(tabId: number): Promise<number[]> {
+  try {
+    const frames = await chrome.webNavigation.getAllFrames({ tabId });
+    const ids = (frames ?? []).map((f) => f.frameId);
+    return ids.length > 0 ? ids : [0];
+  } catch {
+    return [0];
+  }
+}
+
+/**
+ * Ask every frame to report outcomes it is still waiting on, so Pause/Stop never drops the last
+ * step's result. A plain tab message reaches all frames but only the first reply is awaited, so each
+ * frame is asked on its own and all replies are waited for.
+ */
+async function flushPageOutcomes(): Promise<void> {
+  const tabId = await getBoundTabId();
+  if (tabId === null) return;
+  const frameIds = await listFrameIds(tabId);
+  await Promise.race([
+    Promise.allSettled(
+      frameIds.map((frameId) =>
+        chrome.tabs.sendMessage(tabId, { type: 'BHRAMASTRA_FLUSH_OUTCOMES' }, { frameId })
+      )
+    ),
+    new Promise((resolve) => setTimeout(resolve, 1500)),
+  ]);
 }
 
 export class LiveSessionService extends MockSessionService {
@@ -265,6 +308,13 @@ export class LiveSessionService extends MockSessionService {
               await db.actions.put(action);
               onUpdate?.({ action });
             }
+          } else if (item.kind === 'outcome') {
+            if (item.recordingId !== session.id) continue;
+            const target = await db.actions.get(item.actionId);
+            if (!target) continue;
+            const updated: ActionItem = { ...target, outcome: item.outcome };
+            await db.actions.put(updated);
+            onUpdate?.({ action: updated, replacesActionId: target.id });
           } else if (item.kind === 'gap') {
             if (item.recordingId !== session.id) continue;
             const gap: CaptureGap = {
@@ -375,6 +425,7 @@ export class LiveSessionService extends MockSessionService {
   }
 
   override async pauseSession(sessionId: string): Promise<SessionSnapshot> {
+    await flushPageOutcomes();
     await this.drainPendingEvents(sessionId);
     await chrome.runtime
       .sendMessage({
@@ -398,6 +449,7 @@ export class LiveSessionService extends MockSessionService {
   }
 
   override async stopSession(sessionId: string): Promise<SessionSnapshot> {
+    await flushPageOutcomes();
     await this.drainPendingEvents(sessionId);
     await chrome.runtime
       .sendMessage({

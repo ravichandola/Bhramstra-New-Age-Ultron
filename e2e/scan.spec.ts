@@ -132,7 +132,8 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
       await expect(panel.getByTestId('quick-fixture-checkbox')).toBeVisible();
 
       // Enable Quick fixture control check + Page + up to 4 link checks
-      await panel.getByTestId('quick-preset-select').selectOption('page_plus_links');
+      await panel.getByTestId('quick-preset-select').click();
+      await panel.getByTestId('quick-preset-select-option-page_plus_links').click();
       await panel.getByTestId('quick-fixture-checkbox').check();
 
       const t0 = Date.now();
@@ -831,8 +832,10 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
         const advanced = panel.getByTestId('scan-advanced-toggle');
         if ((await advanced.getAttribute('aria-expanded')) === 'false') await advanced.click();
       }
-      await panel.getByTestId('scan-target-profile-select').selectOption('local-fixture-generic');
-      await panel.getByTestId('deep-page-limit-select').selectOption('5');
+      await panel.getByTestId('scan-target-profile-select').click();
+      await panel.getByTestId('scan-target-profile-select-option-local-fixture-generic').click();
+      await panel.getByTestId('deep-page-limit-select').click();
+      await panel.getByTestId('deep-page-limit-select-option-5').click();
       await panel.getByTestId('start-scan-btn').click();
 
       await expect(panel.getByTestId('scan-status-badge')).toHaveText(/completed/i, {
@@ -846,7 +849,8 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
       await expect(pageResults.nth(1).locator('summary')).toContainText('/bench/');
 
       // 3. Companion restart recovery: start a 15-page run, restart companion mid-flight, reopen panel -> interrupted
-      await panel.getByTestId('deep-page-limit-select').selectOption('15');
+      await panel.getByTestId('deep-page-limit-select').click();
+      await panel.getByTestId('deep-page-limit-select-option-15').click();
       await panel.getByTestId('start-scan-btn').click();
       await expect(panel.getByTestId('scan-status-badge')).toHaveText(/queued|running/i, {
         timeout: 5000,

@@ -1,3 +1,4 @@
+import { ThemedSelect } from '../ui/ThemedSelect';
 import { ArrowDownRight, ArrowLeftRight, ArrowUpRight, Download, GitCompareArrows, Minus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { downloadFile } from '../../services/exportService';
@@ -155,38 +156,28 @@ export function VitalsCompareSection({
         </p>
       )}
 
-      <div className="grid grid-cols-2 gap-3 rounded-[var(--radius-card)] border border-accent/20 bg-accent/5 p-3">
-        <label className="flex min-w-0 flex-col gap-1.5 text-[11px] font-semibold text-muted">
-          Baseline run
-          <select
-            data-testid="compare-baseline-select"
+      <div className="grid grid-cols-1 gap-3 rounded-[var(--radius-card)] border border-accent/20 bg-accent/5 p-3">
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <label htmlFor="compare-baseline-select" className="text-[11.5px] font-semibold text-muted">Baseline run</label>
+          <ThemedSelect
+            id="compare-baseline-select"
+            testId="compare-baseline-select"
             value={resolvedBaseline.id}
-            onChange={(e) => setBaselineId(e.target.value)}
-            className="w-full min-w-0 rounded-[var(--radius-btn)] border border-line bg-card px-2 py-2 text-[11.5px] font-medium text-text focus-visible:outline focus-visible:outline-accent"
-          >
-            {runs.map((run) => (
-              <option key={run.id} value={run.id}>
-                {run.label}
-              </option>
-            ))}
-          </select>
-        </label>
+            onChange={setBaselineId}
+            options={runs.map((run) => ({ value: run.id, label: run.label }))}
+          />
+        </div>
 
-        <label className="flex min-w-0 flex-col gap-1.5 text-[11px] font-semibold text-muted">
-          Current run
-          <select
-            data-testid="compare-current-select"
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <label htmlFor="compare-current-select" className="text-[11.5px] font-semibold text-muted">Current run</label>
+          <ThemedSelect
+            id="compare-current-select"
+            testId="compare-current-select"
             value={resolvedCurrent.id}
-            onChange={(e) => setCurrentId(e.target.value)}
-            className="w-full min-w-0 rounded-[var(--radius-btn)] border border-line bg-card px-2 py-2 text-[11.5px] font-medium text-text focus-visible:outline focus-visible:outline-accent"
-          >
-            {runs.map((run) => (
-              <option key={run.id} value={run.id}>
-                {run.label}
-              </option>
-            ))}
-          </select>
-        </label>
+            onChange={setCurrentId}
+            options={runs.map((run) => ({ value: run.id, label: run.label }))}
+          />
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2">

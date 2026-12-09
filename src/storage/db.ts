@@ -1,6 +1,7 @@
 import Dexie, { type EntityTable } from 'dexie';
 import type { ScanRun } from '../scan/contracts';
 import { sanitizeScanRun } from '../scan/redact';
+import type { TestCase } from '../testcase/types';
 import type {
   ActionItem,
   CheckpointItem,
@@ -16,6 +17,7 @@ class BhramastraDatabase extends Dexie {
   scanRuns!: EntityTable<ScanRun, 'runId'>;
   vitalsEvents!: EntityTable<StoredVitalsEvent, 'id'>;
   sessionRuns!: EntityTable<RecordingRunSnapshot, 'id'>;
+  testCases!: EntityTable<TestCase, 'id'>;
 
   constructor() {
     super('bhramastra_panel_db');
@@ -42,6 +44,15 @@ class BhramastraDatabase extends Dexie {
       scanRuns: 'runId, requestId, windowId, mode, status, startedAt, updatedAt',
       vitalsEvents: 'id, sessionId, timestamp',
       sessionRuns: 'id, targetId, startedAt, stoppedAt',
+    });
+    this.version(5).stores({
+      sessions: 'id, startedAt, status, targetId',
+      actions: 'id, sessionId, step, timestamp, kind',
+      checkpoints: 'id, sessionId, createdAt, status',
+      scanRuns: 'runId, requestId, windowId, mode, status, startedAt, updatedAt',
+      vitalsEvents: 'id, sessionId, timestamp',
+      sessionRuns: 'id, targetId, startedAt, stoppedAt',
+      testCases: 'id, sessionId, status, generatedAt',
     });
   }
 }
@@ -91,7 +102,7 @@ export async function clearScanDatabase(): Promise<void> {
 export async function clearAllDatabases(): Promise<void> {
   await db.transaction(
     'rw',
-    [db.sessions, db.actions, db.checkpoints, db.vitalsEvents, db.sessionRuns, db.scanRuns],
+    [db.sessions, db.actions, db.checkpoints, db.vitalsEvents, db.sessionRuns, db.scanRuns, db.testCases],
     async () => {
       await Promise.all([
         db.sessions.clear(),
@@ -100,6 +111,7 @@ export async function clearAllDatabases(): Promise<void> {
         db.vitalsEvents.clear(),
         db.sessionRuns.clear(),
         db.scanRuns.clear(),
+        db.testCases.clear(),
       ]);
     }
   );

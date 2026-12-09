@@ -1,3 +1,4 @@
+import { ThemedSelect } from '../ui/ThemedSelect';
 import { useMemo, useState } from 'react';
 import { Activity, ArrowUpRight } from 'lucide-react';
 import { formatVitalValue, rateMetric } from './metricsUtils';
@@ -56,42 +57,57 @@ export function VitalsTable({ records, selectedKey, onSelect }: VitalsTableProps
             <h2 id="vitals-table-heading" className="m-0 text-[13px] font-semibold tracking-tight text-text">
               Per-{records[0] && 'stepOrder' in records[0] ? 'Step' : 'Page'} Vitals
             </h2>
-            <p className="mb-0 mt-0.5 text-[10px] text-muted">{filtered.length} of {records.length} entries · Select to inspect</p>
+            <p className="mb-0 mt-0.5 text-[11px] text-muted">{filtered.length} of {records.length} {records.length === 1 ? 'entry' : 'entries'} · Select a row to inspect</p>
           </div>
         </div>
 
         <div className="flex items-center gap-1.5">
-          <select
-            aria-label="Filter by vitals rating"
-            data-testid="vitals-rating-filter"
+          <ThemedSelect
+            id="vitals-rating-filter"
+            ariaLabel="Filter by vitals rating"
+            testId="vitals-rating-filter"
+            compact
+            align="right"
             value={ratingFilter}
-            onChange={(e) => setRatingFilter(e.target.value as 'all' | MetricRating)}
-            className="min-w-0 rounded-[var(--radius-btn)] border border-line bg-bg px-2 py-1.5 text-[11px] font-medium text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
-          >
-            <option value="all">All ratings</option>
-            <option value="good">Good</option>
-            <option value="needs-improvement">Needs impr.</option>
-            <option value="poor">Poor</option>
-          </select>
+            onChange={(v) => setRatingFilter(v as 'all' | MetricRating)}
+            options={[
+              { value: 'all', label: 'All ratings' },
+              { value: 'good', label: 'Good' },
+              { value: 'needs-improvement', label: 'Needs improvement' },
+              { value: 'poor', label: 'Poor' },
+            ]}
+          />
 
-          <select
-            aria-label="Filter by navigation type"
-            data-testid="vitals-nav-filter"
+          <ThemedSelect
+            id="vitals-nav-filter"
+            ariaLabel="Filter by navigation type"
+            testId="vitals-nav-filter"
+            compact
+            align="right"
             value={navFilter}
-            onChange={(e) => setNavFilter(e.target.value as 'all' | 'hard' | 'spa')}
-            className="min-w-0 rounded-[var(--radius-btn)] border border-line bg-bg px-2 py-1.5 text-[11px] font-medium text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
-          >
-            <option value="all">All navs</option>
-            <option value="hard">Hard nav</option>
-            <option value="spa">SPA soft</option>
-          </select>
+            onChange={(v) => setNavFilter(v as 'all' | 'hard' | 'spa')}
+            options={[
+              { value: 'all', label: 'All navigations' },
+              { value: 'hard', label: 'Page loads', description: 'Full page navigations' },
+              { value: 'spa', label: 'In-app (SPA)', description: 'Soft route changes without reload' },
+            ]}
+          />
         </div>
       </div>
 
       {filtered.length === 0 ? (
-        <p data-testid="vitals-table-empty" className="m-0 px-3.5 py-4 text-[12px] text-muted">
-          No entries match the current filters.
-        </p>
+        <div data-testid="vitals-table-empty" className="flex flex-col items-start gap-2 px-3.5 py-4 text-[12px] text-muted">
+          <p className="m-0">No entries match the current filters.</p>
+          {(ratingFilter !== 'all' || navFilter !== 'all') && (
+            <button
+              type="button"
+              onClick={() => { setRatingFilter('all'); setNavFilter('all'); }}
+              className="rounded-[var(--radius-btn)] border border-line bg-bg px-2.5 py-1 text-[11.5px] font-semibold text-accent-text hover:border-accent"
+            >
+              Clear filters
+            </button>
+          )}
+        </div>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-[11.5px]" data-testid="vitals-breakdown-table">

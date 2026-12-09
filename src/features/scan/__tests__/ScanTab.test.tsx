@@ -223,7 +223,7 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
       );
     });
     await user.click(screen.getByTestId('scan-advanced-toggle'));
-    expect(screen.getByTestId('scan-domain-select')).toHaveValue('generic');
+    expect(screen.getByTestId('scan-domain-select')).toHaveAttribute('data-value', 'generic');
     expect(screen.getByTestId('quick-fixture-checkbox')).toBeInTheDocument();
     await user.click(screen.getByTestId('quick-fixture-checkbox'));
 
@@ -335,8 +335,9 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
       );
     });
 
-    await user.click(screen.getByTestId('start-scan-btn'));
-    expect(screen.getByTestId('scan-error-banner')).toHaveTextContent(/not supported/i);
+    // Unsupported tab is validated up front: the button is disabled and says why.
+    expect(screen.getByTestId('start-scan-btn')).toBeDisabled();
+    expect(screen.getByTestId('start-scan-hint')).toHaveTextContent(/http or https/i);
 
     // Switch to Deep mode and trigger runner unavailable error
     await user.click(screen.getByTestId('scan-mode-deep'));
@@ -353,15 +354,13 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
     await user.clear(screen.getByTestId('scan-target-url-input'));
     await user.type(screen.getByTestId('scan-target-url-input'), 'https://www.amazon.in/');
     await user.click(screen.getByTestId('scan-advanced-toggle'));
-    await user.selectOptions(
-      screen.getByTestId('scan-target-profile-select'),
-      'local-fixture-ecommerce'
-    );
+    await user.click(screen.getByTestId('scan-target-profile-select'));
+    await user.click(screen.getByTestId('scan-target-profile-select-option-local-fixture-ecommerce'));
     expect(screen.getByTestId('target-mismatch-hint')).toHaveTextContent(
       /only permits http:\/\/127\.0\.0\.1:4174/i
     );
     await user.click(screen.getByRole('button', { name: /Use read-only/i }));
-    expect(screen.getByTestId('scan-target-profile-select')).toHaveValue('');
+    expect(screen.getByTestId('scan-target-profile-select')).toHaveAttribute('data-value', '');
     expect(screen.queryByTestId('target-mismatch-hint')).not.toBeInTheDocument();
   });
 

@@ -20,8 +20,13 @@ export function PanelHeader() {
     <header className="theme-surface flex shrink-0 items-center justify-between gap-2 border-b border-line bg-gradient-to-b from-accent/10 to-transparent px-3 py-2">
       <div className="flex min-w-0 items-center gap-2">
         <BrandLogo />
-        <span className="truncate text-[14px] font-semibold tracking-tight text-text">
-          Bhramastra
+        <span
+          data-testid="brand-wordmark"
+          className="truncate bg-gradient-to-r from-text to-accent-text bg-clip-text text-[30px] font-bold leading-none tracking-[0.06em] text-transparent"
+          style={{ fontFamily: 'var(--font-brand)' }}
+        >
+          <span className="sr-only">B</span>
+          <span aria-hidden="true">hramastra</span>
         </span>
       </div>
 
