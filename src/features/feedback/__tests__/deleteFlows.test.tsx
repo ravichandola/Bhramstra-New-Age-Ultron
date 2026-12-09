@@ -26,7 +26,6 @@ describe('delete flows', () => {
     render(<App />);
     await waitFor(() => expect(useSessionStore.getState().hydrated).toBe(true));
     await act(() => useSessionStore.getState().loadDemoSession());
-    await user.click(screen.getByTestId('tab-actions'));
     const before = useSessionStore.getState().actions.length;
     await user.click(screen.getByTestId('action-row-2'));
     await user.click(screen.getByTestId('action-delete-2'));

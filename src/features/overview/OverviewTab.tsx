@@ -2,7 +2,7 @@ import { buttonClass } from '../ui/Button';
 import { Circle, Pause, Play, Square } from 'lucide-react';
 import { formatDurationMmSs } from '../../store/timer';
 import { useSessionStore } from '../../store/useSessionStore';
-import { ActionTimeline } from './ActionTimeline';
+import { StepsPanel } from '../actions/ActionsTab';
 import { ExternalOriginBanner } from './ExternalOriginBanner';
 import { CaptureGapsSection } from './CaptureGapsSection';
 import { CheckpointSection } from './CheckpointSection';
@@ -115,7 +115,7 @@ export function OverviewTab() {
         />
 
         <ExternalOriginBanner gaps={session.gaps} />
-        <ActionTimeline actions={actions} />
+        <StepsPanel />
         <CheckpointSection checkpoints={checkpoints} isRecordingMode />
         <CaptureGapsSection gaps={session.gaps} />
       </div>
@@ -180,6 +180,7 @@ export function OverviewTab() {
 
       <ExternalOriginBanner gaps={session?.gaps ?? []} />
       <CheckpointSection checkpoints={checkpoints} isRecordingMode={false} />
+      {actions.length > 0 && <StepsPanel />}
       <CaptureGapsSection gaps={session?.gaps ?? []} />
     </div>
   );

@@ -59,14 +59,10 @@ describe('Bhramastra Side Panel UI', () => {
     const record = screen.getByRole('tab', { name: 'Record' });
     expect(record).toHaveAttribute('aria-selected', 'true');
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
-      'Record', 'Steps', 'Review', 'Export', 'Repository', 'Scan', 'Metrics',
+      'Record', 'Review', 'Export', 'Repository', 'Scan', 'Metrics',
     ]);
 
     await user.click(record);
-    await user.keyboard('{ArrowRight}');
-    expect(screen.getByRole('tab', { name: 'Steps' })).toHaveFocus();
-    expect(screen.getByTestId('actions-empty')).toBeVisible();
-
     await user.keyboard('{ArrowRight}');
     expect(screen.getByRole('tab', { name: 'Review' })).toHaveFocus();
     expect(screen.getByTestId('tc-empty')).toBeVisible();
@@ -94,7 +90,7 @@ describe('Bhramastra Side Panel UI', () => {
     expect(record).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('shows the journey bar on Steps, Review and Export but not on the side tools, and each step is one tap away', async () => {
+  it('shows the journey bar on Review and Export but not on the side tools, and each step is one tap away', async () => {
     const user = userEvent.setup();
     render(<App />);
     expect(screen.queryByTestId('journey-bar')).not.toBeInTheDocument();
@@ -140,7 +136,7 @@ describe('Bhramastra Side Panel UI', () => {
     act(() => {
       useSessionStore.setState({
         actions: manyActions,
-        activeTab: 'actions',
+        activeTab: 'overview',
       });
     });
 
@@ -270,10 +266,9 @@ describe('Bhramastra Side Panel UI', () => {
     await user.click(screen.getByTestId('pick-element-btn'));
     await user.click(screen.getByTestId('submit-checkpoint-btn'));
 
-    // Verify Actions tab displays each step's page tag
-    await user.click(screen.getByTestId('tab-actions'));
-    expect(screen.getByTestId('action-page-1')).toHaveTextContent('Order page');
-    expect(screen.getByTestId('action-page-2')).toHaveTextContent('Checkout page');
+    // Verify the steps list (inside the Record tab) shows each step's page tag
+    expect(await screen.findByTestId('action-page-1')).toHaveTextContent('Order page');
+    expect(await screen.findByTestId('action-page-2')).toHaveTextContent('Checkout page');
     await user.click(screen.getByTestId('action-row-1'));
     expect(screen.getByTestId('action-details-1')).toHaveTextContent('Order page');
 

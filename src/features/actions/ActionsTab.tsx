@@ -1,4 +1,4 @@
-import { EmptyState, PAGE_SUBTITLE, PAGE_TITLE } from '../ui/EmptyState';
+import { EmptyState, PAGE_SUBTITLE } from '../ui/EmptyState';
 import { ArrowUpDown, MousePointerClick, Trash2 } from 'lucide-react';
 import { confirmAndDelete } from '../../shared/confirm';
 import { useMemo, useState } from 'react';
@@ -14,7 +14,8 @@ type SortOrder = 'oldest' | 'newest';
 const VIRTUALIZE_THRESHOLD = 200;
 const EMPTY_GAPS: CaptureGap[] = [];
 
-export function ActionsTab() {
+/** The recorded steps, shown inside the Record tab: live while recording, and as the finished list after Stop. */
+export function StepsPanel() {
   const actions = useSessionStore((state) => state.actions);
   const resetSession = useSessionStore((state) => state.resetSession);
   const checkpointCount = useSessionStore((state) => state.checkpoints.length);
@@ -45,14 +46,14 @@ export function ActionsTab() {
   };
 
   return (
-    <div className="flex flex-col gap-4">
+    <section id="steps-section" aria-labelledby="steps-heading" className="flex scroll-mt-3 flex-col gap-4">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <h1 className={PAGE_TITLE}>
-            Recorded steps
-          </h1>
+          <h2 id="steps-heading" className="m-0 text-[15px] font-bold text-text">
+            Steps ({actions.length})
+          </h2>
           <p className={PAGE_SUBTITLE}>
-            {visibleActions.length} of {actions.length} steps shown — tap a step to see details
+            {visibleActions.length} of {actions.length} shown. Tap a step for details.
           </p>
         </div>
         {actions.length > 0 && (
@@ -113,9 +114,8 @@ export function ActionsTab() {
         <EmptyState
           testId="actions-empty"
           icon={MousePointerClick}
-          title={actions.length === 0 ? 'No steps captured yet' : 'No steps match this filter'}
-          hint={actions.length === 0 ? 'Record a session and your clicks, typing and page changes will show up here.' : 'Try another type or clear the filter.'}
-          {...(actions.length === 0 ? { action: { label: 'Go to Record', onClick: () => useSessionStore.getState().setActiveTab('overview') } } : {})}
+          title={actions.length === 0 ? 'Waiting for your first step' : 'No steps match this filter'}
+          hint={actions.length === 0 ? 'Use your app and every click, input and page change shows up here.' : 'Try another type or clear the filter.'}
         />
       ) : visibleActions.length > VIRTUALIZE_THRESHOLD ? (
         <VirtualizedActionList
@@ -136,6 +136,6 @@ export function ActionsTab() {
           ))}
         </ul>
       )}
-    </div>
+    </section>
   );
 }

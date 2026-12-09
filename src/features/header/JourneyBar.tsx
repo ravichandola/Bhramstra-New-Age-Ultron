@@ -5,7 +5,7 @@ export type JourneyStage = 'setup' | 'record' | 'review' | 'export';
 
 const STAGES: ReadonlyArray<{ id: JourneyStage; label: string; tab: TabId }> = [
   { id: 'setup', label: 'Set up', tab: 'overview' },
-  { id: 'record', label: 'Record', tab: 'actions' },
+  { id: 'record', label: 'Record', tab: 'overview' },
   { id: 'review', label: 'Review', tab: 'review' },
   { id: 'export', label: 'Export', tab: 'export' },
 ];
@@ -13,7 +13,6 @@ const STAGES: ReadonlyArray<{ id: JourneyStage; label: string; tab: TabId }> = [
 /** The journey stage a tab belongs to, or null for the side tools (Repository, Scan, Metrics) that are not part of it. */
 export function stageOfTab(tab: TabId): JourneyStage | null {
   switch (tab) {
-    case 'actions': return 'record';
     case 'review': return 'review';
     case 'export': return 'export';
     default: return null;
