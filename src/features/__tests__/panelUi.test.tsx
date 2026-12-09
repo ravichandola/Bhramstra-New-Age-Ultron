@@ -59,7 +59,7 @@ describe('Bhramastra Side Panel UI', () => {
     const record = screen.getByRole('tab', { name: 'Record' });
     expect(record).toHaveAttribute('aria-selected', 'true');
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
-      'Record', 'Steps', 'Review', 'Repository', 'Scan', 'Metrics', 'Export',
+      'Record', 'Steps', 'Review', 'Export', 'Repository', 'Scan', 'Metrics',
     ]);
 
     await user.click(record);
@@ -70,6 +70,11 @@ describe('Bhramastra Side Panel UI', () => {
     await user.keyboard('{ArrowRight}');
     expect(screen.getByRole('tab', { name: 'Review' })).toHaveFocus();
     expect(screen.getByTestId('tc-empty')).toBeVisible();
+
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: 'Export' })).toHaveFocus();
+    expect(screen.getByTestId('export-functional-toggle')).toBeVisible();
+    expect(screen.getByTestId('export-scan-toggle')).toBeVisible();
 
     await user.keyboard('{ArrowRight}');
     expect(screen.getByRole('tab', { name: 'Repository' })).toHaveFocus();
@@ -84,14 +89,32 @@ describe('Bhramastra Side Panel UI', () => {
     expect(screen.getByRole('tab', { name: 'Metrics' })).toHaveFocus();
     expect(screen.getByTestId('metrics-empty')).toBeVisible();
 
-    await user.keyboard('{ArrowRight}');
-    expect(screen.getByRole('tab', { name: 'Export' })).toHaveFocus();
-    expect(screen.getByTestId('export-functional-toggle')).toBeVisible();
-    expect(screen.getByTestId('export-scan-toggle')).toBeVisible();
-
     await user.keyboard('{Home}');
     expect(record).toHaveFocus();
     expect(record).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('shows the journey bar on Steps, Review and Export but not on the side tools, and each step is one tap away', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    expect(screen.queryByTestId('journey-bar')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Review' }));
+    expect(screen.getByTestId('journey-bar')).toBeVisible();
+    expect(screen.getByTestId('journey-review').closest('li')).toHaveAttribute('aria-current', 'step');
+    await user.click(screen.getByTestId('journey-export'));
+    expect(screen.getByRole('tab', { name: 'Export' })).toHaveAttribute('aria-selected', 'true');
+    await user.click(screen.getByRole('tab', { name: 'Scan' }));
+    expect(screen.queryByTestId('journey-bar')).not.toBeInTheDocument();
+  });
+
+  it('keeps a panel error outside the scrolling page so it is always visible, and lets it be dismissed', async () => {
+    const user = userEvent.setup();
+    useSessionStore.setState({ error: 'Select an environment before starting.' });
+    render(<App />);
+    const banner = screen.getByTestId('panel-error');
+    expect(banner.closest('main')).toBeNull();
+    await user.click(screen.getByTestId('panel-error-dismiss'));
+    expect(screen.queryByTestId('panel-error')).not.toBeInTheDocument();
   });
 
   it('supports filtering, sorting, row expansion, and >200 item virtualization in Actions tab', async () => {

@@ -4,6 +4,7 @@ import { ActionsTab } from '../../features/actions/ActionsTab';
 import { PanelHeader } from '../../features/header/PanelHeader';
 import { ConfirmHost } from '../../features/feedback/ConfirmHost';
 import { BottomNav } from '../../features/header/BottomNav';
+import { JourneyBar, stageOfTab } from '../../features/header/JourneyBar';
 import { ExportTab } from '../../features/export/ExportTab';
 import { MetricsTab } from '../../features/metrics/MetricsTab';
 import { OverviewTab } from '../../features/overview/OverviewTab';
@@ -17,10 +18,10 @@ const NAV_BASE = [
   { id: 'overview', label: 'Record', icon: CircleDot },
   { id: 'actions', label: 'Steps', icon: ListChecks },
   { id: 'review', label: 'Review', icon: ClipboardCheck },
+  { id: 'export', label: 'Export', icon: Download },
   { id: 'repository', label: 'Repository', icon: Library },
   { id: 'scan', label: 'Scan', icon: ScanLine },
   { id: 'metrics', label: 'Metrics', icon: BarChart3 },
-  { id: 'export', label: 'Export', icon: Download },
 ] as const;
 
 export function App() {
@@ -64,6 +65,27 @@ export function App() {
     >
       <PanelHeader />
 
+      {/* Outside the scrolling area: a problem is visible wherever the page is scrolled to, and it can be dismissed. */}
+      {error && (
+        <div
+          role="alert"
+          data-testid="panel-error"
+          className="flex shrink-0 items-start gap-2 border-b border-danger/40 bg-danger/10 px-4 py-2.5 text-[12.5px] text-danger"
+        >
+          <span className="min-w-0 flex-1">{error}</span>
+          <button
+            type="button"
+            aria-label="Dismiss"
+            data-testid="panel-error-dismiss"
+            onClick={() => useSessionStore.setState({ error: null })}
+            className="shrink-0 rounded px-1 text-[16px] leading-none text-danger hover:bg-danger/15"
+          >
+            ×
+          </button>
+        </div>
+      )}
+      {stageOfTab(activeTab) && <JourneyBar stage={stageOfTab(activeTab)!} onSelect={setActiveTab} />}
+
       <main
         key={activeTab}
         id={`panel-${activeTab}`}
@@ -71,16 +93,6 @@ export function App() {
         aria-labelledby={`tab-${activeTab}`}
         className="panel-scroll page-enter relative flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-y-none p-5 [&>*]:shrink-0"
       >
-        {error && (
-          <div
-            role="alert"
-            data-testid="panel-error"
-            className="rounded-[var(--radius-btn)] border border-danger/40 bg-danger/10 px-3.5 py-2.5 text-[12.5px] text-danger"
-          >
-            {error}
-          </div>
-        )}
-
         {activeTab === 'overview' && <OverviewTab />}
         {activeTab === 'actions' && <ActionsTab />}
         {activeTab === 'review' && <ReviewTab />}

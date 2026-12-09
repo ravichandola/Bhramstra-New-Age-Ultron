@@ -27,6 +27,7 @@ import type {
   TargetApp,
 } from '../types/session';
 import { computeActiveDurationMs } from './timer';
+import { notify } from '../shared/confirm';
 import { useTestCaseStore } from './useTestCaseStore';
 
 let activeService: SessionService = isLiveChromeExtensionRuntime()
@@ -434,6 +435,8 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
         .getState()
         .generate(snapshot.session, snapshot.actions, snapshot.checkpoints);
       set({ activeTab: 'review' });
+      const tc = useTestCaseStore.getState().testCases.find((t) => t.sessionId === snapshot.session?.id);
+      if (tc) notify(`Test case drafted: ${tc.steps.length} steps. Fix anything marked, then authorize it.`, 'info');
     }
   },
 

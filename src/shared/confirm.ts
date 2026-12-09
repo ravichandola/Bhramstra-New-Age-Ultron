@@ -19,10 +19,17 @@ interface ConfirmRequest extends ConfirmOptions {
   resolve: (confirmed: boolean) => void;
 }
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 export interface Toast {
   id: number;
   message: string;
-  tone: 'success' | 'info';
+  tone: 'success' | 'info' | 'warning' | 'error';
+  /** One follow-up the person can take right from the toast, e.g. "Review". */
+  action?: ToastAction;
 }
 
 interface FeedbackState {
@@ -50,11 +57,18 @@ export function confirmAction(options: ConfirmOptions): Promise<boolean> {
   });
 }
 
-/** Short confirmation toast shown after something was deleted or saved. */
-export function notify(message: string, tone: Toast['tone'] = 'success'): void {
+/** How long a toast stays: problems and toasts with a button need more time to be read and used. */
+export const toastDuration = (tone: Toast['tone'], hasAction: boolean): number =>
+  tone === 'error' ? 10000 : tone === 'warning' || hasAction ? 7000 : 3600;
+
+/**
+ * One place for every message that is not a dialog: saved, deleted, failed, or "what to do next". It sits above the
+ * bottom bar whatever the scroll position, so it is never hidden at the top of a long page.
+ */
+export function notify(message: string, tone: Toast['tone'] = 'success', action?: ToastAction): void {
   const id = nextId++;
-  useFeedbackStore.setState((state) => ({ toasts: [...state.toasts.slice(-2), { id, message, tone }] }));
-  setTimeout(() => useFeedbackStore.getState().dismissToast(id), 3600);
+  useFeedbackStore.setState((state) => ({ toasts: [...state.toasts.slice(-2), { id, message, tone, ...(action ? { action } : {}) }] }));
+  setTimeout(() => useFeedbackStore.getState().dismissToast(id), toastDuration(tone, Boolean(action)));
 }
 
 /** Convenience wrapper: confirm, run the deletion, then toast the result. */
