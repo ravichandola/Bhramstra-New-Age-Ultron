@@ -86,6 +86,8 @@ export interface RunDeps {
   page: PageBridge;
   askApproval(request: ApprovalRequest, signal?: AbortSignal): Promise<ApprovalDecision>;
   onEvent?(event: RunEvent): void;
+  /** New browser problems (console errors, failed requests...) since the last call. Shown to the model and kept as bug evidence. */
+  browserSignals?(): string[];
   sleep?(ms: number, signal?: AbortSignal): Promise<void>;
   now?(): number;
 }
@@ -155,6 +157,8 @@ export async function runAgent(deps: RunDeps, config: RunConfig): Promise<RunRes
   const steps: StepRecord[] = [];
   const bugs: BugReport[] = [];
   const skipped: string[] = [];
+  /** Browser problems the model has been shown, kept so a bug report can cite them. */
+  const recentSignals: string[] = [];
   const visited = new Set<string>();
   let approxChars = 0;
   let currentPage = '';
@@ -204,6 +208,8 @@ export async function runAgent(deps: RunDeps, config: RunConfig): Promise<RunRes
       summary: `${s.label} -> ${s.result.message}`,
     }));
     const pendingNudge = nudge;
+    const signalsNow = deps.browserSignals?.() ?? [];
+    for (const line of signalsNow) if (recentSignals.length < 20) recentSignals.push(line);
     const build = (size: PromptSize) => stepPrompt({
       goal: config.goal,
       secrets: config.secrets,
@@ -214,6 +220,7 @@ export async function runAgent(deps: RunDeps, config: RunConfig): Promise<RunRes
       skipped,
       stepsLeft: maxSteps - steps.length,
       nudge: pendingNudge,
+      browserSignals: signalsNow,
       size,
     });
     nudge = undefined;
@@ -332,7 +339,7 @@ export async function runAgent(deps: RunDeps, config: RunConfig): Promise<RunRes
       url: obs.url,
       step: steps.length + 1,
       thought: action.thought,
-      evidence: [...obs.messages, ...steps.slice(-2).map((s) => `${s.label}: ${s.result.message}`)],
+      evidence: [...obs.messages, ...steps.slice(-2).map((s) => `${s.label}: ${s.result.message}`), ...recentSignals.slice(-3)],
     };
     bugs.push(bug);
     emit({ type: 'bug', bug });

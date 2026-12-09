@@ -12,6 +12,8 @@ import {
 } from '../agent/runner';
 import type { SsoProvider } from '../agent/sso';
 import { createTabBridge, ensureAgentScript } from '../agent/tabBridge';
+import { type DiagnosticsReport } from '../agent/diagnostics';
+import { attachDiagnostics, type DiagnosticsSession } from '../agent/diagnosticsSession';
 import { closeTestWindow, normalizeTargetUrl, openTestWindow, type TestWindow } from '../agent/testWindow';
 import type { AgentSecrets } from '../agent/types';
 import { useTestCaseStore } from './useTestCaseStore';
@@ -44,6 +46,8 @@ interface AgentState {
   pages: string[];
   approval: ApprovalRequest | null;
   result: RunResult | null;
+  /** What the browser reported during the last run, or why it could not. */
+  diagnostics: DiagnosticsReport | null;
   /** Steps the recorder captured, so the panel can say how many test steps were produced. */
   recordedActions: number;
   error: string | null;
@@ -86,6 +90,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   pages: [],
   approval: null,
   result: null,
+  diagnostics: null,
   recordedActions: 0,
   error: null,
 
@@ -126,10 +131,11 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   start: async () => {
     const { level, goal, username, password, phase, targetUrl, sso, cleanBrowser } = get();
     if (phase === 'running') return;
-    set({ phase: 'running', steps: [], bugs: [], pages: [], approval: null, result: null, recordedActions: 0, error: null });
+    set({ phase: 'running', steps: [], bugs: [], pages: [], approval: null, result: null, diagnostics: null, recordedActions: 0, error: null });
     controller = new AbortController();
     const session = useSessionStore.getState();
     let recording = false;
+    const diag: { current: DiagnosticsSession | null } = { current: null };
     let runFacts: { steps: RunResult['steps']; goal?: string; summary: string } | null = null;
     try {
       const provider = await resolveProvider(level, chromeKeyStore);
@@ -139,7 +145,13 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       }
       // A fresh Chrome window per run: the tester's own tabs are never driven or recorded.
       await get().closeWindow();
-      const tab = await openTestWindow(entryUrl, chrome, { clean: cleanBrowser });
+      const tab = await openTestWindow(entryUrl, chrome, {
+        clean: cleanBrowser,
+        // The debugger is attached to the blank window before the app loads, so its first request is seen too.
+        beforeLoad: async (tabId) => {
+          diag.current = await attachDiagnostics(tabId, { secrets: [username, password], pageUrl: entryUrl });
+        },
+      });
       set({ testWindow: tab });
       await ensureAgentScript(tab.tabId);
       // The recorder watches the agent exactly like a person, so a recording is what turns its clicks into a test case.
@@ -163,6 +175,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
           provider,
           page: createTabBridge(tab.tabId),
           onEvent,
+          browserSignals: () => diag.current?.collector?.signals() ?? [],
           askApproval: (request, signal) =>
             new Promise<ApprovalDecision>((resolve) => {
               resolveApproval = resolve;
@@ -182,6 +195,8 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       await get().closeWindow();
     } finally {
       controller = null;
+      if (diag.current) set({ diagnostics: diag.current.report() });
+      await diag.current?.detach();
       if (recording) {
         // Stopping the recording drafts the test case and opens Review.
         await useSessionStore.getState().stopRecording().catch(() => undefined);
@@ -204,5 +219,5 @@ export const useAgentStore = create<AgentState>((set, get) => ({
 
   decideApproval: (decision) => resolveApproval?.(decision),
 
-  reset: () => set({ phase: 'idle', steps: [], bugs: [], pages: [], result: null, error: null, recordedActions: 0 }),
+  reset: () => set({ phase: 'idle', steps: [], bugs: [], pages: [], result: null, diagnostics: null, error: null, recordedActions: 0 }),
 }));

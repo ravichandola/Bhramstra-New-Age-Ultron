@@ -12,7 +12,7 @@ export interface TestWindow {
 /** The subset of the `chrome` API used here, so tests can pass a fake. */
 export interface WindowsApi {
   windows: Pick<typeof chrome.windows, 'create' | 'remove'>;
-  tabs: Pick<typeof chrome.tabs, 'get'>;
+  tabs: Pick<typeof chrome.tabs, 'get' | 'update'>;
   extension: { isAllowedIncognitoAccess(): Promise<boolean> };
 }
 
@@ -36,7 +36,7 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 export async function openTestWindow(
   rawUrl: string,
   api: WindowsApi = chrome,
-  opts: { timeoutMs?: number; pollMs?: number; clean?: boolean } = {}
+  opts: { timeoutMs?: number; pollMs?: number; clean?: boolean; beforeLoad?: (tabId: number) => Promise<void> } = {}
 ): Promise<TestWindow> {
   const url = normalizeTargetUrl(rawUrl);
   // Clean (the default) is an incognito window: no cache, cookies or logins from the tester's own profile, and
@@ -47,15 +47,22 @@ export async function openTestWindow(
       'A clean test needs an Incognito window. Turn on "Allow in Incognito" for Bhramastra at chrome://extensions, or switch off "Fresh browser" to use your normal profile.'
     );
   }
-  const win = await api.windows.create({ url, type: 'normal', focused: true, incognito: clean });
+  // With a beforeLoad hook (the debugger), the window starts blank so the hook is in place before the first request.
+  const win = await api.windows.create({ url: opts.beforeLoad ? 'about:blank' : url, type: 'normal', focused: true, incognito: clean });
   const first = win?.tabs?.[0];
   if (!win?.id || !first?.id) throw new Error('Chrome did not open the test window.');
   const windowId = win.id;
   const tabId = first.id;
+  if (opts.beforeLoad) {
+    await opts.beforeLoad(tabId);
+    await api.tabs.update(tabId, { url });
+  }
 
   const deadline = Date.now() + (opts.timeoutMs ?? 20_000);
   let tab = await api.tabs.get(tabId);
-  while (tab.status !== 'complete' && Date.now() < deadline) {
+  // A blank tab reports "complete" before the real navigation starts, so it does not count as loaded.
+  const ready = (t: chrome.tabs.Tab) => t.status === 'complete' && !(opts.beforeLoad && (!t.url || t.url.startsWith('about:')));
+  while (!ready(tab) && Date.now() < deadline) {
     await wait(opts.pollMs ?? 250);
     try {
       tab = await api.tabs.get(tabId);
@@ -63,7 +70,7 @@ export async function openTestWindow(
       throw new Error('The test window was closed before the page loaded.');
     }
   }
-  if (tab.status !== 'complete') {
+  if (!ready(tab)) {
     await closeTestWindow(windowId, api);
     throw new Error(`${url} did not finish loading in time.`);
   }

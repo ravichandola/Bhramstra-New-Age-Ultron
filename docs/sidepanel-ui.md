@@ -100,3 +100,11 @@ Known limit: if the address redirects straight to the provider before the page l
 A test case shows one name: the **authorized tester** who signed it off. Exports say `Authorized by <name> on <date>` and do not list the submitter. The submitter still cannot authorize their own test case.
 
 **Fresh browser** (on by default) opens the test window in Incognito, so there is no cache, no cookies and no saved logins, and nothing is left behind. It needs "Allow in Incognito" turned on for Bhramastra at `chrome://extensions`. Switching it off uses your normal profile, which can hide or cause bugs through old sessions and cached files.
+
+## AI Tester: browser diagnostics
+
+The Chrome debugger is attached to the test window while it is still blank, then the page is opened, so the very first request is seen. Chrome shows its "started debugging this browser" bar in that window; leave it.
+
+It collects uncaught exceptions, console errors and warnings, failed requests and HTTP 4xx/5xx, Chrome's own issues (mixed content, CSP, cookies, CORS), security-header and asset-size checks, and request totals. They appear under **Browser diagnostics** after the run and can be downloaded as JSON. New problems are also shown to the model after each step, so a bug it reports can cite them.
+
+Query strings are removed from URLs and the typed username and password are replaced with `[secret]` in every message. If DevTools is already open on the tab, Chrome allows only one debugger there, so diagnostics are reported as not collected and the test itself still runs. Code: [diagnostics.ts](../src/agent/diagnostics.ts) reads the events and [diagnosticsSession.ts](../src/agent/diagnosticsSession.ts) attaches and detaches.

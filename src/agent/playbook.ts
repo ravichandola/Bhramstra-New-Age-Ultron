@@ -90,6 +90,8 @@ export interface StepPromptInput {
   bugTitles: string[];
   skipped: string[];
   stepsLeft: number;
+  /** New problems the browser itself reported since the last step (console errors, failed requests). */
+  browserSignals?: string[];
   /** One-off hints from the runner, e.g. "you are repeating yourself". */
   nudge?: string;
   /** How much of the page to describe. The on-device model has a small window, so it gets less. */
@@ -136,6 +138,7 @@ export function stepPrompt(input: StepPromptInput): string {
   }
   if (input.bugTitles.length) lines.push(`BUGS ALREADY REPORTED (do not repeat): ${input.bugTitles.map(quote).join(' | ')}`);
   if (input.skipped.length) lines.push(`THE USER SAID NO TO: ${input.skipped.map(quote).join(' | ')} (do not try again)`);
+  if (input.browserSignals?.length) lines.push(`BROWSER REPORTED (new since your last step; real evidence for a bug if it matches what you saw): ${input.browserSignals.slice(0, 8).join(' | ')}`);
   lines.push(`STEPS LEFT: ${input.stepsLeft}`);
   if (input.nudge) lines.push(`NOTE: ${input.nudge}`);
   lines.push('Choose the next step.');

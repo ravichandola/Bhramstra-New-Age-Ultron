@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { useAgentStore } from '../../../store/useAgentStore';
 import { AgentTesterPanel } from '../AgentTesterPanel';
 
-const baseState = { phase: 'idle' as const, steps: [], bugs: [], pages: [], approval: null, result: null, recordedActions: 0, error: null, keyConfig: null, level: 'experienced' as const, targetUrl: '', sso: null, testWindow: null, cleanBrowser: true };
+const baseState = { phase: 'idle' as const, steps: [], bugs: [], pages: [], approval: null, result: null, recordedActions: 0, error: null, keyConfig: null, level: 'experienced' as const, targetUrl: '', sso: null, testWindow: null, cleanBrowser: true, diagnostics: null };
 
 describe('AgentTesterPanel', () => {
   beforeEach(() => {
@@ -71,5 +71,17 @@ describe('AgentTesterPanel', () => {
     expect(screen.getByTestId('agent-bugs')).toHaveTextContent('No error on empty submit');
     expect(screen.getByTestId('agent-summary')).toHaveTextContent('Risky, skipped: Pay now');
     expect(screen.getByTestId('agent-handoff')).toHaveTextContent('draft test case is waiting in Review');
+  });
+
+  it('shows what the browser reported, or why it could not', () => {
+    const empty = { available: true, console: [], exceptions: [], requestProblems: [], findings: [], totals: { requests: 12, transferBytes: 2048, failedRequests: 0 } };
+    act(() => useAgentStore.setState({ phase: 'finished', diagnostics: { ...empty, console: [{ level: 'error', text: 'Boom', count: 2 }], requestProblems: [{ method: 'GET', url: 'https://x.test/api', reason: 'HTTP 500', count: 1 }] } }));
+    const { unmount } = render(<AgentTesterPanel />);
+    expect(screen.getByTestId('agent-diag-console')).toHaveTextContent('Boom ×2');
+    expect(screen.getByTestId('agent-diag-requests')).toHaveTextContent('HTTP 500');
+    unmount();
+    act(() => useAgentStore.setState({ diagnostics: { ...empty, available: false, unavailableReason: 'Another debugger is attached' } }));
+    render(<AgentTesterPanel />);
+    expect(screen.getByTestId('agent-diagnostics-unavailable')).toHaveTextContent('Another debugger is attached');
   });
 });

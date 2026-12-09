@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { PROVIDER_LABEL, maskKey } from '../../agent/llm/detectKey';
 import type { RunStatus } from '../../agent/runner';
 import { SSO_LABEL, SSO_PROVIDERS } from '../../agent/sso';
+import { DiagnosticsSection } from './DiagnosticsSection';
 import { useAgentStore } from '../../store/useAgentStore';
 import { useSessionStore } from '../../store/useSessionStore';
 
@@ -250,6 +251,7 @@ export function AgentTesterPanel() {
           </div>
         </section>
       )}
+      {s.diagnostics && <DiagnosticsSection report={s.diagnostics} />}
     </div>
   );
 }

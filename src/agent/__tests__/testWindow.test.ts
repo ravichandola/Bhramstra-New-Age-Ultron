@@ -13,12 +13,18 @@ describe('normalizeTargetUrl', () => {
   });
 });
 
-function fakeApi(statuses: Array<'loading' | 'complete'>, incognitoAllowed = true): { api: WindowsApi; create: ReturnType<typeof vi.fn>; remove: ReturnType<typeof vi.fn> } {
-  const create = vi.fn(async () => ({ id: 7, tabs: [{ id: 42 }] }));
-  const remove = vi.fn(async () => undefined);
+function fakeApi(statuses: Array<'loading' | 'complete'>, incognitoAllowed = true, urls?: string[]) {
+  const calls: string[] = [];
+  const create = vi.fn(async (..._a: unknown[]) => { calls.push('create'); return { id: 7, tabs: [{ id: 42 }] }; });
+  const update = vi.fn(async (..._a: unknown[]) => { calls.push('update'); return undefined; });
+  const remove = vi.fn(async (..._a: unknown[]) => undefined);
   let i = 0;
-  const get = vi.fn(async () => ({ id: 42, url: 'https://app.test/home', status: statuses[Math.min(i++, statuses.length - 1)] }));
-  return { api: { windows: { create, remove }, tabs: { get }, extension: { isAllowedIncognitoAccess: async () => incognitoAllowed } } as unknown as WindowsApi, create, remove };
+  const get = vi.fn(async () => {
+    const n = i++;
+    return { id: 42, url: urls ? urls[Math.min(n, urls.length - 1)] : 'https://app.test/home', status: statuses[Math.min(n, statuses.length - 1)] };
+  });
+  const api = { windows: { create, remove }, tabs: { get, update }, extension: { isAllowedIncognitoAccess: async () => incognitoAllowed } } as unknown as WindowsApi;
+  return { api, create, remove, update, calls };
 }
 
 describe('openTestWindow', () => {
@@ -39,6 +45,17 @@ describe('openTestWindow', () => {
     const { api, create } = fakeApi(['complete'], false);
     await expect(openTestWindow('app.test', api)).rejects.toThrow(/Allow in Incognito/);
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it('starts blank, runs the hook, then navigates, so the debugger sees the first request', async () => {
+    const { api, create, update, calls } = fakeApi(['complete', 'complete', 'complete'], true, ['about:blank', 'https://app.test/']);
+    const hook = vi.fn(async () => { calls.push('hook'); });
+    const win = await openTestWindow('app.test', api, { pollMs: 1, beforeLoad: hook });
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ url: 'about:blank' }));
+    expect(hook).toHaveBeenCalledWith(42);
+    expect(update).toHaveBeenCalledWith(42, { url: 'https://app.test/' });
+    expect(calls).toEqual(['create', 'hook', 'update']);
+    expect(win.url).toBe('https://app.test/'); // not accepted as loaded while still on about:blank
   });
 
   it('closes the window and says so when the page never loads', async () => {
