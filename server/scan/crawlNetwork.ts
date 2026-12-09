@@ -6,7 +6,9 @@ import {
   isDeniedRoute,
   matchApprovedRoute,
 } from '../../src/scan/profiles/index.ts';
+import type { ThrottleProfile } from '../../src/scan/contracts.ts';
 import { sanitizeScanDisplayUrl } from '../../src/scan/redact.ts';
+import { createNetworkShaper, type NetworkShaper } from './networkShaper.ts';
 
 const MAX_REDIRECTS = 6;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
@@ -66,6 +68,8 @@ export async function installCrawlNetwork(
 ) {
   const navigationRedirects = new WeakMap<Request, NavigationRedirect>();
   const activeNavigations = new WeakMap<Page, string>();
+  // Set only while a slow-network load is running; responses are then held back like a slow link.
+  let shaper: NetworkShaper | null = null;
 
   const restriction = (url: URL | null, document: boolean): string | undefined => {
     if (!url) return 'The URL scheme or credentials are outside scan policy';
@@ -118,7 +122,14 @@ export async function installCrawlNetwork(
           const status = response.status();
           const location = response.headers().location;
           if (!REDIRECT_STATUSES.has(status) || !location) {
-            await route.fulfill({ response });
+            if (shaper) {
+              const body = await response.body();
+              const hold = Math.min(shaper.delayMs(body.length), Math.max(0, deadlineAt - Date.now()));
+              if (hold > 0) await new Promise((resolve) => setTimeout(resolve, hold));
+              await route.fulfill({ response, body });
+            } else {
+              await route.fulfill({ response });
+            }
             return;
           }
 
@@ -172,6 +183,10 @@ export async function installCrawlNetwork(
   });
 
   return {
+    /** Starts (profile) or stops (null) holding responses back like the given slow connection. */
+    setNetworkShaping(profile: ThrottleProfile | null): void {
+      shaper = profile ? createNetworkShaper(profile) : null;
+    },
     async navigate(page: Page, address: string, timeoutMs: number): Promise<NavigationResult> {
       const stopAt = Math.min(deadlineAt, Date.now() + timeoutMs);
       const visited = new Set<string>();

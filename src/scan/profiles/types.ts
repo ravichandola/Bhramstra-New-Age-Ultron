@@ -31,7 +31,11 @@ export type CheckRuleId =
   | 'ax-landmark'
   | 'fault-exception'
   | 'fault-content-loss'
-  | 'fault-handled';
+  | 'fault-handled'
+  | 'slow-load'
+  | 'slow-stuck'
+  | 'slow-layout-shift'
+  | 'slow-ok';
 
 /** Thresholds for CDP-derived performance checks. `warn` yields a low finding, `fail` a domain-severity finding. */
 export interface PerfBudget {

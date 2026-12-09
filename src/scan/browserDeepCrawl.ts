@@ -7,6 +7,8 @@ import {
 } from '../collector/vitalsCollector';
 import { updateScanRunMonotonic } from '../storage/scanStore';
 import { attachBrowserCdpSession, type BrowserCdpSession } from './browserCdpTelemetry';
+import { runBrowserThrottlePass } from './browserThrottlePass';
+import type { ThrottleCandidate } from './throttleLoop';
 import { evaluateDomSnapshotChecks, mergeDuplicateOutcomes } from './checks/evaluators';
 import { evaluateCdpTelemetry } from './checks/cdpEvaluators';
 import { evaluateLayoutShift } from './checks/vitalsEvaluator';
@@ -14,6 +16,7 @@ import {
   clampScanBudgets,
   resolveScanDiagnostics,
   SCAN_SCHEMA_VERSION,
+  THROTTLE_MAX_PAGES,
   type CheckOutcome,
   type CoverageEvent,
   type PageResult,
@@ -286,6 +289,8 @@ export async function runBrowserDeepCrawl(
       count: 1,
     });
   }
+  const throttleProfiles = request.throttling?.profiles ?? [];
+  const throttleCandidates: ThrottleCandidate[] = [];
   const queuedOrVisited = new Set<string>([seedKey]);
   const queue: Array<{ url: string; canonicalKey: string; depth: number; sourcePageId?: string }> =
     [{ url: request.targetUrl, canonicalKey: seedKey, depth: 0 }];
@@ -516,6 +521,9 @@ export async function runBrowserDeepCrawl(
       record.coverageEvents = [...evalRes.coverageEvents, ...cdpEval.coverageEvents];
       record.inspectionScope = 'dom_snapshot';
       record.durationMs = Math.max(0, Date.now() - pageStartedAt);
+      if (throttleProfiles.length > 0 && throttleCandidates.length < THROTTLE_MAX_PAGES) {
+        throttleCandidates.push({ pageId, navigateUrl: finalUrl });
+      }
 
       if (entry.depth < budgets.maxDepth) {
         for (const rawLink of rawSnapshot.links) {
@@ -552,6 +560,52 @@ export async function runBrowserDeepCrawl(
       }
 
       await persistProgress(`Inspected ${recordedPages.length} of ${budgets.maxPages} pages`);
+    }
+
+    // Opt-in: reload pages on a slow connection and compare with a normal load.
+    if (throttleProfiles.length > 0 && !cancelled) {
+      const transport = browserCdp?.transport ?? null;
+      if (!transport) {
+        topCoverageEvents.push({
+          code: 'throttling_unavailable',
+          message: 'The slow-network test needs Chrome debugger access to the scan tab, which could not be attached',
+          count: 1,
+        });
+      } else if (throttleCandidates.length === 0) {
+        topCoverageEvents.push({
+          code: 'throttling_skipped',
+          message: 'No page was inspected successfully, so there was nothing to test on a slow connection',
+          count: 1,
+        });
+      } else {
+        const tabId = crawlerTabId;
+        const throttleResult = await runBrowserThrottlePass(
+          {
+            tabId,
+            transport,
+            signal: abortController.signal,
+            loadTab: (url, timeoutMs) => waitForTabLoad(tabId, url, timeoutMs, abortController.signal),
+            captureVitals: () => capturePageVitalsInTab(tabId),
+            deadlineAt,
+          },
+          {
+            candidates: throttleCandidates,
+            profiles: throttleProfiles,
+            domainProfile,
+            deadlineAt,
+            isCancelled: () => cancelled,
+            onProgress: (message) => void persistProgress(message),
+          }
+        );
+        for (const [pageId, outcomes] of throttleResult.outcomesByPage) {
+          const owner = recordedPages.find((p) => p.pageId === pageId);
+          if (owner) owner.outcomes = mergeDuplicateOutcomes([...owner.outcomes, ...outcomes]);
+        }
+        for (const [pageId, events] of throttleResult.coverageByPage) {
+          recordedPages.find((p) => p.pageId === pageId)?.coverageEvents.push(...events);
+        }
+        topCoverageEvents.push(...throttleResult.runCoverage);
+      }
     }
 
     const hitDeadline = !cancelled && Date.now() >= deadlineAt && queue.length > 0;

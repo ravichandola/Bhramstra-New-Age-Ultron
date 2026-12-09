@@ -9,6 +9,7 @@ import {
   type ScanDiagnostics,
   DEFAULT_SCAN_DIAGNOSTICS,
   FAULT_KINDS,
+  THROTTLE_PROFILE_IDS,
   type DomainProfileId,
   type QuickPreset,
   type ScanMode,
@@ -66,6 +67,8 @@ export interface ScanStoreState {
   diagnostics: ScanDiagnostics;
   /** Opt-in failure simulation; off until the tester turns it on. */
   resilienceEnabled: boolean;
+  /** Opt-in slow-network test; off until the tester turns it on. */
+  throttlingEnabled: boolean;
   activeTabInfo: ActiveTabInfo | null;
   companionHealth: CompanionHealth | null;
   companionSettings: CompanionSettings;
@@ -92,6 +95,7 @@ export interface ScanStoreState {
   setDeepMaxPages: (pages: DeepPageBudget) => void;
   setDiagnostic: (key: keyof ScanDiagnostics, enabled: boolean) => void;
   setResilienceEnabled: (enabled: boolean) => void;
+  setThrottlingEnabled: (enabled: boolean) => void;
   startScan: () => Promise<void>;
   cancelScan: () => Promise<void>;
   clearAllScans: () => Promise<void>;
@@ -158,6 +162,7 @@ export const useScanStore = create<ScanStoreState>((set, get) => ({
   deepMaxPages: 5,
   diagnostics: { ...DEFAULT_SCAN_DIAGNOSTICS },
   resilienceEnabled: false,
+  throttlingEnabled: false,
   activeTabInfo: null,
   companionHealth: null,
   companionSettings: {
@@ -323,6 +328,7 @@ export const useScanStore = create<ScanStoreState>((set, get) => ({
 
   setDeepMaxPages: (deepMaxPages) => set({ deepMaxPages, error: null }),
   setResilienceEnabled: (resilienceEnabled) => set({ resilienceEnabled, error: null }),
+  setThrottlingEnabled: (throttlingEnabled) => set({ throttlingEnabled, error: null }),
   setDiagnostic: (key, enabled) =>
     set((state) => ({ diagnostics: { ...state.diagnostics, [key]: enabled }, error: null })),
 
@@ -380,6 +386,8 @@ export const useScanStore = create<ScanStoreState>((set, get) => ({
         diagnostics: state.mode === 'deep' ? { ...state.diagnostics } : undefined,
         resilience:
           state.mode === 'deep' && state.resilienceEnabled ? { faults: [...FAULT_KINDS] } : undefined,
+        throttling:
+          state.mode === 'deep' && state.throttlingEnabled ? { profiles: [...THROTTLE_PROFILE_IDS] } : undefined,
         windowId: tabInfo?.windowId,
       };
 

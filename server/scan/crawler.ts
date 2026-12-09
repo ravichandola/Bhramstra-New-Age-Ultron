@@ -3,6 +3,7 @@ import {
   clampScanBudgets,
   resolveScanDiagnostics,
   SCAN_SCHEMA_VERSION,
+  THROTTLE_MAX_PAGES,
   type CheckOutcome,
   type CoverageEvent,
   type ExpectedUiEffect,
@@ -20,6 +21,7 @@ import { evaluateCdpTelemetry } from '../../src/scan/checks/cdpEvaluators.ts';
 import { evaluateLayoutShift } from '../../src/scan/checks/vitalsEvaluator.ts';
 import { collectResilienceProbe } from '../../src/scan/resilienceProbe.ts';
 import { describeException, runFaultPass, type FaultCandidate } from './faultInjection.ts';
+import { runThrottlePass, type ThrottleCandidate } from './throttlePass.ts';
 import { collectDomSnapshotInPage } from '../../src/scan/domSnapshotCollector.ts';
 import {
   createReadonlySeedTargetProfile,
@@ -628,6 +630,9 @@ export async function runDeepCrawl(
   const resilienceFaults = request.resilience?.faults ?? [];
   const resilienceOn = resilienceFaults.length > 0;
   const faultCandidates: FaultCandidate[] = [];
+  const throttleProfiles = request.throttling?.profiles ?? [];
+  const throttleOn = throttleProfiles.length > 0;
+  const throttleCandidates: ThrottleCandidate[] = [];
   const serialInteractionPages: Array<{
     url: string;
     pageId: string;
@@ -648,7 +653,7 @@ export async function runDeepCrawl(
     const vitalsInjector = new PlaywrightCollectorInjector(context);
     await vitalsInjector.injectBeforeLoad(buildVitalsCollectorScript());
 
-    const { navigate } = await installCrawlNetwork(context, targetProfile, deadlineAt, (req, reason) => {
+    const { navigate, setNetworkShaping } = await installCrawlNetwork(context, targetProfile, deadlineAt, (req, reason) => {
       scannerAbortedRequests.add(req);
       let record: PageResult | undefined;
       try {
@@ -1290,6 +1295,16 @@ export async function runDeepCrawl(
           }
         }
 
+        if (
+          throttleOn &&
+          throttleCandidates.length < THROTTLE_MAX_PAGES &&
+          docResponseStatus !== null &&
+          docResponseStatus >= 200 &&
+          docResponseStatus < 300
+        ) {
+          throttleCandidates.push({ pageId, navigateUrl: finalUrl });
+        }
+
         if (resilienceOn && docResponseStatus !== null && docResponseStatus >= 200 && docResponseStatus < 300 && endpointUrls.length > 0) {
           const baseline = await page.evaluate(collectResilienceProbe).catch(() => null);
           if (baseline) {
@@ -1537,6 +1552,41 @@ export async function runDeepCrawl(
           recordedPages.find((p) => p.pageId === pageId)?.coverageEvents.push(...events);
         }
         topCoverageEvents.push(...faultResult.runCoverage);
+      }
+    }
+
+    // Phase 4 (opt-in): reload pages on a slow connection and compare with a normal load.
+    if (throttleOn && !cancelled) {
+      if (throttleCandidates.length === 0) {
+        topCoverageEvents.push({
+          code: 'throttling_skipped',
+          message: 'No page loaded successfully, so there was nothing to test on a slow connection',
+          count: 1,
+        });
+      } else {
+        const throttleResult = await runThrottlePass({
+          context,
+          navigate,
+          setNetworkShaping,
+          candidates: throttleCandidates,
+          profiles: throttleProfiles,
+          domainProfile,
+          deadlineAt,
+          isCancelled: () => cancelled,
+          onPageOpened: (throttlePage, pageId) => {
+            const owner = recordedPages.find((p) => p.pageId === pageId);
+            if (owner) pageRecords.set(throttlePage, owner);
+          },
+          onProgress: emitProgress,
+        });
+        for (const [pageId, outcomes] of throttleResult.outcomesByPage) {
+          const owner = recordedPages.find((p) => p.pageId === pageId);
+          if (owner) owner.outcomes = mergeDuplicateOutcomes([...owner.outcomes, ...outcomes]);
+        }
+        for (const [pageId, events] of throttleResult.coverageByPage) {
+          recordedPages.find((p) => p.pageId === pageId)?.coverageEvents.push(...events);
+        }
+        topCoverageEvents.push(...throttleResult.runCoverage);
       }
     }
 

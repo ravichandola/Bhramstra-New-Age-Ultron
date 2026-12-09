@@ -44,6 +44,7 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
       deepMaxPages: 5,
       diagnostics: { performance: true, browserIssues: true, network: true, accessibility: true },
       resilienceEnabled: false,
+      throttlingEnabled: false,
       activeTabInfo: null,
       companionHealth: null,
       activeRun: null,
@@ -434,6 +435,42 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
     await user.click(screen.getByTestId('start-scan-btn'));
     await waitFor(() => expect(startSpy).toHaveBeenCalledTimes(2));
     expect(startSpy.mock.calls[1]![0].resilience).toEqual({ faults: ['http_500', 'network_error'] });
+  });
+
+  it('offers the slow-connection test only in Deep mode, off by default, and sends it when on', async () => {
+    const user = userEvent.setup();
+    const startSpy = vi.fn().mockResolvedValue({
+      runId: 'run-throttle', requestId: 'req', windowId: 1, mode: 'deep', status: 'running', startedAt: 1,
+    });
+    setScanService({
+      getActiveTabInfo: vi.fn().mockResolvedValue({ supported: false, reason: 'Open an http or https webpage tab.' }),
+      startScan: startSpy,
+      getScan: vi.fn().mockResolvedValue(null),
+      cancelScan: vi.fn().mockResolvedValue(null),
+      clearAllScans: vi.fn().mockResolvedValue(undefined),
+      checkCompanionHealth: vi.fn().mockResolvedValue({ ok: false, protocolVersion: 1, status: 'unavailable', error: 'Unavailable' }),
+      saveCompanionSettings: vi.fn().mockResolvedValue({ ok: false, protocolVersion: 1, status: 'unavailable' }),
+    } as ScanService);
+
+    render(<App />);
+    await user.click(screen.getByTestId('tab-scan'));
+    expect(screen.queryByTestId('scan-throttling')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('scan-mode-deep'));
+
+    expect(screen.getByTestId('scan-throttling-checkbox')).not.toBeChecked();
+    expect(screen.getByTestId('scan-throttling')).toHaveTextContent(/slow 4G/i);
+    expect(screen.getByTestId('scan-throttling')).not.toHaveTextContent(/needs the local companion/i);
+    await user.type(screen.getByTestId('scan-target-url-input'), 'http://127.0.0.1:4174/');
+
+    await user.click(screen.getByTestId('start-scan-btn'));
+    await waitFor(() => expect(startSpy).toHaveBeenCalledTimes(1));
+    expect(startSpy.mock.calls[0]![0].throttling).toBeUndefined();
+
+    await user.click(screen.getByTestId('scan-throttling-checkbox'));
+    expect(screen.getByTestId('scan-throttling-checkbox')).toBeChecked();
+    await user.click(screen.getByTestId('start-scan-btn'));
+    await waitFor(() => expect(startSpy).toHaveBeenCalledTimes(2));
+    expect(startSpy.mock.calls[1]![0].throttling).toEqual({ profiles: ['slow_4g'] });
   });
 
   it('clears all scan reports and Deep Scan metrics history via Clear all', async () => {

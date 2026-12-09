@@ -643,6 +643,69 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
     }
   });
 
+  test('Deep slow-network pass flags a heavy page, passes a light one, is off by default and never writes', async () => {
+    test.setTimeout(120_000);
+    const fixture = await startScanFixtureServer({ port: 0 });
+    const scan = async (route: string, throttling?: ScanRequest['throttling']) => {
+      fixture.resetCounters();
+      const started = Date.now();
+      const run = await runDeepCrawl(
+        {
+          requestId: `e2e-deep-throttle-${route}`,
+          mode: 'deep',
+          targetUrl: `${fixture.origin}/${route}`,
+          domainProfileId: 'generic',
+          targetProfileId: 'local-fixture-generic',
+          maxPages: 1,
+          checkInteractions: false,
+          throttling,
+        },
+        { extraAllowedOrigins: [fixture.origin], headless: true }
+      );
+      const outcomes = run.pages.flatMap((p) => p.outcomes).filter((o) => o.checkType === 'Throttling');
+      return { run, outcomes, ms: Date.now() - started, coverage: [...run.coverageEvents, ...run.pages.flatMap((p) => p.coverageEvents)] };
+    };
+    const slow = { profiles: ['slow_4g'] as Array<'slow_4g'> };
+    try {
+      const off = await scan('heavy');
+      expect(off.outcomes).toEqual([]);
+
+      const heavy = await scan('heavy', slow);
+      const summary = heavy.outcomes.map((o) => `${o.status}|${o.ruleId}|${o.severity ?? '-'}|${o.evidence.observed}`);
+      console.log('THROTTLE heavy', heavy.ms, 'ms', JSON.stringify(summary), JSON.stringify(heavy.coverage.filter((c) => c.code.startsWith('throttling'))));
+      expect(heavy.outcomes.some((o) => o.status === 'FAIL' && o.ruleId === 'slow-load' && o.category === 'SLOW_NETWORK')).toBe(true);
+      expect(summary.join('\n')).toContain('/assets/heavy-bundle.js');
+      expect(summary.join('\n')).toContain('possible problem');
+      expect(heavy.coverage.filter((c) => c.code.startsWith('throttling'))).toEqual([]);
+
+      // The content script is still downloading when the scan stops waiting: content missing and a spinner left.
+      const spinner = await scan('slow-spinner', slow);
+      const spinnerSummary = spinner.outcomes.map((o) => `${o.status}|${o.ruleId}|${o.severity ?? '-'}|${o.evidence.observed}`);
+      console.log('THROTTLE spinner', spinner.ms, 'ms', JSON.stringify(spinnerSummary));
+      expect(spinner.outcomes.some((o) => o.status === 'FAIL' && o.ruleId === 'slow-stuck')).toBe(true);
+      expect(spinner.outcomes.every((o) => o.checkType === 'Throttling' && o.pageUrl.endsWith('/slow-spinner'))).toBe(true);
+
+      // A "taking longer than usual" notice that only appears on a slow load pushes the content down.
+      const image = await scan('slow-banner', slow);
+      const imageSummary = image.outcomes.map((o) => `${o.status}|${o.ruleId}|${o.target}|${o.evidence.observed}`);
+      console.log('THROTTLE image', image.ms, 'ms', JSON.stringify(imageSummary));
+      expect(image.outcomes.some((o) => o.status === 'FAIL' && o.ruleId === 'slow-layout-shift')).toBe(true);
+      expect(imageSummary.join('\n')).toContain('below-banner');
+      expect(spinnerSummary.join('\n')).toContain('slowest: /assets/spinner-app.js (still loading)');
+
+      const light = await scan('resilient', slow);
+      expect(light.outcomes.map((o) => [o.status, o.ruleId])).toEqual([['PASS', 'slow-ok']]);
+
+      const counters = fixture.getCounters();
+      expect(counters.restrictedWrites).toBe(0);
+      expect(counters.formSubmissions).toBe(0);
+      expect(counters.bannedRouteHits).toBe(0);
+      expect(heavy.run.status).toBe('completed');
+    } finally {
+      await fixture.close();
+    }
+  });
+
   test('Deep crawler detects HTTP/runtime/domain/control findings, skips/restricts safely, enforces zero banned writes, and passes E-commerce/Banking/auth/redaction checks', async () => {
     const fixture = await startScanFixtureServer({ port: 0 });
     try {

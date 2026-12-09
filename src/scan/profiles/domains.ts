@@ -41,6 +41,7 @@ export const GENERIC_DOMAIN_PROFILE: DomainProfile = {
     SECURITY_HEADER: 'high',
     A11Y_VIOLATION: 'medium',
     FAULT_HANDLING: 'medium',
+    SLOW_NETWORK: 'medium',
   },
   blockedConcepts: [
     'sign-out',
@@ -88,6 +89,7 @@ export const ECOMMERCE_DOMAIN_PROFILE: DomainProfile = {
     SECURITY_HEADER: 'high',
     A11Y_VIOLATION: 'medium',
     FAULT_HANDLING: 'medium',
+    SLOW_NETWORK: 'medium',
   },
   blockedConcepts: [
     'checkout',
@@ -137,6 +139,7 @@ export const BANKING_DOMAIN_PROFILE: DomainProfile = {
     SECURITY_HEADER: 'high',
     A11Y_VIOLATION: 'medium',
     FAULT_HANDLING: 'medium',
+    SLOW_NETWORK: 'medium',
   },
   blockedConcepts: [
     'transfer',

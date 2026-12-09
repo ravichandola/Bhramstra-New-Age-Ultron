@@ -216,6 +216,23 @@ Failures are simulated inside the browser, so nothing faulted reaches the site a
 
 This needs the local companion; the in-browser scan reports that it skipped it. Failures behind a POST (checkout, for example) cannot be tested, because Deep never sends writes. See the [design notes](./fault-injection-design.md) for the rules and their limits.
 
+## Slow-connection test (Deep, opt-in)
+
+Switch on **Test on a slow connection (experimental)** in the Deep scan form, or pass `--throttle slow_4g` (or `--throttle all`) to the CLI. It is off by default because it adds page loads that take seconds, and it gives the scan about 30 extra seconds.
+
+After the crawl (and the failure simulation, if on), Deep loads up to 5 pages twice: once normally and once on a slow 4G connection (150 ms latency, 200 KB/s, like Lighthouse's Slow 4G) with a CPU four times slower. Both loads are measured the same way and compared, so a slow scan machine does not create findings by itself:
+
+| What happened on the slow connection | Result |
+| --- | --- |
+| The page took more than 3 times its normal load time and more than 8 seconds | Issue: load time on a slow connection (names the slowest request) |
+| Most of the content was missing, or a loading indicator was still showing, once loading settled | Issue: content missing on a slow connection (High if 90% or more is gone) |
+| Layout shift rose by at least 0.1 over the normal load | Issue: layout shift on a slow connection (names the element that moved) |
+| None of the above | Passed |
+
+Findings say "possible problem": timing depends on the machine that ran the scan, so check the page by hand before filing a bug. Only the site's own requests are slowed; third-party calls are blocked by the approved-origin rules and are not tested. A page that cannot start loading within 15 seconds on the slow connection is reported as skipped under Coverage, not as a slow page.
+
+It runs in both the in-browser scan and the local companion. In the browser the page's real network is slowed with Chrome's debugger and the HTTP cache is off for both loads; load time there is measured until the tab reports it has finished loading, so it is only compared with the same scan's own normal load. See the [design notes](./throttling-design.md) for how each runtime slows the network and why.
+
 ## Read and act on the report
 
 The three report sections answer different questions about the same run.

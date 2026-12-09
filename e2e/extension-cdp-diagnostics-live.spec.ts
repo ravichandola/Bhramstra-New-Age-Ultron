@@ -81,4 +81,24 @@ test.describe.serial('in-browser (chrome.debugger) Deep scan diagnostics', () =>
     // Nothing was simulated, so no failure-simulation verdicts may appear.
     expect(report).not.toContain('When GET /api/products');
   });
+
+  test('runs the slow-connection test in the browser and flags a heavy page', async () => {
+    test.setTimeout(120_000);
+    const { issues, report } = await runLiveDeepScan('/heavy', [], ['scan-throttling-checkbox']);
+    console.log('LIVE THROTTLE', report.match(/On a slow 4G.{0,260}/)?.[0] ?? issues.slice(0, 200));
+    expect(report).toContain('Load time on a slow connection');
+    expect(report).toContain('slow 4G connection');
+    expect(report).toContain('possible problem');
+    expect(report).toContain('/assets/heavy-bundle.js');
+    // It ran, so it must not claim to be unavailable.
+    expect(report).not.toContain('Slow-network test unavailable');
+  });
+
+  test('leaves a light page alone on the slow connection', async () => {
+    test.setTimeout(120_000);
+    const { report } = await runLiveDeepScan('/resilient', [], ['scan-throttling-checkbox']);
+    expect(report).toContain('Behaviour on a slow connection');
+    expect(report).not.toContain('Load time on a slow connection');
+  });
+
 });
