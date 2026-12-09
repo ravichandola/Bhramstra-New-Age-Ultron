@@ -615,6 +615,28 @@ document.getElementById('app').textContent = ${JSON.stringify('The content that 
       return;
     }
 
+    // The document itself cannot finish: a script in the page needs far longer than the scan will wait on a
+    // slow connection (4 MB takes about 20 s at 200 KB/s), yet it loads at once on a fast one.
+    if (pathname === '/slow-document') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(
+        method === 'HEAD'
+          ? undefined
+          : renderHtml(
+              'Slow Document Page',
+              `<p>${'A page whose script is too large to download on a slow connection. '.repeat(6)}</p>
+          <script src="/assets/oversized-bundle.js"></script>`
+            )
+      );
+      return;
+    }
+
+    if (pathname === '/assets/oversized-bundle.js') {
+      res.writeHead(200, { 'Content-Type': 'application/javascript' });
+      res.end(method === 'HEAD' ? undefined : `/*${'x'.repeat(4_000_000)}*/`);
+      return;
+    }
+
     if (pathname === '/assets/heavy-bundle.js') {
       res.writeHead(200, { 'Content-Type': 'application/javascript' });
       res.end(method === 'HEAD' ? undefined : `/*${'x'.repeat(2_200_000)}*/`);

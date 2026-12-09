@@ -108,6 +108,27 @@ describe('evaluateThrottleRun', () => {
     expect(new Set(r.outcomes.map((o) => o.id)).size).toBe(3);
   });
 
+  it('fails slow-load when the slow load never finished within the full limit, and names what it was waiting on', () => {
+    const r = evaluate(
+      run({ throttled: null, throttledTimeout: { afterMs: 15_000, slowest: { url: 'http://127.0.0.1:1/assets/app.js?x=1', unfinished: true } } })
+    );
+    expect(r.coverageEvents).toEqual([]);
+    expect(r.outcomes).toHaveLength(1);
+    expect(r.outcomes[0]).toMatchObject({ status: 'FAIL', ruleId: 'slow-load', category: 'SLOW_NETWORK', severity: 'medium' });
+    const observed = r.outcomes[0]!.evidence.observed ?? '';
+    expect(observed).toContain('was still loading after 15.0s');
+    expect(observed).toContain('(500 ms normally)');
+    expect(observed).toContain('waiting on /assets/app.js');
+    expect(observed).not.toContain('x=1');
+    expect(observed.length).toBeLessThanOrEqual(140);
+  });
+
+  it('still skips a timeout when the normal load was nearly as slow', () => {
+    const r = evaluate(run({ baseline: sample({ loadMs: 6000 }), throttled: null, throttledTimeout: { afterMs: 15_000 } }));
+    expect(r.outcomes).toEqual([]);
+    expect(r.coverageEvents[0]).toMatchObject({ code: 'throttling_skipped' });
+  });
+
   it('reports a coverage gap, not a result, when the page could not be inspected under throttling', () => {
     const r = evaluate(run({ throttled: null }));
     expect(r.outcomes).toEqual([]);

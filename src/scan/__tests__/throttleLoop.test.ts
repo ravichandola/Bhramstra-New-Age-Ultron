@@ -63,6 +63,24 @@ describe('runThrottleLoop', () => {
     expect(result.coverageByPage.get('page-1')![0]).toMatchObject({ code: 'throttling_skipped', pageId: 'page-1' });
   });
 
+  it('files a slow-load finding when the slow load timed out, instead of a coverage gap', async () => {
+    const result = await runThrottleLoop({
+      ...base(),
+      candidates: pages(1),
+      loadOnce: async (_c, profile) =>
+        profile ? { timedOutAfterMs: 15_000, slowest: { url: 'http://x/big.js', unfinished: true } } : ok(),
+    });
+    expect(result.outcomesByPage.get('page-1')![0]).toMatchObject({ status: 'FAIL', ruleId: 'slow-load' });
+    expect(result.coverageByPage.get('page-1')).toBeUndefined();
+  });
+
+  it('does not accept a timeout as the normal load', async () => {
+    const loadOnce = vi.fn(async () => ({ timedOutAfterMs: 5000 }));
+    const result = await runThrottleLoop({ ...base(), candidates: pages(1), loadOnce });
+    expect(loadOnce).toHaveBeenCalledTimes(1);
+    expect(result.coverageByPage.get('page-1')![0]).toMatchObject({ code: 'throttling_skipped' });
+  });
+
   it('does not try the slow load when the normal load failed', async () => {
     const loadOnce = vi.fn(async () => null);
     const result = await runThrottleLoop({ ...base(), candidates: pages(1), loadOnce });

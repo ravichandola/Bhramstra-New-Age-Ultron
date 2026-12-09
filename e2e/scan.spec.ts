@@ -679,6 +679,15 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
       expect(summary.join('\n')).toContain('possible problem');
       expect(heavy.coverage.filter((c) => c.code.startsWith('throttling'))).toEqual([]);
 
+      // The document cannot finish loading within the limit: a finding that names what was still loading, not a gap.
+      const stuckDoc = await scan('slow-document', slow);
+      const stuckSummary = stuckDoc.outcomes.map((o) => `${o.status}|${o.ruleId}|${o.severity ?? '-'}|${o.evidence.observed}`);
+      console.log('THROTTLE document', stuckDoc.ms, 'ms', JSON.stringify(stuckSummary), JSON.stringify(stuckDoc.coverage.filter((c) => c.code.startsWith('throttling'))));
+      expect(stuckDoc.outcomes.some((o) => o.status === 'FAIL' && o.ruleId === 'slow-load')).toBe(true);
+      expect(stuckSummary.join('\n')).toContain('was still loading after 15');
+      expect(stuckSummary.join('\n')).toContain('waiting on /assets/oversized-bundle.js');
+      expect(stuckDoc.coverage.filter((c) => c.code.startsWith('throttling'))).toEqual([]);
+
       // The content script is still downloading when the scan stops waiting: content missing and a spinner left.
       const spinner = await scan('slow-spinner', slow);
       const spinnerSummary = spinner.outcomes.map((o) => `${o.status}|${o.ruleId}|${o.severity ?? '-'}|${o.evidence.observed}`);

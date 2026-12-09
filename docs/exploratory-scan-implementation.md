@@ -224,12 +224,12 @@ After the crawl (and the failure simulation, if on), Deep loads up to 5 pages tw
 
 | What happened on the slow connection | Result |
 | --- | --- |
-| The page took more than 3 times its normal load time and more than 8 seconds | Issue: load time on a slow connection (names the slowest request) |
+| The page took more than 3 times its normal load time and more than 8 seconds, or was still loading after 15 seconds | Issue: load time on a slow connection (names the slowest request, or the one it was waiting on) |
 | Most of the content was missing, or a loading indicator was still showing, once loading settled | Issue: content missing on a slow connection (High if 90% or more is gone) |
 | Layout shift rose by at least 0.1 over the normal load | Issue: layout shift on a slow connection (names the element that moved) |
 | None of the above | Passed |
 
-Findings say "possible problem": timing depends on the machine that ran the scan, so check the page by hand before filing a bug. Only the site's own requests are slowed; third-party calls are blocked by the approved-origin rules and are not tested. A page that cannot start loading within 15 seconds on the slow connection is reported as skipped under Coverage, not as a slow page.
+Findings say "possible problem": timing depends on the machine that ran the scan, so check the page by hand before filing a bug. Only the site's own requests are slowed; third-party calls are blocked by the approved-origin rules and are not tested. A page that is still loading after 15 seconds on the slow connection (and loaded quickly normally) is reported as a slow page, naming the request it was waiting on. It is only reported as skipped under Coverage when the scan ran out of time before that limit, or the page could not be inspected.
 
 It runs in both the in-browser scan and the local companion. In the browser the page's real network is slowed with Chrome's debugger and the HTTP cache is off for both loads; load time there is measured until the tab reports it has finished loading, so it is only compared with the same scan's own normal load. See the [design notes](./throttling-design.md) for how each runtime slows the network and why.
 

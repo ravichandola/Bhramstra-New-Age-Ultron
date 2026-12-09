@@ -94,6 +94,15 @@ test.describe.serial('in-browser (chrome.debugger) Deep scan diagnostics', () =>
     expect(report).not.toContain('Slow-network test unavailable');
   });
 
+  test('flags a page that cannot finish loading on the slow connection instead of skipping it', async () => {
+    test.setTimeout(120_000);
+    const { report } = await runLiveDeepScan('/slow-document', [], ['scan-throttling-checkbox']);
+    expect(report).toContain('Load time on a slow connection');
+    expect(report).toContain('was still loading after 15');
+    expect(report).toContain('/assets/oversized-bundle.js');
+    expect(report).not.toContain('Slow-network test did not cover everything');
+  });
+
   test('leaves a light page alone on the slow connection', async () => {
     test.setTimeout(120_000);
     const { report } = await runLiveDeepScan('/resilient', [], ['scan-throttling-checkbox']);

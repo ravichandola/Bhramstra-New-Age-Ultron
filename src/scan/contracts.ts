@@ -170,6 +170,12 @@ export interface ScanThrottling {
 /** Extra time a Deep scan gets when slow-network testing is on: it reloads pages under throttling. */
 export const THROTTLE_EXTRA_DEADLINE_MS = 30_000;
 
+/**
+ * Longest a throttled page load may take before the scan stops waiting. A page that has still not
+ * started to load by then is reported as a slow page, not skipped.
+ */
+export const THROTTLE_LOAD_LIMIT_MS = 15_000;
+
 /** Pages (in crawl order) that get a throttled reload, to keep the cost bounded. */
 export const THROTTLE_MAX_PAGES = 5;
 
