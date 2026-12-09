@@ -130,11 +130,13 @@ export function resolveScanDiagnostics(input?: Partial<ScanDiagnostics> | null):
 /**
  * Failures the Deep scan can simulate for a first-party API request while reloading a page.
  * Both work without a real response, so nothing reaches the server and the GET/HEAD-only
- * network policy is untouched. More kinds (timeout, empty body, slow) can be added later.
+ * network policy is untouched. `empty_body` answers HTTP 200 with nothing, which breaks code that
+ * parses JSON without checking. A timeout kind was considered and left out: a request that hangs
+ * and then fails is the same to the page as `network_error`.
  */
-export type FaultKind = 'http_500' | 'network_error';
+export type FaultKind = 'http_500' | 'network_error' | 'empty_body';
 
-export const FAULT_KINDS: readonly FaultKind[] = ['http_500', 'network_error'];
+export const FAULT_KINDS: readonly FaultKind[] = ['http_500', 'network_error', 'empty_body'];
 
 /** Opt-in resilience testing. Absent or an empty `faults` list means it is off. */
 export interface ScanResilience {

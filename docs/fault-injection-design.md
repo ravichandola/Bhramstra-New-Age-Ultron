@@ -15,7 +15,7 @@ The scan is read-only and stays that way: failures are simulated inside the brow
 | On by default? | No. Opt-in (`ScanRequest.resilience`), because it adds page loads and deliberately breaks pages. Absent or an empty `faults` list means off. |
 | Time budget | A Deep scan gets +30 s (`RESILIENCE_EXTRA_DEADLINE_MS`) only when it is on. The pass also stops at the load cap or deadline and says so under Coverage. |
 | Expectations per site | Heuristics only for now. Target profiles may declare "this API failing must show `[data-testid=...]`" later. |
-| Runtimes | Playwright companion only. The in-browser runtime reports `resilience_unavailable` rather than skipping silently. |
+| Runtimes | Both. The companion answers faults with `context.route`; the in-browser scan uses CDP `Fetch` (XHR/Fetch, request stage) and answers every matching GET itself, so a faulted request never reaches the server. `resilience_unavailable` is reported only if the debugger transport is missing. |
 
 ## How it works
 
@@ -41,12 +41,13 @@ Verified against real Playwright and Chromium before building:
 | --- | --- |
 | `http_500` | Answered in the browser with HTTP 500 and a small JSON body. |
 | `network_error` | The request is aborted. |
+| `empty_body` | The request is answered with HTTP 200 and an empty JSON body. |
 
-Both need no real response. Later kinds (timeout, empty body, malformed JSON, slow) are not built. Timeout is the awkward one: real apps wait 10-30 s and the scan cannot.
+Both need no real response. `empty_body` was added later: the API answers HTTP 200 with nothing, which breaks code that parses JSON without checking (`Unexpected end of JSON input`). A timeout kind was considered and left out: real apps wait 10-30 s and the scan cannot, and a request that hangs and then fails looks the same to the page as `network_error`. Malformed JSON and slow responses are not built.
 
 ## Which requests
 
-First-party `xhr` and `fetch` GET requests that returned 2xx during the baseline visit, deduplicated by redacted path (so `/api/items/1` and `/api/items/2` are one endpoint). At most 3 per page and 12 page loads per run. Documents, auth gates and denied routes are never faulted. Write endpoints are already blocked by the GET/HEAD policy, so failure paths behind a POST (checkout, for example) are out of scope.
+First-party `xhr` and `fetch` GET requests that returned 2xx during the baseline visit, deduplicated by redacted path (so `/api/items/1` and `/api/items/2` are one endpoint). At most 3 per page and 18 page loads per run. Documents, auth gates and denied routes are never faulted. Write endpoints are already blocked by the GET/HEAD policy, so failure paths behind a POST (checkout, for example) are out of scope.
 
 ## Judging the result
 

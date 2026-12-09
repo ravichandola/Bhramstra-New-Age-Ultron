@@ -540,9 +540,7 @@ export function ScanConfigForm({
               Simulate API failures <span className="font-normal text-muted">(experimental)</span>
               <span className="block text-[11.5px] text-muted">
                 Reloads pages while one of their API calls fails, to see whether the page copes. Adds up to
-                about 30 seconds. {companionHealth?.ok && companionHealth.baseUrl !== 'browser-native'
-                  ? 'Runs through the local companion.'
-                  : 'Needs the local companion; the in-browser scan skips it.'}
+                about 30 seconds. Works in the in-browser scan and through the local companion.
               </span>
             </span>
           </label>

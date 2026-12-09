@@ -154,6 +154,20 @@ What the first trial (old numbers) showed:
 - **Blocked third-party requests make pages look lighter.** httpbin's real page pulls assets from other origins, which the scan blocks, so its throttled load is cheaper than a real visitor's.
 - **No false alarms** in the cases that did run, but only two pages were measured, so the thresholds (3x, 8 s, 0.1) are not tested on real data yet.
 
+## Wider trial on public demo sites (threshold check)
+
+Companion Deep scan, GET only, up to 3 pages per site, `--throttle slow_4g --offline --faults all`.
+
+| Site | Pages | Slow 4G result | Offline result |
+| --- | --- | --- | --- |
+| quotes.toscrape.com | 3 | all PASS | all PASS |
+| books.toscrape.com | 3 | all PASS | all PASS |
+| demo.playwright.dev/todomvc | 1 | PASS | PASS |
+| example.com | 1 | PASS | PASS |
+| the-internet.herokuapp.com | 3 | all slow-load FAIL: 8.3-8.8 s against 2.6-2.9 s normally, slowest asset is a ~460 KB `jquery-ui.js` | all PASS |
+
+Reading: the four small or light sites produced no findings, and the only FAILs were the three pages of one site, all just over the 3x ratio and the 8 s floor, with a real heavy script named as the cause. That is the intended behaviour, so **no threshold was changed**. The sample is still small (five sites, nine pages), so the floor and the ratio are supported by the data, not proven by it. The offline pass passes everywhere here because these are static pages; it says little about them, but it raised no false alarm. No fault findings appeared on these sites because they make no XHR/Fetch GET calls.
+
 ## Limits
 
 - Timing is relative to the machine that runs the scan, which is why the rules compare against the baseline and need an absolute floor as well.

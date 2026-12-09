@@ -7,7 +7,9 @@ import {
 } from '../collector/vitalsCollector';
 import { updateScanRunMonotonic } from '../storage/scanStore';
 import { attachBrowserCdpSession, type BrowserCdpSession } from './browserCdpTelemetry';
+import { runBrowserFaultPass } from './browserFaultPass';
 import { runBrowserOfflinePass } from './browserOfflinePass';
+import type { FaultCandidate } from './faultLoop';
 import { runBrowserThrottlePass } from './browserThrottlePass';
 import type { OfflineCandidate } from './offlineLoop';
 import type { ThrottleCandidate } from './throttleLoop';
@@ -283,15 +285,8 @@ export async function runBrowserDeepCrawl(
   const deadlineAt = Date.now() + budgets.deadlineMs;
   const recordedPages: PageResult[] = [];
   const topCoverageEvents: CoverageEvent[] = [];
-  if ((request.resilience?.faults.length ?? 0) > 0) {
-    // Failure simulation reloads pages through Playwright's request routing, which the in-browser
-    // runtime does not have. Say so instead of silently skipping the tester's opt-in.
-    topCoverageEvents.push({
-      code: 'resilience_unavailable',
-      message: 'Failure simulation needs the local Playwright companion; this in-browser Deep scan skipped it',
-      count: 1,
-    });
-  }
+  const resilienceFaults = request.resilience?.faults ?? [];
+  const faultCandidates: FaultCandidate[] = [];
   const throttleProfiles = request.throttling?.profiles ?? [];
   const throttleCandidates: ThrottleCandidate[] = [];
   const offlineOn = request.checkOffline === true;
@@ -526,6 +521,9 @@ export async function runBrowserDeepCrawl(
       record.coverageEvents = [...evalRes.coverageEvents, ...cdpEval.coverageEvents];
       record.inspectionScope = 'dom_snapshot';
       record.durationMs = Math.max(0, Date.now() - pageStartedAt);
+      if (resilienceFaults.length > 0) {
+        faultCandidates.push({ pageId, navigateUrl: finalUrl });
+      }
       if (throttleProfiles.length > 0 && throttleCandidates.length < THROTTLE_MAX_PAGES) {
         throttleCandidates.push({ pageId, navigateUrl: finalUrl });
       }
@@ -568,6 +566,57 @@ export async function runBrowserDeepCrawl(
       }
 
       await persistProgress(`Inspected ${recordedPages.length} of ${budgets.maxPages} pages`);
+    }
+
+    // Opt-in: reload pages with one first-party API failing at a time (read-only: faults are answered here).
+    if (resilienceFaults.length > 0 && !cancelled) {
+      const transport = browserCdp?.transport ?? null;
+      if (!transport) {
+        topCoverageEvents.push({
+          code: 'resilience_unavailable',
+          message: 'Failure simulation needs Chrome debugger access to the scan tab, which could not be attached',
+          count: 1,
+        });
+      } else if (faultCandidates.length === 0) {
+        topCoverageEvents.push({
+          code: 'resilience_skipped',
+          message: 'No page was inspected successfully, so there was nothing to fail',
+          count: 1,
+        });
+      } else {
+        const tabId = crawlerTabId;
+        const faultResult = await runBrowserFaultPass(
+          {
+            tabId,
+            transport,
+            loadTab: (url, timeoutMs) => waitForTabLoad(tabId, url, timeoutMs, abortController.signal),
+            isApproved: (url) => {
+              try {
+                return isApprovedOrigin(new URL(url).origin, targetProfile);
+              } catch {
+                return false;
+              }
+            },
+            deadlineAt,
+          },
+          {
+            candidates: faultCandidates,
+            faults: resilienceFaults,
+            domainProfile,
+            deadlineAt,
+            isCancelled: () => cancelled,
+            onProgress: (message) => void persistProgress(message),
+          }
+        );
+        for (const [pageId, outcomes] of faultResult.outcomesByPage) {
+          const owner = recordedPages.find((p) => p.pageId === pageId);
+          if (owner) owner.outcomes = mergeDuplicateOutcomes([...owner.outcomes, ...outcomes]);
+        }
+        for (const [pageId, events] of faultResult.coverageByPage) {
+          recordedPages.find((p) => p.pageId === pageId)?.coverageEvents.push(...events);
+        }
+        topCoverageEvents.push(...faultResult.runCoverage);
+      }
     }
 
     // Opt-in: reload pages on a slow connection and compare with a normal load.

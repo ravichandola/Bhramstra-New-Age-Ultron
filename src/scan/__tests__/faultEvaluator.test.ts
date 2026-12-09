@@ -72,7 +72,7 @@ describe('resilience request handling', () => {
     validateScanRequest({ requestId: 'r', mode: 'deep', targetUrl: 'http://x/', domainProfileId: 'generic', resilience });
 
   it('keeps only known fault kinds, once each, and treats nothing usable as off', () => {
-    expect(FAULT_KINDS).toEqual(['http_500', 'network_error']);
+    expect(FAULT_KINDS).toEqual(['http_500', 'network_error', 'empty_body']);
     expect(req({ faults: ['network_error', 'http_500', 'http_500', 'bogus'] })?.resilience).toEqual({ faults: ['http_500', 'network_error'] });
     expect(req({ faults: ['bogus'] })?.resilience).toBeUndefined();
     expect(req({ faults: [] })?.resilience).toBeUndefined();
@@ -88,11 +88,27 @@ describe('resilience request handling', () => {
   });
 });
 
+describe('empty response', () => {
+  const fail = (over: Partial<FaultRun> = {}) => evaluateFaultRun({ pageId: 'p1', pageUrl: 'http://x/', failSeverity: 'medium', run: run({ kind: 'empty_body', ...over }) });
+
+  it('names the empty response and fails on an exception it caused', () => {
+    const r = fail({ newExceptions: [{ errorClass: 'SyntaxError', where: 'at /assets/app.js:3:9' }] });
+    expect(r.outcomes[0]).toMatchObject({ status: 'FAIL', ruleId: 'fault-exception' });
+    expect(r.outcomes[0]!.evidence.observed).toBe('When GET /api/products returns an empty response: possible problem, uncaught SyntaxError at /assets/app.js:3:9');
+  });
+
+  it('passes a page that shows an error message', () => {
+    const r = fail({ faulted: probe({ errorUiCount: 1 }) });
+    expect(r.outcomes[0]).toMatchObject({ status: 'PASS', ruleId: 'fault-handled' });
+    expect(r.outcomes[0]!.evidence.observed).toContain('returns an empty response');
+  });
+});
+
 describe('--faults parsing', () => {
   it('maps names, accepts all, dedupes and reports unknown names', () => {
     expect(parseFaults('http_500').faults).toEqual(['http_500']);
     expect(parseFaults('network_error, http_500,http_500').faults).toEqual(['http_500', 'network_error']);
-    expect(parseFaults('all').faults).toEqual(['http_500', 'network_error']);
+    expect(parseFaults('all').faults).toEqual(['http_500', 'network_error', 'empty_body']);
     expect(parseFaults('http_500,slow')).toEqual({ faults: ['http_500'], unknown: ['slow'] });
     expect(parseFaults(undefined)).toEqual({ faults: [], unknown: [] });
     expect(parseFaults(true)).toEqual({ faults: [], unknown: [] });

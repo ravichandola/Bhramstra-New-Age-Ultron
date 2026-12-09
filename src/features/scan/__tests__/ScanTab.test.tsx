@@ -424,7 +424,8 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
     await user.click(screen.getByTestId('scan-mode-deep'));
 
     expect(screen.getByTestId('scan-resilience-checkbox')).not.toBeChecked();
-    expect(screen.getByTestId('scan-resilience')).toHaveTextContent(/needs the local companion/i);
+    expect(screen.getByTestId('scan-resilience')).toHaveTextContent(/one of their API calls fails/i);
+    expect(screen.getByTestId('scan-resilience')).not.toHaveTextContent(/needs the local companion/i);
     await user.type(screen.getByTestId('scan-target-url-input'), 'http://127.0.0.1:4174/');
 
     await user.click(screen.getByTestId('start-scan-btn'));
@@ -435,7 +436,7 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
     expect(screen.getByTestId('scan-resilience-checkbox')).toBeChecked();
     await user.click(screen.getByTestId('start-scan-btn'));
     await waitFor(() => expect(startSpy).toHaveBeenCalledTimes(2));
-    expect(startSpy.mock.calls[1]![0].resilience).toEqual({ faults: ['http_500', 'network_error'] });
+    expect(startSpy.mock.calls[1]![0].resilience).toEqual({ faults: ['http_500', 'network_error', 'empty_body'] });
   });
 
   it('offers the slow-connection test only in Deep mode, off by default, and sends it when on', async () => {
