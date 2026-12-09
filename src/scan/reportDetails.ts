@@ -38,6 +38,10 @@ const CHECK_LABELS: Record<string, string> = {
   'fault-exception': 'Uncaught error when an API fails',
   'fault-content-loss': 'Content lost when an API fails',
   'fault-handled': 'Handling of a failing API',
+  'slow-load': 'Load time on a slow connection',
+  'slow-stuck': 'Content missing on a slow connection',
+  'slow-layout-shift': 'Layout shift on a slow connection',
+  'slow-ok': 'Behaviour on a slow connection',
 };
 
 const COVERAGE_LABELS: Record<CoverageReasonCode, string> = {
@@ -75,6 +79,8 @@ const COVERAGE_LABELS: Record<CoverageReasonCode, string> = {
   cdp_domain_unsupported: 'Some browser diagnostics unsupported here',
   resilience_skipped: 'Failure simulation did not cover everything',
   resilience_unavailable: 'Failure simulation needs the local companion',
+  throttling_skipped: 'Slow-network test did not cover everything',
+  throttling_unavailable: 'Slow-network test unavailable in this browser',
 };
 
 const RESTRICTION_REASONS = new Set<CoverageReasonCode>([

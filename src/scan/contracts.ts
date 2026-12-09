@@ -34,6 +34,7 @@ export type CheckType =
   | 'SecurityHeader'
   | 'Accessibility'
   | 'FaultInjection'
+  | 'Throttling'
   | 'LinkProbe';
 
 export type IssueSeverity = 'high' | 'medium' | 'low';
@@ -49,7 +50,8 @@ export type IssueCategory =
   | 'NETWORK_BUDGET'
   | 'SECURITY_HEADER'
   | 'A11Y_VIOLATION'
-  | 'FAULT_HANDLING';
+  | 'FAULT_HANDLING'
+  | 'SLOW_NETWORK';
 
 export type CoverageReasonCode =
   | 'unsupported_tab'
@@ -85,7 +87,9 @@ export type CoverageReasonCode =
   | 'cdp_unavailable'
   | 'cdp_domain_unsupported'
   | 'resilience_skipped'
-  | 'resilience_unavailable';
+  | 'resilience_unavailable'
+  | 'throttling_skipped'
+  | 'throttling_unavailable';
 
 /**
  * Browser diagnostics that Deep scan can add on top of the DOM and HTTP checks. Each flag turns off
@@ -136,6 +140,38 @@ export interface ScanResilience {
 /** Extra time a Deep scan gets when resilience testing is on: it reloads pages with simulated failures. */
 export const RESILIENCE_EXTRA_DEADLINE_MS = 30_000;
 
+/**
+ * Slow-connection profiles the Deep scan can reload pages under. Numbers live in one table so a
+ * profile can be tuned or added without touching the pass itself.
+ */
+export type ThrottleProfileId = 'slow_4g';
+
+export const THROTTLE_PROFILE_IDS: readonly ThrottleProfileId[] = ['slow_4g'];
+
+export interface ThrottleProfile {
+  /** Added round-trip delay in milliseconds. */
+  latencyMs: number;
+  /** Bytes per second, both directions. */
+  throughputBytesPerSecond: number;
+  /** CPU slowdown factor; 4 means four times slower. */
+  cpuSlowdown: number;
+}
+
+export const THROTTLE_PROFILES: Record<ThrottleProfileId, ThrottleProfile> = {
+  slow_4g: { latencyMs: 400, throughputBytesPerSecond: 50_000, cpuSlowdown: 4 },
+};
+
+/** Opt-in slow-network testing. Absent or an empty `profiles` list means it is off. */
+export interface ScanThrottling {
+  profiles: ThrottleProfileId[];
+}
+
+/** Extra time a Deep scan gets when slow-network testing is on: it reloads pages under throttling. */
+export const THROTTLE_EXTRA_DEADLINE_MS = 30_000;
+
+/** Pages (in crawl order) that get a throttled reload, to keep the cost bounded. */
+export const THROTTLE_MAX_PAGES = 5;
+
 export interface ScanRequest {
   requestId: string;
   mode: ScanMode;
@@ -150,6 +186,7 @@ export interface ScanRequest {
   checkInteractions?: boolean;
   diagnostics?: Partial<ScanDiagnostics>;
   resilience?: ScanResilience;
+  throttling?: ScanThrottling;
   windowId?: number;
 }
 
@@ -546,6 +583,7 @@ export function clampScanBudgets(request: ScanRequest): NormalizedScanBudgets {
     maxLinkProbes: 0,
     deadlineMs:
       DEEP_DEFAULT_DEADLINE_MS +
-      ((request.resilience?.faults.length ?? 0) > 0 ? RESILIENCE_EXTRA_DEADLINE_MS : 0),
+      ((request.resilience?.faults.length ?? 0) > 0 ? RESILIENCE_EXTRA_DEADLINE_MS : 0) +
+      ((request.throttling?.profiles.length ?? 0) > 0 ? THROTTLE_EXTRA_DEADLINE_MS : 0),
   };
 }

@@ -1,11 +1,14 @@
 import {
   FAULT_KINDS,
+  THROTTLE_PROFILE_IDS,
   type DomainProfileId,
   type FaultKind,
   type ScanDiagnostics,
   type ScanMode,
   type ScanRequest,
   type ScanResilience,
+  type ScanThrottling,
+  type ThrottleProfileId,
 } from './contracts';
 
 const VALID_MODES = new Set<ScanMode>(['quick', 'deep']);
@@ -37,6 +40,13 @@ function parseResilience(raw: unknown): ScanResilience | undefined {
   if (!isPlainObject(raw) || !Array.isArray(raw.faults)) return undefined;
   const faults = FAULT_KINDS.filter((kind: FaultKind) => (raw.faults as unknown[]).includes(kind));
   return faults.length > 0 ? { faults } : undefined;
+}
+
+/** Keeps only known throttle profiles, once each. An empty result means slow-network testing stays off. */
+function parseThrottling(raw: unknown): ScanThrottling | undefined {
+  if (!isPlainObject(raw) || !Array.isArray(raw.profiles)) return undefined;
+  const profiles = THROTTLE_PROFILE_IDS.filter((id: ThrottleProfileId) => (raw.profiles as unknown[]).includes(id));
+  return profiles.length > 0 ? { profiles } : undefined;
 }
 
 export function validateScanRequest(raw: unknown): ScanRequest | null {
@@ -95,6 +105,7 @@ export function validateScanRequest(raw: unknown): ScanRequest | null {
     checkInteractions: raw.checkInteractions === true,
     diagnostics: parseDiagnostics(raw.diagnostics),
     resilience: parseResilience(raw.resilience),
+    throttling: parseThrottling(raw.throttling),
     windowId,
   };
 }
