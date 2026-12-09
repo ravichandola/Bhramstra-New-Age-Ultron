@@ -1,4 +1,5 @@
 import type { TestCase } from '../testcase/types';
+import { dataTemplateCsv } from '../services/exportService';
 import { buildRegressionSpec } from './spec';
 import { enabledItems } from './suite';
 import type { Suite } from './types';
@@ -15,6 +16,15 @@ const slug = (text: string) =>
   text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'test';
 
 const CONFIG = `import { defineConfig } from '@playwright/test';
+import { existsSync, readFileSync } from 'node:fs';
+
+// TEST_ENV=qa loads environments/qa.json ({ "BASE_URL": "...", "TEST_EMAIL": "..." }) for this run.
+// Variables set in the shell or CI always win over the file.
+if (process.env.TEST_ENV) {
+  const file = \`environments/\${process.env.TEST_ENV}.json\`;
+  if (!existsSync(file)) throw new Error(\`TEST_ENV=\${process.env.TEST_ENV}: \${file} does not exist\`);
+  for (const [key, value] of Object.entries(JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>)) process.env[key] ??= String(value);
+}
 
 // Runs every authorized test case of the suite. Set BASE_URL to point the whole suite at another environment.
 // For a login: save a state once (npx playwright codegen --save-storage=auth.json <url>) and set AUTH_STATE_PATH.
@@ -76,6 +86,8 @@ ${suite.baseUrl ? `BASE_URL=${suite.baseUrl} ` : ''}npx playwright test
 \`\`\`
 
 - \`BASE_URL\` points every test at another environment. Without it each test uses the address it was recorded on.
+- Several environments: copy \`environments/example.json\` to \`environments/qa.json\` (any name), set the address and any test data there, and run with \`TEST_ENV=qa\`. Keep passwords out of these files; set them as CI secrets.
+- More data: each test has a CSV in \`data/\` with one column per typed field and the recorded values. Add a row to run the test again with other values; leave a cell empty to keep the recorded value. Dates near the recording day and sign-up emails are made fresh on every run automatically, so their cells start empty.
 - For an app behind a login, save a login state once (\`npx playwright codegen --save-storage=auth.json <url>\`) and run with \`AUTH_STATE_PATH=auth.json\`. Do not commit that file.
 - Failures keep a screenshot and a trace. Open a trace with \`npx playwright show-trace <trace.zip>\`. Traces can hold network bodies and storage; share them carefully.
 - Results: \`playwright-report/\` (HTML) and \`results/junit.xml\`.
@@ -101,16 +113,19 @@ export function buildCiProject(suite: Suite, testCases: readonly TestCase[]): { 
   for (const item of enabledItems(suite)) {
     const tc = byId.get(item.testCaseId);
     if (!tc) continue;
-    const built = tc.status === 'approved' ? buildRegressionSpec(tc) : null;
+    const n = String(names.length + 1).padStart(3, '0');
+    const dataFile = `data/${n}-${slug(tc.title)}.csv`;
+    const built = tc.status === 'approved' ? buildRegressionSpec(tc, { dataDriven: { file: dataFile } }) : null;
     if (!built) {
       skipped.push(tc.title);
       continue;
     }
-    const n = String(files.length + 1).padStart(3, '0');
     files.push({
       path: `tests/${n}-${slug(tc.title)}.spec.ts`,
       content: built.spec,
     });
+    // Each typed value is a column, filled with what was recorded. Add rows to run the test with more data.
+    if (built.columns?.length) files.push({ path: dataFile, content: dataTemplateCsv(built.columns) });
     names.push(tc.title);
   }
   files.push(
@@ -125,6 +140,7 @@ export function buildCiProject(suite: Suite, testCases: readonly TestCase[]): { 
     { path: 'playwright.config.ts', content: CONFIG },
     { path: '.github/workflows/regression.yml', content: WORKFLOW },
     { path: '.gitignore', content: 'node_modules\nplaywright-report\ntest-results\nresults\nauth.json\n' },
+    { path: 'environments/example.json', content: `${JSON.stringify({ BASE_URL: suite.baseUrl || 'https://qa.example.com' }, null, 2)}\n` },
     { path: 'README.md', content: readme(suite, names) }
   );
   return { files, skipped };

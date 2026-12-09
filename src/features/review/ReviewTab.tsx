@@ -232,7 +232,7 @@ function AuthorizedExport({ testCase }: { testCase: TestCase }) {
       <ReportDownload
         filenameBase={`test-case-${testCase.id.slice(0, 8)}`}
         formats={[
-          { extension: 'spec.ts', label: 'Playwright (.spec.ts)', mimeType: 'text/typescript;charset=utf-8', serialize: () => buildTestCasePlaywright(testCase, source.session, source.actions, source.checkpoints) },
+          { extension: 'spec.ts', label: 'Playwright (.spec.ts)', mimeType: 'text/typescript;charset=utf-8', serialize: () => buildTestCasePlaywright(testCase, source.session, source.actions, source.checkpoints, { dataDriven: {} }) },
           { extension: 'md', label: 'Test case (.md)', mimeType: 'text/markdown;charset=utf-8', serialize: () => buildTestCaseMarkdown(testCase) },
         ]}
       />

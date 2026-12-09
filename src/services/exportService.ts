@@ -1,4 +1,5 @@
 import { renderLocator } from '../locators/playwright';
+import { fieldNameOf } from '../testdata/classify';
 import { computeCoverage } from '../regression/coverage';
 import { PII_LABEL, redactSensitiveText, redactTypedValue, SENSITIVE_LABEL } from '../regression/redact';
 import { clampDetail, MAX_STEP_DETAILS, STEP_DETAILS_ANNOTATION, type StepDetail } from '../regression/stepDetail';
@@ -374,7 +375,87 @@ export interface SpecOptions {
   title?: string;
   /** What the reviewer expects after a step, by step number. Shown in a regression report next to the result. */
   stepExpected?: Record<number, string>;
+  /**
+   * Data-driven: the test runs once per row of a CSV or JSON file (DATA_FILE, or `file` when given). Columns
+   * are field names; an empty or missing cell keeps the recorded value. Without a file it runs once, as
+   * recorded. Not for companion runs, which expect one test per spec.
+   */
+  dataDriven?: { file?: string };
 }
+
+/** A typed value a data file can replace: its column name and the recorded value. */
+export interface DataColumn {
+  actionId: string;
+  column: string;
+  /** Recorded value; empty for secrets and for values the spec makes up itself (relative dates, unique sign-up data). */
+  recorded: string;
+}
+
+/**
+ * The data-file columns of a recording, one per typed value, named after the field. Values the app generates
+ * (read from the page) and uploads are not columns.
+ */
+export function dataColumns(
+  session: Pick<RecordingSession, 'testData' | 'entryRoute' | 'startedAt'>,
+  actions: ActionItem[]
+): DataColumn[] {
+  const steps = collapseDoubleClicks(actions);
+  const captured = new Set([...findCaptures(steps).values()].flat().map((c) => c.value));
+  const signup = signupValues(session, steps, navigationRoute);
+  const probe: DynamicData = { recordedAt: session.startedAt || steps[0]?.timestamp || 0, unique: signup.inline, uniqueVariables: signup.variables, used: { date: false, unique: false } };
+  const used = new Set<string>();
+  const out: DataColumn[] = [];
+  for (const action of steps) {
+    if (action.kind !== 'input' || !action.inputValue || ['file', 'checkbox'].includes(action.elementType ?? '') || captured.has(action.inputValue.trim())) continue;
+    const variable = action.dataRef ? session.testData?.find((v) => v.name === action.dataRef) : undefined;
+    const base = (variable?.fieldLabel || fieldNameOf(action.label) || `Value ${out.length + 1}`).replace(/[\r\n,"]+/g, ' ').trim().slice(0, 40) || `Value ${out.length + 1}`;
+    let column = base;
+    for (let n = 2; used.has(column); n += 1) column = `${base} (${n})`;
+    used.add(column);
+    const dynamic = variable
+      ? variable.secret || signup.variables.has(variable.name)
+      : valueExpression(action.inputValue, probe) !== JSON.stringify(action.inputValue);
+    out.push({ actionId: action.id, column, recorded: dynamic ? '' : variable ? variable.defaultValue : action.inputValue });
+  }
+  return out;
+}
+
+/** The data file a CI project ships with each spec: the columns and one row with the recorded values. */
+export function dataTemplateCsv(columns: readonly DataColumn[]): string {
+  const cell = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  return `${columns.map((c) => cell(c.column)).join(',')}\n${columns.map((c) => cell(c.recorded)).join(',')}\n`;
+}
+
+/** Reads the data file at run time. Generated into data-driven specs. */
+const dataRowLines = (file: string | undefined): string[] => [
+  '// Data-driven: one run per row of DATA_FILE (.csv or .json). Columns are field names; an empty cell keeps the',
+  '// recorded value. Without a file the test runs once with the recorded values.',
+  'const loadRows = (file: string | undefined): Record<string, string>[] => {',
+  '  if (!file || !existsSync(file)) return [{}];',
+  "  const text = readFileSync(file, 'utf8').replace(/^\\uFEFF/, '');",
+  "  if (/\\.json$/i.test(file)) {",
+  '    const rows = JSON.parse(text) as Record<string, unknown>[];',
+  "    return Array.isArray(rows) && rows.length ? rows.map((r) => Object.fromEntries(Object.entries(r).filter(([, v]) => v !== null && v !== '').map(([k, v]) => [k.trim(), String(v)]))) : [{}];",
+  '  }',
+  '  const cells = (line: string) => {',
+  "    const out: string[] = []; let cur = ''; let quoted = false;",
+  '    for (let i = 0; i < line.length; i += 1) {',
+  '      const ch = line[i];',
+  `      if (quoted) { if (ch === '"' && line[i + 1] === '"') { cur += '"'; i += 1; } else if (ch === '"') quoted = false; else cur += ch; }`,
+  `      else if (ch === '"') quoted = true; else if (ch === ',') { out.push(cur); cur = ''; } else cur += ch;`,
+  '    }',
+  '    return [...out, cur];',
+  '  };',
+  '  const [header, ...lines] = text.split(/\\r?\\n/).filter((l) => l.trim());',
+  '  if (!header) return [{}];',
+  '  const keys = cells(header).map((k) => k.trim());',
+  "  const rows = lines.map((l) => Object.fromEntries(cells(l).map((v, i) => [keys[i] ?? '', v] as const).filter(([k, v]) => k && v !== '')));",
+  '  return rows.length ? rows : [{}];',
+  '};',
+  `const DATA_ROWS = loadRows(process.env.DATA_FILE${file ? ` ?? ${JSON.stringify(file)}` : ''});`,
+  'const pick = (row: Record<string, string>, column: string, recorded: string) => row[column] ?? recorded;',
+  '',
+];
 
 /** Browser permissions a recording used, granted up front so no prompt blocks the replay. */
 function permissionLines(actions: ActionItem[]): string[] {
@@ -588,6 +669,15 @@ export function buildPlaywrightSpec(
   const hasDialogs = actions.some((a) => (a.dialogs?.length ?? 0) > 0);
   const hasDropdowns = actions.some((a) => a.kind === 'input' && a.elementType === 'dropdown' && !!a.inputValue);
   const DATA_HELPERS_AT = '// @@data-helpers@@';
+  const steps = collapseDoubleClicks(actions);
+  const captures = findCaptures(steps);
+  const columns = options.dataDriven ? new Map(dataColumns(session, actions).map((c) => [c.actionId, c])) : new Map<string, DataColumn>();
+  const driven = columns.size > 0;
+  /** A recorded value's expression, read from the current data row when the test is data-driven. */
+  const fromRow = (action: ActionItem, expr: string) => {
+    const column = columns.get(action.id);
+    return column ? `pick(row, ${JSON.stringify(column.column)}, ${expr})` : expr;
+  };
   const signup = signupValues(session, actions, navigationRoute);
   const data: DynamicData = {
     recordedAt: session.startedAt || actions[0]?.timestamp || 0,
@@ -606,8 +696,8 @@ export function buildPlaywrightSpec(
 
   const lines: string[] = [
     regression
-      ? `import { test, expect, type Dialog, ${hasDropdowns ? 'type Locator, ' : ''}type Page } from '@playwright/test';\nimport { writeFileSync } from 'node:fs';`
-      : `import { test, expect${hasDialogs ? ', type Dialog' : ''}${hasDropdowns ? ', type Locator' : ''} } from '@playwright/test';`,
+      ? `import { test, expect, type Dialog, ${hasDropdowns ? 'type Locator, ' : ''}type Page } from '@playwright/test';\nimport { ${driven ? 'existsSync, readFileSync, ' : ''}writeFileSync } from 'node:fs';`
+      : `import { test, expect${hasDialogs ? ', type Dialog' : ''}${hasDropdowns ? ', type Locator' : ''} } from '@playwright/test';${driven ? "\nimport { existsSync, readFileSync } from 'node:fs';" : ''}`,
     '',
     `const BASE_URL = process.env.BASE_URL ?? ${JSON.stringify(baseOrigin)};`,
     '',
@@ -620,10 +710,14 @@ export function buildPlaywrightSpec(
     DATA_HELPERS_AT,
     ...(hasDropdowns ? selectRecordedLines() : []),
     ...testDataLines(session, data),
+    ...(driven ? dataRowLines(options.dataDriven?.file) : []),
     ...(regression ? evidenceHooks(actions) : []),
     ...gapWarningLines(session, ''),
     ...(session.aiSummary ? [`// ${session.aiSummary.summary.replace(/\s+/g, ' ')}`] : []),
-    `test(${JSON.stringify(options.title ?? testTitle(session))}, ${testTagOption(session)}async ({ page }) => {`,
+    ...(driven ? ['for (const [rowIndex, row] of DATA_ROWS.entries()) {'] : []),
+    driven
+      ? `test(\`${inTemplate(options.title ?? testTitle(session))}\${DATA_ROWS.length > 1 ? \` (data row \${rowIndex + 1})\` : ''}\`, ${testTagOption(session)}async ({ page }) => {`
+      : `test(${JSON.stringify(options.title ?? testTitle(session))}, ${testTagOption(session)}async ({ page }) => {`,
     ...(regression
       ? [
           `  test.info().annotations.push({ type: 'coverage', description: ${JSON.stringify(`${coverage.asserted}/${coverage.steps}`)} });`,
@@ -643,8 +737,6 @@ export function buildPlaywrightSpec(
     .map((v) => `${v.envName}: ${v.fieldLabel || v.kind} (secret, not stored in this file)`);
   let inputCounter = 0;
   let uploadCounter = 0;
-  const steps = collapseDoubleClicks(actions);
-  const captures = findCaptures(steps);
   if (captures.size > 0) {
     lines.push('  // Values the app generates on each run (order numbers, ids), read from the page when they appear.', '  const captured: Record<string, string> = {};');
   }
@@ -760,11 +852,11 @@ export function buildPlaywrightSpec(
         runtimeInputs.push(`${name}: path(s) of the file(s) to upload, comma-separated (recorded: ${(action.inputValue ?? '').replace(/\s+/g, ' ')})`);
         lines.push(`    await ${loc}.setInputFiles((process.env.${name} ?? '').split(',').filter(Boolean));`);
       } else if (action.elementType === 'dropdown' && action.inputValue) {
-        lines.push(`    await selectRecorded(${loc}, ${valueExpression(action.inputValue, data)});`);
+        lines.push(`    await selectRecorded(${loc}, ${fromRow(action, valueExpression(action.inputValue, data))});`);
       } else if (action.dataRef) {
-        lines.push(`    await ${loc}.fill(TEST_DATA.${action.dataRef});`);
+        lines.push(`    await ${loc}.fill(${fromRow(action, `TEST_DATA.${action.dataRef}`)});`);
       } else if (action.inputValue) {
-        lines.push(`    await ${loc}.fill(${valueExpression(action.inputValue, data)});`);
+        lines.push(`    await ${loc}.fill(${fromRow(action, valueExpression(action.inputValue, data))});`);
       } else {
         inputCounter += 1;
         runtimeInputs.push(`PARAM_${inputCounter}: value for "${action.label.replace(/\s+/g, ' ')}"`);
@@ -799,6 +891,14 @@ export function buildPlaywrightSpec(
     }
     lines.push(...dialogLines.after);
     for (const c of captures.get(action.id) ?? []) data.captured?.set(c.value, `captured.${c.name}`);
+    const column = columns.get(action.id);
+    if (column && action.inputValue) {
+      // Text checks that show a typed value follow the data row too ("Welcome <name>").
+      const variable = action.dataRef ? session.testData?.find((v) => v.name === action.dataRef) : undefined;
+      const shown = variable ? variable.defaultValue : action.inputValue;
+      const expr = variable ? `TEST_DATA.${variable.name}` : valueExpression(action.inputValue, data);
+      if (shown && shown.length >= 3 && !variable?.secret) data.captured?.set(shown, fromRow(action, expr));
+    }
     lines.push(...captureLines(captures.get(action.id) ?? [], '    '));
     lines.push(`  });`);
   }
@@ -825,6 +925,7 @@ export function buildPlaywrightSpec(
     );
   }
   lines.push(`});`);
+  if (driven) lines.push('}');
   if (regression) {
     const at = lines.indexOf(STEP_DETAILS_AT);
     const details = stepDetails.slice(0, MAX_STEP_DETAILS).map(clampDetail);

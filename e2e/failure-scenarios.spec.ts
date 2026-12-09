@@ -92,14 +92,23 @@ let id = '';
 document.querySelector('[data-testid=place]').onclick=()=>{ setTimeout(()=>{ id = String(10000 + Math.floor(Math.random() * 89999)); document.querySelector('[data-testid=msg]').textContent = 'Order #' + id + ' confirmed'; }, 300); };
 document.querySelector('[data-testid=find]').onclick=()=>{ const v = document.querySelector('[data-testid=track]').value; document.querySelector('[data-testid=status]').textContent = v === id ? 'Order ' + v + ': packed' : 'No order ' + v; };
 </script>`,
+  '/greet': `<!doctype html><title>greet</title>
+<input data-testid="name"><button data-testid="go">Greet</button><p data-testid="out">-</p>
+<script>document.querySelector('[data-testid=go]').onclick=async()=>{ const n = document.querySelector('[data-testid=name]').value; await fetch('/api/greet?n=' + encodeURIComponent(n)); document.querySelector('[data-testid=out]').textContent = 'Hello ' + n; };</script>`,
 };
 
+const greeted: string[] = [];
 const registered = new Set<string>();
 let server: Server;
 let baseUrl = '';
 test.beforeAll(async () => {
   server = createServer((req, res) => {
     const path = (req.url ?? '/').split('?')[0] ?? '/';
+    if (path === '/api/greet') {
+      greeted.push(new URL(req.url ?? '/', 'http://x').searchParams.get('n') ?? '');
+      res.end('ok');
+      return;
+    }
     if (path === '/api/register') {
       let body = '';
       req.on('data', (c) => { body += c; });
@@ -287,4 +296,27 @@ test('an order number the app generates is read from the page, not replayed from
   const result = await runExported(buildPlaywrightSpec(session('/shop'), actions, [packed]), 'captured');
   expect(result.output).toBe('');
   expect(result.passed).toBe(true);
+});
+
+test('a data file runs the test once per row, and text checks follow each row', async () => {
+  const hello = textCheck('c1', 3000, 'Hello Asha', 'out');
+  const actions = [
+    at(1, 1000, { kind: 'input', locator: loc('name'), label: 'Enter "Asha" in "Customer name" field', inputValue: 'Asha' }),
+    at(2, 2000, { locator: loc('go') }),
+    cpAction(3, hello),
+  ];
+  const spec = buildPlaywrightSpec(session('/greet'), actions, [hello], { dataDriven: {} });
+  const dir = join(process.cwd(), '.replay-tmp', 'fs-rows-data');
+  mkdirSync(dir, { recursive: true });
+  const csv = join(dir, 'rows.csv');
+  writeFileSync(csv, 'Customer name\nRavi Kumar\n"Meera, S"\n\n');
+  greeted.length = 0;
+  const result = await runExported(spec, 'rows', { DATA_FILE: csv });
+  expect(result.output).toBe('');
+  expect(result.passed).toBe(true);
+  expect(greeted.sort()).toEqual(['Meera, S', 'Ravi Kumar']);
+  // No file: one run with the recorded value.
+  greeted.length = 0;
+  expect((await runExported(spec, 'rows-none')).passed).toBe(true);
+  expect(greeted).toEqual(['Asha']);
 });

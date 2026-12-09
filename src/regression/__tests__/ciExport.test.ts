@@ -31,6 +31,7 @@ describe('buildCiProject', () => {
       'playwright.config.ts',
       '.github/workflows/regression.yml',
       '.gitignore',
+      'environments/example.json',
       'README.md',
     ]);
     expect(skipped).toEqual([]);
@@ -75,5 +76,31 @@ describe('zipTextFiles', () => {
   });
   it('crc32 matches the known check value', () => {
     expect(crc32Bytes(new TextEncoder().encode('123456789'))).toBe(0xcbf43926);
+  });
+});
+
+describe('data files and environments', () => {
+  const typed = (id: string, step: number, field: string, value: string, over: Partial<ActionItem> = {}): ActionItem => ({
+    id, sessionId: 's1', step, kind: 'input', label: `Enter "${value}" in "${field}" field`, inputValue: value, timestamp: step, selector: `#${id}`, durationMs: 0, result: 'Typed', ...over,
+  });
+  const actions = [typed('n', 1, 'Customer name', 'Asha, R'), typed('q', 2, 'Quantity', '3'), typed('d', 3, 'Delivery', '2026-12-11')];
+  const recorded = { ...session, startedAt: new Date(2026, 11, 10).getTime() };
+  const tc: TestCase = { ...generateTestCase(recorded, actions, []), id: 'tc3', title: 'Order', status: 'approved', reviewer: 'R', decidedAt: 1, recording: snapshotRecording(recorded, actions, []) };
+  const suite = syncSuiteItems(addItems(newSuite(), [tc.id]), [tc]);
+  const { files } = buildCiProject(suite, [tc]);
+  const get = (p: string) => files.find((f) => f.path === p)?.content ?? '';
+
+  it('ships a CSV per spec with a column per typed field and the recorded row; generated values start empty', () => {
+    expect(get('data/001-order.csv')).toBe('Customer name,Quantity,Delivery\n"Asha, R",3,\n');
+    const spec = get('tests/001-order.spec.ts');
+    expect(spec).toContain('const DATA_ROWS = loadRows(process.env.DATA_FILE ?? "data/001-order.csv");');
+    expect(spec).toContain('for (const [rowIndex, row] of DATA_ROWS.entries()) {');
+    expect(spec).toContain('.fill(pick(row, "Quantity", "3"));');
+    expect(spec).toContain('.fill(pick(row, "Delivery", relativeDate(1, "YYYY-MM-DD")));');
+  });
+
+  it('loads TEST_ENV files in the config, without overriding real environment variables', () => {
+    expect(get('playwright.config.ts')).toContain('process.env[key] ??= String(value);');
+    expect(JSON.parse(get('environments/example.json'))).toEqual({ BASE_URL: 'https://qa.example.com' });
   });
 });

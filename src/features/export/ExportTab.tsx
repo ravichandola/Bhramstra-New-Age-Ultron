@@ -116,7 +116,7 @@ function FunctionalReportExport() {
       <ReportDownload
         filenameBase={`bhramastra-session-${session.id.slice(0, 8)}`}
         formats={[
-          { extension: 'spec.ts', label: 'Playwright (.spec.ts)', mimeType: 'text/typescript;charset=utf-8', serialize: () => buildPlaywrightSpec(exportSession, exportActions, checkpoints) },
+          { extension: 'spec.ts', label: 'Playwright (.spec.ts)', mimeType: 'text/typescript;charset=utf-8', serialize: () => buildPlaywrightSpec(exportSession, exportActions, checkpoints, { dataDriven: {} }) },
           { extension: 'html', label: 'Report (.html)', mimeType: 'text/html;charset=utf-8', serialize: () => buildTestCaseHtml(exportSession, exportActions, checkpoints) },
           { extension: 'md', label: 'Test Steps (.md)', mimeType: 'text/markdown;charset=utf-8', serialize: () => buildTestStepsMarkdown(exportSession, exportActions, checkpoints) },
           { extension: 'json', label: 'JSON (.json)', mimeType: 'application/json', serialize: () => buildSessionJson(exportSession, exportActions, checkpoints) },
