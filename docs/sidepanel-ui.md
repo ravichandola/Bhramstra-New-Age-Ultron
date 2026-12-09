@@ -130,3 +130,12 @@ The Chrome debugger is attached to the test window while it is still blank, then
 It collects uncaught exceptions, console errors and warnings, failed requests and HTTP 4xx/5xx, Chrome's own issues (mixed content, CSP, cookies, CORS), security-header and asset-size checks, and request totals. They appear under **Browser diagnostics** after the run and can be downloaded as JSON. New problems are also shown to the model after each step, so a bug it reports can cite them.
 
 Query strings are removed from URLs and the typed username and password are replaced with `[secret]` in every message. If DevTools is already open on the tab, Chrome allows only one debugger there, so diagnostics are reported as not collected and the test itself still runs. Code: [diagnostics.ts](../src/agent/diagnostics.ts) reads the events and [diagnosticsSession.ts](../src/agent/diagnosticsSession.ts) attaches and detaches.
+
+## Sensitive data in the automation report
+
+Reports (HTML, JSON, JUnit), the run record and the saved failure evidence are redacted before they are written:
+emails become `[email]`, phones `[phone]`, card numbers `[card number]`, tokens and `key=value` secrets `[redacted]`,
+passwords `(hidden)`; URL credentials and sensitive query values are removed. Typed values are redacted by the
+field they went into (an email, phone, card or name field), then by text patterns. A failing test still saves a
+full-page screenshot; password, email, phone, one-time-code and card inputs are masked in it. Limits: text the
+page itself prints (not an input) cannot be masked in a screenshot, and Playwright traces in the bundle hold raw data.

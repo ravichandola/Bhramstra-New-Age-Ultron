@@ -31,7 +31,8 @@ describe('the step plan in a regression spec', () => {
   it('lists every step in order with its action, data and the checks, and ends with the safety net', () => {
     const plan = planOf(buildPlaywrightSpec(session, actions, checks, { regression: true, stepExpected: { 4: 'The greeting names the user' } }))!;
     expect(plan.map((p) => p.type)).toEqual(['action', 'action', 'action', 'check', 'safety']);
-    expect(plan[0]).toMatchObject({ title: 'Step 1: Enter the email', action: 'Enter the email', data: 'alice@example.com' });
+    expect(plan[0]).toMatchObject({ title: 'Step 1: Enter the email', action: 'Enter the email', data: '[email]' });
+    expect(JSON.stringify(plan)).not.toContain('alice@example.com');
     expect(plan[2]).toMatchObject({ action: 'Click the "Sign in" button' });
     expect(plan[2]).not.toHaveProperty('data');
     expect(plan[3]).toMatchObject({ action: 'Check the page', verify: 'Text equals: Welcome back', expected: 'The greeting names the user' });

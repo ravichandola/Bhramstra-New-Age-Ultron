@@ -69,7 +69,7 @@ describe('regression spec options', () => {
     expect(spec).toContain('test.afterEach(');
     expect(spec).toContain('if (testInfo.status === testInfo.expectedStatus) return;');
     expect(spec).toContain(`mask: maskTargets(p)`);
-    expect(spec).toContain(`input[type="password"], input[autocomplete="one-time-code"]`);
+    expect(spec).toContain(`input[type="password"], input[type="email"], input[type="tel"], input[autocomplete="one-time-code"]`);
     expect(spec).toContain(`type: 'jpeg', quality: 70, fullPage: true`);
     expect(spec).toContain(`testInfo.attach('context'`);
     expect(spec).toContain('skipped: the page has a password field');

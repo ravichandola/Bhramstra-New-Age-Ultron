@@ -1,3 +1,4 @@
+import { redactContext, redactResult } from '../../../src/regression/redact';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { buildJUnit, buildRunHtml, buildRunJson, type EvidenceContext, MAX_EMBEDDED_SCREENSHOTS, primaryScreenshot } from '../../../src/regression/report.ts';
@@ -54,8 +55,11 @@ export function resolveRunFile(runDir: string, relative: string): string | null 
   return full.startsWith(root + sep) ? full : null;
 }
 
-export function writeRunReports(runDir: string, run: RegressionRun, suiteName: string, previous?: RegressionRun): void {
+export function writeRunReports(runDir: string, rawRun: RegressionRun, suiteName: string, rawPrevious?: RegressionRun): void {
   mkdirSync(runDir, { recursive: true, mode: 0o700 });
+  // Everything that reaches a report or the run record is redacted first (emails, phones, cards, tokens, passwords).
+  const run: RegressionRun = { ...rawRun, results: rawRun.results.map(redactResult) };
+  const previous = rawPrevious ? { ...rawPrevious, results: rawPrevious.results.map(redactResult) } : undefined;
   const screenshots: Record<string, string> = {};
   const contexts: Record<string, EvidenceContext> = {};
   for (const r of run.results) {
@@ -71,7 +75,10 @@ export function writeRunReports(runDir: string, run: RegressionRun, suiteName: s
     const ctxBytes = ctxFile ? readSafe(ctxFile, MAX_CONTEXT_BYTES) : null;
     if (ctxBytes) {
       try {
-        contexts[r.testCaseId] = JSON.parse(ctxBytes.toString('utf8')) as EvidenceContext;
+        const clean = redactContext(JSON.parse(ctxBytes.toString('utf8')) as EvidenceContext);
+        contexts[r.testCaseId] = clean;
+        // The copy kept in the run folder (and shared in the bundle) is the redacted one.
+        if (ctxFile) writeFileSync(ctxFile, JSON.stringify(clean));
       } catch {
         // A damaged evidence file only loses that block.
       }

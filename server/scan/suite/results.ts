@@ -1,3 +1,4 @@
+import { redactSensitiveText } from '../../../src/regression/redact';
 import { isAbsolute, relative, sep } from 'node:path';
 import { parseStepDetails, STEP_DETAILS_ANNOTATION } from '../../../src/regression/stepDetail.ts';
 import type { ArtifactRef, ExecutedStep, RegressionResult, ResultStatus, StepCoverage } from '../../../src/regression/types.ts';
@@ -15,7 +16,7 @@ export interface RawAttempt {
 const ANSI = /\u001b\[[0-9;]*m/g;
 export const MAX_ERROR_CHARS = 2000;
 
-export const cleanError = (text: string): string => text.replace(ANSI, '').trim().slice(0, MAX_ERROR_CHARS);
+export const cleanError = (text: string): string => redactSensitiveText(text.replace(ANSI, '').trim().slice(0, MAX_ERROR_CHARS));
 
 function parseCoverage(attempts: readonly RawAttempt[]): StepCoverage | undefined {
   for (const attempt of attempts) {
