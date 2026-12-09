@@ -458,7 +458,8 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
     await user.click(screen.getByTestId('scan-mode-deep'));
 
     expect(screen.getByTestId('scan-throttling-checkbox')).not.toBeChecked();
-    expect(screen.getByTestId('scan-throttling')).toHaveTextContent(/needs the local companion/i);
+    expect(screen.getByTestId('scan-throttling')).toHaveTextContent(/slow 4G/i);
+    expect(screen.getByTestId('scan-throttling')).not.toHaveTextContent(/needs the local companion/i);
     await user.type(screen.getByTestId('scan-target-url-input'), 'http://127.0.0.1:4174/');
 
     await user.click(screen.getByTestId('start-scan-btn'));

@@ -48,6 +48,11 @@ describe('evaluateThrottleRun', () => {
     expect(observed).not.toContain('secret');
   });
 
+  it('shows times under a second in milliseconds', () => {
+    const r = evaluate(run({ baseline: sample({ loadMs: 40 }), throttled: sample({ loadMs: 9000 }) }));
+    expect(r.outcomes[0]!.evidence.observed).toContain('(40 ms normally)');
+  });
+
   it('says so when the slowest request had not finished, and omits a size it does not know', () => {
     const unfinished = evaluate(run({ throttled: sample({ loadMs: 12_000 }), slowest: { url: 'http://127.0.0.1:1/assets/app.js', unfinished: true } }));
     expect(unfinished.outcomes[0]!.evidence.observed).toContain('slowest: /assets/app.js (still loading)');

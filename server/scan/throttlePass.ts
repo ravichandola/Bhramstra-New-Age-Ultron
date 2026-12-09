@@ -1,27 +1,24 @@
 import type { BrowserContext, Page, Request } from 'playwright';
 import { buildPageVitalsFromSnapshot } from '../../src/collector/stepVitalsWindow.ts';
 import { VITALS_COLLECTOR_SNAPSHOT_KEY, type VitalsPageSnapshot } from '../../src/collector/vitalsCollector.ts';
+import type { LoadSample, SlowestRequest } from '../../src/scan/checks/throttleEvaluator.ts';
 import {
-  evaluateThrottleRun,
-  type LoadSample,
-  type SlowestRequest,
-} from '../../src/scan/checks/throttleEvaluator.ts';
-import {
-  THROTTLE_MAX_PAGES,
   THROTTLE_PROFILES,
-  type CheckOutcome,
-  type CoverageEvent,
   type ThrottleProfile,
   type ThrottleProfileId,
 } from '../../src/scan/contracts.ts';
 import type { DomainProfile } from '../../src/scan/profiles/index.ts';
 import { collectResilienceProbe } from '../../src/scan/resilienceProbe.ts';
+import {
+  runThrottleLoop,
+  type ThrottleCandidate,
+  type ThrottlePassResult,
+  type ThrottleSampled,
+} from '../../src/scan/throttleLoop.ts';
 import type { installCrawlNetwork } from './crawlNetwork.ts';
 
 type Navigate = Awaited<ReturnType<typeof installCrawlNetwork>>['navigate'];
 
-/** Time one normal-plus-throttled pair needs at minimum; below this the pass stops instead of starting one. */
-const MIN_PAIR_BUDGET_MS = 5000;
 /** Longest a normal load may take to start and settle. */
 const NORMAL_NAVIGATE_MS = 5000;
 const NORMAL_SETTLE_MS = 2500;
@@ -29,11 +26,7 @@ const NORMAL_SETTLE_MS = 2500;
 const THROTTLED_NAVIGATE_MS = 15_000;
 const THROTTLED_SETTLE_MS = 12_000;
 
-/** What the crawler remembers about a page so the pass can reload it later. */
-export interface ThrottleCandidate {
-  pageId: string;
-  navigateUrl: string;
-}
+export type { ThrottleCandidate, ThrottlePassResult };
 
 export interface ThrottlePassOptions {
   context: BrowserContext;
@@ -50,18 +43,6 @@ export interface ThrottlePassOptions {
   onProgress: (message: string) => void;
 }
 
-export interface ThrottlePassResult {
-  outcomesByPage: Map<string, CheckOutcome[]>;
-  coverageByPage: Map<string, CoverageEvent[]>;
-  runCoverage: CoverageEvent[];
-  pages: number;
-}
-
-interface Sampled {
-  sample: LoadSample;
-  slowest?: SlowestRequest;
-}
-
 /**
  * One fresh page load, timed from navigation start until the network settles. Under a profile the
  * response delay comes from the scan's own network handler and the CPU slowdown from CDP; both are
@@ -71,7 +52,7 @@ async function loadOnce(
   opts: ThrottlePassOptions,
   candidate: ThrottleCandidate,
   profile: ThrottleProfile | null
-): Promise<Sampled | null> {
+): Promise<ThrottleSampled | null> {
   const page = await opts.context.newPage();
   opts.onPageOpened(page, candidate.pageId);
 
@@ -157,71 +138,15 @@ async function loadOnce(
   }
 }
 
-/**
- * Loads each candidate page once normally and once on each slow profile, then judges the slow load
- * against the normal one. Serial and bounded by page count and time. Both loads are measured the
- * same way, so the comparison does not depend on how the crawl itself happened to be timed.
- */
-export async function runThrottlePass(opts: ThrottlePassOptions): Promise<ThrottlePassResult> {
-  const result: ThrottlePassResult = {
-    outcomesByPage: new Map(),
-    coverageByPage: new Map(),
-    runCoverage: [],
-    pages: 0,
-  };
-  let stoppedForBudget = false;
-
-  outer: for (const candidate of opts.candidates.slice(0, THROTTLE_MAX_PAGES)) {
-    for (const profileId of opts.profiles) {
-      if (opts.isCancelled()) break outer;
-      if (Date.now() + MIN_PAIR_BUDGET_MS >= opts.deadlineAt) {
-        stoppedForBudget = true;
-        break outer;
-      }
-      opts.onProgress('Loading a page on a slow connection');
-      result.pages += 1;
-      const baseline = await loadOnce(opts, candidate, null);
-      const throttled = baseline ? await loadOnce(opts, candidate, THROTTLE_PROFILES[profileId]) : null;
-      const evaluated = baseline
-        ? evaluateThrottleRun({
-            pageId: candidate.pageId,
-            pageUrl: candidate.navigateUrl,
-            failSeverity: opts.domainProfile.severityDefaults.SLOW_NETWORK,
-            run: {
-              profile: profileId,
-              baseline: baseline.sample,
-              throttled: throttled?.sample ?? null,
-              slowest: throttled?.slowest,
-            },
-          })
-        : {
-            outcomes: [] as CheckOutcome[],
-            coverageEvents: [
-              {
-                code: 'throttling_skipped' as const,
-                message: 'The page could not be loaded normally, so it was not compared on a slow connection',
-                pageId: candidate.pageId,
-                count: 1,
-              },
-            ],
-          };
-      const outcomes = result.outcomesByPage.get(candidate.pageId) ?? [];
-      outcomes.push(...evaluated.outcomes);
-      result.outcomesByPage.set(candidate.pageId, outcomes);
-      if (evaluated.coverageEvents.length > 0) {
-        const events = result.coverageByPage.get(candidate.pageId) ?? [];
-        events.push(...evaluated.coverageEvents);
-        result.coverageByPage.set(candidate.pageId, events);
-      }
-    }
-  }
-
-  if (stoppedForBudget) {
-    result.runCoverage.push({
-      code: 'throttling_skipped',
-      message: `Slow-network test stopped after ${result.pages} pages because the time budget ran out`,
-      count: 1,
-    });
-  }
-  return result;
+/** Runs the slow-connection pass in the companion's Chromium; see `runThrottleLoop` for the rules. */
+export function runThrottlePass(opts: ThrottlePassOptions): Promise<ThrottlePassResult> {
+  return runThrottleLoop({
+    candidates: opts.candidates,
+    profiles: opts.profiles,
+    domainProfile: opts.domainProfile,
+    deadlineAt: opts.deadlineAt,
+    isCancelled: opts.isCancelled,
+    onProgress: opts.onProgress,
+    loadOnce: (candidate, profileId) => loadOnce(opts, candidate, profileId ? THROTTLE_PROFILES[profileId] : null),
+  });
 }

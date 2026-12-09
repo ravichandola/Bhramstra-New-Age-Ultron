@@ -2,6 +2,7 @@ import { resolveScanDiagnostics, type ScanDiagnostics } from './contracts';
 import { collectAxObservations } from './cdp/axCollector';
 import { startAuditsCollector, type AuditsCollector } from './cdp/auditsCollector';
 import { createChromeDebuggerTransport, type ChromeDebuggerTransport } from './cdp/chromeDebuggerTransport';
+import type { CdpTransport } from './cdp/transport';
 import { startNetworkCollector, type NetworkCollector } from './cdp/networkCollector';
 import {
   buildCdpCollectedTelemetry,
@@ -11,6 +12,8 @@ import {
 } from '../collector/cdpParser';
 
 export interface BrowserCdpSession {
+  /** CDP access to the crawler tab; null when the debugger could not be attached. */
+  transport: CdpTransport | null;
   prepareForNavigation: () => Promise<void>;
   collect: () => Promise<CdpCollectedTelemetry | undefined>;
   dispose: () => Promise<void>;
@@ -31,6 +34,7 @@ export async function attachBrowserCdpSession(
 ): Promise<BrowserCdpSession> {
   const enabled = resolveScanDiagnostics(diagnostics);
   const noop: BrowserCdpSession = {
+    transport: null,
     prepareForNavigation: async () => {},
     collect: async () => undefined,
     dispose: async () => {},
@@ -217,5 +221,5 @@ export async function attachBrowserCdpSession(
     await chrome.debugger.detach(target).catch(() => {});
   };
 
-  return { prepareForNavigation, collect, dispose };
+  return { transport, prepareForNavigation, collect, dispose };
 }

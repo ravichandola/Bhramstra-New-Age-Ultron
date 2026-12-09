@@ -231,7 +231,7 @@ After the crawl (and the failure simulation, if on), Deep loads up to 5 pages tw
 
 Findings say "possible problem": timing depends on the machine that ran the scan, so check the page by hand before filing a bug. Only the site's own requests are slowed; third-party calls are blocked by the approved-origin rules and are not tested. A page that cannot start loading within 15 seconds on the slow connection is reported as skipped under Coverage, not as a slow page.
 
-This needs the local companion; the in-browser scan reports that it skipped it. See the [design notes](./throttling-design.md) for how the network is slowed and why.
+It runs in both the in-browser scan and the local companion. In the browser the page's real network is slowed with Chrome's debugger and the HTTP cache is off for both loads; load time there is measured until the tab reports it has finished loading, so it is only compared with the same scan's own normal load. See the [design notes](./throttling-design.md) for how each runtime slows the network and why.
 
 ## Read and act on the report
 

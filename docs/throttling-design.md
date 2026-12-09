@@ -1,6 +1,6 @@
 # Slow network and CPU pass for Deep scan
 
-Status: design; steps 1 to 6 and 8 are done for the companion (the pass, e2e for every rule, form checkbox, store, CLI flag and docs). The in-browser runtime does not run the pass yet; it reports `throttling_unavailable`. The pass itself is not implemented yet.
+Status: implemented (both runtimes, form, CLI, tests). The pass runs in the companion and in the in-browser scan; `throttling_unavailable` is only reported if the debugger could not be attached to the scan tab.
 
 ## Goal
 
@@ -17,7 +17,7 @@ It follows the shape of [failure simulation](./fault-injection-design.md): an op
 | Profiles | One built-in profile to start: `slow_4g` (latency 150 ms, 200 KB/s down and up, CPU 4x slower; Lighthouse's "Slow 4G"). Numbers live in one constant so they can be tuned or extended later. |
 | Page cap | At most 5 pages per run, taken in crawl order, so the cost stays bounded. |
 | Wording | Findings say "possible problem". Timing depends on the machine running the scan, so a finding is a hint to check by hand, not proof. |
-| Runtimes | Both. The `chrome.debugger` check passed, so the in-browser runtime can run it too; `throttling_unavailable` stays only as a fallback if a command is refused on some Chrome version. |
+| Runtimes | Both. The `chrome.debugger` check passed, so the in-browser runtime can run it too; `throttling_unavailable` is only reported if the debugger could not be attached to the scan tab. |
 
 ## How it works
 
@@ -70,6 +70,17 @@ The first plan used CDP `Network.emulateNetworkConditions` on both runtimes. A s
 
 The pass loads each page twice, a normal load and a throttled one, both fresh and measured the same way (navigation start until the network is quiet, capped), rather than comparing against the timing of the crawl visit. A throttled load that cannot start within 15 s is reported as `throttling_skipped`, not as a slow page.
 
+## In-browser runtime
+
+The orchestration (page cap, time budget, comparing and filing results) is one shared function, `runThrottleLoop`; each runtime only supplies how to load a page once.
+
+- **Network:** the browser's real network stack is slowed with `Network.emulateNetworkConditions`. The HTTP cache is switched off for both loads, because the browser cache would otherwise make the second load look fast. (The companion serves everything itself, so it has no such cache.)
+- **CPU:** `Emulation.setCPUThrottlingRate`, lifted before the page is probed. Everything is also reset in a `finally`, and detaching the debugger clears it as a last resort. If either command is refused the page is skipped rather than judged without throttling.
+- **Load time** is measured until the tab reports it has finished loading (the load event), not until the network is quiet as in the companion. Each runtime compares only with its own normal load, so the two numbers are not interchangeable.
+- **Slowest request** comes from `Network.requestWillBeSent` and `loadingFinished`; a request still running when the tab finished loading is named as unfinished.
+- **Third-party requests are not blocked** in the in-browser scan, so its throttled loads include them, unlike the companion's.
+- Live extension e2e: `/heavy` is flagged (about 11 s against well under a second) and `/resilient` is left alone.
+
 ## Fixtures
 
 A layout shift that happens on a normal load too is correctly ignored, because every rule compares with the page's own normal load. Two first attempts at a throttle-only shift (an image without reserved space, and a script that inserts a banner) shifted just as much on the normal load in headless Chrome, so the rule rightly stayed quiet. `/slow-banner` instead mirrors a real pattern: a "taking longer than usual" notice that appears only when the page is still loading after 1.5 s.
@@ -105,7 +116,7 @@ Page text never leaves the browser; probes return counts only, as in failure sim
 4. ~~`server/scan/throttlePass.ts` and the crawler wiring, after the failure pass.~~ Done, with one change to the plan described under "Companion: how the network is slowed".
 5. ~~Fixture routes and a Playwright e2e~~ Done: `/heavy` (`slow-load`), `/slow-spinner` (`slow-stuck`), `/slow-banner` (`slow-layout-shift`) and `/resilient` (`slow-ok`). The e2e also checks the feature is off by default and that nothing is written. See "Fixtures" below for a trap we hit.
 6. ~~Form checkbox, store field, CLI flag, docs section~~ Done: checkbox `scan-throttling-checkbox`, `throttlingEnabled` in the store, `--throttle slow_4g|all`, and a section in `exploratory-scan-implementation.md`. The in-browser scan says it skipped the test (live extension e2e).
-7. In-browser runtime: run the pass through `chrome.debugger` (verified in step 1) instead of reporting `throttling_unavailable`.
+7. ~~In-browser runtime~~ Done: `browserThrottlePass.ts` runs the same loop (`throttleLoop.ts`, shared with the companion) on the crawler tab through CDP. See "In-browser runtime" below.
 8. ~~Real-site trial~~ Done, see "Real-site trial" below.
 
 ## Real-site trial

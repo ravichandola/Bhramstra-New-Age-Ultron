@@ -558,9 +558,7 @@ export function ScanConfigForm({
               Test on a slow connection <span className="font-normal text-muted">(experimental)</span>
               <span className="block text-[11.5px] text-muted">
                 Reloads up to 5 pages on a slow 4G connection with a slower CPU and compares them with a normal
-                load. Adds up to about 30 seconds. {companionHealth?.ok && companionHealth.baseUrl !== 'browser-native'
-                  ? 'Runs through the local companion.'
-                  : 'Needs the local companion; the in-browser scan skips it.'}
+                load. Adds up to about 30 seconds. Works in the in-browser scan and through the local companion.
               </span>
             </span>
           </label>

@@ -59,7 +59,8 @@ export interface ThrottleEvaluationResult {
   coverageEvents: CoverageEvent[];
 }
 
-const seconds = (ms: number): string => `${(Math.round(ms / 100) / 10).toFixed(1)}s`;
+const seconds = (ms: number): string =>
+  ms < 1000 ? `${Math.round(ms)} ms` : `${(Math.round(ms / 100) / 10).toFixed(1)}s`;
 const round3 = (n: number): number => Math.round(n * 1000) / 1000;
 const kb = (bytes: number): string => `${Math.round(bytes / 1024)} KB`;
 
