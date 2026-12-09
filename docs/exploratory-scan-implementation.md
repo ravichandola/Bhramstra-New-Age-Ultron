@@ -196,9 +196,25 @@ pnpm scan:cli --url http://127.0.0.1:4174/ --skip-diagnostics performance,a11y
 
 Thresholds live on each domain profile's `perfBudget`. Each group lists at most 10 findings per page and notes any overflow under **Coverage & Restrictions**. The same finding on several pages appears once in **Issues Detected**, with the affected pages listed. Per-page results still show every occurrence.
 
-Deep runs in two runtimes. The Playwright companion supports every group. The in-browser Deep runtime cannot yet read Audits, network responses, the accessibility tree or JavaScript coverage, so it reports those as unavailable under Coverage rather than passing them.
+Deep runs in two runtimes, both over the same collectors and evaluators. The Playwright companion supports every group. The in-browser (zero-setup) runtime uses `chrome.debugger` and supports every group except unused JavaScript, because Chrome does not expose the Profiler domain to extensions; it reports that under Coverage rather than passing it. The in-browser runtime reuses one background tab for all pages, so its collectors are reset before each navigation. Chrome's own "navigation entry marked skippable" notice is ignored there, because the crawler's tab navigation causes it, not the site.
 
 [CDP evaluators](../src/scan/checks/cdpEvaluators.ts) · [CDP collectors](../src/scan/cdp/) · [Telemetry attach](../server/scan/cdpTelemetry.ts)
+
+## Failure simulation (Deep, opt-in)
+
+Switch on **Simulate API failures (experimental)** in the Deep scan form, or pass `--faults http_500,network_error` (or `--faults all`) to the CLI. It is off by default because it reloads pages on purpose with something broken, and it gives the scan about 30 extra seconds.
+
+After the normal crawl, Deep reloads each page once per first-party GET API call it saw, with that one call failing (HTTP 500, then a network error), and compares the page with its normal visit:
+
+| What happened when the API failed | Result |
+| --- | --- |
+| A new uncaught error or unhandled rejection | Issue: uncaught error when an API fails |
+| Most of the visible content disappeared and no error message appeared | Issue: content lost when an API fails (High if 90% or more is gone) |
+| An error message appeared, or the page was unaffected | Passed |
+
+Failures are simulated inside the browser, so nothing faulted reaches the site and Deep stays read-only. Findings name the API path, for example `When GET /api/products returns HTTP 500: possible problem, uncaught TypeError at /assets/app.js:12:5`; page text is never reported. Treat every FAIL as a possible problem worth checking by hand, not a confirmed bug: the rules are heuristics and cannot tell whether the failing call matters to real users. At most 3 APIs per page and 12 page loads per run are tried, and the report says when the budget cut the pass short.
+
+This needs the local companion; the in-browser scan reports that it skipped it. Failures behind a POST (checkout, for example) cannot be tested, because Deep never sends writes. See the [design notes](./fault-injection-design.md) for the rules and their limits.
 
 ## Read and act on the report
 

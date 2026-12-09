@@ -37,6 +37,10 @@ export interface NetworkObservations {
 export interface NetworkCollector {
   readonly supported: boolean;
   collect: () => NetworkObservations;
+  /** Forgets responses seen so far; call before navigating a reused tab to the next page. */
+  reset: () => void;
+  /** Stops listening; call when the transport outlives the collector. */
+  stop: () => void;
 }
 
 const MAX_RESPONSES = 500;
@@ -74,17 +78,17 @@ export async function startNetworkCollector(transport: CdpTransport): Promise<Ne
   let mainFrameId: string | undefined;
   let truncated = false;
 
-  transport.on('Page.frameNavigated', (params) => {
+  const onFrameNavigated = (params: unknown) => {
     const frame = (params as { frame?: { id?: string; parentId?: string } } | null)?.frame;
     if (frame?.id && !frame.parentId) mainFrameId = frame.id;
-  });
-  transport.on('Network.requestWillBeSent', (params) => {
+  };
+  const onRequestWillBeSent = (params: unknown) => {
     const p = params as { requestId?: string; timestamp?: number } | null;
     if (p?.requestId && typeof p.timestamp === 'number' && !startTimes.has(p.requestId)) {
       startTimes.set(p.requestId, p.timestamp);
     }
-  });
-  transport.on('Network.responseReceived', (params) => {
+  };
+  const onResponseReceived = (params: unknown) => {
     const p = params as ResponseParams | null;
     const r = p?.response;
     if (!p?.requestId || !r?.url) return;
@@ -101,8 +105,8 @@ export async function startNetworkCollector(transport: CdpTransport): Promise<Ne
       headers: pickHeaders(r.headers),
       frameId: p.frameId,
     });
-  });
-  transport.on('Network.loadingFinished', (params) => {
+  };
+  const onLoadingFinished = (params: unknown) => {
     const p = params as { requestId?: string; timestamp?: number; encodedDataLength?: number } | null;
     const entry = p?.requestId ? byRequest.get(p.requestId) : undefined;
     if (!p || !entry) return;
@@ -111,13 +115,28 @@ export async function startNetworkCollector(transport: CdpTransport): Promise<Ne
     if (start !== undefined && typeof p.timestamp === 'number') {
       entry.durationMs = Math.max(0, Math.round((p.timestamp - start) * 1000));
     }
-  });
+  };
+  const handlers: Array<[string, (params: unknown) => void]> = [
+    ['Page.frameNavigated', onFrameNavigated],
+    ['Network.requestWillBeSent', onRequestWillBeSent],
+    ['Network.responseReceived', onResponseReceived],
+    ['Network.loadingFinished', onLoadingFinished],
+  ];
+  for (const [event, handler] of handlers) transport.on(event, handler);
 
   const supported = await trySend(transport, 'Network.enable');
   await trySend(transport, 'Page.enable');
 
   return {
     supported,
+    reset: () => {
+      byRequest.clear();
+      startTimes.clear();
+      truncated = false;
+    },
+    stop: () => {
+      for (const [event, handler] of handlers) transport.off(event, handler);
+    },
     collect: () => {
       const all = [...byRequest.values()];
       const docs = all.filter((r) => r.type === 'Document' && (!mainFrameId || r.frameId === mainFrameId));

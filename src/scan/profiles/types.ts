@@ -28,7 +28,10 @@ export type CheckRuleId =
   | 'ax-name'
   | 'ax-image-alt'
   | 'ax-heading'
-  | 'ax-landmark';
+  | 'ax-landmark'
+  | 'fault-exception'
+  | 'fault-content-loss'
+  | 'fault-handled';
 
 /** Thresholds for CDP-derived performance checks. `warn` yields a low finding, `fail` a domain-severity finding. */
 export interface PerfBudget {

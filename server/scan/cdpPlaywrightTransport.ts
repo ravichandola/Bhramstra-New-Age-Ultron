@@ -10,5 +10,8 @@ export function createPlaywrightTransport(client: CDPSession): CdpTransport {
     on: (event, handler) => {
       (client as unknown as { on: (e: string, h: (p: unknown) => void) => void }).on(event, handler);
     },
+    off: (event, handler) => {
+      (client as unknown as { off: (e: string, h: (p: unknown) => void) => void }).off(event, handler);
+    },
   };
 }

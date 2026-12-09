@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { parseSkippedDiagnostics } from '../../../server/scan/cli';
 import { resolveScanDiagnostics, DEFAULT_SCAN_DIAGNOSTICS } from '../contracts';
 import { validateScanRequest } from '../validate';
+import { createChromeDebuggerTransport } from '../cdp/chromeDebuggerTransport';
+import { isScannerInducedIssue } from '../checks/auditsEvaluator';
 import { evaluateLayoutShift } from '../checks/vitalsEvaluator';
 import { evaluateAuditIssues, classifyAuditIssue } from '../checks/auditsEvaluator';
 import { evaluateNetwork } from '../checks/networkEvaluator';
@@ -99,6 +101,7 @@ describe('audits', () => {
     const handlers = new Map<string, (p: unknown) => void>();
     const make = (reject: boolean): CdpTransport => ({
       runtime: 'playwright',
+      off: () => {},
       on: (e, h) => void handlers.set(e, h),
       send: async (m) => {
         if (reject && m === 'Audits.enable') throw new Error('nope');
@@ -199,7 +202,7 @@ describe('network', () => {
 
   it('collector tracks sizes, timing, kept headers and the main-frame document', async () => {
     const handlers = new Map<string, (p: unknown) => void>();
-    const t: CdpTransport = { runtime: 'playwright', on: (e, h) => void handlers.set(e, h), send: async () => undefined as never };
+    const t: CdpTransport = { runtime: 'playwright', off: () => {}, on: (e, h) => void handlers.set(e, h), send: async () => undefined as never };
     const c = await startNetworkCollector(t);
     const fire = (e: string, p: unknown) => handlers.get(e)?.(p);
     fire('Page.frameNavigated', { frame: { id: 'main' } });
@@ -287,13 +290,13 @@ describe('accessibility tree', () => {
       { role: { value: 'heading' }, name: { value: 'T' }, properties: [{ name: 'level', value: { value: 1 } }] },
     ] };
     const t: CdpTransport = {
-      runtime: 'playwright', on: () => {},
+      runtime: 'playwright', off: () => {}, on: () => {},
       send: (async (m: string) => m === 'Accessibility.getFullAXTree' ? tree : m === 'DOM.describeNode' ? { node: { nodeName: 'BUTTON', attributes: ['data-testid', 'icon-btn'] } } : undefined) as CdpTransport['send'],
     };
     const out = await collectAxObservations(t);
     expect(out?.nodeCount).toBe(2);
     expect(out?.violations).toMatchObject([{ rule: 'ax-name', target: 'button[data-testid="icon-btn"]' }]);
-    const broken: CdpTransport = { runtime: 'playwright', on: () => {}, send: async () => { throw new Error('x'); } };
+    const broken: CdpTransport = { runtime: 'playwright', off: () => {}, on: () => {}, send: async () => { throw new Error('x'); } };
     expect(await collectAxObservations(broken)).toBeUndefined();
   });
 });
@@ -373,5 +376,89 @@ describe('layout shift', () => {
   it('redacts the culprit selector like any other selector', () => {
     const out = run(vitals(0.4, 'a[href="/x?token=secret"]'));
     expect(JSON.stringify(out)).not.toContain('secret');
+  });
+});
+
+describe('chrome.debugger transport and collector lifecycle', () => {
+  type Listener = (source: { tabId?: number }, method: string, params?: object) => void;
+  const installFakeChrome = () => {
+    const listeners = new Set<Listener>();
+    const sent: Array<[unknown, string, unknown]> = [];
+    (globalThis as any).chrome = {
+      debugger: {
+        onEvent: { addListener: (l: Listener) => listeners.add(l), removeListener: (l: Listener) => listeners.delete(l) },
+        sendCommand: async (target: unknown, method: string, params: unknown) => { sent.push([target, method, params]); return { ok: method }; },
+      },
+    };
+    const emit = (tabId: number, method: string, params: object) => listeners.forEach((l) => l({ tabId }, method, params));
+    return { listeners, sent, emit };
+  };
+  const uninstall = () => { delete (globalThis as any).chrome; };
+
+  it('sends commands to its own tab and returns the result', async () => {
+    const fake = installFakeChrome();
+    const t = createChromeDebuggerTransport(7);
+    expect(await t.send('Audits.enable', { a: 1 })).toEqual({ ok: 'Audits.enable' });
+    expect(fake.sent).toEqual([[{ tabId: 7 }, 'Audits.enable', { a: 1 }]]);
+    expect(t.runtime).toBe('chrome-debugger');
+    t.dispose(); uninstall();
+  });
+
+  it('delivers only this tab\'s events, honours off(), survives a throwing handler, and disposes cleanly', () => {
+    const fake = installFakeChrome();
+    const t = createChromeDebuggerTransport(7);
+    const got: unknown[] = [];
+    const keep = (p: unknown) => got.push(p);
+    t.on('X.event', () => { throw new Error('bad collector'); });
+    t.on('X.event', keep);
+    fake.emit(7, 'X.event', { n: 1 });
+    fake.emit(8, 'X.event', { n: 2 });
+    fake.emit(7, 'Y.event', { n: 3 });
+    expect(got).toEqual([{ n: 1 }]);
+    t.off('X.event', keep);
+    fake.emit(7, 'X.event', { n: 4 });
+    expect(got).toEqual([{ n: 1 }]);
+    t.dispose();
+    expect(fake.listeners.size).toBe(0);
+    uninstall();
+  });
+
+  it('collectors reset between pages on a reused tab and stop listening when told', async () => {
+    const fake = installFakeChrome();
+    const t = createChromeDebuggerTransport(3);
+    const audits = await startAuditsCollector(t);
+    const net = await startNetworkCollector(t);
+    expect(audits.supported && net.supported).toBe(true);
+
+    fake.emit(3, 'Audits.issueAdded', { issue: { code: 'MixedContentIssue' } });
+    fake.emit(3, 'Network.responseReceived', { requestId: 'a', type: 'Document', frameId: 'f', response: { url: 'http://x/1', status: 200, headers: {} } });
+    expect(audits.collect()).toHaveLength(1);
+    expect(net.collect().responses).toHaveLength(1);
+
+    audits.reset(); net.reset();
+    expect(audits.collect()).toEqual([]);
+    expect(net.collect().responses).toEqual([]);
+
+    fake.emit(3, 'Network.responseReceived', { requestId: 'b', type: 'Document', frameId: 'f', response: { url: 'http://x/2', status: 200, headers: {} } });
+    expect(net.collect().mainDocument?.url).toBe('http://x/2');
+
+    audits.stop(); net.stop();
+    fake.emit(3, 'Audits.issueAdded', { issue: { code: 'CookieIssue' } });
+    fake.emit(3, 'Network.responseReceived', { requestId: 'c', type: 'Script', response: { url: 'http://x/c.js', status: 200, headers: {} } });
+    expect(audits.collect()).toEqual([]);
+    expect(net.collect().responses).toHaveLength(1);
+    t.dispose(); uninstall();
+  });
+
+  it('ignores the scanner-induced history issue but keeps real generic issues', () => {
+    const skippable = { code: 'GenericIssue', details: { genericIssueDetails: { errorType: 'NavigationEntryMarkedSkippable' } } };
+    const formLabel = { code: 'GenericIssue', details: { genericIssueDetails: { errorType: 'FormInputWithNoLabelError' } } };
+    expect(isScannerInducedIssue(skippable)).toBe(true);
+    expect(isScannerInducedIssue(formLabel)).toBe(false);
+    const onlyNoise = evaluateAuditIssues({ pageId: 'p1', pageUrl: 'http://x/', issues: [skippable] });
+    expect(onlyNoise.outcomes).toHaveLength(1);
+    expect(onlyNoise.outcomes[0]?.status).toBe('PASS');
+    const mixedIn = evaluateAuditIssues({ pageId: 'p1', pageUrl: 'http://x/', issues: [skippable, formLabel] });
+    expect(mixedIn.outcomes.map((o) => o.evidence.observed)).toEqual(['Browser issue: FormInputWithNoLabelError']);
   });
 });

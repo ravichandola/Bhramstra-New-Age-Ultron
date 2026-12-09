@@ -580,6 +580,69 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
     }
   });
 
+  test('Deep failure simulation flags fragile pages, passes resilient and non-critical ones, and never reaches the server', async () => {
+    const fixture = await startScanFixtureServer({ port: 0 });
+    const scan = async (route: string, resilience?: ScanRequest['resilience']) => {
+      fixture.resetCounters();
+      const run = await runDeepCrawl(
+        {
+          requestId: `e2e-deep-fault-${route}`,
+          mode: 'deep',
+          targetUrl: `${fixture.origin}/${route}`,
+          domainProfileId: 'generic',
+          targetProfileId: 'local-fixture-generic',
+          maxPages: 1,
+          checkInteractions: false,
+          resilience,
+        },
+        { extraAllowedOrigins: [fixture.origin], headless: true }
+      );
+      const faultOutcomes = run.pages.flatMap((p) => p.outcomes).filter((o) => o.checkType === 'FaultInjection');
+      return { run, faultOutcomes, coverage: [...run.coverageEvents, ...run.pages.flatMap((p) => p.coverageEvents)] };
+    };
+    const both = { faults: ['http_500', 'network_error'] as Array<'http_500' | 'network_error'> };
+    try {
+      // Off by default: no extra page loads, no fault findings, and the API is hit once.
+      const off = await scan('fragile');
+      expect(off.faultOutcomes).toEqual([]);
+      expect(fixture.getCounters().productsApiHits).toBe(1);
+
+      const fragile = await scan('fragile', both);
+      const summary = fragile.faultOutcomes.map((o) => `${o.status}|${o.ruleId}|${o.severity ?? '-'}|${o.evidence.observed}`);
+      console.log('FAULT fragile', JSON.stringify(summary));
+      expect(fragile.faultOutcomes.every((o) => o.target === 'GET /api/products')).toBe(true);
+      expect(summary.filter((t) => t.startsWith('FAIL|fault-exception|medium|When GET /api/products returns HTTP 500: possible problem, uncaught TypeError at /fragile:'))).toHaveLength(1);
+      expect(summary.some((t) => /^FAIL\|fault-content-loss\|high\|When GET \/api\/products returns HTTP 500: possible problem, \d+% of the visible content disappeared and no error message appeared/.test(t))).toBe(true);
+      expect(summary.some((t) => /^FAIL\|fault-content-loss\|high\|When GET \/api\/products fails with a network error/.test(t))).toBe(true);
+      // Faulted requests are answered inside the browser: only the baseline visit reached the server.
+      expect(fixture.getCounters().productsApiHits).toBe(1);
+
+      const resilient = await scan('resilient', both);
+      expect(resilient.faultOutcomes.map((o) => [o.status, o.ruleId])).toEqual([['PASS', 'fault-handled'], ['PASS', 'fault-handled']]);
+      expect(resilient.faultOutcomes.every((o) => /showed an error message/.test(o.evidence.observed ?? ''))).toBe(true);
+
+      // An app that only calls its API after a late script runs is still found and tested.
+      const late = await scan('late-api', both);
+      expect(late.faultOutcomes.length).toBeGreaterThan(0);
+      expect(late.faultOutcomes.every((o) => o.target === 'GET /api/products')).toBe(true);
+      expect(late.faultOutcomes.some((o) => o.status === 'FAIL')).toBe(true);
+
+      const nonCritical = await scan('non-critical', both);
+      expect(nonCritical.faultOutcomes.map((o) => o.status)).toEqual(['PASS', 'PASS']);
+      expect(nonCritical.faultOutcomes.every((o) => o.target === 'GET /api/analytics')).toBe(true);
+
+      // Same finding on several runs merges in the report; here: still read-only and in policy.
+      const counters = fixture.getCounters();
+      expect(counters.restrictedWrites).toBe(0);
+      expect(counters.formSubmissions).toBe(0);
+      expect(counters.bannedRouteHits).toBe(0);
+      expect(JSON.stringify(fragile.run)).not.toContain('injected fault');
+      expect(fragile.run.status).toBe('completed');
+    } finally {
+      await fixture.close();
+    }
+  });
+
   test('Deep crawler detects HTTP/runtime/domain/control findings, skips/restricts safely, enforces zero banned writes, and passes E-commerce/Banking/auth/redaction checks', async () => {
     const fixture = await startScanFixtureServer({ port: 0 });
     try {

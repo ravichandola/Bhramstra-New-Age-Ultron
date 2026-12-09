@@ -35,6 +35,9 @@ const CHECK_LABELS: Record<string, string> = {
   'ax-image-alt': 'Image text alternatives',
   'ax-heading': 'Heading structure',
   'ax-landmark': 'Page landmarks',
+  'fault-exception': 'Uncaught error when an API fails',
+  'fault-content-loss': 'Content lost when an API fails',
+  'fault-handled': 'Handling of a failing API',
 };
 
 const COVERAGE_LABELS: Record<CoverageReasonCode, string> = {
@@ -70,6 +73,8 @@ const COVERAGE_LABELS: Record<CoverageReasonCode, string> = {
   detached_element: 'The element was removed during the check',
   cdp_unavailable: 'Browser diagnostics unavailable',
   cdp_domain_unsupported: 'Some browser diagnostics unsupported here',
+  resilience_skipped: 'Failure simulation did not cover everything',
+  resilience_unavailable: 'Failure simulation needs the local companion',
 };
 
 const RESTRICTION_REASONS = new Set<CoverageReasonCode>([

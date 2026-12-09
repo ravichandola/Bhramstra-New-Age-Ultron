@@ -8,6 +8,7 @@ import {
   type DeepPageBudget,
   type ScanDiagnostics,
   DEFAULT_SCAN_DIAGNOSTICS,
+  FAULT_KINDS,
   type DomainProfileId,
   type QuickPreset,
   type ScanMode,
@@ -63,6 +64,8 @@ export interface ScanStoreState {
   deepTargetUrl: string;
   deepMaxPages: DeepPageBudget;
   diagnostics: ScanDiagnostics;
+  /** Opt-in failure simulation; off until the tester turns it on. */
+  resilienceEnabled: boolean;
   activeTabInfo: ActiveTabInfo | null;
   companionHealth: CompanionHealth | null;
   companionSettings: CompanionSettings;
@@ -88,6 +91,7 @@ export interface ScanStoreState {
   setDeepTargetUrl: (url: string) => void;
   setDeepMaxPages: (pages: DeepPageBudget) => void;
   setDiagnostic: (key: keyof ScanDiagnostics, enabled: boolean) => void;
+  setResilienceEnabled: (enabled: boolean) => void;
   startScan: () => Promise<void>;
   cancelScan: () => Promise<void>;
   clearAllScans: () => Promise<void>;
@@ -153,6 +157,7 @@ export const useScanStore = create<ScanStoreState>((set, get) => ({
   deepTargetUrl: '',
   deepMaxPages: 5,
   diagnostics: { ...DEFAULT_SCAN_DIAGNOSTICS },
+  resilienceEnabled: false,
   activeTabInfo: null,
   companionHealth: null,
   companionSettings: {
@@ -317,6 +322,7 @@ export const useScanStore = create<ScanStoreState>((set, get) => ({
   setDeepTargetUrl: (deepTargetUrl) => set({ deepTargetUrl, error: null }),
 
   setDeepMaxPages: (deepMaxPages) => set({ deepMaxPages, error: null }),
+  setResilienceEnabled: (resilienceEnabled) => set({ resilienceEnabled, error: null }),
   setDiagnostic: (key, enabled) =>
     set((state) => ({ diagnostics: { ...state.diagnostics, [key]: enabled }, error: null })),
 
@@ -372,6 +378,8 @@ export const useScanStore = create<ScanStoreState>((set, get) => ({
         maxDepth: state.mode === 'deep' ? 3 : 0,
         checkInteractions: state.mode === 'deep' ? true : undefined,
         diagnostics: state.mode === 'deep' ? { ...state.diagnostics } : undefined,
+        resilience:
+          state.mode === 'deep' && state.resilienceEnabled ? { faults: [...FAULT_KINDS] } : undefined,
         windowId: tabInfo?.windowId,
       };
 

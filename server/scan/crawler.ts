@@ -18,6 +18,8 @@ import {
 } from '../../src/scan/checks/evaluators.ts';
 import { evaluateCdpTelemetry } from '../../src/scan/checks/cdpEvaluators.ts';
 import { evaluateLayoutShift } from '../../src/scan/checks/vitalsEvaluator.ts';
+import { collectResilienceProbe } from '../../src/scan/resilienceProbe.ts';
+import { describeException, runFaultPass, type FaultCandidate } from './faultInjection.ts';
 import { collectDomSnapshotInPage } from '../../src/scan/domSnapshotCollector.ts';
 import {
   createReadonlySeedTargetProfile,
@@ -35,7 +37,6 @@ import {
   buildCanonicalCrawlKey,
   hasEmbeddedCredentials,
   isSupportedHttpUrl,
-  parseFirstStackFrame,
   sanitizeCheckOutcome,
   sanitizeCoverageEvent,
   sanitizeEvidenceText,
@@ -76,6 +77,10 @@ interface QueueEntry {
 }
 
 const MAX_QUEUE_SIZE = 100;
+/** Longest a page may wait for a late first-party API call to show up when failure simulation is on. */
+const RESILIENCE_DISCOVERY_WAIT_MS = 2500;
+/** Time kept free for the rest of the crawl and the failure pass itself. */
+const RESILIENCE_RESERVE_MS = 8000;
 const MAX_OBSERVED_REQUESTS_PER_PAGE = 100;
 const MAX_INTERACTIONS_PER_PAGE = 10;
 
@@ -620,6 +625,9 @@ export async function runDeepCrawl(
   const scannerAbortedRequests = new WeakSet<Request>();
   const pageRecords = new WeakMap<Page, PageResult>();
   let context: BrowserContext | null = null;
+  const resilienceFaults = request.resilience?.faults ?? [];
+  const resilienceOn = resilienceFaults.length > 0;
+  const faultCandidates: FaultCandidate[] = [];
   const serialInteractionPages: Array<{
     url: string;
     pageId: string;
@@ -710,6 +718,9 @@ export async function runDeepCrawl(
         // Runtime findings are keyed by kind and source location. A noisy page can repeat one
         // error endlessly (merged by count) or raise many distinct ones (capped here). Console noise
         // and uncaught exceptions have separate caps so a console flood cannot hide an exception.
+        // For the optional failure simulation: what this page's baseline visit did.
+        const endpointUrls: string[] = [];
+        const baselineExceptionKeys = new Set<string>();
         const MAX_RUNTIME_FINDINGS_PER_KIND = 10;
         const runtimeKeys = { console: new Set<string>(), exception: new Set<string>() };
         let runtimeOverflow = 0;
@@ -734,9 +745,10 @@ export async function runDeepCrawl(
         // Register Playwright listeners BEFORE calling page.goto
         page.on('pageerror', (err) => {
           sawPageError = true;
-          const frame = parseFirstStackFrame(err.stack);
-          const where = frame ? sanitizeSourceLocation(frame, pageOrigin) : undefined;
-          if (!admitRuntimeFinding('exception', `${sanitizeRuntimeErrorClass(err.name)}|${where ?? ''}`)) return;
+          const described = describeException(err, pageOrigin);
+          baselineExceptionKeys.add(described.key);
+          const where = described.where;
+          if (!admitRuntimeFinding('exception', described.key)) return;
           pageOutcomes.push(
             sanitizeCheckOutcome({
               id: `${pageId}:pageerror:${pageOutcomes.length}`,
@@ -812,6 +824,7 @@ export async function runDeepCrawl(
           const status = res.status();
           const endpointDisplay = sanitizeScanDisplayUrl(res.url());
           if (status >= 200 && status < 300) {
+            if (resilienceOn && req.method() === 'GET') endpointUrls.push(res.url());
             pageOutcomes.push({
               id: `${pageId}:xhr-http:${pageOutcomes.length}`,
               ruleId: 'runtime-http-error',
@@ -1268,6 +1281,28 @@ export async function runDeepCrawl(
           });
         }
 
+        // Single-page apps call their API only after their script has run, which is usually after the
+        // normal observation window. If none was seen yet, wait (bounded) for the network to go quiet.
+        if (resilienceOn && endpointUrls.length === 0 && docResponseStatus !== null && docResponseStatus >= 200 && docResponseStatus < 300) {
+          const spare = deadlineAt - Date.now() - RESILIENCE_RESERVE_MS;
+          if (spare > 300) {
+            await page.waitForLoadState('networkidle', { timeout: Math.min(RESILIENCE_DISCOVERY_WAIT_MS, spare) }).catch(() => {});
+          }
+        }
+
+        if (resilienceOn && docResponseStatus !== null && docResponseStatus >= 200 && docResponseStatus < 300 && endpointUrls.length > 0) {
+          const baseline = await page.evaluate(collectResilienceProbe).catch(() => null);
+          if (baseline) {
+            faultCandidates.push({
+              pageId,
+              navigateUrl: finalUrl,
+              endpointUrls: [...endpointUrls],
+              baseline,
+              baselineExceptionKeys: new Set(baselineExceptionKeys),
+            });
+          }
+        }
+
         if (!pageOutcomes.some((outcome) => outcome.category === 'CONSOLE_ERROR')) {
           pageOutcomes.push({
             id: `${pageId}:console-clear`,
@@ -1468,6 +1503,40 @@ export async function runDeepCrawl(
         }
 
         targetPageResult.outcomes = mergeDuplicateOutcomes(targetPageResult.outcomes);
+      }
+    }
+
+    // Phase 3 (opt-in): reload pages with one first-party API failing at a time.
+    if (resilienceOn && !cancelled) {
+      if (faultCandidates.length === 0) {
+        topCoverageEvents.push({
+          code: 'resilience_skipped',
+          message: 'No first-party API requests were observed on the inspected pages, so there was nothing to fail',
+          count: 1,
+        });
+      } else {
+        const faultResult = await runFaultPass({
+          context,
+          navigate,
+          candidates: faultCandidates,
+          faults: resilienceFaults,
+          domainProfile,
+          deadlineAt,
+          isCancelled: () => cancelled,
+          onPageOpened: (faultPage, pageId) => {
+            const owner = recordedPages.find((p) => p.pageId === pageId);
+            if (owner) pageRecords.set(faultPage, owner);
+          },
+          onProgress: emitProgress,
+        });
+        for (const [pageId, outcomes] of faultResult.outcomesByPage) {
+          const owner = recordedPages.find((p) => p.pageId === pageId);
+          if (owner) owner.outcomes = mergeDuplicateOutcomes([...owner.outcomes, ...outcomes]);
+        }
+        for (const [pageId, events] of faultResult.coverageByPage) {
+          recordedPages.find((p) => p.pageId === pageId)?.coverageEvents.push(...events);
+        }
+        topCoverageEvents.push(...faultResult.runCoverage);
       }
     }
 

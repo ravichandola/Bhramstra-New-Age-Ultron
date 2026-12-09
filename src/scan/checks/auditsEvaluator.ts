@@ -61,6 +61,15 @@ export function classifyAuditIssue(issue: RawAuditIssue): Classified {
         observed: `CORS ${c?.isWarning ? 'warning' : 'error'}: ${c?.corsErrorStatus?.corsError ?? 'unspecified'}`,
       };
     }
+    case 'GenericIssue': {
+      const errorType = d.genericIssueDetails?.errorType ?? 'unspecified';
+      return {
+        key: `generic:${errorType}`,
+        severity: 'low',
+        expected: 'No browser-reported issues',
+        observed: `Browser issue: ${errorType}`,
+      };
+    }
     case 'DeprecationIssue':
       return {
         key: `deprecation:${d.deprecationIssueDetails?.type ?? ''}`,
@@ -76,6 +85,17 @@ export function classifyAuditIssue(issue: RawAuditIssue): Classified {
         observed: `Browser issue: ${issue.code ?? 'unspecified'}`,
       };
   }
+}
+
+/**
+ * Chrome marks a history entry "skippable" when a tab is navigated without a user gesture, which is
+ * exactly how the in-browser crawler moves between pages. It says nothing about the site under test.
+ */
+export function isScannerInducedIssue(issue: RawAuditIssue): boolean {
+  return (
+    issue.code === 'GenericIssue' &&
+    issue.details?.genericIssueDetails?.errorType === 'NavigationEntryMarkedSkippable'
+  );
 }
 
 export interface AuditEvaluationInput {
@@ -100,7 +120,9 @@ export function evaluateAuditIssues(input: AuditEvaluationInput): AuditEvaluatio
     pageUrl,
   };
 
-  if (input.issues.length === 0) {
+  const issues = input.issues.filter((issue) => !isScannerInducedIssue(issue));
+
+  if (issues.length === 0) {
     return {
       truncated: 0,
       outcomes: [
@@ -120,7 +142,7 @@ export function evaluateAuditIssues(input: AuditEvaluationInput): AuditEvaluatio
   }
 
   const grouped = new Map<string, { c: Classified; count: number }>();
-  for (const issue of input.issues) {
+  for (const issue of issues) {
     const c = classifyAuditIssue(issue);
     const hit = grouped.get(c.key);
     if (hit) hit.count += 1;

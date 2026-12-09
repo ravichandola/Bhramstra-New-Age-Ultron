@@ -9,6 +9,8 @@ export interface FixtureCounters {
   probedHeadCount: number;
   probedGetCount: number;
   aboutGetCount: number;
+  /** Requests that reached GET /api/products; failure simulation must never add to this. */
+  productsApiHits: number;
 }
 
 export interface ScanFixtureServerHandle {
@@ -67,6 +69,7 @@ export async function startScanFixtureServer(options?: {
     probedHeadCount: 0,
     probedGetCount: 0,
     aboutGetCount: 0,
+    productsApiHits: 0,
   };
 
   const resetCounters = () => {
@@ -77,6 +80,7 @@ export async function startScanFixtureServer(options?: {
     counters.probedHeadCount = 0;
     counters.probedGetCount = 0;
     counters.aboutGetCount = 0;
+    counters.productsApiHits = 0;
   };
 
   const server = http.createServer((req: IncomingMessage, res: ServerResponse) => {
@@ -145,6 +149,23 @@ export async function startScanFixtureServer(options?: {
         res.writeHead(200, { 'Content-Type': 'image/svg+xml; charset=utf-8' });
         res.end(method === 'HEAD' ? undefined : svg);
       }, delayMs);
+      return;
+    }
+
+    if (pathname === '/api/products') {
+      counters.productsApiHits += 1;
+      const items = Array.from({ length: 12 }, (_, i) => ({
+        name: `Product ${i + 1}`,
+        description: `Description for product ${i + 1}, long enough to give the page real visible content.`,
+      }));
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ items }));
+      return;
+    }
+
+    if (pathname === '/api/analytics') {
+      res.writeHead(204);
+      res.end();
       return;
     }
 
@@ -454,6 +475,80 @@ ${flood}
           <nav><a href="/">Home</a></nav>
           <main><p>A second main landmark.</p></main>
           `
+            )
+      );
+      return;
+    }
+
+    // Failure-simulation probes, not linked from `/`. All three load GET /api/products or
+    // /api/analytics, and differ only in how they cope when that call fails.
+    const productListScript = (onFailure: string) => `
+          const app = document.getElementById('app');
+          fetch('/api/products')
+            .then((r) => r.json())
+            .then((data) => {
+              app.innerHTML = '<ul>' + data.items.map((p) => '<li>' + p.name + ': ' + p.description + '</li>').join('') + '</ul>';
+            })${onFailure};`;
+
+    if (pathname === '/resilient') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(
+        method === 'HEAD'
+          ? undefined
+          : renderHtml(
+              'Resilient Page',
+              `<div id="app">Loading products</div>
+          <script>${productListScript(`.catch(() => {
+              app.innerHTML = '<div role="alert">We could not load the products. Please try again.</div>';
+            })`)}</script>`
+            )
+      );
+      return;
+    }
+
+    if (pathname === '/fragile') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(
+        method === 'HEAD'
+          ? undefined
+          : renderHtml(
+              'Fragile Page',
+              `<div id="app">Loading products</div>
+          <script>${productListScript('')}</script>`
+            )
+      );
+      return;
+    }
+
+    // Behaves like a single-page app: the page itself is instant, but its script arrives late and
+    // only then calls the API. A scan that stops looking at DOMContentLoaded never sees the call.
+    if (pathname === '/late-api') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(
+        method === 'HEAD'
+          ? undefined
+          : renderHtml('Late API Page', '<div id="app">Loading products</div><script async src="/assets/late-app.js"></script>')
+      );
+      return;
+    }
+
+    if (pathname === '/assets/late-app.js') {
+      setTimeout(() => {
+        res.writeHead(200, { 'Content-Type': 'application/javascript' });
+        res.end(method === 'HEAD' ? undefined : `${productListScript('')}`);
+      }, 1200);
+      return;
+    }
+
+    if (pathname === '/non-critical') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(
+        method === 'HEAD'
+          ? undefined
+          : renderHtml(
+              'Non-critical Failure Page',
+              `<p>${'This page is mostly static text that does not depend on any API. '.repeat(6)}</p>
+          <script>fetch('/api/analytics').catch(() => {});</script>`
             )
       );
       return;

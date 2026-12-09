@@ -21,6 +21,8 @@ export function ScanTab() {
   const deepMaxPages = useScanStore((s) => s.deepMaxPages);
   const diagnostics = useScanStore((s) => s.diagnostics);
   const setDiagnostic = useScanStore((s) => s.setDiagnostic);
+  const resilienceEnabled = useScanStore((s) => s.resilienceEnabled);
+  const setResilienceEnabled = useScanStore((s) => s.setResilienceEnabled);
   const activeTabInfo = useScanStore((s) => s.activeTabInfo);
   const companionHealth = useScanStore((s) => s.companionHealth);
   const companionSettings = useScanStore((s) => s.companionSettings);
@@ -125,6 +127,7 @@ export function ScanTab() {
         deepTargetUrl={deepTargetUrl}
         deepMaxPages={deepMaxPages}
         diagnostics={diagnostics}
+        resilienceEnabled={resilienceEnabled}
         activeTabInfo={activeTabInfo}
         companionHealth={companionHealth}
         companionSettings={companionSettings}
@@ -137,6 +140,7 @@ export function ScanTab() {
         onDeepTargetUrlChange={setDeepTargetUrl}
         onDeepMaxPagesChange={setDeepMaxPages}
         onDiagnosticChange={setDiagnostic}
+        onResilienceChange={setResilienceEnabled}
         onRefreshActiveTab={refreshActiveTab}
         onSyncDeepUrlToActiveTab={syncDeepUrlToActiveTab}
         onSaveCompanionSettings={saveCompanionSettings}
