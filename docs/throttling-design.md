@@ -1,6 +1,6 @@
 # Slow network and CPU pass for Deep scan
 
-Status: design; steps 1 to 6 are done for the companion (the pass, e2e for every rule, form checkbox, store, CLI flag and docs). The in-browser runtime does not run the pass yet; it reports `throttling_unavailable`. The pass itself is not implemented yet.
+Status: design; steps 1 to 6 and 8 are done for the companion (the pass, e2e for every rule, form checkbox, store, CLI flag and docs). The in-browser runtime does not run the pass yet; it reports `throttling_unavailable`. The pass itself is not implemented yet.
 
 ## Goal
 
@@ -106,7 +106,23 @@ Page text never leaves the browser; probes return counts only, as in failure sim
 5. ~~Fixture routes and a Playwright e2e~~ Done: `/heavy` (`slow-load`), `/slow-spinner` (`slow-stuck`), `/slow-banner` (`slow-layout-shift`) and `/resilient` (`slow-ok`). The e2e also checks the feature is off by default and that nothing is written. See "Fixtures" below for a trap we hit.
 6. ~~Form checkbox, store field, CLI flag, docs section~~ Done: checkbox `scan-throttling-checkbox`, `throttlingEnabled` in the store, `--throttle slow_4g|all`, and a section in `exploratory-scan-implementation.md`. The in-browser scan says it skipped the test (live extension e2e).
 7. In-browser runtime: run the pass through `chrome.debugger` (verified in step 1) instead of reporting `throttling_unavailable`.
-8. Real-site trial on the same demo sites, reported honestly with the noise we see.
+8. ~~Real-site trial~~ Done, see "Real-site trial" below.
+
+## Real-site trial
+
+Run on two public demo sites with `--throttle slow_4g`, 3 pages at most (GET only):
+
+| Site | Result |
+| --- | --- |
+| httpbin.org | 2 pages PASS `slow-ok` (1.3 s against 0.8 to 1.0 s normally), repeated twice. The first two attempts failed before the pass started because httpbin did not answer the normal crawl in time, which is that site being flaky, not the pass. |
+| petstore.swagger.io | `throttling_skipped`: its page needs a 1.5 MB script, a 250 KB script and a 155 KB stylesheet, which take about 38 s at 50 KB/s, so the page cannot start within the 15 s limit. |
+
+What this showed:
+
+- **The profile is mislabeled.** 400 ms latency and 50 KB/s (400 kbit/s) is Chrome's "Slow 3G" preset. Lighthouse's "Slow 4G" is about 150 ms and 1.6 Mbit/s (about 200 KB/s). At 50 KB/s most real pages never finish loading, so the pass measures "unusable" rather than "slow". The numbers or the name need to change before the feature is relied on.
+- **A page that cannot load within the limit is reported as skipped.** For a user that is the worst slow-load result, so it should probably be a finding ("did not finish loading in 15 s") rather than a coverage note.
+- **Blocked third-party requests make pages look lighter.** httpbin's real page pulls assets from other origins, which the scan blocks, so its throttled load is cheaper than a real visitor's.
+- **No false alarms** in the cases that did run, but only two pages were measured, so the thresholds (3x, 8 s, 0.1) are not tested on real data yet.
 
 ## Limits
 
