@@ -1,12 +1,12 @@
 import { isAbsolute, relative, sep } from 'node:path';
-import type { ArtifactRef, RegressionResult, ResultStatus, StepCoverage } from '../../../src/regression/types.ts';
+import type { ArtifactRef, ExecutedStep, RegressionResult, ResultStatus, StepCoverage } from '../../../src/regression/types.ts';
 
 export interface RawAttempt {
   retry: number;
   status: string;
   durationMs: number;
   error?: string;
-  steps?: { title: string; failed: boolean }[];
+  steps?: { title: string; failed: boolean; durationMs?: number }[];
   attachments?: { name: string; contentType?: string; path: string }[];
   annotations?: { type: string; description?: string }[];
 }
@@ -24,6 +24,19 @@ function parseCoverage(attempts: readonly RawAttempt[]): StepCoverage | undefine
     }
   }
   return undefined;
+}
+
+/** Most steps kept per test, and the longest title, so one odd recording cannot bloat the run record. */
+export const MAX_STEPS_PER_TEST = 300;
+const MAX_STEP_TITLE = 300;
+
+/** The steps of one attempt as the report lists them. */
+export function executedSteps(attempt: RawAttempt | undefined): ExecutedStep[] {
+  return (attempt?.steps ?? []).slice(0, MAX_STEPS_PER_TEST).map((s) => ({
+    title: s.title.slice(0, MAX_STEP_TITLE),
+    status: s.failed ? 'failed' : 'passed',
+    ...(typeof s.durationMs === 'number' && s.durationMs >= 0 ? { durationMs: s.durationMs } : {}),
+  }));
 }
 
 /** Artifact path relative to the run folder, or null when it points outside it (never expose other files). */
@@ -68,6 +81,7 @@ export function aggregateAttempts(
 
   const failedStep = failed?.steps?.find((s) => s.failed)?.title;
   const coverage = parseCoverage(attempts);
+  const steps = executedSteps(failed ?? last);
   return {
     testCaseId: entry.testCaseId,
     title: entry.title,
@@ -78,6 +92,7 @@ export function aggregateAttempts(
     ...(failed?.error ? { error: cleanError(failed.error) } : {}),
     artifacts: artifactsOf(attempts, runDir),
     ...(coverage ? { coverage } : {}),
+    ...(steps.length > 0 ? { steps } : {}),
   };
 }
 

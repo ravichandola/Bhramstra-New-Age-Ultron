@@ -1,7 +1,7 @@
 import { brandFooter, brandHeader, escapeHtml, htmlDocument } from '../exporters/brandHtml';
 import { lowCoverage } from './coverage';
 import { diffRuns } from './runModel';
-import type { ArtifactRef, RegressionResult, RegressionRun } from './types';
+import type { ArtifactRef, ExecutedStep, RegressionResult, RegressionRun } from './types';
 
 /** What the failing spec saved next to its screenshot (context.json). Text only. */
 export interface EvidenceContext {
@@ -41,6 +41,11 @@ export function primaryScreenshot(result: Pick<RegressionResult, 'artifacts'>): 
   return [...result.artifacts].filter((a) => a.kind === 'screenshot').sort((a, b) => a.attempt - b.attempt || a.path.localeCompare(b.path))[0];
 }
 
+/** One line per executed step, for plain-text outputs. */
+export function stepLines(steps: readonly ExecutedStep[] | undefined): string[] {
+  return (steps ?? []).map((s) => `${s.status === 'failed' ? 'FAILED' : 'passed'}: ${s.title}${s.durationMs !== undefined ? ` (${fmtMs(s.durationMs)})` : ''}`);
+}
+
 // ---- JSON ------------------------------------------------------------------------------------------------
 
 /** For CI and trackers. Artifact paths only: no screenshot bytes, no traces, no credentials. */
@@ -70,6 +75,7 @@ export function buildRunJson(input: ReportInput): string {
         ...(r.failedStep ? { failedStep: r.failedStep } : {}),
         ...(r.error ? { error: r.error } : {}),
         ...(r.coverage ? { coverage: r.coverage } : {}),
+        ...(r.steps?.length ? { steps: r.steps } : {}),
         artifacts: r.artifacts.map((a) => ({ kind: a.kind, path: a.path, attempt: a.attempt })),
       })),
     },
@@ -96,7 +102,7 @@ export function buildJUnit(input: ReportInput): string {
   const cases = run.results.map((r) => {
     const time = (r.durationMs / 1000).toFixed(3);
     const files = r.artifacts.map((a) => `${a.kind}: ${a.path}`);
-    const out = [...(r.status === 'flaky' ? [`flaky: passed on attempt ${r.attempts}`] : []), ...files].join('\n');
+    const out = [...(r.status === 'flaky' ? [`flaky: passed on attempt ${r.attempts}`] : []), ...stepLines(r.steps).map((line) => `step ${line}`), ...files].join('\n');
     const body =
       r.status === 'failed'
         ? `<failure message="${xml((r.failedStep ?? r.error ?? 'Test failed').slice(0, 300))}" type="AssertionError">${xml(r.error ?? '')}</failure>`
@@ -123,6 +129,18 @@ function list(title: string, items: string[] | undefined): string {
   return `<dt>${escapeHtml(title)}</dt><dd><ul>${items.map((i) => `<li><code>${escapeHtml(i)}</code></li>`).join('')}</ul></dd>`;
 }
 
+/** The steps a test ran, in order, with how long each took and which one failed. */
+function stepsBlock(r: RegressionResult, open = false): string {
+  if (!r.steps?.length) return '';
+  const items = r.steps
+    .map(
+      (s, i) =>
+        `<li data-step="${i + 1}" class="${s.status === 'failed' ? 'step-failed' : 'step-passed'}"><span class="chip ${s.status === 'failed' ? 'c-fail' : 'c-pass'}">${s.status}</span> ${escapeHtml(s.title)}${s.durationMs !== undefined ? ` <span class="note">${fmtMs(s.durationMs)}</span>` : ''}</li>`
+    )
+    .join('');
+  return `<details${open ? ' open' : ''} data-testid="steps-${escapeHtml(r.testCaseId)}"><summary>Steps that ran (${r.steps.length})</summary><ol style="margin:8px 0 0 20px">${items}</ol>${r.status === 'failed' ? '<p class="note">Steps after the failed one did not run.</p>' : ''}</details>`;
+}
+
 function failureCard(r: RegressionResult, input: ReportInput, embedded: Set<string>): string {
   const shot = primaryScreenshot(r);
   const trace = r.artifacts.find((a) => a.kind === 'trace');
@@ -145,6 +163,7 @@ ${list('Failed requests', ctx?.failedRequests)}
 ${trace ? `<dt>Trace</dt><dd><code>${escapeHtml(trace.path)}</code> <span class="note">Open with <code>npx playwright show-trace</code>. It stays on this computer: it holds network bodies and storage.</span></dd>` : ''}
 </dl>
 <div style="margin-top:10px">${image}</div>
+${stepsBlock(r, true)}
 ${ctx?.aria ? `<details><summary>Page structure at the failure (ARIA snapshot)</summary><pre class="script">${escapeHtml(ctx.aria)}</pre></details>` : ''}
 </div>`;
 }
@@ -177,7 +196,7 @@ export function buildRunHtml(input: ReportInput): string {
 </div></section>`
     : '';
   const rows = run.results
-    .map((r) => `<tr><td>${escapeHtml(r.title)}</td><td><span class="chip ${CHIP[r.status]}">${r.status}</span></td><td>${r.attempts}</td><td>${fmtMs(r.durationMs)}</td><td>${r.coverage ? `${r.coverage.asserted}/${r.coverage.steps}` : '—'}</td></tr>`)
+    .map((r) => `<tr><td>${escapeHtml(r.title)}</td><td><span class="chip ${CHIP[r.status]}">${r.status}</span></td><td>${r.attempts}</td><td>${fmtMs(r.durationMs)}</td><td>${r.coverage ? `${r.coverage.asserted}/${r.coverage.steps}` : '—'}</td></tr>${r.steps?.length ? `<tr><td colspan="5">${stepsBlock(r)}</td></tr>` : ''}`)
     .join('');
   const body = `
 <section><div class="card verdict ${verdict}"><div class="dot">${verdict === 'v-ok' ? '✓' : '!'}</div><div><h2>${escapeHtml(verdictText)}</h2><p>${escapeHtml(input.suiteName)} · ${escapeHtml(run.baseUrl || 'each test used the address it was recorded on')}</p>${run.errorMessage ? `<p>${escapeHtml(run.errorMessage)}</p>` : ''}</div></div>

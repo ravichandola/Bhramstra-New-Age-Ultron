@@ -110,3 +110,36 @@ describe('playwright config and environment', () => {
     expect(runEnvironment({ BASE_URL: 'https://prod' }, undefined)).not.toHaveProperty('BASE_URL');
   });
 });
+
+describe('executed steps', () => {
+  const steps = [
+    { title: 'Step 1: open', failed: false, durationMs: 40 },
+    { title: 'Step 2: click Pay', failed: true, durationMs: 5000 },
+  ];
+
+  it('lists the steps that ran, in order, with their time', () => {
+    const r = aggregateAttempts(entry, [attempt({ steps: [{ title: 'Step 1: open', failed: false, durationMs: 40 }, { title: 'Step 2: type', failed: false }] })], runDir);
+    expect(r.steps).toEqual([
+      { title: 'Step 1: open', status: 'passed', durationMs: 40 },
+      { title: 'Step 2: type', status: 'passed' },
+    ]);
+  });
+
+  it('takes the steps of the first failed attempt, so a passing retry does not hide the failure', () => {
+    const r = aggregateAttempts(entry, [
+      attempt({ retry: 0, status: 'failed', error: 'boom', steps }),
+      attempt({ retry: 1, status: 'passed', steps: [{ title: 'Step 1: open', failed: false }] }),
+    ], runDir);
+    expect(r.status).toBe('flaky');
+    expect(r.steps?.map((s) => s.status)).toEqual(['passed', 'failed']);
+  });
+
+  it('leaves the list out when nothing ran, and caps a very long one', () => {
+    expect(aggregateAttempts(entry, [attempt({ status: 'skipped', steps: [] })], runDir).steps).toBeUndefined();
+    const many = Array.from({ length: 400 }, (_, i) => ({ title: `Step ${i + 1}: ${'x'.repeat(500)}`, failed: false }));
+    const r = aggregateAttempts(entry, [attempt({ steps: many })], runDir);
+    expect(r.steps).toHaveLength(300);
+    expect(r.steps![0]!.title.length).toBe(300);
+  });
+});
+

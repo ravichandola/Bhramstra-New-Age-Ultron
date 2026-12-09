@@ -61,7 +61,7 @@ export default defineConfig({
  */
 export const REPORTER_SOURCE = `const PREFIX = ${JSON.stringify(EVENT_PREFIX)};
 const emit = (event) => process.stdout.write(PREFIX + JSON.stringify(event) + '\\n');
-const flat = (steps) => (steps || []).filter((s) => s.category === 'test.step').map((s) => ({ title: String(s.title), failed: !!s.error }));
+const flat = (steps) => (steps || []).filter((s) => s.category === 'test.step').map((s) => ({ title: String(s.title), failed: !!s.error, durationMs: typeof s.duration === 'number' && s.duration >= 0 ? Math.round(s.duration) : undefined }));
 
 export default class BhramastraReporter {
   printsToStdio() { return true; }
