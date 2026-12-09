@@ -7,6 +7,7 @@ import {
   getOrigin,
   isSupportedPageUrl,
 } from '../shared/sanitize';
+import { flowKindOf } from '../shared/flowProviders';
 import { classifyNavigation } from '../shared/classifyNavigation';
 import type { VitalsEvent } from '../features/metrics/webVitalsTypes';
 import type { ActionKind, ActionOutcome, ActionPageEvent, DropTarget } from '../types/session';
@@ -22,6 +23,15 @@ export interface LiveCaptureBinding {
   lastRoute?: string;
   startedAt?: number;
   status: 'recording' | 'paused' | 'stopped';
+  /** Sign-in and payment provider origins the journey went through; recorded like the app itself. */
+  followOrigins?: string[];
+  /** What each followed origin is for. */
+  followKinds?: Record<string, 'sign-in' | 'payment'>;
+}
+
+/** The app itself, or a sign-in or payment page the app sent this recording to. */
+function isCaptureOrigin(binding: Pick<LiveCaptureBinding, 'allowedOrigin' | 'followOrigins'>, origin: string | null): boolean {
+  return !!origin && (origin === binding.allowedOrigin || (binding.followOrigins ?? []).includes(origin));
 }
 
 export interface LiveCapturedActionPayload {
@@ -42,6 +52,9 @@ export interface LiveCapturedActionPayload {
   timestamp: number;
   externalOrigin?: string;
   dropTarget?: DropTarget;
+  /** Set for a step recorded on a sign-in or payment provider's page rather than the app. */
+  pageOrigin?: string;
+  pageFlow?: 'sign-in' | 'payment';
 }
 
 export type PendingLiveEvent =
@@ -201,7 +214,7 @@ export default defineBackground(() => {
             binding &&
             binding.status === 'recording' &&
             isSessionTab(binding, sender.tab?.id) &&
-            senderOrigin === binding.allowedOrigin
+            isCaptureOrigin(binding, senderOrigin)
           ) {
             sendResponse({ recordingId: binding.recordingId });
           } else {
@@ -220,7 +233,7 @@ export default defineBackground(() => {
             payload &&
             payload.recordingId === binding.recordingId &&
             isSessionTab(binding, sender.tab?.id) &&
-            (!senderOrigin || senderOrigin === binding.allowedOrigin)
+            (!senderOrigin || isCaptureOrigin(binding, senderOrigin))
           ) {
             if (typeof sender.tab?.id === 'number' && sender.tab.id !== binding.tabId) {
               await chrome.storage.local.set({
@@ -240,7 +253,9 @@ export default defineBackground(() => {
                       : `${payload.label} (in iframe)`,
                   }
                 : payload;
-            await enqueuePendingEvent({ kind: 'action', payload: { ...enrichedPayload, sourceTabId: sender.tab?.id, sourceFrameId: sender.frameId } });
+            const pageOrigin = senderOrigin && senderOrigin !== binding.allowedOrigin ? senderOrigin : undefined;
+            const pageFlow = pageOrigin ? binding.followKinds?.[pageOrigin] : undefined;
+            await enqueuePendingEvent({ kind: 'action', payload: { ...enrichedPayload, sourceTabId: sender.tab?.id, sourceFrameId: sender.frameId, ...(pageOrigin ? { pageOrigin } : {}), ...(pageFlow ? { pageFlow } : {}) } });
           }
           sendResponse({ ok: true });
           return;
@@ -321,7 +336,7 @@ export default defineBackground(() => {
             event &&
             message.recordingId === binding.recordingId &&
             isSessionTab(binding, sender.tab?.id) &&
-            (!senderOrigin || senderOrigin === binding.allowedOrigin)
+            (!senderOrigin || isCaptureOrigin(binding, senderOrigin))
           ) {
             await enqueuePendingEvent({
               kind: 'vitals',
@@ -444,6 +459,26 @@ export default defineBackground(() => {
 
     const origin = cls.kind === 'external' ? cls.origin : binding.allowedOrigin;
     const route = formatNavigationRoute(url);
+
+    // The app sent this tab to its sign-in or payment provider: keep recording there, it is part of the journey.
+    const flow = cls.kind === 'external' ? flowKindOf(url) : null;
+    if (cls.kind === 'external' && origin && flow) {
+      const followed = (binding.followOrigins ?? []).includes(origin);
+      if (!followed) {
+        await chrome.storage.local.set({
+          [LIVE_CAPTURE_KEY]: { ...binding, followOrigins: [...(binding.followOrigins ?? []), origin].slice(-10), followKinds: { ...binding.followKinds, [origin]: flow } },
+        });
+        // Ties the departure to the step that caused it (or records it), like any other external page.
+        await enqueuePendingEvent({ kind: 'external', recordingId: binding.recordingId, origin, timestamp: Date.now() });
+      }
+      await ensureContentScriptAndState(tabId, binding.recordingId);
+      return;
+    }
+    if (cls.kind === 'external' && origin && (binding.followOrigins ?? []).includes(origin)) {
+      // Still on a followed provider (its next page): nothing new to record about the navigation itself.
+      await ensureContentScriptAndState(tabId, binding.recordingId);
+      return;
+    }
 
     if (cls.kind === 'in-app') {
       await ensureContentScriptAndState(tabId, binding.recordingId);

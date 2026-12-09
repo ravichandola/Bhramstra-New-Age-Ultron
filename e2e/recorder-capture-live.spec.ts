@@ -205,3 +205,59 @@ test('typing into a card field inside a cross-origin payment frame records a rep
     provider.close();
   }
 });
+
+test('recording follows the app to its sign-in provider and back', async () => {
+  let appOrigin = '';
+  const provider = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end(`<title>Acme ID</title><input aria-label="Email"><button>Continue</button><script>document.querySelector('button').onclick=()=>{ location.href='${appOrigin}/callback?code=abc&state=s1'; };</script>`);
+  });
+  await new Promise<void>((r) => provider.listen(0, '127.0.0.1', r));
+  const providerOrigin = `http://localhost:${(provider.address() as { port: number }).port}`;
+  const app = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end((req.url ?? '').startsWith('/callback') ? '<p id="msg">Welcome</p><button>Open orders</button>' : `<a href="${providerOrigin}/authorize?state=s1">Sign in with Acme</a>`);
+  });
+  await new Promise<void>((r) => app.listen(0, '127.0.0.1', r));
+  appOrigin = `http://127.0.0.1:${(app.address() as { port: number }).port}`;
+  const context = await chromium.launchPersistentContext('', {
+    headless: false,
+    args: [`--disable-extensions-except=${EXTENSION_PATH}`, `--load-extension=${EXTENSION_PATH}`],
+  });
+  try {
+    let [sw] = context.serviceWorkers();
+    if (!sw) sw = await context.waitForEvent('serviceworker');
+    const page = await context.newPage();
+    await page.goto(`${appOrigin}/`);
+    const tabId = await sw.evaluate(async (o) => (await chrome.tabs.query({ url: `${o}/*` }))[0]!.id!, appOrigin);
+    await sw.evaluate(
+      async ({ key, tabId, origin }) => {
+        await chrome.storage.local.set({ [key]: { recordingId: 'rec1', tabId, sessionTabIds: [tabId], allowedOrigin: origin, status: 'recording', startedAt: 1 } });
+      },
+      { key: LIVE_KEY, tabId, origin: appOrigin }
+    );
+    await page.reload();
+    await page.waitForTimeout(500);
+    await page.getByText('Sign in with Acme').click();
+    await page.getByLabel('Email').waitFor();
+    await page.waitForTimeout(800);
+    await page.getByLabel('Email').fill('asha@example.com');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.locator('#msg').waitFor();
+    await page.waitForTimeout(800);
+    await page.getByRole('button', { name: 'Open orders' }).click();
+    const actions = async () => ((await sw.evaluate(async (key) => ((await chrome.storage.local.get(key))[key] as any[] | undefined) ?? [], PENDING_KEY)))
+      .filter((e) => e.kind === 'action').map((e) => e.payload);
+    await expect.poll(async () => (await actions()).some((a) => a.label.includes('Open orders')), { timeout: 5000 }).toBe(true);
+    const all = await actions();
+    const typed = all.find((a) => a.kind === 'input');
+    expect(typed).toMatchObject({ pageOrigin: providerOrigin, pageFlow: 'sign-in' });
+    expect(all.find((a) => a.label.includes('Continue'))).toMatchObject({ pageOrigin: providerOrigin });
+    expect(all.find((a) => a.kind === 'navigation' && a.result.includes('/callback'))?.result).toContain('code=REDACTED');
+    expect(all.find((a) => a.label.includes('Open orders')).pageOrigin).toBeUndefined();
+  } finally {
+    await context.close();
+    app.close();
+    provider.close();
+  }
+});

@@ -166,6 +166,10 @@ export interface ActionItem {
   outcome?: ActionOutcome;
   /** Waits the replay should use instead of fixed sleeps. */
   waits?: ActionWaits;
+  /** Origin of the sign-in or payment provider page this step was recorded on. Absent for steps in the app. */
+  pageOrigin?: string;
+  /** What that provider page is for. */
+  pageFlow?: 'sign-in' | 'payment';
   /** Replay only when its element shows up (set by the export layer from the reviewed test case). */
   optional?: boolean;
   /** Drag-and-drop: where the dragged element (`selector`/`locator`) was dropped. */
