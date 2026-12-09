@@ -678,6 +678,21 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
       expect(summary.join('\n')).toContain('possible problem');
       expect(heavy.coverage.filter((c) => c.code.startsWith('throttling'))).toEqual([]);
 
+      // The content script is still downloading when the scan stops waiting: content missing and a spinner left.
+      const spinner = await scan('slow-spinner', slow);
+      const spinnerSummary = spinner.outcomes.map((o) => `${o.status}|${o.ruleId}|${o.severity ?? '-'}|${o.evidence.observed}`);
+      console.log('THROTTLE spinner', spinner.ms, 'ms', JSON.stringify(spinnerSummary));
+      expect(spinner.outcomes.some((o) => o.status === 'FAIL' && o.ruleId === 'slow-stuck')).toBe(true);
+      expect(spinner.outcomes.every((o) => o.checkType === 'Throttling' && o.pageUrl.endsWith('/slow-spinner'))).toBe(true);
+
+      // A "taking longer than usual" notice that only appears on a slow load pushes the content down.
+      const image = await scan('slow-banner', slow);
+      const imageSummary = image.outcomes.map((o) => `${o.status}|${o.ruleId}|${o.target}|${o.evidence.observed}`);
+      console.log('THROTTLE image', image.ms, 'ms', JSON.stringify(imageSummary));
+      expect(image.outcomes.some((o) => o.status === 'FAIL' && o.ruleId === 'slow-layout-shift')).toBe(true);
+      expect(imageSummary.join('\n')).toContain('below-banner');
+      expect(spinnerSummary.join('\n')).toContain('slowest: /assets/spinner-app.js (still loading)');
+
       const light = await scan('resilient', slow);
       expect(light.outcomes.map((o) => [o.status, o.ruleId])).toEqual([['PASS', 'slow-ok']]);
 

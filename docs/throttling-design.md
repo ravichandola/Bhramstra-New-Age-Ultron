@@ -1,6 +1,6 @@
 # Slow network and CPU pass for Deep scan
 
-Status: design; steps 1 to 4 are done for the companion (the pass, its wiring and a first e2e). The in-browser runtime, UI and CLI are not. The pass itself is not implemented yet.
+Status: design; steps 1 to 5 are done for the companion (the pass, its wiring and e2e for every rule). The in-browser runtime, UI and CLI are not. The pass itself is not implemented yet.
 
 ## Goal
 
@@ -70,6 +70,12 @@ The first plan used CDP `Network.emulateNetworkConditions` on both runtimes. A s
 
 The pass loads each page twice, a normal load and a throttled one, both fresh and measured the same way (navigation start until the network is quiet, capped), rather than comparing against the timing of the crawl visit. A throttled load that cannot start within 15 s is reported as `throttling_skipped`, not as a slow page.
 
+## Fixtures
+
+A layout shift that happens on a normal load too is correctly ignored, because every rule compares with the page's own normal load. Two first attempts at a throttle-only shift (an image without reserved space, and a script that inserts a banner) shifted just as much on the normal load in headless Chrome, so the rule rightly stayed quiet. `/slow-banner` instead mirrors a real pattern: a "taking longer than usual" notice that appears only when the page is still loading after 1.5 s.
+
+When a request is still running when the scan stops waiting, the evidence names it as "still loading" instead of the slowest finished request, which would be misleading.
+
 ## What it reports
 
 Rules are deliberately few and relative to the baseline, so a slow scan machine does not create findings on its own.
@@ -97,7 +103,7 @@ Page text never leaves the browser; probes return counts only, as in failure sim
 2. ~~Contracts, validation, budget clamp, coverage codes.~~ Done: `ScanThrottling`, `THROTTLE_PROFILES`, `parseThrottling`, `SLOW_NETWORK` severity in every profile, rule ids and report labels, with tests in `throttlingRequest.test.ts`.
 3. ~~Pure evaluator `src/scan/checks/throttleEvaluator.ts` with unit tests for every rule and for the PASS case.~~ Done: `evaluateThrottleRun` takes a baseline and a throttled `LoadSample` (load ms, probe counts, CLS and its target) plus the slowest request; a page that could not be inspected gives `throttling_skipped` instead of a result. A busy indicator that is still showing also counts as `slow-stuck`, and content loss of 90% or more is `high`.
 4. ~~`server/scan/throttlePass.ts` and the crawler wiring, after the failure pass.~~ Done, with one change to the plan described under "Companion: how the network is slowed".
-5. Fixture routes (`/heavy` exists; `/spinner-forever` and a layout-shift page still to add) and a Playwright e2e: `/heavy` fails and `/resilient` passes today; stuck and shifting pages still to cover.
+5. ~~Fixture routes and a Playwright e2e~~ Done: `/heavy` (`slow-load`), `/slow-spinner` (`slow-stuck`), `/slow-banner` (`slow-layout-shift`) and `/resilient` (`slow-ok`). The e2e also checks the feature is off by default and that nothing is written. See "Fixtures" below for a trap we hit.
 6. Form checkbox, store field, CLI flag, docs section in `exploratory-scan-implementation.md`.
 7. Real-site trial on the same demo sites, reported honestly with the noise we see.
 

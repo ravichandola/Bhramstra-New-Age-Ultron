@@ -76,9 +76,15 @@ async function loadOnce(
   opts.onPageOpened(page, candidate.pageId);
 
   const startedAt = new WeakMap<Request, number>();
+  const inFlight = new Set<Request>();
   let longest: { request: Request; ms: number } | null = null;
-  page.on('request', (req) => startedAt.set(req, Date.now()));
+  page.on('request', (req) => {
+    startedAt.set(req, Date.now());
+    inFlight.add(req);
+  });
+  page.on('requestfailed', (req) => inFlight.delete(req));
   page.on('requestfinished', (req) => {
+    inFlight.delete(req);
     const began = startedAt.get(req);
     if (began === undefined) return;
     const ms = Date.now() - began;
@@ -134,7 +140,11 @@ async function loadOnce(
     };
     let slowest: SlowestRequest | undefined;
     const worst = longest as { request: Request; ms: number } | null;
-    if (worst) {
+    // A request still running when the scan stopped waiting is the best explanation for a slow page.
+    const unfinished = [...inFlight].sort((a, b) => (startedAt.get(a) ?? 0) - (startedAt.get(b) ?? 0))[0];
+    if (unfinished) {
+      slowest = { url: unfinished.url(), unfinished: true };
+    } else if (worst) {
       const sizes = await worst.request.sizes().catch(() => null);
       slowest = { url: worst.request.url(), bytes: sizes?.responseBodySize ?? 0 };
     }

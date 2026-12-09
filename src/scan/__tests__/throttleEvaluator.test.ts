@@ -48,6 +48,14 @@ describe('evaluateThrottleRun', () => {
     expect(observed).not.toContain('secret');
   });
 
+  it('says so when the slowest request had not finished, and omits a size it does not know', () => {
+    const unfinished = evaluate(run({ throttled: sample({ loadMs: 12_000 }), slowest: { url: 'http://127.0.0.1:1/assets/app.js', unfinished: true } }));
+    expect(unfinished.outcomes[0]!.evidence.observed).toContain('slowest: /assets/app.js (still loading)');
+    const noSize = evaluate(run({ throttled: sample({ loadMs: 12_000 }), slowest: { url: 'http://127.0.0.1:1/assets/app.js' } }));
+    expect(noSize.outcomes[0]!.evidence.observed).toContain('slowest: /assets/app.js');
+    expect(noSize.outcomes[0]!.evidence.observed).not.toContain('KB');
+  });
+
   it('does not fail slow-load when the baseline is slow too, or below the floor', () => {
     expect(evaluate(run({ baseline: sample({ loadMs: 4000 }), throttled: sample({ loadMs: 9000 }) })).outcomes[0]!.ruleId).toBe('slow-ok');
     expect(evaluate(run({ throttled: sample({ loadMs: SLOW_LOAD_FLOOR_MS }) })).outcomes[0]!.ruleId).toBe('slow-ok');

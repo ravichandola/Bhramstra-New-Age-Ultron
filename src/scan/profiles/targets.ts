@@ -38,6 +38,8 @@ export const LOCAL_FIXTURE_GENERIC_TARGET: TargetProfile = {
     { pattern: '/non-critical', pageType: 'resilience-probe' },
     { pattern: '/late-api', pageType: 'resilience-probe' },
     { pattern: '/heavy', pageType: 'throttle-probe' },
+    { pattern: '/slow-spinner', pageType: 'throttle-probe' },
+    { pattern: '/slow-banner', pageType: 'throttle-probe' },
     { pattern: '/sensitive-leak', pageType: 'redaction-probe' },
     { pattern: '/bench/*', pageType: 'benchmark' },
   ],

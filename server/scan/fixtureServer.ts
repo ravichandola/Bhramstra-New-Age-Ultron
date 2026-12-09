@@ -555,6 +555,66 @@ ${flood}
       return;
     }
 
+    // Server-rendered as "loading"; a large async script fills in the content. Fast normally, but on a
+    // slow connection the script is still downloading when the scan stops waiting.
+    if (pathname === '/slow-spinner') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(
+        method === 'HEAD'
+          ? undefined
+          : renderHtml(
+              'Slow Spinner Page',
+              `<div id="app" aria-busy="true" role="status">Loading</div>
+          <script async src="/assets/spinner-app.js"></script>`
+            )
+      );
+      return;
+    }
+
+    if (pathname === '/assets/spinner-app.js') {
+      res.writeHead(200, { 'Content-Type': 'application/javascript' });
+      res.end(
+        method === 'HEAD'
+          ? undefined
+          : `/*${'x'.repeat(1_200_000)}*/
+document.getElementById('app').removeAttribute('aria-busy');
+document.getElementById('app').textContent = ${JSON.stringify('The content that appears once the application script has arrived. '.repeat(8))};`
+      );
+      return;
+    }
+
+    // Shows a "taking longer than usual" notice above the content, but only when the page has still not
+    // finished loading after 1.5 s. Steady on a fast connection; the content jumps on a slow one.
+    if (pathname === '/slow-banner') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(
+        method === 'HEAD'
+          ? undefined
+          : renderHtml(
+              'Slow Banner Page',
+              `<div id="slot"></div>
+          <section data-testid="below-banner" style="height:520px;background:#e8eef9">${'Content that sits below the notice. '.repeat(6)}</section>
+          <script>
+            setTimeout(function () {
+              if (document.readyState === 'complete') return;
+              var b = document.createElement('div');
+              b.style.cssText = 'height:300px;background:#fde8e8';
+              b.textContent = 'This is taking longer than usual';
+              document.getElementById('slot').appendChild(b);
+            }, 1500);
+          </script>
+          <script src="/assets/banner-weight.js"></script>`
+            )
+      );
+      return;
+    }
+
+    if (pathname === '/assets/banner-weight.js') {
+      res.writeHead(200, { 'Content-Type': 'application/javascript' });
+      res.end(method === 'HEAD' ? undefined : `/*${'x'.repeat(150_000)}*/`);
+      return;
+    }
+
     if (pathname === '/assets/heavy-bundle.js') {
       res.writeHead(200, { 'Content-Type': 'application/javascript' });
       res.end(method === 'HEAD' ? undefined : `/*${'x'.repeat(500_000)}*/`);

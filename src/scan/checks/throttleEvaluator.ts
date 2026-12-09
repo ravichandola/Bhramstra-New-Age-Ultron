@@ -28,9 +28,12 @@ export interface LoadSample {
 }
 
 export interface SlowestRequest {
-  /** URL or path of the largest or slowest request; redacted before it is reported. */
+  /** URL or path of the slowest request; redacted before it is reported. */
   url: string;
-  bytes: number;
+  /** Response size, when the request finished. */
+  bytes?: number;
+  /** The request had not finished when the scan stopped waiting. */
+  unfinished?: boolean;
 }
 
 /** One page loaded normally (baseline) and once under throttling. */
@@ -97,9 +100,12 @@ export function evaluateThrottleRun(input: ThrottleEvaluationInput): ThrottleEva
   const outcomes: CheckOutcome[] = [];
 
   if (throttled.loadMs > baseline.loadMs * SLOW_LOAD_RATIO && throttled.loadMs > SLOW_LOAD_FLOOR_MS) {
-    const slowest = run.slowest
-      ? `; slowest: ${sanitizeScanPath(run.slowest.url)} (${kb(run.slowest.bytes)})`
-      : '';
+    const detail = run.slowest?.unfinished
+      ? ' (still loading)'
+      : typeof run.slowest?.bytes === 'number'
+        ? ` (${kb(run.slowest.bytes)})`
+        : '';
+    const slowest = run.slowest ? `; slowest: ${sanitizeScanPath(run.slowest.url)}${detail}` : '';
     outcomes.push({
       ...base,
       id: `${idBase}:slow-load`,
