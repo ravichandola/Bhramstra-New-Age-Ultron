@@ -21,6 +21,7 @@ export type CheckRuleId =
   | 'perf-event-listeners'
   | 'perf-unused-js'
   | 'perf-unused-css'
+  | 'perf-layout-shift'
   | 'browser-audit-issue'
   | 'network-asset-budget'
   | 'security-header'
@@ -42,6 +43,8 @@ export interface PerfBudget {
   uncompressedTextBytes: number;
   /** Static assets at least this large must carry cache headers. */
   uncachedStaticBytes: number;
+  /** Cumulative Layout Shift: warn at the "needs improvement" line, fail at "poor". */
+  cumulativeLayoutShift: { warn: number; fail: number };
   /** Request duration (start to finish) above which a response is flagged slow. */
   slowRequestMs: number;
 }

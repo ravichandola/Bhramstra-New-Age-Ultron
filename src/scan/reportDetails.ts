@@ -27,6 +27,7 @@ const CHECK_LABELS: Record<string, string> = {
   'perf-event-listeners': 'Event listener budget',
   'perf-unused-js': 'Unused JavaScript',
   'perf-unused-css': 'Unused CSS',
+  'perf-layout-shift': 'Layout stability (CLS)',
   'browser-audit-issue': 'Browser-reported issues',
   'network-asset-budget': 'Network asset budget',
   'security-header': 'Security response headers',

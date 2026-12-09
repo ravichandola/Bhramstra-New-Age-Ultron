@@ -543,6 +543,43 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
     }
   });
 
+  test('Deep scan reports Cumulative Layout Shift with the element that shifted most', async () => {
+    const fixture = await startScanFixtureServer({ port: 0 });
+    const outcomesFor = async (route: string, diagnostics?: ScanRequest['diagnostics']) => {
+      const run = await runDeepCrawl(
+        {
+          requestId: `e2e-deep-cls-${route}`,
+          mode: 'deep',
+          targetUrl: `${fixture.origin}/${route}`,
+          domainProfileId: 'generic',
+          targetProfileId: 'local-fixture-generic',
+          maxPages: 1,
+          checkInteractions: false,
+          diagnostics,
+        },
+        { extraAllowedOrigins: [fixture.origin], headless: true }
+      );
+      return run.pages.flatMap((p) => p.outcomes).filter((o) => o.ruleId === 'perf-layout-shift');
+    };
+    try {
+      const shifty = await outcomesFor('layout-shift');
+      console.log('CLS', JSON.stringify(shifty.map((o) => [o.status, o.severity, o.target, o.evidence.observed])));
+      expect(shifty).toHaveLength(1);
+      expect(shifty[0]).toMatchObject({ status: 'FAIL', category: 'PERFORMANCE_BUDGET' });
+      expect(shifty[0]?.evidence.observed).toMatch(/^CLS \d/);
+      // The tall block moved the most, so it is blamed rather than the small paragraph.
+      expect(shifty[0]?.target).toBe('section[data-testid="shifted-block"]');
+
+      const stable = await outcomesFor('about');
+      expect(stable).toHaveLength(1);
+      expect(stable[0]).toMatchObject({ status: 'PASS', target: 'document' });
+
+      expect(await outcomesFor('layout-shift', { performance: false })).toEqual([]);
+    } finally {
+      await fixture.close();
+    }
+  });
+
   test('Deep crawler detects HTTP/runtime/domain/control findings, skips/restricts safely, enforces zero banned writes, and passes E-commerce/Banking/auth/redaction checks', async () => {
     const fixture = await startScanFixtureServer({ port: 0 });
     try {

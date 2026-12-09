@@ -378,6 +378,33 @@ export async function startScanFixtureServer(options?: {
       return;
     }
 
+    // Not linked from `/`. A tall content block is pushed down by a banner inserted 100 ms after load,
+    // and a small sibling shifts too: the big block must be blamed, not the small one.
+    if (pathname === '/layout-shift') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(
+        method === 'HEAD'
+          ? undefined
+          : renderHtml(
+              'Layout Shift Probe',
+              `
+          <div id="slot"></div>
+          <p data-testid="small-note" style="margin:0">A small line of text.</p>
+          <section data-testid="shifted-block" style="height:520px;background:#e8eef9">Tall content that gets pushed down.</section>
+          <script>
+            setTimeout(() => {
+              const banner = document.createElement('div');
+              banner.style.cssText = 'height:300px;background:#fde8e8';
+              banner.textContent = 'Late banner';
+              document.getElementById('slot').appendChild(banner);
+            }, 100);
+          </script>
+          `
+            )
+      );
+      return;
+    }
+
     // External script so runtime errors carry a real source location. Raises an unhandled promise
     // rejection, a thrown TypeError, a console error carrying a secret-looking message, and a flood of
     // 14 distinct console errors (one per line) to exercise the per-page cap.

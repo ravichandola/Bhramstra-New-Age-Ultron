@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseSkippedDiagnostics } from '../../../server/scan/cli';
 import { resolveScanDiagnostics, DEFAULT_SCAN_DIAGNOSTICS } from '../contracts';
 import { validateScanRequest } from '../validate';
+import { evaluateLayoutShift } from '../checks/vitalsEvaluator';
 import { evaluateAuditIssues, classifyAuditIssue } from '../checks/auditsEvaluator';
 import { evaluateNetwork } from '../checks/networkEvaluator';
 import { startNetworkCollector, type ObservedResponse } from '../cdp/networkCollector';
@@ -342,5 +343,35 @@ describe('diagnostic toggles', () => {
     expect(parseSkippedDiagnostics('network,nope').unknown).toEqual(['nope']);
     expect(parseSkippedDiagnostics(undefined)).toEqual({ diagnostics: {}, unknown: [] });
     expect(parseSkippedDiagnostics(true)).toEqual({ diagnostics: {}, unknown: [] });
+  });
+});
+
+describe('layout shift', () => {
+  const vitals = (value: number | undefined, target?: string) => ({
+    pageId: 'p1', pageUrl: 'http://x/', pathname: '/', navigationType: 'navigate' as const, overallRating: null, capturedAt: 1,
+    cls: value === undefined ? null : { name: 'CLS' as const, value, rating: 'good' as const, navigationType: 'navigate' as const, timestamp: 1, attribution: target ? { largestShiftTarget: target } : undefined },
+  });
+  const run = (v: ReturnType<typeof vitals> | undefined) =>
+    evaluateLayoutShift({ pageId: 'p1', pageUrl: 'http://x/', vitals: v, budget: DEFAULT_PERF_BUDGET, failSeverity: 'medium' });
+
+  it('passes a stable page and does not name a culprit', () => {
+    expect(run(vitals(0.02, 'div.hero'))[0]).toMatchObject({ status: 'PASS', target: 'document' });
+  });
+
+  it('warns low at the needs-improvement line and fails at the profile severity when poor', () => {
+    expect(run(vitals(0.1))[0]).toMatchObject({ status: 'FAIL', severity: 'low', category: 'PERFORMANCE_BUDGET' });
+    expect(run(vitals(0.1))[0]?.evidence.observed).toBe('CLS 0.1');
+    expect(run(vitals(0.3, 'img.banner'))[0]).toMatchObject({ status: 'FAIL', severity: 'medium', target: 'img.banner' });
+    expect(run(vitals(0.3, 'img.banner'))[0]?.evidence.observed).toBe('CLS 0.3; largest shift: img.banner');
+  });
+
+  it('reports nothing when CLS was not measured', () => {
+    expect(run(undefined)).toEqual([]);
+    expect(run(vitals(undefined))).toEqual([]);
+  });
+
+  it('redacts the culprit selector like any other selector', () => {
+    const out = run(vitals(0.4, 'a[href="/x?token=secret"]'));
+    expect(JSON.stringify(out)).not.toContain('secret');
   });
 });

@@ -32,6 +32,7 @@ export const LOCAL_FIXTURE_GENERIC_TARGET: TargetProfile = {
     { pattern: '/secure-headers', pageType: 'secure-headers-probe' },
     { pattern: '/a11y-issues', pageType: 'a11y-issues-probe' },
     { pattern: '/runtime-locations', pageType: 'runtime-locations-probe' },
+    { pattern: '/layout-shift', pageType: 'layout-shift-probe' },
     { pattern: '/sensitive-leak', pageType: 'redaction-probe' },
     { pattern: '/bench/*', pageType: 'benchmark' },
   ],

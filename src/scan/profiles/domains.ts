@@ -10,6 +10,7 @@ export const DEFAULT_PERF_BUDGET: PerfBudget = {
   uncompressedTextBytes: 20_000,
   uncachedStaticBytes: 50_000,
   slowRequestMs: 3_000,
+  cumulativeLayoutShift: { warn: 0.1, fail: 0.25 },
 };
 
 export const GENERIC_DOMAIN_PROFILE: DomainProfile = {

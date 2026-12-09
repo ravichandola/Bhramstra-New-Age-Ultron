@@ -1,6 +1,7 @@
 import { chromium, type BrowserContext, type Page, type Request, type Response } from 'playwright';
 import {
   clampScanBudgets,
+  resolveScanDiagnostics,
   SCAN_SCHEMA_VERSION,
   type CheckOutcome,
   type CoverageEvent,
@@ -16,6 +17,7 @@ import {
   mergeDuplicateOutcomes,
 } from '../../src/scan/checks/evaluators.ts';
 import { evaluateCdpTelemetry } from '../../src/scan/checks/cdpEvaluators.ts';
+import { evaluateLayoutShift } from '../../src/scan/checks/vitalsEvaluator.ts';
 import { collectDomSnapshotInPage } from '../../src/scan/domSnapshotCollector.ts';
 import {
   createReadonlySeedTargetProfile,
@@ -1313,6 +1315,17 @@ export async function runDeepCrawl(
         );
         if (pageVitals) {
           record.vitals = pageVitals;
+        }
+        if (resolveScanDiagnostics(request.diagnostics).performance) {
+          pageOutcomes.push(
+            ...evaluateLayoutShift({
+              pageId,
+              pageUrl: finalDisplayUrl,
+              vitals: pageVitals ?? undefined,
+              budget: domainProfile.perfBudget,
+              failSeverity: domainProfile.severityDefaults.PERFORMANCE_BUDGET,
+            })
+          );
         }
         if (runtimeOverflow > 0) {
           pageCoverage.push({

@@ -183,7 +183,7 @@ Alongside the DOM and HTTP checks, Deep reads what Chrome itself knows about eac
 
 | Group (CLI name) | Findings it adds | Category |
 | --- | --- | --- |
-| Performance budgets (`performance`) | DOM size, event listener count, unused JavaScript and CSS | `PERFORMANCE_BUDGET` |
+| Performance budgets (`performance`) | DOM size, event listener count, unused JavaScript and CSS, and Cumulative Layout Shift with the element that shifted most | `PERFORMANCE_BUDGET` |
 | Browser-reported issues (`browser-issues`) | CSP violations, mixed content, cookie and CORS problems, deprecations | `BROWSER_ISSUE` |
 | Network and security headers (`network`) | Missing CSP, `X-Content-Type-Options`, clickjacking protection, and HSTS on HTTPS; heavy, uncompressed, uncached or slow responses | `SECURITY_HEADER`, `NETWORK_BUDGET` |
 | Accessibility (`accessibility`) | Unnamed buttons and links, images without alt text, empty or skipped headings, duplicate landmarks | `A11Y_VIOLATION` |

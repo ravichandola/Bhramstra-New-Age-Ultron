@@ -9,8 +9,10 @@ import { updateScanRunMonotonic } from '../storage/scanStore';
 import { attachBrowserCdpSession, type BrowserCdpSession } from './browserCdpTelemetry';
 import { evaluateDomSnapshotChecks, mergeDuplicateOutcomes } from './checks/evaluators';
 import { evaluateCdpTelemetry } from './checks/cdpEvaluators';
+import { evaluateLayoutShift } from './checks/vitalsEvaluator';
 import {
   clampScanBudgets,
+  resolveScanDiagnostics,
   SCAN_SCHEMA_VERSION,
   type CheckOutcome,
   type CoverageEvent,
@@ -491,7 +493,16 @@ export async function runBrowserDeepCrawl(
         runtime: 'chrome-debugger',
         diagnostics: request.diagnostics,
       });
-      const pageOutcomes: CheckOutcome[] = [...evalRes.outcomes, ...cdpEval.outcomes];
+      const layoutShift = resolveScanDiagnostics(request.diagnostics).performance
+        ? evaluateLayoutShift({
+            pageId,
+            pageUrl: finalDisplayUrl,
+            vitals: record.vitals,
+            budget: domainProfile.perfBudget,
+            failSeverity: domainProfile.severityDefaults.PERFORMANCE_BUDGET,
+          })
+        : [];
+      const pageOutcomes: CheckOutcome[] = [...evalRes.outcomes, ...cdpEval.outcomes, ...layoutShift];
       record.outcomes = mergeDuplicateOutcomes(pageOutcomes);
       record.coverageEvents = [...evalRes.coverageEvents, ...cdpEval.coverageEvents];
       record.inspectionScope = 'dom_snapshot';
