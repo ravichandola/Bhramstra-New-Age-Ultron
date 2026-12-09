@@ -1,4 +1,4 @@
-import type { CheckpointKind } from '../types/session';
+import type { ActionItem, CheckpointItem, CheckpointKind, RecordingSession } from '../types/session';
 
 /** draft = being reviewed by the recorder, submitted = waiting for a test engineer, approved/rejected = final. */
 export type TestCaseStatus = 'draft' | 'submitted' | 'approved' | 'rejected';
@@ -35,6 +35,16 @@ export interface TestCaseStep {
   edited: boolean;
 }
 
+/**
+ * The recording a test case was written from, copied when it is authorized. Regression runs read this,
+ * so an authorized test case keeps working after the 25-run recording history rolls over.
+ */
+export interface TestCaseRecording {
+  session: RecordingSession;
+  actions: ActionItem[];
+  checkpoints: CheckpointItem[];
+}
+
 export interface TestCase {
   id: string;
   sessionId: string;
@@ -55,4 +65,6 @@ export interface TestCase {
   authorChecked?: boolean;
   /** The test engineer confirmed the same before authorizing. */
   reviewerChecked?: boolean;
+  /** Snapshot of the recording, written when the test case is authorized. */
+  recording?: TestCaseRecording;
 }

@@ -1,8 +1,10 @@
 import { create } from 'zustand';
 import { db } from '../storage/db';
+import { useSuiteStore } from './useSuiteStore';
 import { type AgentStepFacts, enrichTestCase } from '../testcase/agentEnrich';
 import { GENERATOR_VERSION, generateTestCase, submitBlocker } from '../testcase/generate';
-import type { TestCase, TestCaseStep } from '../testcase/types';
+import { snapshotRecording } from '../testcase/recording';
+import type { TestCase, TestCaseRecording, TestCaseStep } from '../testcase/types';
 import type { ActionItem, CheckpointItem, RecordingSession } from '../types/session';
 
 type StepPatch = Partial<Pick<TestCaseStep, 'action' | 'expected' | 'included' | 'assertion' | 'assertValue' | 'target'>>;
@@ -33,8 +35,18 @@ interface TestCaseState {
   /** Tick "I checked these against the spec" (author while drafting, engineer while reviewing). */
   setChecked: (id: string, who: 'author' | 'reviewer', value: boolean) => Promise<void>;
   submit: (id: string, author: string) => Promise<boolean>;
-  /** Authorized tester sign-off. Rejection needs a reason; the author cannot approve their own work. */
-  decide: (id: string, reviewer: string, decision: 'approved' | 'rejected', comment: string) => Promise<boolean>;
+  /**
+   * Authorized tester sign-off. Rejection needs a reason; the author cannot approve their own work.
+   * Authorizing copies the recording into the test case (the live one if given, else the saved run
+   * history), so a regression suite does not depend on the 25-run history.
+   */
+  decide: (
+    id: string,
+    reviewer: string,
+    decision: 'approved' | 'rejected',
+    comment: string,
+    recording?: TestCaseRecording | null
+  ) => Promise<boolean>;
   reopen: (id: string) => Promise<void>;
   /** Forget everything in memory (the database is cleared separately). */
   reset: () => void;
@@ -75,6 +87,8 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
 
     loadAll: async () => {
       set({ testCases: newestFirst(await db.testCases.toArray()), error: null });
+      await useSuiteStore.getState().load();
+      await useSuiteStore.getState().sync(get().testCases);
     },
 
     generate: async (session, actions, checkpoints) => {
@@ -101,6 +115,7 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
     remove: async (id) => {
       set((state) => ({ testCases: state.testCases.filter((t) => t.id !== id), error: null }));
       await db.testCases.delete(id);
+      await useSuiteStore.getState().sync(get().testCases);
     },
 
     discardDraftFor: async (sessionId) => {
@@ -177,7 +192,7 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
       return true;
     },
 
-    decide: async (id, reviewer, decision, comment) => {
+    decide: async (id, reviewer, decision, comment, recording) => {
       const tc = find(id);
       if (!tc || tc.status !== 'submitted') return false;
       const name = reviewer.trim();
@@ -189,13 +204,20 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
         return fail(id, 'Confirm you checked the expected results against the spec before authorizing.');
       }
       if (decision === 'rejected' && !comment.trim()) return fail(id, 'Say what needs fixing when rejecting.');
+      let snapshot = decision === 'approved' ? recording ?? undefined : undefined;
+      if (decision === 'approved' && !snapshot) {
+        const run = await db.sessionRuns.get(tc.sessionId);
+        if (run) snapshot = snapshotRecording(run.session, run.actions, run.checkpoints);
+      }
       await commit({
         ...tc,
+        ...(snapshot ? { recording: snapshot } : {}),
         status: decision,
         reviewer: name,
         decidedAt: Date.now(),
         reviewComment: comment.trim() || undefined,
       });
+      await useSuiteStore.getState().sync(get().testCases);
       return true;
     },
 
@@ -205,6 +227,9 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
       await commit({ ...tc, status: 'draft', authorChecked: false, reviewerChecked: false });
     },
 
-    reset: () => set({ testCases: [], error: null }),
+    reset: () => {
+      set({ testCases: [], error: null });
+      useSuiteStore.getState().reset();
+    },
   };
 });

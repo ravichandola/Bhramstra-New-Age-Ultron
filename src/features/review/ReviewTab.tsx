@@ -7,6 +7,7 @@ import { useSessionStore } from '../../store/useSessionStore';
 import { useTestCaseStore } from '../../store/useTestCaseStore';
 import { buildTestCaseMarkdown, buildTestCasePlaywright } from '../../testcase/export';
 import { stepsNeedingAttention } from '../../testcase/generate';
+import { snapshotRecording } from '../../testcase/recording';
 import type { TestCase, TestCaseStatus, TestCaseStep } from '../../testcase/types';
 import type { ActionItem, CheckpointItem, CheckpointKind, RecordingSession } from '../../types/session';
 import { ReportDownload } from '../export/ReportDownload';
@@ -134,6 +135,7 @@ function StepRow({ tcId, step, locked, open, onToggle }: { tcId: string; step: T
 }
 
 function Decision({ testCase }: { testCase: TestCase }) {
+  const source = useSource(testCase.sessionId);
   const submit = useTestCaseStore((s) => s.submit);
   const decide = useTestCaseStore((s) => s.decide);
   const reopen = useTestCaseStore((s) => s.reopen);
@@ -172,7 +174,7 @@ function Decision({ testCase }: { testCase: TestCase }) {
           <button type="button" className={ghostBtn} data-testid="tc-reject" onClick={() => void decide(testCase.id, reviewer, 'rejected', comment)}>
             <XCircle size={15} aria-hidden="true" /> Reject
           </button>
-          <button type="button" className={primaryBtn} data-testid="tc-approve" onClick={() => void decide(testCase.id, reviewer, 'approved', comment)}>
+          <button type="button" className={primaryBtn} data-testid="tc-approve" onClick={() => void decide(testCase.id, reviewer, 'approved', comment, source ? snapshotRecording(source.session, source.actions, source.checkpoints) : null)}>
             <CheckCircle2 size={15} aria-hidden="true" /> Authorize
           </button>
         </div>

@@ -1,6 +1,8 @@
 import Dexie, { type EntityTable } from 'dexie';
 import type { ScanRun } from '../scan/contracts';
 import { sanitizeScanRun } from '../scan/redact';
+import type { RegressionRun, Suite } from '../regression/types';
+import { snapshotRecording } from '../testcase/recording';
 import type { TestCase } from '../testcase/types';
 import type {
   ActionItem,
@@ -18,6 +20,8 @@ class BhramastraDatabase extends Dexie {
   vitalsEvents!: EntityTable<StoredVitalsEvent, 'id'>;
   sessionRuns!: EntityTable<RecordingRunSnapshot, 'id'>;
   testCases!: EntityTable<TestCase, 'id'>;
+  suites!: EntityTable<Suite, 'id'>;
+  regressionRuns!: EntityTable<RegressionRun, 'id'>;
 
   constructor() {
     super('bhramastra_panel_db');
@@ -54,6 +58,29 @@ class BhramastraDatabase extends Dexie {
       sessionRuns: 'id, targetId, startedAt, stoppedAt',
       testCases: 'id, sessionId, status, generatedAt',
     });
+    this.version(6)
+      .stores({
+        sessions: 'id, startedAt, status, targetId',
+        actions: 'id, sessionId, step, timestamp, kind',
+        checkpoints: 'id, sessionId, createdAt, status',
+        scanRuns: 'runId, requestId, windowId, mode, status, startedAt, updatedAt',
+        vitalsEvents: 'id, sessionId, timestamp',
+        sessionRuns: 'id, targetId, startedAt, stoppedAt',
+        testCases: 'id, sessionId, status, generatedAt',
+        suites: 'id, createdAt',
+        regressionRuns: 'id, suiteId, startedAt',
+      })
+      // Test cases authorized before this version have no recording copy yet. Copy it from the saved
+      // run history while it still exists; the ones whose recording already rolled out stay un-runnable.
+      .upgrade(async (transaction) => {
+        const runs = transaction.table<RecordingRunSnapshot, string>('sessionRuns');
+        const cases = transaction.table<TestCase, string>('testCases');
+        for (const tc of await cases.toArray()) {
+          if (tc.status !== 'approved' || tc.recording) continue;
+          const run = await runs.get(tc.sessionId);
+          if (run) await cases.put({ ...tc, recording: snapshotRecording(run.session, run.actions, run.checkpoints) });
+        }
+      });
   }
 }
 
@@ -102,7 +129,7 @@ export async function clearScanDatabase(): Promise<void> {
 export async function clearAllDatabases(): Promise<void> {
   await db.transaction(
     'rw',
-    [db.sessions, db.actions, db.checkpoints, db.vitalsEvents, db.sessionRuns, db.scanRuns, db.testCases],
+    [db.sessions, db.actions, db.checkpoints, db.vitalsEvents, db.sessionRuns, db.scanRuns, db.testCases, db.suites, db.regressionRuns],
     async () => {
       await Promise.all([
         db.sessions.clear(),
@@ -112,6 +139,8 @@ export async function clearAllDatabases(): Promise<void> {
         db.sessionRuns.clear(),
         db.scanRuns.clear(),
         db.testCases.clear(),
+        db.suites.clear(),
+        db.regressionRuns.clear(),
       ]);
     }
   );
