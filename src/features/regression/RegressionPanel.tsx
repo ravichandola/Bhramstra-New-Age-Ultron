@@ -1,6 +1,8 @@
 import { AlertTriangle, Download, ArrowDown, ArrowUp, KeyRound, Loader2, Play, RotateCcw, ShieldCheck, Square } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { buildCiProject } from '../../regression/ciExport';
 import { base64ToBlob, REPORT_DOWNLOADS } from '../../regression/files';
+import { zipTextFiles } from '../../regression/zipStore';
 import { primaryScreenshot } from '../../regression/report';
 import { enabledItems, isRunnable } from '../../regression/suite';
 import { downloadFile } from '../../services/exportService';
@@ -104,6 +106,11 @@ export function RegressionPanel() {
   const runnable = suite ? enabledItems(suite).length : 0;
   const unrunnable = testCases.filter((t) => t.status === 'approved' && !isRunnable(t)).length;
   const busy = phase === 'starting' || phase === 'running' || phase === 'stopping';
+  const exportCi = () => {
+    if (!suite) return;
+    const { files } = buildCiProject(suite, testCases);
+    downloadFile('regression-ci-project.zip', zipTextFiles(files), 'application/zip');
+  };
   const lastRun = runs[0];
   const failedBefore = lastRun?.results.some((r) => r.status === 'failed') ?? false;
   const summary = useMemo(() => {
@@ -265,6 +272,12 @@ export function RegressionPanel() {
           </div>
           <p className="m-0 text-[11.5px] text-muted">The bundle includes traces. A trace can hold network bodies and storage, so share it only with people who may see that data.</p>
         </div>
+      )}
+
+      {runnable > 0 && !busy && (
+        <button type="button" className="self-start text-[12px] text-muted underline hover:text-text" data-testid="reg-export-ci" onClick={exportCi}>
+          Download as a CI project (Playwright + GitHub workflow)
+        </button>
       )}
 
       <div className="grid gap-2.5">

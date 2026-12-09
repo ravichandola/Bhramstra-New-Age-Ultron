@@ -1,6 +1,6 @@
 # Regression suite: plan
 
-Status: proposal. Nothing in this document is built yet.
+Status: built on branch `feature/regression-suite`; see the "Status" section at the end for what is done, partial and unverified.
 
 ## Goal
 
@@ -146,3 +146,20 @@ Each phase is its own commit with tests, on one feature branch.
 - The companion runs on one machine. Shared runs go through the CI export.
 - Test data pollution (an earlier test creates records) is not solved by Playwright. Plan to reuse [src/testdata](../src/testdata) later.
 - A screenshot shows state, not cause. It is always shown with the step, the error and the evidence.
+
+## Status
+
+Built on `feature/regression-suite`. Each phase is its own commit with tests.
+
+| Phase | State | Notes |
+| --- | --- | --- |
+| 1 Suite model, recording snapshot on authorize | Done | Dexie v6 (suites, regressionRuns), backfill, 25-run history cap no longer loses authorized recordings. Test cases authorized before this feature have no recording and show "record again". |
+| 2 Spec generator | Partial | Waits are consumed (response and loader hints), safety assertions, dialogs, coverage data and URL checks done. **Recording the wait hints (API calls and loaders) in the recorder is not implemented**; until then specs rely on Playwright auto-waiting and a bounded network-idle settle. |
+| 3 Companion `POST /v1/suites` | Done | One Playwright run with a setup project, streaming reporter, event log and replay, stop (SIGINT then SIGKILL), single-run lock, token on every route, origin policy, request validation. The companion builds every spec itself. |
+| 4 Panel | Partial | Live status, Stop, Re-run failed, base URL, Show browser, include and order. The panel **polls** the run instead of streaming NDJSON. `serial` mode is in the model but every test runs isolated. |
+| 5 Auth | Done, partly unverified | Log in once, state probe, refresh with credentials typed per run (memory only), files `0600` in `~/.bhramastra/auth/`, no credential in specs, logs, reports or storage (checked in e2e). Real GitHub, Microsoft and Google flows and a headed login window are untested; the login-once manager was tested with a fake launcher. |
+| 6 Evidence and report | Done | Masked JPEG screenshots (password and one-time-code fields masked, pixel-checked), trace retain-on-failure, first failed attempt kept, `context.json`, retention (10 runs / 7 days), HTML via `brandHtml.ts`, JSON, JUnit, bundle zip, token-protected artifact route with path-traversal protection, delete everything covers the new tables and companion artifacts. Screenshots are JPEG only (no full-size PNG) and are taken by the spec so masks apply. |
+| 7 CI export | Done (parallel workers not started) | "Download as a CI project" builds a zip: one spec per authorized test, `package.json`, `playwright.config.ts`, GitHub workflow, README. `BASE_URL` and `AUTH_STATE_PATH` overrides; no login state or credentials inside. Verified in e2e that it passes plain `playwright test` and writes JUnit. Parallel workers in the companion are not implemented (CI project uses 2 workers on CI). |
+
+Not verified: real Chrome with the built extension (no extension-level e2e of the panel, only component tests), native-messaging auto-launch, headed runs, real SSO providers.
+Known flake, not caused by this work: `src/features/__tests__/panelUi.test.tsx` ("action-page-2" not found) fails in about 1 of 5 full runs and passes alone.

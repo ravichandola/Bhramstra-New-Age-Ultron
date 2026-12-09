@@ -1,0 +1,131 @@
+import type { TestCase } from '../testcase/types';
+import { buildRegressionSpec } from './spec';
+import { enabledItems } from './suite';
+import type { Suite } from './types';
+
+export interface CiFile {
+  /** Forward-slash path inside the project. */
+  path: string;
+  content: string;
+}
+
+export const PLAYWRIGHT_VERSION = '1.65.2';
+
+const slug = (text: string) =>
+  text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'test';
+
+const CONFIG = `import { defineConfig } from '@playwright/test';
+
+// Runs every authorized test case of the suite. Set BASE_URL to point the whole suite at another environment.
+// For a login: save a state once (npx playwright codegen --save-storage=auth.json <url>) and set AUTH_STATE_PATH.
+export default defineConfig({
+  testDir: './tests',
+  timeout: 60_000,
+  retries: 1,
+  workers: process.env.CI ? 2 : undefined,
+  reporter: [['list'], ['html', { open: 'never' }], ['junit', { outputFile: 'results/junit.xml' }]],
+  use: {
+    trace: 'retain-on-failure',
+    video: 'off',
+    actionTimeout: 15_000,
+    navigationTimeout: 30_000,
+    ...(process.env.AUTH_STATE_PATH ? { storageState: process.env.AUTH_STATE_PATH } : {}),
+  },
+});
+`;
+
+const WORKFLOW = `name: Regression
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 3 * * *'
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test
+        env:
+          BASE_URL: \${{ vars.BASE_URL }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: regression-report
+          path: |
+            playwright-report
+            results
+            test-results
+`;
+
+function readme(suite: Suite, names: string[]): string {
+  return `# ${suite.name}
+
+Exported from Bhramastra. ${names.length} authorized test ${names.length === 1 ? 'case' : 'cases'}, one Playwright spec each.
+
+## Run
+
+\`\`\`sh
+npm install
+npx playwright install chromium
+${suite.baseUrl ? `BASE_URL=${suite.baseUrl} ` : ''}npx playwright test
+\`\`\`
+
+- \`BASE_URL\` points every test at another environment. Without it each test uses the address it was recorded on.
+- For an app behind a login, save a login state once (\`npx playwright codegen --save-storage=auth.json <url>\`) and run with \`AUTH_STATE_PATH=auth.json\`. Do not commit that file.
+- Failures keep a screenshot and a trace. Open a trace with \`npx playwright show-trace <trace.zip>\`. Traces can hold network bodies and storage; share them carefully.
+- Results: \`playwright-report/\` (HTML) and \`results/junit.xml\`.
+
+## Tests
+
+${names.map((n, i) => `${i + 1}. ${n}`).join('\n')}
+
+Passwords and logins are never part of this project.
+`;
+}
+
+/**
+ * A standalone Playwright project for the suite's authorized test cases, for a CI job or a developer's
+ * machine. The specs are the same ones the companion runs. Runs unmodified with \`npx playwright test\`.
+ * Nothing secret goes in: no login state, no typed credentials.
+ */
+export function buildCiProject(suite: Suite, testCases: readonly TestCase[]): { files: CiFile[]; skipped: string[] } {
+  const byId = new Map(testCases.map((t) => [t.id, t]));
+  const files: CiFile[] = [];
+  const names: string[] = [];
+  const skipped: string[] = [];
+  for (const item of enabledItems(suite)) {
+    const tc = byId.get(item.testCaseId);
+    if (!tc) continue;
+    const built = tc.status === 'approved' ? buildRegressionSpec(tc) : null;
+    if (!built) {
+      skipped.push(tc.title);
+      continue;
+    }
+    const n = String(files.length + 1).padStart(3, '0');
+    files.push({
+      path: `tests/${n}-${slug(tc.title)}.spec.ts`,
+      content: built.spec,
+    });
+    names.push(tc.title);
+  }
+  files.push(
+    {
+      path: 'package.json',
+      content: JSON.stringify(
+        { name: slug(suite.name) || 'regression-suite', private: true, scripts: { test: 'playwright test' }, devDependencies: { '@playwright/test': PLAYWRIGHT_VERSION } },
+        null,
+        2
+      ) + '\n',
+    },
+    { path: 'playwright.config.ts', content: CONFIG },
+    { path: '.github/workflows/regression.yml', content: WORKFLOW },
+    { path: '.gitignore', content: 'node_modules\nplaywright-report\ntest-results\nresults\nauth.json\n' },
+    { path: 'README.md', content: readme(suite, names) }
+  );
+  return { files, skipped };
+}
