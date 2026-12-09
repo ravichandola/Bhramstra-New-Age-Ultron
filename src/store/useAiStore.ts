@@ -1,8 +1,10 @@
 import { create } from 'zustand';
 import { chromePromptProvider } from '../ai/chromePromptProvider';
+import { suggestVariableNames } from '../ai/variableNamer';
 import { summarizeSession } from '../ai/sessionSummarizer';
 import { applyAiLabels, labelSteps, type AiLabelMap, type LabelableAction } from '../ai/stepLabeler';
 import type { AiAvailability, AiProvider } from '../ai/types';
+import type { DetectedVariable, VariableNameOverrides } from '../testdata/plan';
 import type { CheckpointItem, RecordingSession, SessionAiSummary } from '../types/session';
 
 let provider: AiProvider = chromePromptProvider;
@@ -12,7 +14,7 @@ export function setAiProvider(next: AiProvider): void {
   provider = next;
 }
 
-export type AiTask = 'labels' | 'summary';
+export type AiTask = 'labels' | 'summary' | 'names';
 export type AiStatus = 'idle' | 'downloading' | 'working' | 'error';
 export interface StoredAiSummary {
   sessionId: string;
@@ -29,6 +31,8 @@ interface AiState {
   error: string | null;
   labels: AiLabelMap;
   summary: StoredAiSummary | null;
+  /** AI-suggested test-data variable names, keyed by DetectedVariable.key. */
+  variableNames: VariableNameOverrides;
   refreshAvailability: () => Promise<void>;
   generateLabels: (actions: readonly LabelableAction[]) => Promise<void>;
   generateSummary: (
@@ -36,9 +40,11 @@ interface AiState {
     actions: readonly (LabelableAction & { aiLabel?: string })[],
     checkpoints: readonly CheckpointItem[]
   ) => Promise<void>;
+  generateVariableNames: (variables: readonly Pick<DetectedVariable, 'key' | 'kind' | 'fieldLabel'>[]) => Promise<void>;
   editSummary: (sessionId: string, value: SessionAiSummary) => void;
   clearLabels: () => void;
   clearSummary: () => void;
+  clearVariableNames: () => void;
 }
 
 const isBusy = (status: AiStatus) => status === 'downloading' || status === 'working';
@@ -72,6 +78,7 @@ export const useAiStore = create<AiState>((set, get) => {
     error: null,
     labels: {},
     summary: null,
+    variableNames: {},
 
     async refreshAvailability() {
       set({ availability: await provider.availability() });
@@ -95,8 +102,15 @@ export const useAiStore = create<AiState>((set, get) => {
         set({ summary: { sessionId: session.id, value } });
       }),
 
+    generateVariableNames: (variables) =>
+      runTask('names', async () => {
+        const names = await suggestVariableNames(provider, variables);
+        set((state) => ({ variableNames: { ...state.variableNames, ...names } }));
+      }),
+
     editSummary: (sessionId, value) => set({ summary: { sessionId, value } }),
     clearLabels: () => set({ labels: {}, status: 'idle', progress: 0, error: null }),
     clearSummary: () => set({ summary: null, status: 'idle', progress: 0, error: null }),
+    clearVariableNames: () => set({ variableNames: {}, status: 'idle', progress: 0, error: null }),
   };
 });

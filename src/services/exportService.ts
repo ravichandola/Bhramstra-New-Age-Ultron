@@ -157,6 +157,16 @@ export function buildTestStepsMarkdown(
     for (const gap of externalGaps) lines.push(`- ⚠ ${escapeMarkdownCell(gap.reason)}`);
   }
 
+  if (session.testData?.length) {
+    lines.push('');
+    lines.push('## Test Data');
+    lines.push('| Variable | Environment variable | Field | Value |');
+    lines.push('| --- | --- | --- | --- |');
+    for (const v of session.testData) {
+      lines.push(`| \`${v.name}\` | \`${v.envName}\` | ${escapeMarkdownCell(v.fieldLabel || v.kind)} | ${v.secret ? '_secret: set the environment variable_' : `\`${escapeMarkdownCell(v.defaultValue)}\``} |`);
+    }
+  }
+
   if (checkpoints.length > 0) {
     lines.push('');
     lines.push('## Verification Checkpoints');
@@ -170,6 +180,19 @@ export function buildTestStepsMarkdown(
   }
 
   return lines.join('\n');
+}
+
+/** `const TEST_DATA`: personal data keeps a recorded default; secrets have none and must come from the environment. */
+function testDataLines(session: Pick<RecordingSession, 'testData'>): string[] {
+  const variables = session.testData ?? [];
+  if (variables.length === 0) return [];
+  return [
+    '// Test data. Override any value with its environment variable; secrets are never stored in this file.',
+    'const TEST_DATA = {',
+    ...variables.map((v) => `  ${v.name}: process.env.${v.envName} ?? ${JSON.stringify(v.secret ? '' : v.defaultValue)},`),
+    '};',
+    '',
+  ];
 }
 
 function toPlaywrightLocator(selector: string, frameSelector?: string): string {
@@ -329,6 +352,7 @@ export function buildPlaywrightSpec(
     '//   AUTH_STATE_PATH=auth.json npx playwright test',
     `if (process.env.AUTH_STATE_PATH) test.use({ storageState: process.env.AUTH_STATE_PATH });`,
     '',
+    ...testDataLines(session),
     ...gapWarningLines(session, ''),
     ...(session.aiSummary ? [`// ${session.aiSummary.summary.replace(/\s+/g, ' ')}`] : []),
     `test(${JSON.stringify(testTitle(session))}, ${testTagOption(session)}async ({ page }) => {`,
@@ -337,7 +361,9 @@ export function buildPlaywrightSpec(
   ];
 
   const unplaced = [...checkpoints].sort((a, b) => a.createdAt - b.createdAt);
-  const runtimeInputs: string[] = [];
+  const runtimeInputs: string[] = (session.testData ?? [])
+    .filter((v) => v.secret)
+    .map((v) => `${v.envName}: ${v.fieldLabel || v.kind} (secret, not stored in this file)`);
   let inputCounter = 0;
   let uploadCounter = 0;
   const steps = collapseDoubleClicks(actions);
@@ -407,6 +433,8 @@ export function buildPlaywrightSpec(
         lines.push(`    await ${loc}.setInputFiles((process.env.${name} ?? '').split(',').filter(Boolean));`);
       } else if (action.elementType === 'dropdown' && action.inputValue) {
         lines.push(`    await ${loc}.selectOption({ label: ${JSON.stringify(action.inputValue)} });`);
+      } else if (action.dataRef) {
+        lines.push(`    await ${loc}.fill(TEST_DATA.${action.dataRef});`);
       } else if (action.inputValue) {
         lines.push(`    await ${loc}.fill(${JSON.stringify(action.inputValue)});`);
       } else {

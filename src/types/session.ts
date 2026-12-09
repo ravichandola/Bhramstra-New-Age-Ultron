@@ -58,6 +58,8 @@ export interface RecordingSession {
   vitalsConfig?: VitalsCollectorConfig;
   /** Set by the export layer from the AI summary; absent in stored sessions. */
   aiSummary?: SessionAiSummary;
+  /** Variables for typed values moved out of the steps (set by the export layer). */
+  testData?: TestVariable[];
 }
 
 export interface StoredVitalsEvent {
@@ -92,6 +94,8 @@ export interface ActionItem {
   label: string;
   /** Optional plain-English rewrite of `label` (on-device AI). Display/export only; `label` still drives replay logic. */
   aiLabel?: string;
+  /** Name of the TEST_DATA variable this input is filled from (set by the export layer). */
+  dataRef?: string;
   pageName?: string;
   frameLabel?: string;
   frameSelector?: string;
@@ -182,4 +186,15 @@ export interface SessionAiSummary {
   title: string;
   summary: string;
   tags: string[];
+}
+
+/** A typed value exported as `TEST_DATA.<name>`. Secrets carry no value and must come from the environment. */
+export interface TestVariable {
+  name: string;
+  envName: string;
+  kind: 'email' | 'phone' | 'card' | 'otp' | 'token' | 'secret';
+  secret: boolean;
+  fieldLabel: string;
+  /** Recorded value for personal data; always empty for secrets. */
+  defaultValue: string;
 }

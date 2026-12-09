@@ -13,12 +13,15 @@ import {
   downloadFile,
 } from '../../services/exportService';
 import { useAiStore } from '../../store/useAiStore';
+import { applyTestData, applyTestVariables } from '../../testdata/plan';
 import { loadLatestScanReport } from '../../store/useScanStore';
 import { useSessionStore } from '../../store/useSessionStore';
 import { AiAssistSection } from './AiAssistSection';
 import { ExportPreview } from './ExportPreview';
 import { ExportSummary } from './ExportSummary';
 import { ReplayButton } from './ReplayButton';
+import { TestDataSection } from './TestDataSection';
+import { useTestData } from './useTestData';
 
 type ReportKind = 'scan' | 'functional';
 
@@ -159,8 +162,12 @@ function FunctionalReportExport() {
   const aiSummary = useAiStore((state) => state.summary);
   const actions = useMemo(() => applyAiLabels(recordedActions, aiLabels), [recordedActions, aiLabels]);
   const session = useMemo(() => (recordedSession ? applyAiSummary(recordedSession, aiSummary) : null), [recordedSession, aiSummary]);
+  const testData = useTestData(recordedActions);
+  // Replay runs locally with the recorded values; downloads get the TEST_DATA-parameterized copy.
+  const exportActions = useMemo(() => applyTestData(actions, testData.active), [actions, testData.active]);
+  const exportSession = useMemo(() => (session ? applyTestVariables(session, testData.active) : null), [session, testData.active]);
 
-  if (!session || (actions.length === 0 && checkpoints.length === 0)) {
+  if (!session || !exportSession || (actions.length === 0 && checkpoints.length === 0)) {
     return (
       <p data-testid="export-empty-notice" className="m-0 text-[12px] text-muted">
         Record at least one action or checkpoint to generate a Functional Report.
@@ -177,14 +184,15 @@ function FunctionalReportExport() {
         activeDurationMs={activeDurationMs}
       />
       <ReplayButton session={session} actions={actions} checkpoints={checkpoints} />
+      <TestDataSection testData={testData} />
       <AiAssistSection session={session} actions={recordedActions} checkpoints={checkpoints} />
       <ReportDownload
         filenameBase={`bhramastra-session-${session.id.slice(0, 8)}`}
         formats={[
-          { extension: 'spec.ts', label: 'Playwright (.spec.ts)', mimeType: 'text/typescript;charset=utf-8', serialize: () => buildPlaywrightSpec(session, actions, checkpoints) },
-          { extension: 'md', label: 'Test Steps (.md)', mimeType: 'text/markdown;charset=utf-8', serialize: () => buildTestStepsMarkdown(session, actions, checkpoints) },
-          { extension: 'json', label: 'JSON (.json)', mimeType: 'application/json', serialize: () => buildSessionJson(session, actions, checkpoints) },
-          { extension: 'csv', label: 'CSV (.csv)', mimeType: 'text/csv;charset=utf-8', serialize: () => buildSessionCsv(session, actions, checkpoints) },
+          { extension: 'spec.ts', label: 'Playwright (.spec.ts)', mimeType: 'text/typescript;charset=utf-8', serialize: () => buildPlaywrightSpec(exportSession, exportActions, checkpoints) },
+          { extension: 'md', label: 'Test Steps (.md)', mimeType: 'text/markdown;charset=utf-8', serialize: () => buildTestStepsMarkdown(exportSession, exportActions, checkpoints) },
+          { extension: 'json', label: 'JSON (.json)', mimeType: 'application/json', serialize: () => buildSessionJson(exportSession, exportActions, checkpoints) },
+          { extension: 'csv', label: 'CSV (.csv)', mimeType: 'text/csv;charset=utf-8', serialize: () => buildSessionCsv(exportSession, exportActions, checkpoints) },
         ]}
       />
     </>

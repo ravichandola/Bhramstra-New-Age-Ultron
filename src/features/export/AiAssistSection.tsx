@@ -1,10 +1,10 @@
-import { Loader2, Sparkles } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
 import { cleanTags } from '../../ai/sessionSummarizer';
 import { isLabelable } from '../../ai/stepLabeler';
 import { AI_USABLE } from '../../ai/types';
-import { useAiStore, type AiTask } from '../../store/useAiStore';
+import { useAiStore } from '../../store/useAiStore';
 import type { ActionItem, CheckpointItem, RecordingSession } from '../../types/session';
+import { AiActionButton } from './AiActionButton';
 
 const STATUS_TEXT = {
   checking: 'Checking on-device AI…',
@@ -16,35 +16,6 @@ const STATUS_TEXT = {
 } as const;
 
 const FIELD = 'w-full min-w-0 rounded-[var(--radius-btn)] border border-line bg-bg px-2.5 py-2 text-[12px] text-text focus-visible:outline focus-visible:outline-accent';
-
-/** One button for every AI feature: idle label, busy label with progress, shared styling. */
-function AiActionButton({ task, idleLabel, busyLabel, testId, disabled, onClick }: {
-  task: AiTask;
-  idleLabel: string;
-  busyLabel: string;
-  testId: string;
-  disabled?: boolean;
-  onClick: () => void;
-}) {
-  const status = useAiStore((s) => s.status);
-  const activeTask = useAiStore((s) => s.task);
-  const progress = useAiStore((s) => s.progress);
-  const busy = status === 'downloading' || status === 'working';
-  const mine = busy && activeTask === task;
-  const percent = Math.round(progress * 100);
-  return (
-    <button
-      type="button"
-      data-testid={testId}
-      disabled={busy || disabled}
-      onClick={onClick}
-      className="theme-surface inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-btn)] border border-accent bg-transparent px-3 text-[13px] font-semibold text-accent-text hover:bg-accent/10 disabled:opacity-45"
-    >
-      {mine ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Sparkles size={15} aria-hidden="true" />}
-      {mine ? (status === 'downloading' ? `Downloading model… ${percent}%` : `${busyLabel} ${percent}%`) : idleLabel}
-    </button>
-  );
-}
 
 function Control({ children }: { children: ReactNode }) {
   return <div className="flex min-w-0 flex-col gap-2">{children}</div>;
