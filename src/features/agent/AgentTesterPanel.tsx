@@ -124,6 +124,13 @@ export function AgentTesterPanel() {
           <input value={s.username} onChange={(e) => s.setField('username', e.target.value)} placeholder="Username (optional)" aria-label="Username" autoComplete="off" data-testid="agent-username" className={field} />
           <input type="password" value={s.password} onChange={(e) => s.setField('password', e.target.value)} placeholder="Password (optional)" aria-label="Password" autoComplete="new-password" data-testid="agent-password" className={field} />
         </div>
+        <label className="flex cursor-pointer items-start gap-2.5 text-[12.5px] leading-snug text-text">
+          <input type="checkbox" checked={s.cleanBrowser} onChange={(e) => s.setCleanBrowser(e.target.checked)} data-testid="agent-clean" className="mt-0.5 size-4 shrink-0 accent-[var(--accent)]" />
+          <span>
+            Fresh browser: Incognito window with no cache, cookies or saved logins.
+            {!s.cleanBrowser && <span className="block text-warning">Your normal profile is used, so old logins and cached files can change the result.</span>}
+          </span>
+        </label>
         <div role="group" aria-label="Sign-in method" className="grid grid-cols-4 gap-1.5">
           {([null, ...SSO_PROVIDERS] as const).map((provider) => (
             <button
@@ -161,7 +168,7 @@ export function AgentTesterPanel() {
           <Play size={14} aria-hidden="true" /> Start agentic testing
         </button>
       )}
-      {!running && <p className="m-0 -mt-2 text-[11.5px] text-muted">Opens its own Chrome window for the address above, stays on that site (plus the sign-in provider), up to {stepsLeftHint} steps. Keep this panel open while it runs.</p>}
+      {!running && <p className="m-0 -mt-2 text-[11.5px] text-muted">Opens its own fresh Chrome window for the address above, stays on that site (plus the sign-in provider), up to {stepsLeftHint} steps. Keep this panel open while it runs.</p>}
 
       {s.approval && (
         <div role="alertdialog" aria-label="Risky action" data-testid="agent-approval" className="rounded-[var(--radius-card)] border border-warning/50 bg-warning/10 p-3.5">

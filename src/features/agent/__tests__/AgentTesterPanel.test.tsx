@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { useAgentStore } from '../../../store/useAgentStore';
 import { AgentTesterPanel } from '../AgentTesterPanel';
 
-const baseState = { phase: 'idle' as const, steps: [], bugs: [], pages: [], approval: null, result: null, recordedActions: 0, error: null, keyConfig: null, level: 'experienced' as const, targetUrl: '', sso: null, testWindow: null };
+const baseState = { phase: 'idle' as const, steps: [], bugs: [], pages: [], approval: null, result: null, recordedActions: 0, error: null, keyConfig: null, level: 'experienced' as const, targetUrl: '', sso: null, testWindow: null, cleanBrowser: true };
 
 describe('AgentTesterPanel', () => {
   beforeEach(() => {
@@ -26,6 +26,15 @@ describe('AgentTesterPanel', () => {
     useAgentStore.setState({ level: 'junior' });
     render(<AgentTesterPanel />);
     expect(screen.getByTestId('agent-start')).toBeDisabled();
+  });
+
+  it('defaults to a fresh browser and warns when it is switched off', async () => {
+    const user = userEvent.setup();
+    render(<AgentTesterPanel />);
+    expect(screen.getByTestId('agent-clean')).toBeChecked();
+    await user.click(screen.getByTestId('agent-clean'));
+    expect(useAgentStore.getState().cleanBrowser).toBe(false);
+    expect(screen.getByText(/old logins and cached files/)).toBeInTheDocument();
   });
 
   it('lets the tester pick a single sign-in provider and explains what it needs', async () => {

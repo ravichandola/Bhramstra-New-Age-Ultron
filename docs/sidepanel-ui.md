@@ -98,3 +98,5 @@ Known limit: if the address redirects straight to the provider before the page l
 ## Authorization in Review
 
 A test case shows one name: the **authorized tester** who signed it off. Exports say `Authorized by <name> on <date>` and do not list the submitter. The submitter still cannot authorize their own test case.
+
+**Fresh browser** (on by default) opens the test window in Incognito, so there is no cache, no cookies and no saved logins, and nothing is left behind. It needs "Allow in Incognito" turned on for Bhramastra at `chrome://extensions`. Switching it off uses your normal profile, which can hide or cause bugs through old sessions and cached files.

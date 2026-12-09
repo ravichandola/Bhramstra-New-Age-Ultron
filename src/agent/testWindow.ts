@@ -13,6 +13,7 @@ export interface TestWindow {
 export interface WindowsApi {
   windows: Pick<typeof chrome.windows, 'create' | 'remove'>;
   tabs: Pick<typeof chrome.tabs, 'get'>;
+  extension: { isAllowedIncognitoAccess(): Promise<boolean> };
 }
 
 /** Turns what the tester typed into a full http(s) address. A bare host such as `app.example.com` gets https. */
@@ -35,10 +36,18 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 export async function openTestWindow(
   rawUrl: string,
   api: WindowsApi = chrome,
-  opts: { timeoutMs?: number; pollMs?: number } = {}
+  opts: { timeoutMs?: number; pollMs?: number; clean?: boolean } = {}
 ): Promise<TestWindow> {
   const url = normalizeTargetUrl(rawUrl);
-  const win = await api.windows.create({ url, type: 'normal', focused: true });
+  // Clean (the default) is an incognito window: no cache, cookies or logins from the tester's own profile, and
+  // nothing left behind afterwards. Without access in incognito the extension would be blind there, so say so.
+  const clean = opts.clean ?? true;
+  if (clean && !(await api.extension.isAllowedIncognitoAccess())) {
+    throw new Error(
+      'A clean test needs an Incognito window. Turn on "Allow in Incognito" for Bhramastra at chrome://extensions, or switch off "Fresh browser" to use your normal profile.'
+    );
+  }
+  const win = await api.windows.create({ url, type: 'normal', focused: true, incognito: clean });
   const first = win?.tabs?.[0];
   if (!win?.id || !first?.id) throw new Error('Chrome did not open the test window.');
   const windowId = win.id;

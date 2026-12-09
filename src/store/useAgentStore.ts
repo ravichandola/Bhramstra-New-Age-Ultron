@@ -30,6 +30,9 @@ interface AgentState {
   targetUrl: string;
   /** Single sign-on provider the app uses, or null for a plain login form (or none). */
   sso: SsoProvider | null;
+  /** Run in a fresh Incognito window (no cache, cookies or logins). On by default. */
+  cleanBrowser: boolean;
+  setCleanBrowser: (clean: boolean) => void;
   /** The window the current or last run worked in, until it is closed. */
   testWindow: TestWindow | null;
   goal: string;
@@ -71,6 +74,8 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   keyBusy: false,
   targetUrl: '',
   sso: null,
+  cleanBrowser: true,
+  setCleanBrowser: (cleanBrowser) => set({ cleanBrowser }),
   testWindow: null,
   goal: '',
   username: '',
@@ -119,7 +124,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   },
 
   start: async () => {
-    const { level, goal, username, password, phase, targetUrl, sso } = get();
+    const { level, goal, username, password, phase, targetUrl, sso, cleanBrowser } = get();
     if (phase === 'running') return;
     set({ phase: 'running', steps: [], bugs: [], pages: [], approval: null, result: null, recordedActions: 0, error: null });
     controller = new AbortController();
@@ -134,7 +139,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       }
       // A fresh Chrome window per run: the tester's own tabs are never driven or recorded.
       await get().closeWindow();
-      const tab = await openTestWindow(entryUrl);
+      const tab = await openTestWindow(entryUrl, chrome, { clean: cleanBrowser });
       set({ testWindow: tab });
       await ensureAgentScript(tab.tabId);
       // The recorder watches the agent exactly like a person, so a recording is what turns its clicks into a test case.
