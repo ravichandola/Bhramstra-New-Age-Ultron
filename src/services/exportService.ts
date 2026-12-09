@@ -275,6 +275,8 @@ function checkpointLines(cp: CheckpointItem, indent: string): string[] {
       lines.push(`${indent}// WARNING: also passes when the element is removed from the page; a wrong locator would stay green.`);
     }
     lines.push(`${indent}await expect(${loc}).toBeHidden();`);
+  } else if (cp.kind === 'count') {
+    lines.push(`${indent}await expect(${loc}).toHaveCount(${Number.parseInt(cp.expectedValue, 10) || 0});`);
   } else if (cp.kind === 'enabled') {
     lines.push(`${indent}await expect(${loc}).toBeEnabled();`);
   } else {

@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { BarChart3, CircleDot, Download, ListChecks, ScanLine } from 'lucide-react';
+import { BarChart3, CircleDot, ClipboardCheck, Download, ListChecks, ScanLine } from 'lucide-react';
 import { ActionsTab } from '../../features/actions/ActionsTab';
 import { PanelHeader } from '../../features/header/PanelHeader';
 import { ConfirmHost } from '../../features/feedback/ConfirmHost';
@@ -7,6 +7,7 @@ import { BottomNav } from '../../features/header/BottomNav';
 import { ExportTab } from '../../features/export/ExportTab';
 import { MetricsTab } from '../../features/metrics/MetricsTab';
 import { OverviewTab } from '../../features/overview/OverviewTab';
+import { ReviewTab } from '../../features/review/ReviewTab';
 import { ScanTab } from '../../features/scan/ScanTab';
 import { useThemeStore } from '../../features/theme/useThemeStore';
 import { useSessionStore } from '../../store/useSessionStore';
@@ -14,6 +15,7 @@ import { useSessionStore } from '../../store/useSessionStore';
 const NAV_BASE = [
   { id: 'overview', label: 'Record', icon: CircleDot },
   { id: 'actions', label: 'Steps', icon: ListChecks },
+  { id: 'review', label: 'Review', icon: ClipboardCheck },
   { id: 'scan', label: 'Scan', icon: ScanLine },
   { id: 'metrics', label: 'Metrics', icon: BarChart3 },
   { id: 'export', label: 'Export', icon: Download },
@@ -79,6 +81,7 @@ export function App() {
 
         {activeTab === 'overview' && <OverviewTab />}
         {activeTab === 'actions' && <ActionsTab />}
+        {activeTab === 'review' && <ReviewTab />}
         {activeTab === 'metrics' && <MetricsTab />}
         {activeTab === 'export' && <ExportTab />}
         {activeTab === 'scan' && <ScanTab />}

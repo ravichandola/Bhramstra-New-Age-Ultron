@@ -8,7 +8,7 @@ import {
 } from '../shared/sanitize';
 import { classifyNavigation } from '../shared/classifyNavigation';
 import type { VitalsEvent } from '../features/metrics/webVitalsTypes';
-import type { ActionKind } from '../types/session';
+import type { ActionKind, ActionOutcome } from '../types/session';
 
 const LIVE_CAPTURE_KEY = 'bhramastra:liveCapture';
 const PENDING_EVENTS_KEY = 'bhramastra:pendingLiveEvents';
@@ -46,7 +46,8 @@ export type PendingLiveEvent =
   | { kind: 'action'; payload: LiveCapturedActionPayload }
   | { kind: 'gap'; recordingId: string; reason: string; route: string; timestamp: number }
   | { kind: 'external'; recordingId: string; origin: string; timestamp: number; frame?: boolean }
-  | { kind: 'vitals'; recordingId: string; event: VitalsEvent };
+  | { kind: 'vitals'; recordingId: string; event: VitalsEvent }
+  | { kind: 'outcome'; recordingId: string; actionId: string; outcome: ActionOutcome };
 
 let eventQueueLock: Promise<void> = Promise.resolve();
 let lastNavRecord: { tabId: number; route: string; at: number } | null = null;
@@ -257,6 +258,28 @@ export default defineBackground(() => {
               reason: String(message.reason ?? 'Unsupported interaction'),
               route: String(message.route ?? '/'),
               timestamp: Date.now(),
+            });
+          }
+          sendResponse({ ok: true });
+          return;
+        }
+
+        case 'BHRAMASTRA_CONTENT_OUTCOME': {
+          const binding = await getBinding();
+          const outcome = message.outcome as ActionOutcome | undefined;
+          if (
+            binding &&
+            (binding.status === 'recording' || binding.status === 'paused') &&
+            outcome &&
+            typeof message.actionId === 'string' &&
+            message.recordingId === binding.recordingId &&
+            isSessionTab(binding, sender.tab?.id)
+          ) {
+            await enqueuePendingEvent({
+              kind: 'outcome',
+              recordingId: binding.recordingId,
+              actionId: message.actionId,
+              outcome,
             });
           }
           sendResponse({ ok: true });

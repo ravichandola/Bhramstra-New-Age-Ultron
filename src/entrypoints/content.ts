@@ -3,6 +3,7 @@ import type { LocatorPlan, LocatorStep } from '../locators/types';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 import { resolveTarget } from '../content/locators';
 import { buildUniqueCssPath, sanitizeDiagnosticText } from '../content/locatorUtils';
+import { diffSnapshots, takeSnapshot, waitForQuiet, type PageSnapshot } from '../content/outcome';
 import {
   applyFrameContext,
   formatClickStep,
@@ -24,6 +25,11 @@ import { finalizeDomSnapshot } from '../scan/snapshot';
 import { VITALS_COLLECTOR_CHANNEL } from '../collector/vitalsCollector';
 import type { VitalsEvent } from '../features/metrics/webVitalsTypes';
 import type { ActionKind, CheckpointKind } from '../types/session';
+
+/** The page counts as settled after this long without DOM changes; a hard cap avoids waiting forever. */
+const OUTCOME_QUIET_MS = 350;
+const OUTCOME_MIN_MS = 250;
+const OUTCOME_MAX_MS = 5000;
 
 declare global {
   interface Window {
@@ -220,9 +226,48 @@ export default defineContentScript({
         timestamp: Date.now(),
         ...(externalOrigin ? { externalOrigin } : {}),
       };
+      // Close earlier observations at the current state; it is also this action's starting point.
+      const baseline = takeSnapshot();
+      for (const id of [...pendingOutcomes.keys()]) void finalizeOutcome(id, baseline);
       chrome.runtime
         .sendMessage({ type: 'BHRAMASTRA_CONTENT_ACTION', payload })
         .catch(() => {});
+      if (kind !== 'navigation') observeOutcome(payload.recordingId, payload.id, baseline);
+    }
+
+    /** Observations still waiting for the page to settle, keyed by action id. */
+    const pendingOutcomes = new Map<string, { recordingId: string; baseline: PageSnapshot; cancel: () => void }>();
+
+    /** Diff now and report. Used when the page settles, when the next action starts, and on Stop/Pause/unload. */
+    function finalizeOutcome(actionId: string, current: PageSnapshot = takeSnapshot()): Promise<unknown> {
+      const pending = pendingOutcomes.get(actionId);
+      if (!pending) return Promise.resolve();
+      pendingOutcomes.delete(actionId);
+      pending.cancel();
+      try {
+        const outcome = diffSnapshots(pending.baseline, current);
+        if (!outcome || activeRecordingId !== pending.recordingId) return Promise.resolve();
+        return chrome.runtime
+          .sendMessage({ type: 'BHRAMASTRA_CONTENT_OUTCOME', recordingId: pending.recordingId, actionId, outcome })
+          .catch(() => {});
+      } catch {
+        return Promise.resolve();
+      }
+    }
+
+    function finalizeAllOutcomes(): Promise<unknown> {
+      const now = takeSnapshot();
+      return Promise.all([...pendingOutcomes.keys()].map((id) => finalizeOutcome(id, now)));
+    }
+
+    /**
+     * Watch what this action changes. Earlier actions are closed first at the current state, so a
+     * later step's effects are never blamed on an earlier one.
+     */
+    function observeOutcome(recordingId: string, actionId: string, baseline: PageSnapshot): void {
+      const quiet = waitForQuiet(document, { quietMs: OUTCOME_QUIET_MS, minMs: OUTCOME_MIN_MS, maxMs: OUTCOME_MAX_MS });
+      pendingOutcomes.set(actionId, { recordingId, baseline, cancel: quiet.cancel });
+      void quiet.done.then(() => finalizeOutcome(actionId));
     }
 
     /** Origin of the off-app page a link click leads to, or undefined for same-origin / non-http links. */
@@ -562,14 +607,23 @@ export default defineContentScript({
 
     window.addEventListener('pagehide', () => {
       flushPendingInput();
+      void finalizeAllOutcomes();
     });
 
     chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+      if (msg?.type === 'BHRAMASTRA_FLUSH_OUTCOMES') {
+        // Sent just before Pause/Stop so the last step's outcome is not lost.
+        flushPendingInput();
+        void finalizeAllOutcomes().then(() => sendResponse({ ok: true }));
+        return true;
+      }
       if (msg?.type === 'BHRAMASTRA_SET_RECORDING') {
         activeRecordingId = typeof msg.recordingId === 'string' ? msg.recordingId : null;
         if (activeRecordingId) {
           flushPendingVitals(activeRecordingId);
         } else {
+          for (const pending of pendingOutcomes.values()) pending.cancel();
+          pendingOutcomes.clear();
           pendingVitalsBuffer.length = 0;
           pendingInput = null;
           pickerMode = false;
@@ -610,6 +664,20 @@ export default defineContentScript({
           sendResponse({
             status: passed ? 'pass' : 'fail',
             actualValue: actual,
+          });
+          return true;
+        }
+
+        if (kind === 'count') {
+          let actual = -1;
+          try {
+            actual = document.querySelectorAll(selector).length;
+          } catch {
+            actual = -1;
+          }
+          sendResponse({
+            status: actual >= 0 && String(actual) === expectedValue.trim() ? 'pass' : 'fail',
+            actualValue: String(Math.max(actual, 0)),
           });
           return true;
         }

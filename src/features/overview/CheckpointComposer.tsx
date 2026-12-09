@@ -65,7 +65,7 @@ export function CheckpointComposer({ onSubmitted }: CheckpointComposerProps) {
           onChange={(e) => setKind(e.target.value as CheckpointKind)}
           className="min-h-[44px] rounded-[var(--radius-btn)] border border-line bg-bg px-3 text-[13px] text-text"
         >
-          {CHECKPOINT_KINDS.map((k) => (
+          {CHECKPOINT_KINDS.filter((k) => k !== 'count').map((k) => (
             <option key={k} value={k}>{CHECKPOINT_KIND_LABELS[k]}</option>
           ))}
         </select>

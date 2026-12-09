@@ -1,0 +1,156 @@
+import type { ActionOutcome, CountChange, OutcomeSignal } from '../types/session';
+import { buildUniqueCssPath, sanitizeDiagnosticText } from './locatorUtils';
+
+/** What a page looks like at one moment, reduced to things worth asserting on. */
+export interface PageSnapshot {
+  path: string;
+  title: string;
+  signals: OutcomeSignal[];
+}
+
+const SIGNAL_SELECTORS: Array<{ role: OutcomeSignal['role']; css: string }> = [
+  { role: 'dialog', css: '[role="dialog"], [role="alertdialog"], dialog[open], [aria-modal="true"]' },
+  { role: 'alert', css: '[role="alert"], [role="status"], [aria-live="assertive"], [aria-errormessage], [class*="toast" i], [class*="snackbar" i], [class*="error-message" i], [class*="field-error" i], [class*="form-error" i], [class*="invalid-feedback" i]' },
+  { role: 'heading', css: 'h1, h2, h3' },
+];
+
+const MAX_PER_ROLE = 12;
+const MAX_TEXT = 80;
+
+function isVisible(el: Element): boolean {
+  const style = getComputedStyle(el);
+  if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return false;
+  const rect = el.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0;
+}
+
+function signalText(el: Element): string {
+  const raw = (el.getAttribute('aria-label') || el.textContent || '').replace(/\s+/g, ' ').trim();
+  return sanitizeDiagnosticText(raw).slice(0, MAX_TEXT);
+}
+
+const MAX_CONTAINERS = 10;
+const ROW_CONTAINERS: Array<{ css: string; items: string }> = [
+  { css: 'table', items: ' tbody tr' },
+  { css: 'ul, ol', items: ' > li' },
+  { css: '[role="grid"], [role="table"]', items: ' [role="row"]' },
+  { css: '[role="list"], [role="listbox"]', items: ' > [role="listitem"], [role="option"]' },
+];
+
+function containerName(el: Element, selector: string): string {
+  const label = el.getAttribute('aria-label') || el.querySelector('caption')?.textContent;
+  if (label?.trim()) return sanitizeDiagnosticText(label.replace(/\s+/g, ' ').trim()).slice(0, 50);
+  let prev: Element | null = el;
+  while (prev && !(prev.previousElementSibling && /^H[1-6]$/.test(prev.previousElementSibling.tagName))) prev = prev.parentElement;
+  const heading = prev?.previousElementSibling?.textContent?.replace(/\s+/g, ' ').trim();
+  return heading ? sanitizeDiagnosticText(heading).slice(0, 50) : selector;
+}
+
+/** Tables and lists with their current item count, so adding/removing a row can be asserted. */
+function collectRowSignals(doc: Document): OutcomeSignal[] {
+  const out: OutcomeSignal[] = [];
+  for (const { css, items } of ROW_CONTAINERS) {
+    for (const el of Array.from(doc.querySelectorAll(css))) {
+      if (out.length >= MAX_CONTAINERS) return out;
+      if (!isVisible(el)) continue;
+      let path: string | null = null;
+      try {
+        path = buildUniqueCssPath(el);
+      } catch {
+        path = null;
+      }
+      if (!path) continue;
+      // Items selector must be scoped to this container, one clause per alternative.
+      const itemSelector = items.split(', ').map((part) => `${path}${part.startsWith(' ') || part.startsWith('>') ? '' : ' '}${part}`.replace(/\s+/g, ' ')).join(', ');
+      let count = 0;
+      try {
+        count = doc.querySelectorAll(itemSelector).length;
+      } catch {
+        continue;
+      }
+      out.push({ role: 'rows', text: containerName(el, path), selector: itemSelector, count });
+    }
+  }
+  return out;
+}
+
+export function takeSnapshot(doc: Document = document, loc: Location = location): PageSnapshot {
+  const signals: OutcomeSignal[] = [];
+  const seen = new Set<string>();
+  for (const { role, css } of SIGNAL_SELECTORS) {
+    let count = 0;
+    for (const el of Array.from(doc.querySelectorAll(css))) {
+      if (count >= MAX_PER_ROLE) break;
+      const text = signalText(el);
+      const key = `${role}|${text}`;
+      if (!text || seen.has(key) || !isVisible(el)) continue;
+      seen.add(key);
+      count += 1;
+      let selector: string | undefined;
+      try {
+        selector = buildUniqueCssPath(el) ?? undefined;
+      } catch {
+        selector = undefined;
+      }
+      signals.push({ role, text, ...(selector ? { selector } : {}) });
+    }
+  }
+  signals.push(...collectRowSignals(doc));
+  return { path: `${loc.pathname || '/'}${loc.search || ''}`, title: doc.title, signals };
+}
+
+/** Compare before/after. Returns null when nothing observable changed. */
+export function diffSnapshots(before: PageSnapshot, after: PageSnapshot): ActionOutcome | null {
+  const key = (s: OutcomeSignal) => `${s.role}|${s.text}`;
+  const plain = (list: OutcomeSignal[]) => list.filter((s) => s.role !== 'rows');
+  const was = new Set(plain(before.signals).map(key));
+  const is = new Set(plain(after.signals).map(key));
+  const appeared = plain(after.signals).filter((s) => !was.has(key(s)));
+  const disappeared = plain(before.signals).filter((s) => !is.has(key(s)));
+  const rowsBefore = new Map(before.signals.filter((s) => s.role === 'rows').map((s) => [s.selector, s.count ?? 0]));
+  const countChanged: CountChange[] = after.signals
+    .filter((s) => s.role === 'rows' && s.selector)
+    .map((s) => ({ text: s.text, selector: s.selector!, from: rowsBefore.get(s.selector) ?? 0, to: s.count ?? 0 }))
+    .filter((c) => c.from !== c.to)
+    .slice(0, 4);
+  const urlChangedTo = after.path !== before.path ? after.path : undefined;
+  const titleChangedTo = after.title !== before.title && after.title ? after.title : undefined;
+  if (!urlChangedTo && !titleChangedTo && appeared.length === 0 && disappeared.length === 0 && countChanged.length === 0) return null;
+  return {
+    ...(urlChangedTo ? { urlChangedTo } : {}),
+    ...(titleChangedTo ? { titleChangedTo } : {}),
+    appeared: appeared.slice(0, 6),
+    disappeared: disappeared.slice(0, 6),
+    ...(countChanged.length ? { countChanged } : {}),
+  };
+}
+
+/**
+ * Resolve once the page has stopped changing (no DOM mutation for `quietMs`), but never sooner
+ * than `minMs` or later than `maxMs`. A slow API response is therefore waited for, a static page is not.
+ */
+export function waitForQuiet(
+  doc: Document = document,
+  { quietMs = 350, minMs = 200, maxMs = 5000 } = {}
+): { done: Promise<void>; cancel: () => void } {
+  let finish: () => void = () => {};
+  const done = new Promise<void>((resolve) => (finish = resolve));
+  const started = Date.now();
+  let quietTimer: ReturnType<typeof setTimeout> | undefined;
+  const observer = new MutationObserver(() => arm());
+  const end = () => {
+    observer.disconnect();
+    clearTimeout(quietTimer);
+    clearTimeout(maxTimer);
+    finish();
+  };
+  const arm = () => {
+    clearTimeout(quietTimer);
+    const wait = Math.max(quietMs, minMs - (Date.now() - started));
+    quietTimer = setTimeout(end, wait);
+  };
+  const maxTimer = setTimeout(end, maxMs);
+  observer.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
+  arm();
+  return { done, cancel: end };
+}

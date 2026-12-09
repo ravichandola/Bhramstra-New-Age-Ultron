@@ -27,6 +27,7 @@ import type {
   TargetApp,
 } from '../types/session';
 import { computeActiveDurationMs } from './timer';
+import { useTestCaseStore } from './useTestCaseStore';
 
 let activeService: SessionService = isLiveChromeExtensionRuntime()
   ? liveSessionService
@@ -189,6 +190,8 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
         activeService.getCurrentSession(),
         activeService.getRunHistory ? activeService.getRunHistory() : Promise.resolve([]),
       ]);
+
+      if (snapshot.session) await useTestCaseStore.getState().load(snapshot.session.id);
 
       const seenIds = new Set(baseTargets.map((t) => t.id));
       const targets = [
@@ -420,6 +423,13 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
       activeDurationMs: computeActiveDurationMs(snapshot.session),
       isBusy: false,
     });
+    // Journey is over: turn it into a draft test case and send the user to review it.
+    if (snapshot.session && snapshot.actions.length > 0) {
+      await useTestCaseStore
+        .getState()
+        .generate(snapshot.session, snapshot.actions, snapshot.checkpoints);
+      set({ activeTab: 'review' });
+    }
   },
 
   resetSession: async () => {
@@ -428,6 +438,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
       unsubscribeStream = null;
     }
     await activeService.resetSession();
+    useTestCaseStore.getState().reset();
     set({
       session: null,
       actions: [],
