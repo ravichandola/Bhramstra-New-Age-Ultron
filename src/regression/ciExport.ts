@@ -44,6 +44,34 @@ export default defineConfig({
 });
 `;
 
+/**
+ * `npm run login`: opens installed Chrome the way a person uses it (no automation switches, a profile kept between
+ * logins), waits while you sign in, then saves auth.json. Google and Microsoft usually show a captcha or "this
+ * browser may not be secure" to `playwright codegen`, which starts a blank, inspected, automation-flagged browser.
+ */
+const LOGIN_SCRIPT = `// Usage: node login.mjs <address to sign in at>   (then sign in, and press Enter here)
+import { chromium } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+import { createInterface } from 'node:readline/promises';
+
+const url = process.argv[2] ?? process.env.BASE_URL;
+if (!url) throw new Error('Pass the address to sign in at: node login.mjs https://staging.example.com');
+const profile = '.login-profile';
+mkdirSync(profile, { recursive: true });
+const options = { headless: false, viewport: null, ignoreDefaultArgs: ['--enable-automation'], args: ['--disable-blink-features=AutomationControlled', '--no-first-run'] };
+let context;
+for (const channel of ['chrome', 'msedge', undefined]) {
+  try { context = await chromium.launchPersistentContext(profile, { ...options, ...(channel ? { channel } : {}) }); break; } catch {}
+}
+if (!context) throw new Error('Could not open a browser. Install Google Chrome and try again.');
+const page = context.pages()[0] ?? (await context.newPage());
+await page.goto(url);
+await createInterface({ input: process.stdin, output: process.stdout }).question('Sign in in the browser window, then press Enter here to save the login... ');
+await context.storageState({ path: 'auth.json' });
+await context.close();
+console.log('Saved auth.json. Run the tests with: AUTH_STATE_PATH=auth.json npx playwright test');
+`;
+
 const WORKFLOW = `name: Regression
 on:
   workflow_dispatch:
@@ -88,7 +116,7 @@ ${suite.baseUrl ? `BASE_URL=${suite.baseUrl} ` : ''}npx playwright test
 - \`BASE_URL\` points every test at another environment. Without it each test uses the address it was recorded on.
 - Several environments: copy \`environments/example.json\` to \`environments/qa.json\` (any name), set the address and any test data there, and run with \`TEST_ENV=qa\`. Keep passwords out of these files; set them as CI secrets.
 - More data: each test has a CSV in \`data/\` with one column per typed field and the recorded values. Add a row to run the test again with other values; leave a cell empty to keep the recorded value. Dates near the recording day and sign-up emails are made fresh on every run automatically, so their cells start empty.
-- For an app behind a login, save a login state once (\`npx playwright codegen --save-storage=auth.json <url>\`) and run with \`AUTH_STATE_PATH=auth.json\`. Do not commit that file.
+- For an app behind a login, save a login state once with \`node login.mjs <url>\` (it opens Chrome, you sign in, press Enter) and run with \`AUTH_STATE_PATH=auth.json\`. Do not commit that file. Use this instead of \`playwright codegen\`: Google and Microsoft show a captcha to codegen's blank, inspected, automation-flagged browser, but accept a normal Chrome window. Sign in once yourself; the saved login is reused until it runs out. In CI, store \`auth.json\` as a secret file, or use a test identity provider.
 - Failures keep a screenshot and a trace. Open a trace with \`npx playwright show-trace <trace.zip>\`. Traces can hold network bodies and storage; share them carefully.
 - Results: \`playwright-report/\` (HTML) and \`results/junit.xml\`.
 
@@ -132,14 +160,15 @@ export function buildCiProject(suite: Suite, testCases: readonly TestCase[]): { 
     {
       path: 'package.json',
       content: JSON.stringify(
-        { name: slug(suite.name) || 'regression-suite', private: true, scripts: { test: 'playwright test' }, devDependencies: { '@playwright/test': PLAYWRIGHT_VERSION } },
+        { name: slug(suite.name) || 'regression-suite', private: true, scripts: { test: 'playwright test', login: 'node login.mjs' }, devDependencies: { '@playwright/test': PLAYWRIGHT_VERSION } },
         null,
         2
       ) + '\n',
     },
     { path: 'playwright.config.ts', content: CONFIG },
+    { path: 'login.mjs', content: LOGIN_SCRIPT },
     { path: '.github/workflows/regression.yml', content: WORKFLOW },
-    { path: '.gitignore', content: 'node_modules\nplaywright-report\ntest-results\nresults\nauth.json\n' },
+    { path: '.gitignore', content: 'node_modules\nplaywright-report\ntest-results\nresults\nauth.json\n.login-profile\n' },
     { path: 'environments/example.json', content: `${JSON.stringify({ BASE_URL: suite.baseUrl || 'https://qa.example.com' }, null, 2)}\n` },
     { path: 'README.md', content: readme(suite, names) }
   );
