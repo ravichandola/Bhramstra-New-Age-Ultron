@@ -1,6 +1,9 @@
-import { AlertTriangle, ArrowDown, ArrowUp, KeyRound, Loader2, Play, RotateCcw, ShieldCheck, Square } from 'lucide-react';
+import { AlertTriangle, Download, ArrowDown, ArrowUp, KeyRound, Loader2, Play, RotateCcw, ShieldCheck, Square } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { base64ToBlob, REPORT_DOWNLOADS } from '../../regression/files';
+import { primaryScreenshot } from '../../regression/report';
 import { enabledItems, isRunnable } from '../../regression/suite';
+import { downloadFile } from '../../services/exportService';
 import type { ResultStatus } from '../../regression/types';
 import { type RowStatus, useRegressionStore } from '../../store/useRegressionStore';
 import { useSuiteStore } from '../../store/useSuiteStore';
@@ -22,6 +25,21 @@ const STATUS_TEXT: Record<RowStatus | 'idle', { text: string; tone: string }> = 
   flaky: { text: 'Flaky', tone: 'bg-warning/15 text-warning' },
   skipped: { text: 'Skipped', tone: 'bg-accent/12 text-muted' },
 };
+
+/** The failure screenshot, fetched from the companion with the pairing token (it is never a public URL). */
+function FailureShot({ testCaseId, path }: { testCaseId: string; path: string }) {
+  const fetchRunFile = useRegressionStore((s) => s.fetchRunFile);
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    void fetchRunFile('artifact', path).then((file) => {
+      if (active && file) setSrc(`data:${file.contentType.split(';')[0]};base64,${file.base64}`);
+    });
+    return () => { active = false; };
+  }, [fetchRunFile, path]);
+  if (!src) return null;
+  return <img src={src} alt="Screenshot of the failure" data-testid={`reg-shot-${testCaseId}`} className="max-h-40 w-full rounded-[var(--radius-btn)] border border-line object-cover object-top" />;
+}
 
 const formatMs = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
 
@@ -67,6 +85,8 @@ export function RegressionPanel() {
   const startLogin = useRegressionStore((s) => s.startLogin);
   const finishLogin = useRegressionStore((s) => s.finishLogin);
   const forgetLogin = useRegressionStore((s) => s.forgetLogin);
+  const fetchRunFile = useRegressionStore((s) => s.fetchRunFile);
+  const runId = useRegressionStore((s) => s.runId);
   const setLogin = useSuiteStore((s) => s.setLogin);
   const needsLogin = !!suite?.authProfile;
 
@@ -205,6 +225,7 @@ export function RegressionPanel() {
                   {result.failedStep && <span className="font-semibold text-text/80">{result.failedStep}</span>}
                   {result.error && <span className="line-clamp-4 [overflow-wrap:anywhere]" title={result.error}>{result.error}</span>}
                   <span>{result.attempts} {result.attempts === 1 ? 'attempt' : 'attempts'} · {formatMs(result.durationMs)}</span>
+                  {primaryScreenshot(result) && <FailureShot testCaseId={item.testCaseId} path={primaryScreenshot(result)!.path} />}
                 </div>
               )}
               {result && result.status !== 'failed' && result.status !== 'flaky' && result.coverage && (
@@ -225,6 +246,26 @@ export function RegressionPanel() {
       )}
 
       {summary && <p data-testid="reg-summary" className="m-0 text-[12.5px] font-semibold text-text">{summary}</p>}
+
+      {phase === 'done' && runId && summary && (
+        <div className="flex flex-col gap-1.5" data-testid="reg-downloads">
+          <span className="text-[12px] font-medium text-muted">Download this run</span>
+          <div className="flex flex-wrap gap-2">
+            {REPORT_DOWNLOADS.map((d) => (
+              <button
+                key={d.file}
+                type="button"
+                data-testid={`reg-download-${d.file}`}
+                className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-line bg-bg px-3 py-1.5 text-[12px] font-semibold text-text hover:border-accent"
+                onClick={() => void fetchRunFile(d.file).then((file) => file && downloadFile(d.name, base64ToBlob(file.base64, file.contentType), file.contentType))}
+              >
+                <Download size={12} aria-hidden="true" /> {d.label}
+              </button>
+            ))}
+          </div>
+          <p className="m-0 text-[11.5px] text-muted">The bundle includes traces. A trace can hold network bodies and storage, so share it only with people who may see that data.</p>
+        </div>
+      )}
 
       <div className="grid gap-2.5">
         {phase === 'running' || phase === 'stopping' ? (

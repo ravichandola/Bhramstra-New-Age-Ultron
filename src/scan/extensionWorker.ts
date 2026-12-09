@@ -802,6 +802,51 @@ async function handleAuth(msg: Extract<ScanPanelToWorkerMessage, { type: 'BHRAMA
   return res.ok ? { ok: true, auth: { exists: false } } : failureOf(res, 'Could not remove the saved login.');
 }
 
+const MAX_FILE_BYTES = 60 * 1024 * 1024;
+
+/** Fetch a binary file from the companion (reports, screenshots, the bundle) with the pairing token. */
+async function fetchCompanionFile(path: string): Promise<{ ok: boolean; status: number; base64?: string; contentType?: string; error?: string }> {
+  const settings = await loadCompanionSettings();
+  if (!settings.pairingToken || !isLoopbackCompanionUrl(settings.baseUrl)) {
+    return { ok: false, status: 0, error: 'Start the companion and enter its pairing token in Scan settings.' };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 60_000);
+  try {
+    const res = await fetch(`${settings.baseUrl}${path}`, {
+      redirect: 'error',
+      signal: controller.signal,
+      headers: {
+        Authorization: `Bearer ${settings.pairingToken}`,
+        'X-Bhramastra-Extension-Origin': `chrome-extension://${chrome.runtime.id}`,
+      },
+    });
+    if (!res.ok) return { ok: false, status: res.status, error: `Companion responded with HTTP ${res.status}` };
+    const buffer = new Uint8Array(await res.arrayBuffer());
+    if (buffer.length > MAX_FILE_BYTES) return { ok: false, status: 413, error: 'The file is too large to open here.' };
+    let binary = '';
+    for (let i = 0; i < buffer.length; i += 0x8000) binary += String.fromCharCode(...buffer.subarray(i, i + 0x8000));
+    return { ok: true, status: 200, base64: btoa(binary), contentType: res.headers.get('content-type') ?? 'application/octet-stream' };
+  } catch {
+    return { ok: false, status: 0, error: 'Local Playwright companion is unavailable.' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function handleRunFile(msg: Extract<ScanPanelToWorkerMessage, { type: 'BHRAMASTRA_SCAN_RUN_FILE' }>): Promise<ScanWorkerResponse> {
+  const path = msg.file === 'artifact'
+    ? `/v1/runs/${msg.runId}/artifacts/${(msg.path ?? '').replace(/^artifacts\//, '').split('/').map(encodeURIComponent).join('/')}`
+    : `/v1/runs/${msg.runId}/${msg.file}`;
+  const res = await fetchCompanionFile(path);
+  return res.ok && res.base64 ? { ok: true, file: { base64: res.base64, contentType: res.contentType ?? 'application/octet-stream' } } : failureOf(res, 'Could not fetch the file.');
+}
+
+async function handleRunsPurge(): Promise<ScanWorkerResponse> {
+  const res = await fetchCompanionJson<{ purged: boolean }>('/v1/runs/purge', { method: 'POST', body: '{}' }, 15_000);
+  return res.ok ? { ok: true } : failureOf(res, 'Could not delete the run files.');
+}
+
 async function handleRunGet(runId: string): Promise<ScanWorkerResponse> {
   const res = await fetchCompanionJson<{ snapshot: RunSnapshot }>(`/v1/runs/${runId}`, {}, 8000);
   if (res.ok && res.data?.snapshot) return { ok: true, runSnapshot: res.data.snapshot };
@@ -842,6 +887,10 @@ export async function dispatchScanPanelMessage(
       return handleSuiteStart(msg.payload);
     case 'BHRAMASTRA_SCAN_AUTH':
       return handleAuth(msg);
+    case 'BHRAMASTRA_SCAN_RUNS_PURGE':
+      return handleRunsPurge();
+    case 'BHRAMASTRA_SCAN_RUN_FILE':
+      return handleRunFile(msg);
     case 'BHRAMASTRA_SCAN_RUN_GET':
       return handleRunGet(msg.runId);
     case 'BHRAMASTRA_SCAN_RUN_STOP':

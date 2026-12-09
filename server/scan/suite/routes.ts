@@ -113,6 +113,12 @@ export async function handleSuiteRoute(ctx: SuiteRouteContext): Promise<boolean>
 
   if (pathname.startsWith('/v1/auth/')) return handleAuthRoute(ctx);
 
+  if (method === 'POST' && pathname === '/v1/runs/purge') {
+    if (manager.purge()) sendJson(res, 200, { purged: true });
+    else sendJson(res, 409, { error: 'A run is in progress. Stop it first.' });
+    return true;
+  }
+
   const match = RUN_PATH.exec(pathname);
   if (!match?.[1]) return false;
   const runId = match[1];

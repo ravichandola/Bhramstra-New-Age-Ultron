@@ -11,6 +11,7 @@ import { snapshotRecording } from '../../testcase/recording';
 import type { TestCase, TestCaseStatus, TestCaseStep } from '../../testcase/types';
 import type { ActionItem, CheckpointItem, CheckpointKind, RecordingSession } from '../../types/session';
 import { ReportDownload } from '../export/ReportDownload';
+import { lowCoverage, testCaseCoverage } from '../../regression/coverage';
 import { RegressionPanel } from '../regression/RegressionPanel';
 
 const field =
@@ -168,6 +169,12 @@ function Decision({ testCase }: { testCase: TestCase }) {
     return (
       <div className="flex flex-col gap-3" aria-label="Authorization">
         <p className="m-0 text-[12.5px] text-muted">Submitted by <span className="font-semibold text-text">{testCase.submittedBy}</span>. A different person must decide.</p>
+        {lowCoverage(testCaseCoverage(testCase)) && (
+          <p data-testid="tc-low-coverage" className="m-0 flex items-start gap-2 text-[12px] leading-snug text-accent-text">
+            <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
+            Only {testCaseCoverage(testCase).asserted} of {testCaseCoverage(testCase).steps} steps have an automated check. In a regression run this test would mostly prove the steps can be clicked, not that the results are right.
+          </p>
+        )}
         {confirmBox('tc-reviewer-checked', !!testCase.reviewerChecked, (v) => void setChecked(testCase.id, 'reviewer', v), 'I compared the expected results with the spec.')}
         <input className={field} placeholder="Authorized tester name" aria-label="Authorized tester name" value={reviewer} data-testid="tc-reviewer" onChange={(e) => setReviewer(e.target.value)} />
         <textarea className={`${area} min-h-[52px]`} placeholder="Comment (needed to reject)" aria-label="Comment" value={comment} data-testid="tc-comment" onChange={(e) => setComment(e.target.value)} />

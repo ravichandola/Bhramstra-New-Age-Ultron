@@ -35,6 +35,8 @@ interface RegressionState {
   startLogin: () => Promise<void>;
   finishLogin: () => Promise<void>;
   forgetLogin: () => Promise<void>;
+  /** Fetch a report, the bundle or an artifact of the current run from the companion. */
+  fetchRunFile: (file: 'report.html' | 'report.json' | 'report.xml' | 'bundle.zip' | 'artifact', path?: string) => Promise<{ base64: string; contentType: string } | null>;
   setHeaded: (headed: boolean) => void;
   /** Run the suite (or only `only` when re-running failed tests). */
   start: (opts?: { only?: ReadonlySet<string> }) => Promise<void>;
@@ -171,6 +173,17 @@ export const useRegressionStore = create<RegressionState>((set, get) => {
         await get().refreshLogin();
       } catch (e) {
         set({ loginPhase: 'waiting', error: { message: messageOf(e), code: codeOf(e) } });
+      }
+    },
+
+    fetchRunFile: async (file, path) => {
+      const runId = get().runId;
+      if (!runId) return null;
+      try {
+        return await client.runFile(runId, file, path);
+      } catch (e) {
+        set({ error: { message: messageOf(e), code: codeOf(e) } });
+        return null;
       }
     },
 

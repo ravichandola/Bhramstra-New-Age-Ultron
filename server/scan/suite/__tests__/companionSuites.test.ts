@@ -249,3 +249,17 @@ describe('report and artifact routes', () => {
     expect(await r.text()).not.toContain('"suiteId"');
   });
 });
+
+describe('purge', () => {
+  it('refuses while a run is going, then deletes every run folder', async () => {
+    const { runId } = (await (await call('/v1/suites', { body: suiteBody(['a']) })).json()) as { runId: string };
+    expect((await call('/v1/runs/purge', { body: {} })).status).toBe(409);
+    release?.();
+    await (await call(`/v1/runs/${runId}/events`)).text();
+    await new Promise((r) => setTimeout(r, 100));
+    expect((await call('/v1/runs/purge', { body: {} })).status).toBe(200);
+    expect((await call(`/v1/runs/${runId}/report.html`)).status).toBe(404);
+    expect((await call(`/v1/runs/${runId}`)).status).toBe(404);
+    expect((await call('/v1/runs/purge', { body: {}, token: null })).status).toBe(401);
+  });
+});

@@ -1,6 +1,8 @@
 import { notify } from '../shared/confirm';
 import { clearAllDatabases, db } from '../storage/db';
+import { purgeCompanionData } from '../services/regressionService';
 import { clearUserPreferences } from '../services/storageService';
+import { useSuiteStore } from './useSuiteStore';
 import { useAiStore } from './useAiStore';
 import { useCleanupStore } from './useCleanupStore';
 import { useRegressionStore } from './useRegressionStore';
@@ -55,6 +57,8 @@ export async function deleteEverything(): Promise<void> {
   // Discards an in-progress recording too (also tells the page recorder to stop).
   await sessionStore.resetSession();
   await useScanStore.getState().clearAllScans();
+  // Run folders and the saved login live on this computer, outside the extension, so they are removed explicitly.
+  await purgeCompanionData(useSuiteStore.getState().suite?.authProfile);
   await clearAllDatabases();
   await clearUserPreferences();
   await sessionStore.resetAfterWipe();

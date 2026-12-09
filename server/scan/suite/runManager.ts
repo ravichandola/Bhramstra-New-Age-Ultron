@@ -132,6 +132,14 @@ export class SuiteRunManager {
     return state;
   }
 
+  /** Drop every finished run from memory and delete all run folders. Refused while a run is going. */
+  purge(): boolean {
+    if (this.active) return false;
+    for (const id of [...this.runs.keys()]) this.runs.delete(id);
+    pruneRunFolders(this.runsDir, { keep: 0, maxAgeMs: 0 });
+    return true;
+  }
+
   /** Ask the run to stop. Resolves when the runner has ended. */
   async stop(runId: string): Promise<RunState | undefined> {
     const state = this.runs.get(runId);

@@ -37,6 +37,7 @@ function makeClient(frames: RunSnapshot[]) {
     loginStart: vi.fn(async () => ({ loginId: 'login-12345678', profile: '127.0.0.1_9' })),
     loginFinish: vi.fn(async () => {}),
     forget: vi.fn(async () => {}),
+    runFile: vi.fn(async (_id: string, file: string) => ({ base64: btoa(`FILE:${file}`), contentType: file === 'artifact' ? 'image/jpeg' : 'text/plain' })),
   };
   configureRegression({ client, pollIntervalMs: 10 });
 }
@@ -205,6 +206,34 @@ describe('RegressionPanel', () => {
       const stored = JSON.stringify([await db.suites.toArray(), await db.regressionRuns.toArray(), await db.testCases.toArray()]);
       expect(stored).not.toContain('S3cret!pw');
       expect(JSON.stringify(localStorage)).not.toContain('S3cret!pw');
+    });
+  });
+
+  describe('evidence and downloads', () => {
+    const failedRun = () => snapshot({
+      phase: 'completed', statuses: { 0: 'passed', 1: 'failed' },
+      results: [res('a', 'passed'), res('b', 'failed', { failedStep: 'Step 2', error: 'boom', artifacts: [{ kind: 'screenshot', path: 'artifacts/t002/screenshot.jpeg', attempt: 0 }] })],
+      finished: { outcome: 'completed', durationMs: 5, summary: { total: 2, passed: 1, failed: 1, flaky: 0, skipped: 0 } },
+    });
+
+    it('shows the failure screenshot fetched through the companion', async () => {
+      makeClient([failedRun()]);
+      render(<RegressionPanel />);
+      fireEvent.click(await screen.findByTestId('reg-run'));
+      const img = await screen.findByTestId('reg-shot-b');
+      expect(img).toHaveAttribute('src', `data:image/jpeg;base64,${btoa('FILE:artifact')}`);
+      expect(client.runFile).toHaveBeenCalledWith('run-12345678', 'artifact', 'artifacts/t002/screenshot.jpeg');
+    });
+
+    it('offers the HTML, JSON, JUnit and bundle downloads once the run is done', async () => {
+      makeClient([failedRun()]);
+      render(<RegressionPanel />);
+      expect(screen.queryByTestId('reg-downloads')).toBeNull();
+      fireEvent.click(await screen.findByTestId('reg-run'));
+      for (const f of ['report.html', 'report.json', 'report.xml', 'bundle.zip']) expect(await screen.findByTestId(`reg-download-${f}`)).toBeInTheDocument();
+      expect(screen.getByTestId('reg-downloads')).toHaveTextContent('traces');
+      fireEvent.click(screen.getByTestId('reg-download-report.html'));
+      await waitFor(() => expect(client.runFile).toHaveBeenCalledWith('run-12345678', 'report.html', undefined));
     });
   });
 });

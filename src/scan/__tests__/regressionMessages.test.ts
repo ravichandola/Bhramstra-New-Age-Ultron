@@ -19,4 +19,13 @@ describe('regression panel messages', () => {
     expect(validateScanPanelMessage({ type: 'BHRAMASTRA_SCAN_RUN_GET', runId: '../../admin' })).toBeNull();
     expect(validateScanPanelMessage({ type: 'BHRAMASTRA_SCAN_RUN_STOP' })).toBeNull();
   });
+
+  it('accepts report and artifact requests, and refuses a path that climbs out', () => {
+    const runId = '0b9f3c1e-aaaa-bbbb-cccc-123456789abc';
+    expect(validateScanPanelMessage({ type: 'BHRAMASTRA_SCAN_RUN_FILE', runId, file: 'report.html' })).toMatchObject({ file: 'report.html' });
+    expect(validateScanPanelMessage({ type: 'BHRAMASTRA_SCAN_RUN_FILE', runId, file: 'artifact', path: 'artifacts/t1/a.jpeg' })).toMatchObject({ path: 'artifacts/t1/a.jpeg' });
+    expect(validateScanPanelMessage({ type: 'BHRAMASTRA_SCAN_RUN_FILE', runId, file: 'artifact' })).toBeNull();
+    expect(validateScanPanelMessage({ type: 'BHRAMASTRA_SCAN_RUN_FILE', runId, file: 'artifact', path: '../x' })).toBeNull();
+    expect(validateScanPanelMessage({ type: 'BHRAMASTRA_SCAN_RUN_FILE', runId, file: 'secrets.json' })).toBeNull();
+  });
 });

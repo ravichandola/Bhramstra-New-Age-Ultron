@@ -4,7 +4,7 @@ import { generateTestCase } from '../../testcase/generate';
 import { snapshotRecording } from '../../testcase/recording';
 import type { TestCase } from '../../testcase/types';
 import type { ActionItem, CheckpointItem, RecordingSession } from '../../types/session';
-import { computeCoverage, lowCoverage } from '../coverage';
+import { computeCoverage, lowCoverage, testCaseCoverage } from '../coverage';
 import { buildRegressionSpec } from '../spec';
 
 const session = {
@@ -105,6 +105,14 @@ describe('coverage', () => {
     expect(lowCoverage({ steps: 8, asserted: 1 })).toBe(true);
     expect(lowCoverage({ steps: 4, asserted: 2 })).toBe(false);
     expect(lowCoverage({ steps: 0, asserted: 0 })).toBe(false);
+  });
+});
+
+describe('testCaseCoverage', () => {
+  it('counts kept steps that carry a usable automated check', () => {
+    const step = (o: object) => ({ id: 's', step: 1, action: 'a', expected: 'e', assertion: null, assertValue: '', target: '', observed: '', validation: 'observed', included: true, edited: false, ...o });
+    const tc = { steps: [step({ assertion: 'visible' }), step({ assertion: 'text_contains', assertValue: '' }), step({ assertion: 'text_contains', assertValue: 'Done' }), step({}), step({ assertion: 'visible', included: false })] } as never;
+    expect(testCaseCoverage(tc)).toEqual({ steps: 4, asserted: 2 });
   });
 });
 

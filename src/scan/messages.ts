@@ -35,6 +35,8 @@ export type ScanPanelToWorkerMessage =
   | { type: 'BHRAMASTRA_SCAN_SUITE_START'; payload: SuiteRunRequest }
   | { type: 'BHRAMASTRA_SCAN_RUN_GET'; runId: string }
   | { type: 'BHRAMASTRA_SCAN_RUN_STOP'; runId: string }
+  | { type: 'BHRAMASTRA_SCAN_RUNS_PURGE' }
+  | { type: 'BHRAMASTRA_SCAN_RUN_FILE'; runId: string; file: 'report.html' | 'report.json' | 'report.xml' | 'bundle.zip' | 'artifact'; path?: string }
   | {
       type: 'BHRAMASTRA_SCAN_AUTH';
       action: 'status' | 'login-start' | 'login-finish' | 'forget';
@@ -77,6 +79,8 @@ export interface ScanWorkerResponse {
   /** Regression: the live state of a run. */
   runSnapshot?: RunSnapshot;
   /** Regression: saved-login state or a login window. */
+  /** Regression: a report or artifact fetched through the companion, as base64. */
+  file?: { base64: string; contentType: string };
   auth?: { exists?: boolean; savedAt?: number; loginId?: string; profile?: string; saved?: boolean };
 }
 
@@ -184,6 +188,16 @@ export function validateScanPanelMessage(
         loginPath: str(raw.loginPath, 300),
         loginId: str(raw.loginId, 64),
       };
+    }
+    case 'BHRAMASTRA_SCAN_RUNS_PURGE':
+      return { type: 'BHRAMASTRA_SCAN_RUNS_PURGE' };
+    case 'BHRAMASTRA_SCAN_RUN_FILE': {
+      if (typeof raw.runId !== 'string' || !/^[A-Za-z0-9-]{8,64}$/.test(raw.runId)) return null;
+      const file = raw.file;
+      if (file !== 'report.html' && file !== 'report.json' && file !== 'report.xml' && file !== 'bundle.zip' && file !== 'artifact') return null;
+      const path = typeof raw.path === 'string' && raw.path.length <= 400 && !raw.path.includes('..') ? raw.path : undefined;
+      if (file === 'artifact' && !path) return null;
+      return { type: 'BHRAMASTRA_SCAN_RUN_FILE', runId: raw.runId, file, path };
     }
     case 'BHRAMASTRA_SCAN_RUN_GET':
     case 'BHRAMASTRA_SCAN_RUN_STOP':

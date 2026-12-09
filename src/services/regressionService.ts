@@ -17,6 +17,8 @@ export interface RegressionClient {
   loginStart(input: { baseUrl: string; loginPath?: string; profile: string }): Promise<{ loginId: string; profile: string }>;
   loginFinish(loginId: string): Promise<void>;
   forget(profile: string): Promise<void>;
+  /** A report, the bundle or one artifact (path as in the run results), as base64. */
+  runFile(runId: string, file: 'report.html' | 'report.json' | 'report.xml' | 'bundle.zip' | 'artifact', path?: string): Promise<{ base64: string; contentType: string }>;
 }
 
 async function send(message: Record<string, unknown>): Promise<ScanWorkerResponse> {
@@ -54,9 +56,32 @@ export const chromeRegressionClient: RegressionClient = {
   async forget(profile) {
     await send({ type: 'BHRAMASTRA_SCAN_AUTH', action: 'forget', profile });
   },
+  async runFile(runId, file, path) {
+    const res = await send({ type: 'BHRAMASTRA_SCAN_RUN_FILE', runId, file, ...(path ? { path } : {}) });
+    if (!res.file) throw new RegressionError('The companion did not return the file.');
+    return res.file;
+  },
   async stop(runId) {
     const res = await send({ type: 'BHRAMASTRA_SCAN_RUN_STOP', runId });
     if (!res.runSnapshot) throw new RegressionError('The companion did not return the run.');
     return res.runSnapshot;
   },
 };
+
+/**
+ * "Delete everything": ask the companion to remove all run folders (reports, screenshots, traces) and the
+ * saved login of the suite. Best effort: when the companion is not running there is nothing to delete.
+ */
+export async function purgeCompanionData(authProfile?: string): Promise<void> {
+  try {
+    await send({ type: 'BHRAMASTRA_SCAN_RUNS_PURGE' });
+  } catch {
+    // Companion not running or a run is in progress: the folders age out by retention.
+  }
+  if (!authProfile) return;
+  try {
+    await chromeRegressionClient.forget(authProfile);
+  } catch {
+    // Same: nothing running, nothing to forget.
+  }
+}

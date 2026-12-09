@@ -41,7 +41,7 @@ export function pruneRunFolders(runsDir: string, opts: PruneOptions = {}): strin
   const removed: string[] = [];
   folders.forEach((f, index) => {
     if (opts.protect?.includes(f.name)) return;
-    if (index >= keep || now - f.time > maxAge) {
+    if (index >= keep || now - f.time >= maxAge) {
       rmSync(join(runsDir, f.name), { recursive: true, force: true });
       removed.push(f.name);
     }

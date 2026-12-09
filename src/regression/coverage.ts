@@ -1,3 +1,5 @@
+import { kindNeedsValue } from '../shared/checkpointKinds';
+import type { TestCase } from '../testcase/types';
 import type { ActionItem } from '../types/session';
 import type { StepCoverage } from './types';
 
@@ -27,4 +29,11 @@ export function computeCoverage(actions: readonly Pick<ActionItem, 'kind'>[]): S
 /** A test case with this few real checks is a smoke test at best; the panel warns before it is authorized. */
 export function lowCoverage(coverage: StepCoverage): boolean {
   return coverage.steps > 0 && coverage.asserted / coverage.steps < 0.25;
+}
+
+/** Kept steps of a test case, and how many of them have an automated check a run can fail on. */
+export function testCaseCoverage(tc: Pick<TestCase, 'steps'>): StepCoverage {
+  const kept = tc.steps.filter((s) => s.included);
+  const asserted = kept.filter((s) => !!s.assertion && (!kindNeedsValue(s.assertion) || !!s.assertValue.trim())).length;
+  return { steps: kept.length, asserted };
 }
