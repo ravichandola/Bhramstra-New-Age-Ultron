@@ -211,6 +211,8 @@ test.describe('Bhramastra Chrome Side Panel Happy Path', () => {
 
       // 7. Metrics & Export (Playwright + JSON + CSV)
       await panel.getByTestId('tab-metrics').click();
+      // The Metrics tab opens on the performance dashboard; recording stats live in "Session activity".
+      await panel.getByRole('button', { name: /Session activity/ }).click();
       await expect(panel.getByTestId('metric-coverage')).toBeVisible();
       await expect(panel.getByTestId('metric-pass-rate')).toHaveText(/100%/);
       await expect(panel.getByText('Activity over time')).toBeVisible();
