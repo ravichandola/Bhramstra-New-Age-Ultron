@@ -106,3 +106,14 @@ describe('withPageEvent', () => {
     expect(withPageEvent(a, { kind: 'permission', permission: 'geolocation' })).toBe(a);
   });
 });
+
+describe('recordedBrowserContext', () => {
+  it('takes the tab size and the browser language and zone', async () => {
+    const { recordedBrowserContext } = await import('../../services/liveSessionService');
+    const ctx = recordedBrowserContext({ width: 1440, height: 900 } as chrome.tabs.Tab);
+    expect(ctx?.viewport).toEqual({ width: 1440, height: 900 });
+    expect(ctx?.locale).toBe(navigator.language);
+    expect(ctx?.timezoneId).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
+    expect(recordedBrowserContext({} as chrome.tabs.Tab)?.viewport).toBeUndefined();
+  });
+});

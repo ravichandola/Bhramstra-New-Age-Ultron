@@ -166,3 +166,17 @@ describe('cookie and consent banners', () => {
     expect(out).toContain('await page.getByTestId("b1").click({ timeout: 3000 }).catch(() => {});');
   });
 });
+
+describe('recorded window size, language and time zone', () => {
+  it('replays in the recorded browser context, each part overridable', () => {
+    const out = buildPlaywrightSpec({ ...session, browserContext: { viewport: { width: 390, height: 844 }, locale: 'en-IN', timezoneId: 'Asia/Kolkata' } }, [act(1, 1000, {})], []);
+    expect(out).toContain('test.use({ viewport: { width: Number(process.env.VIEWPORT_WIDTH ?? 390), height: Number(process.env.VIEWPORT_HEIGHT ?? 844) }, locale: process.env.LOCALE ?? "en-IN", timezoneId: process.env.TIMEZONE ?? "Asia/Kolkata" });');
+  });
+
+  it('drops values that are not a real size, language or zone, and old sessions without one', () => {
+    const out = buildPlaywrightSpec({ ...session, browserContext: { viewport: { width: 5, height: 5 }, locale: 'en"); evil(', timezoneId: '../x' } }, [act(1, 1000, {})], []);
+    expect(out).not.toContain('test.use({ viewport');
+    expect(out).not.toContain('evil');
+    expect(buildPlaywrightSpec(session, [act(1, 1000, {})], [])).not.toContain('VIEWPORT_WIDTH');
+  });
+});

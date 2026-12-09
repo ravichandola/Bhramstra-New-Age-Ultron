@@ -93,6 +93,22 @@ type PendingLiveEvent =
   | PendingLiveExternal
   | PendingLiveOutcome;
 
+/**
+ * The recording tab's size and the browser's language and time zone. The panel runs in the same browser, so
+ * its language and time zone are the tab's. Layout (responsive menus), number and date formats depend on them.
+ */
+export function recordedBrowserContext(tab: Pick<chrome.tabs.Tab, 'width' | 'height'>): RecordingSession['browserContext'] {
+  const viewport = tab.width && tab.height ? { width: tab.width, height: tab.height } : undefined;
+  let timezoneId: string | undefined;
+  try {
+    timezoneId = Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    timezoneId = undefined;
+  }
+  const locale = typeof navigator !== 'undefined' ? navigator.language || undefined : undefined;
+  return { ...(viewport ? { viewport } : {}), ...(locale ? { locale } : {}), ...(timezoneId ? { timezoneId } : {}) };
+}
+
 /** A step's record with a native dialog or permission request added. Bounded, so a page that loops on alert() cannot grow it. */
 export function withPageEvent(action: ActionItem, event: ActionPageEvent): ActionItem {
   if (event.kind === 'dialog') {
@@ -442,6 +458,7 @@ export class LiveSessionService extends MockSessionService {
       gaps: [],
       stepVitals: [],
       vitalsConfig: DEFAULT_VITALS_CONFIG,
+      browserContext: recordedBrowserContext(tab),
     };
     await db.sessions.put(session);
 

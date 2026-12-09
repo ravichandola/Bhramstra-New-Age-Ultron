@@ -95,6 +95,14 @@ document.querySelector('[data-testid=find]').onclick=()=>{ const v = document.qu
   '/greet': `<!doctype html><title>greet</title>
 <input data-testid="name"><button data-testid="go">Greet</button><p data-testid="out">-</p>
 <script>document.querySelector('[data-testid=go]').onclick=async()=>{ const n = document.querySelector('[data-testid=name]').value; await fetch('/api/greet?n=' + encodeURIComponent(n)); document.querySelector('[data-testid=out]').textContent = 'Hello ' + n; };</script>`,
+  // Wide screens show the Reports link; narrow ones hide it behind a menu. Amounts use the browser's locale.
+  '/layout': `<!doctype html><title>layout</title>
+<style>@media (max-width: 1365px) { [data-testid=reports] { display: none } }</style>
+<a data-testid="reports" href="#">Reports</a><p data-testid="amount"></p><p data-testid="clock"></p>
+<script>
+document.querySelector('[data-testid=amount]').textContent = (100000).toLocaleString();
+document.querySelector('[data-testid=clock]').textContent = String(new Date(0).getTimezoneOffset());
+</script>`,
 };
 
 const greeted: string[] = [];
@@ -319,4 +327,16 @@ test('a data file runs the test once per row, and text checks follow each row', 
   greeted.length = 0;
   expect((await runExported(spec, 'rows-none')).passed).toBe(true);
   expect(greeted).toEqual(['Asha']);
+});
+
+test('the replay uses the recorded window size, language and time zone', async () => {
+  const checks = [textCheck('c1', 2000, '1,00,000', 'amount'), textCheck('c2', 2100, '-330', 'clock')];
+  const actions = [at(1, 1000, { locator: loc('reports') }), cpAction(2, checks[0]), cpAction(3, checks[1])];
+  const recorded = session('/layout', { browserContext: { viewport: { width: 1440, height: 900 }, locale: 'en-IN', timezoneId: 'Asia/Kolkata' } });
+  const result = await runExported(buildPlaywrightSpec(recorded, actions, checks), 'context');
+  expect(result.output).toBe('');
+  expect(result.passed).toBe(true);
+  // Proof: in Playwright's default 1280px window the link is hidden and the click fails.
+  const plain = await runExported(buildPlaywrightSpec(session('/layout'), [actions[0]], []), 'context-default');
+  expect(plain.passed).toBe(false);
 });

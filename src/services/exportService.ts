@@ -457,6 +457,31 @@ const dataRowLines = (file: string | undefined): string[] => [
   '',
 ];
 
+/**
+ * Replay in the window size, language and time zone of the recording: a narrower window hides menus behind a
+ * hamburger, and the locale decides "1,00,000" vs "100,000" and date formats. Each can be overridden.
+ */
+function browserContextLines(session: Pick<RecordingSession, 'browserContext'>): string[] {
+  const ctx = session.browserContext;
+  if (!ctx) return [];
+  const width = ctx.viewport && Number.isInteger(ctx.viewport.width) && ctx.viewport.width >= 200 && ctx.viewport.width <= 7680 ? ctx.viewport.width : undefined;
+  const height = ctx.viewport && Number.isInteger(ctx.viewport.height) && ctx.viewport.height >= 200 && ctx.viewport.height <= 4320 ? ctx.viewport.height : undefined;
+  const locale = ctx.locale && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/.test(ctx.locale) ? ctx.locale : undefined;
+  const timezoneId = ctx.timezoneId && /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(ctx.timezoneId) ? ctx.timezoneId : undefined;
+  const parts = [
+    ...(width && height ? [`viewport: { width: Number(process.env.VIEWPORT_WIDTH ?? ${width}), height: Number(process.env.VIEWPORT_HEIGHT ?? ${height}) }`] : []),
+    ...(locale ? [`locale: process.env.LOCALE ?? ${JSON.stringify(locale)}`] : []),
+    ...(timezoneId ? [`timezoneId: process.env.TIMEZONE ?? ${JSON.stringify(timezoneId)}`] : []),
+  ];
+  if (parts.length === 0) return [];
+  const what = [width && height ? `a ${width}x${height} window` : '', locale ?? '', timezoneId ?? ''].filter(Boolean).join(', ');
+  return [
+    `// Recorded in ${what}. Layout and number/date formats depend on these; override with VIEWPORT_WIDTH, VIEWPORT_HEIGHT, LOCALE, TIMEZONE.`,
+    `test.use({ ${parts.join(', ')} });`,
+    '',
+  ];
+}
+
 /** Browser permissions a recording used, granted up front so no prompt blocks the replay. */
 function permissionLines(actions: ActionItem[]): string[] {
   const perms = [...new Set(actions.flatMap((a) => a.permissions ?? []))].filter((p) => ['geolocation', 'notifications', 'camera', 'microphone', 'clipboard-read'].includes(p)).sort();
@@ -706,6 +731,7 @@ export function buildPlaywrightSpec(
     '//   AUTH_STATE_PATH=auth.json npx playwright test',
     `if (process.env.AUTH_STATE_PATH) test.use({ storageState: process.env.AUTH_STATE_PATH });`,
     '',
+    ...browserContextLines(session),
     ...permissionLines(actions),
     DATA_HELPERS_AT,
     ...(hasDropdowns ? selectRecordedLines() : []),

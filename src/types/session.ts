@@ -60,6 +60,16 @@ export interface RecordingSession {
   aiSummary?: SessionAiSummary;
   /** Variables for typed values moved out of the steps (set by the export layer). */
   testData?: TestVariable[];
+  /** Window size, language and time zone of the browser that recorded; the replay uses the same. */
+  browserContext?: RecordedBrowserContext;
+}
+
+export interface RecordedBrowserContext {
+  viewport?: { width: number; height: number };
+  /** BCP 47 language tag, e.g. en-IN. Drives number, date and currency formats. */
+  locale?: string;
+  /** IANA time zone, e.g. Asia/Kolkata. */
+  timezoneId?: string;
 }
 
 export interface StoredVitalsEvent {
