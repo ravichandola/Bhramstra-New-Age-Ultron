@@ -21,7 +21,9 @@ export type CheckRuleId =
   | 'perf-event-listeners'
   | 'perf-unused-js'
   | 'perf-unused-css'
-  | 'browser-audit-issue';
+  | 'browser-audit-issue'
+  | 'network-asset-budget'
+  | 'security-header';
 
 /** Thresholds for CDP-derived performance checks. `warn` yields a low finding, `fail` a domain-severity finding. */
 export interface PerfBudget {
@@ -30,6 +32,14 @@ export interface PerfBudget {
   /** Percent (0-100) of unused bytes; only evaluated when total bytes >= minBytes. */
   unusedJsPercent: { fail: number; minBytes: number };
   unusedCssPercent: { fail: number; minBytes: number };
+  /** Transfer size above which a single response is flagged as heavy. */
+  heavyAssetBytes: number;
+  /** Text responses at least this large must be compressed. */
+  uncompressedTextBytes: number;
+  /** Static assets at least this large must carry cache headers. */
+  uncachedStaticBytes: number;
+  /** Request duration (start to finish) above which a response is flagged slow. */
+  slowRequestMs: number;
 }
 
 export interface DomainProfile {

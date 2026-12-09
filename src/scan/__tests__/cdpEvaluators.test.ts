@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { evaluateAuditIssues, classifyAuditIssue } from '../checks/auditsEvaluator';
+import { evaluateNetwork } from '../checks/networkEvaluator';
+import { startNetworkCollector, type ObservedResponse } from '../cdp/networkCollector';
+import { DEFAULT_PERF_BUDGET } from '../profiles';
 import { startAuditsCollector } from '../cdp/auditsCollector';
 import type { CdpTransport } from '../cdp/transport';
 import { evaluateCdpTelemetry } from '../checks/cdpEvaluators';
@@ -45,9 +48,9 @@ describe('evaluateCdpTelemetry', () => {
     const r = run(tel({ dom: { domNodes: 10 } }), 'chrome-debugger');
     expect(r.coverageEvents.map((c) => c.code)).toContain('cdp_domain_unsupported');
     // Playwright measures JS coverage, so only the missing Audits notice remains here.
-    expect(run(tel({ dom: { domNodes: 10 } })).coverageEvents.map((c) => c.message)).toEqual([
-      expect.stringContaining('Audits'),
-    ]);
+    const msgs = run(tel({ dom: { domNodes: 10 } })).coverageEvents.map((c) => c.message);
+    expect(msgs.some((m) => m.includes('Audits'))).toBe(true);
+    expect(msgs.some((m) => m.includes('JavaScript'))).toBe(false);
   });
 });
 
@@ -83,7 +86,7 @@ describe('audits', () => {
   it('feeds through evaluateCdpTelemetry, and reports a cap as collection_limit', () => {
     const r = run(tel({ auditIssues: [mixed] }));
     expect(r.outcomes.some((o) => o.category === 'BROWSER_ISSUE')).toBe(true);
-    expect(r.coverageEvents.some((c) => c.code === 'cdp_domain_unsupported')).toBe(false);
+    expect(r.coverageEvents.some((c) => c.message.includes('Audits'))).toBe(false);
   });
 
   it('collector gathers replayed issues and reports unsupported runtimes', async () => {
@@ -101,5 +104,107 @@ describe('audits', () => {
     expect(ok.supported).toBe(true);
     expect(ok.collect()).toHaveLength(1);
     expect((await startAuditsCollector(make(true))).supported).toBe(false);
+  });
+});
+
+describe('network', () => {
+  const resp = (over: Partial<ObservedResponse>): ObservedResponse => ({
+    url: 'https://app.example.com/a.js?token=secret',
+    status: 200,
+    type: 'Script',
+    mimeType: 'application/javascript',
+    encodedBytes: 1000,
+    durationMs: 50,
+    fromCache: false,
+    headers: { 'cache-control': 'max-age=60', 'content-encoding': 'br' },
+    ...over,
+  });
+  const doc = (headers: Record<string, string>, url = 'https://app.example.com/') =>
+    resp({ url, type: 'Document', mimeType: 'text/html', headers });
+  const evalNet = (responses: ObservedResponse[], mainDocument?: ObservedResponse) =>
+    evaluateNetwork({
+      pageId: 'p1',
+      pageUrl: 'https://app.example.com/',
+      network: { responses, mainDocument, truncated: false },
+      budget: DEFAULT_PERF_BUDGET,
+    });
+  const secure = {
+    'strict-transport-security': 'max-age=1',
+    'content-security-policy': "default-src 'self'",
+    'x-content-type-options': 'nosniff',
+    'x-frame-options': 'DENY',
+  };
+
+  it('passes all four security header checks when present', () => {
+    const r = evalNet([], doc(secure));
+    expect(r.outcomes.filter((o) => o.checkType === 'SecurityHeader')).toHaveLength(4);
+    expect(r.outcomes.every((o) => o.status === 'PASS')).toBe(true);
+  });
+
+  it('flags every missing header as high, naming the header but never its value', () => {
+    const r = evalNet([], doc({}));
+    const fails = r.outcomes.filter((o) => o.status === 'FAIL');
+    expect(fails).toHaveLength(4);
+    expect(fails.every((o) => o.severity === 'high' && o.category === 'SECURITY_HEADER')).toBe(true);
+    expect(fails.map((o) => o.target)).toContain('Strict-Transport-Security');
+  });
+
+  it('skips HSTS on plain http and accepts frame-ancestors as clickjacking protection', () => {
+    const r = evalNet([], doc({ 'content-security-policy': "frame-ancestors 'none'", 'x-content-type-options': 'nosniff' }, 'http://127.0.0.1/'));
+    expect(r.outcomes.map((o) => o.target)).not.toContain('Strict-Transport-Security');
+    expect(r.outcomes.every((o) => o.status === 'PASS')).toBe(true);
+  });
+
+  it('does not judge headers of an error document', () => {
+    const r = evalNet([], { ...doc({}), status: 500 });
+    expect(r.outcomes.some((o) => o.checkType === 'SecurityHeader')).toBe(false);
+  });
+
+  it('flags heavy, uncompressed, uncached and slow assets with redacted URLs', () => {
+    const r = evalNet([
+      resp({ encodedBytes: 1_500_000, headers: {} }),
+      resp({ url: 'https://app.example.com/slow.js', durationMs: 4000 }),
+    ]);
+    const observed = r.outcomes.filter((o) => o.checkType === 'NetworkBudget').map((o) => o.evidence.observed);
+    expect(observed.join('|')).toMatch(/1,465 KB/);
+    expect(observed.join('|')).toMatch(/without Content-Encoding/);
+    expect(observed.join('|')).toMatch(/no cache headers/);
+    expect(observed.join('|')).toMatch(/4000 ms/);
+    expect(JSON.stringify(r.outcomes)).not.toMatch(/token=|secret/);
+    expect(r.outcomes[0]).toMatchObject({ severity: 'medium' });
+  });
+
+  it('ignores cached, failed and already-compressed small responses', () => {
+    const r = evalNet([
+      resp({ encodedBytes: 5_000_000, fromCache: true }),
+      resp({ status: 404, encodedBytes: 5_000_000 }),
+      resp({}),
+    ]);
+    expect(r.outcomes).toHaveLength(1);
+    expect(r.outcomes[0]?.status).toBe('PASS');
+  });
+
+  it('caps network findings and reports the overflow', () => {
+    const many = Array.from({ length: 14 }, (_, i) => resp({ url: `https://app.example.com/h${i}.js`, encodedBytes: 2_000_000 }));
+    const r = evalNet(many);
+    expect(r.outcomes.filter((o) => o.checkType === 'NetworkBudget')).toHaveLength(10);
+    expect(r.truncated).toBeGreaterThan(0);
+  });
+
+  it('collector tracks sizes, timing, kept headers and the main-frame document', async () => {
+    const handlers = new Map<string, (p: unknown) => void>();
+    const t: CdpTransport = { runtime: 'playwright', on: (e, h) => void handlers.set(e, h), send: async () => undefined as never };
+    const c = await startNetworkCollector(t);
+    const fire = (e: string, p: unknown) => handlers.get(e)?.(p);
+    fire('Page.frameNavigated', { frame: { id: 'main' } });
+    fire('Page.frameNavigated', { frame: { id: 'child', parentId: 'main' } });
+    fire('Network.requestWillBeSent', { requestId: '1', timestamp: 10 });
+    fire('Network.responseReceived', { requestId: '1', type: 'Document', frameId: 'main', response: { url: 'http://x/', status: 200, mimeType: 'text/html', headers: { 'Content-Security-Policy': 'x', 'Set-Cookie': 'sid=abc' } } });
+    fire('Network.loadingFinished', { requestId: '1', timestamp: 10.25, encodedDataLength: 900 });
+    fire('Network.responseReceived', { requestId: '2', type: 'Document', frameId: 'child', response: { url: 'http://x/frame', status: 200, mimeType: 'text/html', headers: {} } });
+    const out = c.collect();
+    expect(out.responses).toHaveLength(2);
+    expect(out.mainDocument).toMatchObject({ url: 'http://x/', encodedBytes: 900, durationMs: 250 });
+    expect(Object.keys(out.mainDocument?.headers ?? {})).toEqual(['content-security-policy']);
   });
 });

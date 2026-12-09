@@ -1,4 +1,5 @@
 import type { RawAuditIssue } from '../scan/cdp/auditsCollector';
+import type { NetworkObservations } from '../scan/cdp/networkCollector';
 import type {
   ClientPerfTelemetry,
   CpuHotFunctionEntry,
@@ -16,6 +17,8 @@ export interface CdpCollectedTelemetry {
   cpuProfile?: CpuProfileSummary;
   /** Raw browser-reported issues; `undefined` means Audits was unavailable, `[]` means none. */
   auditIssues?: RawAuditIssue[];
+  /** Passive network observations; `undefined` means the Network domain was unavailable. */
+  network?: NetworkObservations;
 }
 
 export interface RawCpuProfileCallFrame {

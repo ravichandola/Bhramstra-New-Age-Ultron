@@ -28,6 +28,8 @@ const CHECK_LABELS: Record<string, string> = {
   'perf-unused-js': 'Unused JavaScript',
   'perf-unused-css': 'Unused CSS',
   'browser-audit-issue': 'Browser-reported issues',
+  'network-asset-budget': 'Network asset budget',
+  'security-header': 'Security response headers',
 };
 
 const COVERAGE_LABELS: Record<CoverageReasonCode, string> = {

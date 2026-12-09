@@ -378,6 +378,36 @@ export async function startScanFixtureServer(options?: {
       return;
     }
 
+    // ~1.2 MB JavaScript with no Content-Encoding and no cache headers: trips the heavy,
+    // uncompressed and uncached network checks.
+    if (pathname === '/assets/heavy.js') {
+      res.writeHead(200, { 'Content-Type': 'application/javascript' });
+      res.end(method === 'HEAD' ? undefined : '/*' + 'x'.repeat(1_200_000) + '*/');
+      return;
+    }
+
+    // Not linked from `/`. Sends none of the security headers (the default for every other fixture page).
+    if (pathname === '/network-issues') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(
+        method === 'HEAD'
+          ? undefined
+          : renderHtml('Network Issues Probe', '<p>Loads a heavy asset.</p><script src="/assets/heavy.js"></script>')
+      );
+      return;
+    }
+
+    // Not linked from `/`. Sends the full set of hardening headers.
+    if (pathname === '/secure-headers') {
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+        'X-Content-Type-Options': 'nosniff',
+      });
+      res.end(method === 'HEAD' ? undefined : renderHtml('Secure Headers Probe', '<p>Hardened response.</p>'));
+      return;
+    }
+
     // Deliberately trips Chrome's own issue reporter (CDP Audits): an inline script blocked by CSP.
     // Not linked from `/` so other crawls are unaffected.
     if (pathname === '/browser-issues') {

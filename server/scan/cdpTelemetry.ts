@@ -1,5 +1,6 @@
 import type { CDPSession, Page } from 'playwright';
 import { startAuditsCollector, type AuditsCollector } from '../../src/scan/cdp/auditsCollector.ts';
+import { startNetworkCollector, type NetworkCollector } from '../../src/scan/cdp/networkCollector.ts';
 import { createPlaywrightTransport } from './cdpPlaywrightTransport.ts';
 import {
   buildCdpCollectedTelemetry,
@@ -22,12 +23,15 @@ export async function attachCdpTelemetry(page: Page): Promise<CdpTelemetrySessio
   let cpuProfilerActive = false;
   let cssTrackingActive = false;
   let audits: AuditsCollector | null = null;
+  let network: NetworkCollector | null = null;
   const cssSheetLengths = new Map<string, number>();
 
   try {
     client = await page.context().newCDPSession(page);
     await client.send('Performance.enable').catch(() => {});
-    audits = await startAuditsCollector(createPlaywrightTransport(client)).catch(() => null);
+    const transport = createPlaywrightTransport(client);
+    audits = await startAuditsCollector(transport).catch(() => null);
+    network = await startNetworkCollector(transport).catch(() => null);
 
     await client.send('Profiler.enable').catch(() => {});
     await client.send('Profiler.setSamplingInterval', { interval: 200 }).catch(() => {});
@@ -119,9 +123,12 @@ export async function attachCdpTelemetry(page: Page): Promise<CdpTelemetrySessio
         cpuProfile,
       });
       const auditsCollector = audits as AuditsCollector | null;
-      return auditsCollector?.supported
-        ? { ...telemetry, auditIssues: auditsCollector.collect() }
-        : telemetry;
+      const networkCollector = network as NetworkCollector | null;
+      return {
+        ...telemetry,
+        ...(auditsCollector?.supported ? { auditIssues: auditsCollector.collect() } : {}),
+        ...(networkCollector?.supported ? { network: networkCollector.collect() } : {}),
+      };
     } finally {
       await dispose();
     }

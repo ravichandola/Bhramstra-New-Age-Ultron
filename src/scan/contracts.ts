@@ -30,6 +30,8 @@ export type CheckType =
   | 'RuntimeTelemetry'
   | 'PerformanceBudget'
   | 'BrowserIssue'
+  | 'NetworkBudget'
+  | 'SecurityHeader'
   | 'LinkProbe';
 
 export type IssueSeverity = 'high' | 'medium' | 'low';
@@ -41,7 +43,9 @@ export type IssueCategory =
   | 'DEAD_BUTTON'
   | 'DOMAIN_RULE_VIOLATION'
   | 'PERFORMANCE_BUDGET'
-  | 'BROWSER_ISSUE';
+  | 'BROWSER_ISSUE'
+  | 'NETWORK_BUDGET'
+  | 'SECURITY_HEADER';
 
 export type CoverageReasonCode =
   | 'unsupported_tab'

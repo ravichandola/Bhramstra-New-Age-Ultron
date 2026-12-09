@@ -387,6 +387,45 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
     }
   });
 
+  test('Deep scan flags missing security headers and heavy network assets, and passes a hardened page', async () => {
+    const fixture = await startScanFixtureServer({ port: 0 });
+    const scan = (route: string) =>
+      runDeepCrawl(
+        {
+          requestId: `e2e-deep-net-${route}`,
+          mode: 'deep',
+          targetUrl: `${fixture.origin}/${route}`,
+          domainProfileId: 'generic',
+          targetProfileId: 'local-fixture-generic',
+          maxPages: 1,
+          checkInteractions: false,
+        },
+        { extraAllowedOrigins: [fixture.origin], headless: true }
+      ).then((run) => run.pages.flatMap((p) => p.outcomes));
+    try {
+      const bad = await scan('network-issues');
+      const headerFails = bad.filter((o) => o.category === 'SECURITY_HEADER');
+      // http fixture: HSTS not applicable, so CSP, nosniff and clickjacking protection fail.
+      expect(headerFails.map((o) => o.target).sort()).toEqual([
+        'Clickjacking protection',
+        'Content-Security-Policy',
+        'X-Content-Type-Options',
+      ]);
+      expect(headerFails.every((o) => o.severity === 'high')).toBe(true);
+      const net = bad.filter((o) => o.category === 'NETWORK_BUDGET').map((o) => o.evidence.observed ?? '');
+      expect(net.some((t) => /transferred 1,1\d\d KB/.test(t))).toBe(true);
+      expect(net.some((t) => /without Content-Encoding/.test(t))).toBe(true);
+      expect(net.some((t) => /no cache headers/.test(t))).toBe(true);
+
+      const good = await scan('secure-headers');
+      const goodHeaders = good.filter((o) => o.checkType === 'SecurityHeader');
+      expect(goodHeaders).toHaveLength(3);
+      expect(goodHeaders.every((o) => o.status === 'PASS')).toBe(true);
+    } finally {
+      await fixture.close();
+    }
+  });
+
   test('Deep crawler detects HTTP/runtime/domain/control findings, skips/restricts safely, enforces zero banned writes, and passes E-commerce/Banking/auth/redaction checks', async () => {
     const fixture = await startScanFixtureServer({ port: 0 });
     try {

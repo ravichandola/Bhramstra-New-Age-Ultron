@@ -6,6 +6,10 @@ export const DEFAULT_PERF_BUDGET: PerfBudget = {
   jsEventListeners: { fail: 1000 },
   unusedJsPercent: { fail: 60, minBytes: 100_000 },
   unusedCssPercent: { fail: 70, minBytes: 50_000 },
+  heavyAssetBytes: 1_000_000,
+  uncompressedTextBytes: 20_000,
+  uncachedStaticBytes: 50_000,
+  slowRequestMs: 3_000,
 };
 
 export const GENERIC_DOMAIN_PROFILE: DomainProfile = {
@@ -32,6 +36,8 @@ export const GENERIC_DOMAIN_PROFILE: DomainProfile = {
     DOMAIN_RULE_VIOLATION: 'medium',
     PERFORMANCE_BUDGET: 'medium',
     BROWSER_ISSUE: 'medium',
+    NETWORK_BUDGET: 'low',
+    SECURITY_HEADER: 'high',
   },
   blockedConcepts: [
     'sign-out',
@@ -75,6 +81,8 @@ export const ECOMMERCE_DOMAIN_PROFILE: DomainProfile = {
     DOMAIN_RULE_VIOLATION: 'medium',
     PERFORMANCE_BUDGET: 'medium',
     BROWSER_ISSUE: 'medium',
+    NETWORK_BUDGET: 'low',
+    SECURITY_HEADER: 'high',
   },
   blockedConcepts: [
     'checkout',
@@ -120,6 +128,8 @@ export const BANKING_DOMAIN_PROFILE: DomainProfile = {
     DOMAIN_RULE_VIOLATION: 'medium',
     PERFORMANCE_BUDGET: 'medium',
     BROWSER_ISSUE: 'medium',
+    NETWORK_BUDGET: 'low',
+    SECURITY_HEADER: 'high',
   },
   blockedConcepts: [
     'transfer',

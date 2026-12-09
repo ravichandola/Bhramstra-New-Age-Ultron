@@ -2,6 +2,7 @@ import type { CdpCollectedTelemetry } from '../../collector/cdpParser';
 import type { CheckOutcome, CoverageEvent, IssueSeverity } from '../contracts';
 import type { CheckRuleId, DomainProfile } from '../profiles';
 import { evaluateAuditIssues } from './auditsEvaluator';
+import { evaluateNetwork } from './networkEvaluator';
 import { sanitizeScanDisplayUrl } from '../redact';
 
 export interface CdpEvaluationContext {
@@ -150,6 +151,33 @@ export function evaluateCdpTelemetry(ctx: CdpEvaluationContext): CdpEvaluationRe
     coverageEvents.push({
       code: 'cdp_domain_unsupported',
       message: 'Browser-reported issues (Audits) are unavailable in this scan runtime',
+      pageId: ctx.pageId,
+      target: pageUrl,
+      count: 1,
+    });
+  }
+
+  if (ctx.telemetry.network) {
+    const net = evaluateNetwork({
+      pageId: ctx.pageId,
+      pageUrl: ctx.pageUrl,
+      network: ctx.telemetry.network,
+      budget: ctx.domainProfile.perfBudget,
+    });
+    outcomes.push(...net.outcomes);
+    if (net.truncated > 0 || ctx.telemetry.network.truncated) {
+      coverageEvents.push({
+        code: 'collection_limit',
+        message: 'Some network findings or responses were not listed',
+        pageId: ctx.pageId,
+        target: pageUrl,
+        count: Math.max(1, net.truncated),
+      });
+    }
+  } else {
+    coverageEvents.push({
+      code: 'cdp_domain_unsupported',
+      message: 'Network and security-header checks are unavailable in this scan runtime',
       pageId: ctx.pageId,
       target: pageUrl,
       count: 1,
