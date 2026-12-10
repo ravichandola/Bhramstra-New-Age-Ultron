@@ -1,7 +1,9 @@
+import { Button, Card, Field, Input, Note, Select } from '@bhramastra/ui';
 import { useState, type FormEvent } from 'react';
 import type { ScreenProps } from '../App';
 import { deleteWorkspace, saveSettings, settings, type Settings } from '../api';
 import { REGION } from '../supabase';
+import { H2, H3, LineItem, PageHead, PROSE, ROW } from '../ui';
 import { message, useLoad } from '../useLoad';
 
 const REGION_NAMES: Record<string, string> = {
@@ -51,64 +53,57 @@ export function Data({ workspace, me, reloadWorkspaces }: ScreenProps) {
 
   return (
     <>
-      <div>
-        <h1>Data and region</h1>
-        <p className="lead">Where {workspace.name}’s shared data lives, and how long it is kept.</p>
-      </div>
+      <PageHead title="Data and region" lead={`Where ${workspace.name}’s shared data lives, and how long it is kept.`} />
 
-      <section className="card" aria-labelledby="h-region" style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 20 }}>
-        <div style={{ flex: '1 1 320px' }}>
-          <h2 id="h-region">{REGION ? `Stored in ${REGION_NAMES[REGION] ?? REGION}` : 'Region not shown'}</h2>
-          <p className="note" style={{ lineHeight: 1.55 }}>
-            {REGION
-              ? <>Shared test cases, suites, run results and attached recordings are stored in the <b style={{ color: 'var(--text)' }}>{REGION}</b> region. The region is fixed when the Supabase project is created and cannot be moved.</>
-              : 'Add WXT_SUPABASE_REGION to .env (for example ap-northeast-1) to show it here.'}
-          </p>
-        </div>
-      </section>
+      <Card as="section" aria-labelledby="h-region">
+        <h2 id="h-region" className={H2}>{REGION ? `Stored in ${REGION_NAMES[REGION] ?? REGION}` : 'Region not shown'}</h2>
+        <Note className={PROSE}>
+          {REGION
+            ? <>Shared test cases, suites, run results and attached recordings are stored in the <b className="text-text">{REGION}</b> region. The region is fixed when the Supabase project is created and cannot be moved.</>
+            : 'Add WXT_SUPABASE_REGION to .env (for example ap-northeast-1) to show it here.'}
+        </Note>
+      </Card>
 
-      <section className="card dashed" aria-labelledby="h-local">
-        <h2 id="h-local" style={{ fontSize: 15 }}>What never leaves a tester’s computer</h2>
-        <p className="note" style={{ lineHeight: 1.6 }}>Recordings that were not submitted, drafts, AI keys and saved logins for test sites stay in the extension. The server only gets what someone submits for review.</p>
-      </section>
+      <Card as="section" variant="dashed" aria-labelledby="h-local">
+        <h2 id="h-local" className={H3}>What never leaves a tester’s computer</h2>
+        <Note className={PROSE}>Recordings that were not submitted, drafts, AI keys and saved logins for test sites stay in the extension. The server only gets what someone submits for review.</Note>
+      </Card>
 
-      <section className="card" aria-labelledby="h-keep">
-        <h2 id="h-keep">How long to keep things</h2>
-        {loaded.error && <p className="note error">{loaded.error}</p>}
+      <Card as="section" aria-labelledby="h-keep">
+        <h2 id="h-keep" className={H2}>How long to keep things</h2>
+        {loaded.error && <Note tone="error">{loaded.error}</Note>}
         {loaded.data && KEEP.map((k) => (
-          <div key={k.key} className="line-item">
-            <span><b><label htmlFor={k.key}>{k.label}</label></b><small className="muted">{k.detail}</small></span>
-            <select id={k.key} className="select" value={loaded.data![k.key]} onChange={(e) => void setKeep(k.key, Number(e.target.value))}>
+          <LineItem key={k.key} title={<label htmlFor={k.key}>{k.label}</label>} detail={k.detail}>
+            <Select id={k.key} value={loaded.data![k.key]} onChange={(e) => void setKeep(k.key, Number(e.target.value))}>
               <option value={30}>30 days</option>
               <option value={90}>90 days</option>
               <option value={365}>1 year</option>
               <option value={0}>Keep forever</option>
-            </select>
-          </div>
+            </Select>
+          </LineItem>
         ))}
-        {keepNote && <p className={`note ${keepNote.error ? 'error' : 'ok'}`} role="status">{keepNote.text}</p>}
-      </section>
+        {keepNote && <Note tone={keepNote.error ? 'error' : 'success'} live="polite">{keepNote.text}</Note>}
+      </Card>
 
-      <section className="card danger" aria-labelledby="h-danger">
-        <h2 id="h-danger" style={{ color: 'var(--danger)' }}>Delete this workspace</h2>
+      <Card as="section" variant="danger" aria-labelledby="h-danger">
+        <h2 id="h-danger" className={`${H2} text-danger`}>Delete this workspace</h2>
         {isOwner ? (
           <>
-            <p className="note" style={{ color: 'var(--soft)', lineHeight: 1.55 }}>
+            <Note className={`${PROSE} text-text`}>
               Removes all {workspace.memberCount} {workspace.memberCount === 1 ? 'member' : 'members'} and everything shared in it. Recordings on people’s own computers stay. This cannot be undone.
-            </p>
-            <form className="row" onSubmit={(e) => void remove(e)}>
-              <div className="field" style={{ flex: '1 1 260px' }}>
-                <label htmlFor="confirm">Type <b>{workspace.name}</b> to confirm</label>
-                <input id="confirm" className="input" autoComplete="off" value={confirm} onChange={(e) => { setConfirm(e.target.value); setDelNote(null); }} />
-              </div>
-              <button type="submit" className="btn danger" aria-disabled={!matches}>Delete workspace</button>
+            </Note>
+            <form className={ROW} onSubmit={(e) => void remove(e)}>
+              <Field label={<>Type <b>{workspace.name}</b> to confirm</>} id="confirm" className="flex-[1_1_260px]">
+                <Input autoComplete="off" value={confirm} onChange={(e) => { setConfirm(e.target.value); setDelNote(null); }} />
+              </Field>
+              <Button type="submit" variant="danger" aria-disabled={!matches} className="aria-disabled:opacity-50">Delete workspace</Button>
             </form>
-            {delNote && <p className="note error" role="alert">{delNote}</p>}
+            {delNote && <Note tone="error" live="assertive">{delNote}</Note>}
           </>
         ) : (
-          <p className="note">Only the owner can delete the workspace. You are signed in as {me.email}.</p>
+          <Note>Only the owner can delete the workspace. You are signed in as {me.email}.</Note>
         )}
-      </section>
+      </Card>
     </>
   );
 }

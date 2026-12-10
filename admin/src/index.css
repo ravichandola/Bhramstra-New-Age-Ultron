@@ -1,5 +1,33 @@
-/* Tailwind without its reset (preflight) for now, so the console's own styles keep their look. */
-@import 'tailwindcss/theme.css' layer(theme);
-@import 'tailwindcss/utilities.css' layer(utilities);
+/* Tailwind with its reset, then the shared Bhramastra theme, as in the extension (src/styles/global.css). */
+@import 'tailwindcss';
 @import '@bhramastra/ui/theme.css';
-@import './styles.css';
+
+@layer base {
+  body {
+    margin: 0;
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: var(--font-size-base);
+    line-height: var(--line-height-base);
+    -webkit-font-smoothing: antialiased;
+    /* No colour transition here: the stored theme is applied after the first paint, and fading into it would flash. */
+  }
+
+  /* Tailwind's reset gives buttons the arrow cursor; the console's buttons act on click. */
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+
+  :where(button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  @media (forced-colors: active) {
+    :where(button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])):focus-visible {
+      outline-color: Highlight;
+    }
+  }
+}

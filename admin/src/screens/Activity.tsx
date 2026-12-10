@@ -1,6 +1,10 @@
+import {
+  Button, Field, Input, Note, Pill, Select, Table, TableEmpty, TableWrap, TBody, Td, Th, THead, Tr, type BadgeTone,
+} from '@bhramastra/ui';
 import { useMemo, useState } from 'react';
 import type { ScreenProps } from '../App';
 import { activity, people, type LogEntry } from '../api';
+import { PageHead, ROW } from '../ui';
 import { useLoad } from '../useLoad';
 
 const KIND_LABEL: Record<LogEntry['kind'], string> = {
@@ -15,6 +19,13 @@ const KIND_LABEL: Record<LogEntry['kind'], string> = {
   scans: 'Scans',
   settings: 'Shared settings',
   ci: 'CI tokens',
+};
+
+/** Colours for some kinds of change, from the shared tones; the rest are accent. */
+const KIND_TONE: Partial<Record<LogEntry['kind'], BadgeTone>> = {
+  rules: 'warning',
+  sign_in: 'success',
+  workspace: 'neutral',
 };
 
 function stamp(iso: string): string {
@@ -52,54 +63,48 @@ export function Activity({ workspace }: ScreenProps) {
 
   return (
     <>
-      <div className="head">
-        <div>
-          <h1>Activity log</h1>
-          <p className="lead">Every change to members, rules and the workspace. Entries cannot be edited or deleted.</p>
-        </div>
-        <button type="button" className="btn sm" style={{ minHeight: 40 }} onClick={download} disabled={!rows.length}>Download CSV</button>
-      </div>
+      <PageHead title="Activity log" lead="Every change to members, rules and the workspace. Entries cannot be edited or deleted.">
+        <Button size="compact" onClick={download} disabled={!rows.length}>Download CSV</Button>
+      </PageHead>
 
-      <div className="row">
-        <div className="field" style={{ flex: '2 1 240px' }}>
-          <label htmlFor="q">Search</label>
-          <input id="q" type="search" className="input sm" style={{ height: 40 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name or change" />
-        </div>
-        <div className="field" style={{ flex: '1 1 180px' }}>
-          <label htmlFor="kind">Type</label>
-          <select id="kind" className="select sm" style={{ height: 40 }} value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+      <div className={ROW}>
+        <Field label="Search" id="q" className="flex-[2_1_240px]">
+          <Input type="search" size="small" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name or change" />
+        </Field>
+        <Field label="Type" id="kind" className="flex-[1_1_180px]">
+          <Select size="small" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
             <option value="all">All activity</option>
             {Object.entries(KIND_LABEL).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-          </select>
-        </div>
-        <span className="small muted" style={{ paddingBottom: 10 }}>{rows.length} of {log.data?.length ?? 0} entries</span>
+          </Select>
+        </Field>
+        <span className="pb-2 text-[13px] text-muted">{rows.length} of {log.data?.length ?? 0} entries</span>
       </div>
 
-      <div className="table-wrap">
-        <table className="t" style={{ minWidth: 760 }}>
-          <thead>
-            <tr>
-              <th scope="col" style={{ width: '16%' }}>When</th>
-              <th scope="col" style={{ width: '20%' }}>Who</th>
-              <th scope="col" style={{ width: '14%' }}>Type</th>
-              <th scope="col" style={{ width: '50%' }}>What happened</th>
-            </tr>
-          </thead>
-          <tbody>
+      <TableWrap label="Activity log entries">
+        <Table className="min-w-[760px]">
+          <THead>
+            <Tr>
+              <Th className="w-[16%]">When</Th>
+              <Th className="w-[20%]">Who</Th>
+              <Th className="w-[14%]">Type</Th>
+              <Th className="w-[50%]">What happened</Th>
+            </Tr>
+          </THead>
+          <TBody>
             {rows.map((e) => (
-              <tr key={e.id} data-testid="log-row">
-                <td className="muted" style={{ whiteSpace: 'nowrap' }}>{stamp(e.createdAt)}</td>
-                <td style={{ fontWeight: 600 }}>{who(e.actorId)}</td>
-                <td><span className={`pill ${e.kind}`}>{KIND_LABEL[e.kind]}</span></td>
-                <td>{e.message}</td>
-              </tr>
+              <Tr key={e.id} data-testid="log-row">
+                <Td muted className="whitespace-nowrap">{stamp(e.createdAt)}</Td>
+                <Td className="font-semibold">{who(e.actorId)}</Td>
+                <Td><Pill tone={KIND_TONE[e.kind] ?? 'accent'}>{KIND_LABEL[e.kind]}</Pill></Td>
+                <Td>{e.message}</Td>
+              </Tr>
             ))}
-          </tbody>
-        </table>
-        {log.data && rows.length === 0 && <p className="empty">Nothing matches. Clear the search or pick All activity.</p>}
-        {log.error && <p className="empty note error">{log.error}</p>}
-      </div>
-      <p className="note">How long entries are kept is set in <a href="#/data">Data and region</a>.</p>
+          </TBody>
+        </Table>
+        {log.data && rows.length === 0 && <TableEmpty>Nothing matches. Clear the search or pick All activity.</TableEmpty>}
+        {log.error && <TableEmpty className="text-danger">{log.error}</TableEmpty>}
+      </TableWrap>
+      <Note>How long entries are kept is set in <a href="#/data" className="text-accent-text underline hover:text-text">Data and region</a>.</Note>
     </>
   );
 }

@@ -1,6 +1,8 @@
+import { Card, Note, Pill } from '@bhramastra/ui';
 import { useMemo, useState } from 'react';
 import type { ScreenProps } from '../App';
 import { fileText, people, scanReports, when } from '../api';
+import { HEAD, LinkButton, PageHead } from '../ui';
 import { message, useLoad } from '../useLoad';
 
 const STATUS: Record<string, string> = { completed: 'Finished', partial: 'Partly finished' };
@@ -28,30 +30,30 @@ export function Scans({ workspace }: ScreenProps) {
 
   return (
     <>
-      <div>
-        <h1>Scans</h1>
-        <p className="lead">Site scans the team ran in the extension. Each one is shared when it finishes, with its full report.</p>
-      </div>
-      {note && <p className="note error" role="alert">{note}</p>}
-      {scans.error && <p className="note error">{scans.error}</p>}
+      <PageHead
+        title="Scans"
+        lead="Site scans the team ran in the extension. Each one is shared when it finishes, with its full report."
+      />
+      {note && <Note tone="error" live="assertive">{note}</Note>}
+      {scans.error && <Note tone="error">{scans.error}</Note>}
       {scans.data?.length === 0 && (
-        <section className="card"><p className="note">No scans yet. A scan run while this workspace is open in the extension appears here when it finishes.</p></section>
+        <Card as="section"><Note>No scans yet. A scan run while this workspace is open in the extension appears here when it finishes.</Note></Card>
       )}
       {scans.data?.map((scan) => (
-        <section key={scan.id} className="card" data-testid="scan-row">
-          <div className="head">
+        <Card as="section" key={scan.id} data-testid="scan-row">
+          <div className={HEAD}>
             <span>
-              <b>{scan.origin || scan.target}</b>
-              <small className="muted"> · {scan.mode === 'deep' ? 'Deep scan' : 'Quick scan'} · {when(scan.finishedAt)} · {scan.sharedBy ? names.get(scan.sharedBy) ?? 'Former member' : 'Unknown'}</small>
+              <b className="font-semibold">{scan.origin || scan.target}</b>
+              <small className="text-[12.5px] text-muted"> · {scan.mode === 'deep' ? 'Deep scan' : 'Quick scan'} · {when(scan.finishedAt)} · {scan.sharedBy ? names.get(scan.sharedBy) ?? 'Former member' : 'Unknown'}</small>
             </span>
-            <span className={`pill ${scan.failedChecks || scan.issues ? 'error' : 'ok'}`}>
+            <Pill tone={scan.failedChecks || scan.issues ? 'danger' : 'success'}>
               {STATUS[scan.status] ?? scan.status} · {scan.issues} {scan.issues === 1 ? 'issue' : 'issues'}
-            </span>
+            </Pill>
           </div>
           {scan.htmlPath && (
-            <button type="button" className="link" aria-expanded={open?.id === scan.id} onClick={() => void show(scan.id, scan.htmlPath!)}>
+            <LinkButton className="self-start" aria-expanded={open?.id === scan.id} onClick={() => void show(scan.id, scan.htmlPath!)}>
               {open?.id === scan.id ? 'Hide report' : 'Open report'}
-            </button>
+            </LinkButton>
           )}
           {open?.id === scan.id && (
             <iframe
@@ -59,10 +61,10 @@ export function Scans({ workspace }: ScreenProps) {
               data-testid="scan-report"
               sandbox=""
               srcDoc={open.html}
-              style={{ width: '100%', height: 600, border: '1px solid var(--line, #ddd)', borderRadius: 8 }}
+              className="h-[600px] w-full rounded-lg border border-line"
             />
           )}
-        </section>
+        </Card>
       ))}
     </>
   );

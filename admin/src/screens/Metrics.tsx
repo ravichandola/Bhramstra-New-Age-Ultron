@@ -1,6 +1,8 @@
+import { Card, Field, Note, Pill, Select, Table, TableWrap, TBody, Td, Th, THead, Tr, type BadgeTone } from '@bhramastra/ui';
 import { useMemo, useState } from 'react';
 import type { ScreenProps } from '../App';
 import { teamMetrics, type TeamMetric } from '../api';
+import { PageHead, ROW } from '../ui';
 import { useLoad } from '../useLoad';
 
 const METRICS: TeamMetric['metric'][] = ['LCP', 'INP', 'CLS', 'FCP', 'TTFB'];
@@ -17,6 +19,8 @@ export function rate(metric: TeamMetric['metric'], p75: number): 'ok' | 'warn' |
   const [good, poor] = LIMITS[metric];
   return p75 <= good ? 'ok' : p75 <= poor ? 'warn' : 'error';
 }
+
+const TONE: Record<ReturnType<typeof rate>, BadgeTone> = { ok: 'success', warn: 'warning', error: 'danger' };
 
 export function show(metric: TeamMetric['metric'], value: number): string {
   if (metric === 'CLS') return value.toFixed(2);
@@ -38,59 +42,62 @@ export function Metrics({ workspace }: ScreenProps) {
 
   return (
     <>
-      <div>
-        <h1>Team metrics</h1>
-        <p className="lead">
-          Web Vitals measured while the team recorded the test cases it shared, per page. Each value is the 75th percentile:
-          three in four visits were at least this fast.
-        </p>
-      </div>
-      <div className="row">
-        <div className="field">
-          <label htmlFor="metric-days">Period</label>
-          <select id="metric-days" className="select sm" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+      <PageHead
+        title="Team metrics"
+        lead={
+          <>
+            Web Vitals measured while the team recorded the test cases it shared, per page. Each value is the 75th percentile:
+            three in four visits were at least this fast.
+          </>
+        }
+      />
+      <div className={ROW}>
+        <Field label="Period" id="metric-days">
+          <Select size="small" value={days} onChange={(e) => setDays(Number(e.target.value))}>
             <option value={7}>Last 7 days</option>
             <option value={30}>Last 30 days</option>
             <option value={90}>Last 90 days</option>
-          </select>
-        </div>
+          </Select>
+        </Field>
       </div>
-      {metrics.error && <p className="note error">{metrics.error}</p>}
+      {metrics.error && <Note tone="error">{metrics.error}</Note>}
       {metrics.data?.length === 0 && (
-        <section className="card">
-          <p className="note">No Web Vitals in this period. They come with each test case a tester submits from a recording with Web Vitals turned on.</p>
-        </section>
+        <Card as="section">
+          <Note>No Web Vitals in this period. They come with each test case a tester submits from a recording with Web Vitals turned on.</Note>
+        </Card>
       )}
       {pages.length > 0 && (
-        <div className="table-wrap">
-          <table className="t" data-testid="metrics-table">
-            <thead>
-              <tr>
-                <th>Page</th>
-                {METRICS.map((m) => <th key={m}>{m}</th>)}
-              </tr>
-            </thead>
-            <tbody>
+        <TableWrap label="Web Vitals per page">
+          <Table data-testid="metrics-table">
+            <THead>
+              <Tr>
+                <Th>Page</Th>
+                {METRICS.map((m) => <Th key={m}>{m}</Th>)}
+              </Tr>
+            </THead>
+            <TBody>
               {pages.map(([page, byMetric]) => (
-                <tr key={page} data-testid="metrics-row">
-                  <td><b style={{ fontWeight: 500 }}>{page}</b></td>
+                <Tr key={page} data-testid="metrics-row">
+                  <Td className="font-medium">{page}</Td>
                   {METRICS.map((name) => {
                     const m = byMetric.get(name);
+                    const rating = m ? rate(name, m.p75) : null;
                     return (
-                      <td key={name}>
-                        {m ? (
+                      <Td key={name}>
+                        {m && rating ? (
                           <span title={`${m.samples} ${m.samples === 1 ? 'sample' : 'samples'} from ${m.testCases} ${m.testCases === 1 ? 'test case' : 'test cases'}, ${Math.round(m.goodShare * 100)}% good`}>
-                            <span className={`pill ${rate(name, m.p75)}`}>{show(name, m.p75)}</span>
+                            {/* The rating class stays as a hook for tests; the tone gives the colour. */}
+                            <Pill tone={TONE[rating]} className={rating}>{show(name, m.p75)}</Pill>
                           </span>
-                        ) : <span className="muted">–</span>}
-                      </td>
+                        ) : <span className="text-muted">–</span>}
+                      </Td>
                     );
                   })}
-                </tr>
+                </Tr>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </TBody>
+          </Table>
+        </TableWrap>
       )}
     </>
   );

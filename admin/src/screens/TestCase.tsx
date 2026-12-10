@@ -1,5 +1,7 @@
+import { Card, Note } from '@bhramastra/ui';
 import type { ScreenProps } from '../App';
 import { sharedTestCase, when } from '../api';
+import { PageHead } from '../ui';
 import { useLoad } from '../useLoad';
 
 const STATUS: Record<string, string> = { draft: 'Draft', submitted: 'Waiting for review', approved: 'Approved', rejected: 'Rejected' };
@@ -8,33 +10,30 @@ const STATUS: Record<string, string> = { draft: 'Draft', submitted: 'Waiting for
 export function TestCase({ workspace, id }: ScreenProps & { id: string }) {
   const tc = useLoad(async () => ({ found: await sharedTestCase(workspace.id, id) }), [workspace.id, id]);
 
-  if (tc.error) return <p className="note error" role="alert">{tc.error}</p>;
-  if (!tc.data) return <p className="muted">Loading…</p>;
+  if (tc.error) return <Note tone="error" live="assertive">{tc.error}</Note>;
+  if (!tc.data) return <p className="m-0 text-muted">Loading…</p>;
   if (!tc.data.found) {
     return (
-      <section className="card" data-testid="case-missing">
-        <p className="note">This test case is not in {workspace.name}. It may have been deleted, or it was never shared with the team.</p>
-      </section>
+      <Card as="section" data-testid="case-missing">
+        <Note>This test case is not in {workspace.name}. It may have been deleted, or it was never shared with the team.</Note>
+      </Card>
     );
   }
   const c = tc.data.found;
   return (
     <>
-      <div>
-        <h1>{c.title}</h1>
-        <p className="lead">{STATUS[c.status] ?? c.status} · by {c.author} · updated {when(c.updatedAt)}</p>
-      </div>
-      <section className="card" data-testid="case-steps">
-        {c.steps.length === 0 && <p className="note">This test case has no steps.</p>}
-        <ol style={{ margin: 0, paddingLeft: 20 }}>
+      <PageHead title={c.title} lead={`${STATUS[c.status] ?? c.status} · by ${c.author} · updated ${when(c.updatedAt)}`} />
+      <Card as="section" data-testid="case-steps">
+        {c.steps.length === 0 && <Note>This test case has no steps.</Note>}
+        <ol className="m-0 flex list-decimal flex-col gap-2 pl-5">
           {c.steps.map((s, i) => (
-            <li key={i} style={{ marginBottom: 8 }}>
-              <b style={{ fontWeight: 500 }}>{s.action}</b>
-              {s.expected && <div className="muted">Expected: {s.expected}</div>}
+            <li key={i}>
+              <b className="font-medium">{s.action}</b>
+              {s.expected && <div className="text-muted">Expected: {s.expected}</div>}
             </li>
           ))}
         </ol>
-      </section>
+      </Card>
     </>
   );
 }

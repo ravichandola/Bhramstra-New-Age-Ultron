@@ -1,7 +1,9 @@
+import { Button, Card, Field, Input, Note } from '@bhramastra/ui';
 import { useState, type FormEvent } from 'react';
 import { ProviderIcon } from '../../../src/features/auth/ProviderIcons';
 import type { ProviderId } from '../../../src/auth/types';
 import { configured, sb } from '../supabase';
+import { Brand, Centered } from '../ui';
 
 const PROVIDERS: Array<{ id: ProviderId; label: string; supabase: 'google' | 'azure' | 'github'; scopes?: string }> = [
   { id: 'google', label: 'Google', supabase: 'google' },
@@ -42,36 +44,31 @@ export function SignIn() {
   };
 
   return (
-    <div className="center">
-      <div className="signin">
-        <div className="brand">
-          <img src="/icon.png" alt="" />
-          <span><b>BHRAMASTRA</b><small>Admin console</small></span>
-        </div>
-        <div className="card">
-          <h1 style={{ fontSize: 24 }}>Sign in</h1>
-          <p className="note">Use the same account as in the Bhramastra extension.</p>
+    <Centered>
+      <div className="flex w-full max-w-[400px] flex-col gap-4">
+        <Brand className="mb-2 justify-center" />
+        <Card>
+          <h1 className="m-0 text-[24px] font-bold leading-[1.1]">Sign in</h1>
+          <Note>Use the same account as in the Bhramastra extension.</Note>
           {PROVIDERS.map((p) => (
-            <button key={p.id} type="button" className="btn" disabled={!configured() || busy !== null} onClick={() => void withProvider(p)}>
+            <Button key={p.id} disabled={!configured() || busy !== null} onClick={() => void withProvider(p)}>
               <ProviderIcon provider={p.id} />
               {busy === p.id ? `Opening ${p.label}…` : `Continue with ${p.label}`}
-            </button>
+            </Button>
           ))}
-          <div className="or">or</div>
-          <form onSubmit={(e) => void withEmail(e)} className="card" style={{ padding: 0, border: 0, background: 'none' }}>
-            <div className="field">
-              <label htmlFor="si-email">Email</label>
-              <input id="si-email" className="input" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-            </div>
-            <div className="field">
-              <label htmlFor="si-password">Password</label>
-              <input id="si-password" className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-            </div>
-            <button type="submit" className="btn primary" disabled={!configured() || busy !== null}>{busy === 'email' ? 'Signing in…' : 'Sign in'}</button>
+          <div className="flex items-center gap-3 text-[12px] text-muted before:h-px before:flex-1 before:bg-line before:content-[''] after:h-px after:flex-1 after:bg-line after:content-['']">or</div>
+          <form onSubmit={(e) => void withEmail(e)} className="flex flex-col gap-3">
+            <Field label="Email" id="si-email">
+              <Input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+            </Field>
+            <Field label="Password" id="si-password">
+              <Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            </Field>
+            <Button type="submit" variant="primary" disabled={!configured() || busy !== null}>{busy === 'email' ? 'Signing in…' : 'Sign in'}</Button>
           </form>
-          {error && <p className="note error" role="alert">{error}</p>}
-        </div>
+          {error && <Note tone="error" live="assertive">{error}</Note>}
+        </Card>
       </div>
-    </div>
+    </Centered>
   );
 }

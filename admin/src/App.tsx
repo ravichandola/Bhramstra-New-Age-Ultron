@@ -1,4 +1,5 @@
 import type { Session } from '@supabase/supabase-js';
+import { Button, Card, cx, Field, Note, Select } from '@bhramastra/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { myWorkspaces, ROLE_LABEL, type AdminWorkspace } from './api';
 import { configured, sb } from './supabase';
@@ -13,6 +14,8 @@ import { Scans } from './screens/Scans';
 import { Metrics } from './screens/Metrics';
 import { CiTokens } from './screens/CiTokens';
 import { TestCase } from './screens/TestCase';
+import { saveTheme, storedTheme, THEMES, type Theme } from './theme';
+import { Brand, Centered } from './ui';
 
 export const PAGES = [
   { id: 'overview', label: 'Overview' },
@@ -111,9 +114,9 @@ export function App() {
     setOpenCase(null);
   }, []);
 
-  if (session === undefined) return <div className="center muted">Loading…</div>;
+  if (session === undefined) return <Centered className="text-muted">Loading…</Centered>;
   if (!session) return <SignIn />;
-  if (!workspaces) return <div className="center muted">Loading your workspaces…</div>;
+  if (!workspaces) return <Centered className="text-muted">Loading your workspaces…</Centered>;
 
   const me = meFrom(session);
   const managed = workspaces.filter((w) => w.role === 'owner' || w.role === 'admin');
@@ -121,17 +124,17 @@ export function App() {
 
   if (!workspace) {
     return (
-      <div className="center">
-        <div className="signin card">
-          <h1 style={{ fontSize: 24 }}>No workspace to manage</h1>
-          <p className="muted" style={{ margin: 0 }}>
+      <Centered>
+        <Card className="w-full max-w-[400px]">
+          <h1 className="m-0 text-[24px] font-bold leading-[1.1]">No workspace to manage</h1>
+          <p className="m-0 text-muted">
             {error ?? (workspaces.length
               ? `You are a ${workspaces.map((w) => `${ROLE_LABEL[w.role].toLowerCase()} in ${w.name}`).join(', ')}. The Admin Console is for owners and admins; ask yours to change your role.`
               : 'You are not in a workspace yet. Open the Bhramastra extension and choose Create a team workspace from the account menu, or ask an admin to invite you.')}
           </p>
-          <button type="button" className="btn" onClick={() => void sb().auth.signOut()}>Sign out ({me.email})</button>
-        </div>
-      </div>
+          <Button onClick={() => void sb().auth.signOut()}>Sign out ({me.email})</Button>
+        </Card>
+      </Centered>
     );
   }
 
@@ -143,35 +146,53 @@ export function App() {
   const props: ScreenProps = { workspace, me, reloadWorkspaces, go };
 
   return (
-    <div className="shell">
-      <aside className="side" aria-label="Admin Console">
-        <div className="brand">
-          <img src="/icon.png" alt="" />
-          <span><b>BHRAMASTRA</b><small>Admin console</small></span>
-        </div>
-        <div className="field">
-          <label htmlFor="ws-pick">Workspace</label>
-          <select id="ws-pick" className="select" value={workspace.id} onChange={(e) => pick(e.target.value)}>
+    <div className="flex min-h-screen flex-wrap">
+      <aside
+        className="flex max-w-[280px] flex-[1_1_248px] flex-col gap-5 border-r border-line bg-card/50 px-4 py-6 max-[760px]:max-w-none max-[760px]:border-r-0 max-[760px]:border-b"
+        aria-label="Admin Console"
+      >
+        <Brand />
+        <Field label="Workspace" id="ws-pick">
+          <Select value={workspace.id} onChange={(e) => pick(e.target.value)}>
             {managed.map((w) => (
               <option key={w.id} value={w.id}>{w.name} · {w.memberCount} {w.memberCount === 1 ? 'member' : 'members'}</option>
             ))}
-          </select>
-        </div>
-        <nav className="nav" aria-label="Pages">
+          </Select>
+        </Field>
+        <nav className="flex flex-col gap-0.5" aria-label="Pages">
           {PAGES.map((p) => (
-            <a key={p.id} href={`#/${p.id}`} aria-current={!openCase && p.id === page ? 'page' : undefined}>{p.label}</a>
+            <a
+              key={p.id}
+              href={`#/${p.id}`}
+              aria-current={!openCase && p.id === page ? 'page' : undefined}
+              className={cx(
+                'flex min-h-10 items-center rounded-[10px] px-3 font-medium text-muted no-underline hover:bg-text/6 hover:text-text',
+                'aria-[current=page]:bg-accent/14 aria-[current=page]:font-semibold aria-[current=page]:text-accent-text',
+              )}
+            >
+              {p.label}
+            </a>
           ))}
         </nav>
-        <div className="me">
-          <span><b>{me.name}</b><small>{ROLE_LABEL[workspace.role]} · {me.email}</small></span>
-          <button type="button" className="btn sm" onClick={() => void sb().auth.signOut()}>Sign out</button>
+        <div className="mt-auto flex flex-col gap-4">
+          <ThemePicker />
+          <div className="flex items-center gap-2.5 border-t border-line pt-4">
+            <span className="min-w-0 flex-1">
+              <b className="block truncate">{me.name}</b>
+              <small className="block truncate text-[12px] text-muted">{ROLE_LABEL[workspace.role]} · {me.email}</small>
+            </span>
+            <Button size="small" onClick={() => void sb().auth.signOut()}>Sign out</Button>
+          </div>
         </div>
       </aside>
-      <main className="main" key={workspace.id}>
+      <main
+        className="flex min-w-0 max-w-[1200px] flex-[999_1_560px] flex-col gap-6 px-10 pt-8 pb-12 max-[760px]:px-4 max-[760px]:pt-6 max-[760px]:pb-10"
+        key={workspace.id}
+      >
         {openCase ? (
           openCase.workspaceId === workspace.id
             ? <TestCase {...props} id={openCase.id} />
-            : <p className="note error" role="alert">This test case is in a workspace you do not manage. Ask an owner or admin of that workspace to open it.</p>
+            : <Note tone="error" live="assertive">This test case is in a workspace you do not manage. Ask an owner or admin of that workspace to open it.</Note>
         ) : (
           <>
             {page === 'overview' && <Overview {...props} />}
@@ -187,5 +208,26 @@ export function App() {
         )}
       </main>
     </div>
+  );
+}
+
+/** Dark, light, reading or matrix, as in the extension. Remembered in this browser only. */
+function ThemePicker() {
+  const [theme, setTheme] = useState<Theme>(storedTheme);
+  return (
+    <Field label="Theme">
+      <Select
+        size="small"
+        value={theme}
+        data-testid="theme-pick"
+        onChange={(e) => {
+          const next = e.target.value as Theme;
+          saveTheme(next);
+          setTheme(next);
+        }}
+      >
+        {THEMES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+      </Select>
+    </Field>
   );
 }
