@@ -48,11 +48,13 @@ export type MenuItemTone = 'default' | 'danger';
 export interface MenuItemProps extends ComponentPropsWithoutRef<typeof DropdownMenu.Item> {
   tone?: MenuItemTone;
   icon?: LucideIcon;
+  /** Classes for the icon, replacing the default muted colour (e.g. `text-accent-text` for a highlighted action). */
+  iconClassName?: string;
 }
 
 /** One action. Use `onSelect`, not `onClick`, so keyboard and pointer both run it. */
 export const MenuItem = forwardRef<ElementRef<typeof DropdownMenu.Item>, MenuItemProps>(function MenuItem(
-  { tone = 'default', icon: Icon, className, children, ...rest },
+  { tone = 'default', icon: Icon, iconClassName, className, children, ...rest },
   ref,
 ) {
   return (
@@ -62,7 +64,7 @@ export const MenuItem = forwardRef<ElementRef<typeof DropdownMenu.Item>, MenuIte
       className={cx(ITEM, tone === 'danger' ? 'text-danger data-[highlighted]:bg-danger/10' : 'text-text data-[highlighted]:bg-bg', className)}
       {...rest}
     >
-      {Icon && <Icon size={15} aria-hidden="true" className={tone === 'danger' ? undefined : 'text-muted'} />}
+      {Icon && <Icon size={15} aria-hidden="true" className={iconClassName ?? (tone === 'danger' ? undefined : 'text-muted')} />}
       <span className="min-w-0 flex-1 truncate">{children}</span>
     </DropdownMenu.Item>
   );
