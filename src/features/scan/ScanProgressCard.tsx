@@ -1,4 +1,4 @@
-import { Button } from '@bhramastra/ui';
+import { Button, Card } from '@bhramastra/ui';
 import { Loader2, Square } from 'lucide-react';
 import { isTerminalScanStatus, type ScanRun } from '../../scan/contracts';
 
@@ -29,10 +29,11 @@ export function ScanProgressCard({
           : 'border-accent/40 bg-accent/15 text-accent-text';
 
   return (
-    <section
+    <Card
+      as="section"
+      size="compact"
       aria-label="Scan progress"
       data-testid="scan-progress-card"
-      className="theme-surface flex flex-col gap-2.5 rounded-[var(--radius-card)] border border-line bg-card p-3.5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
@@ -91,6 +92,6 @@ export function ScanProgressCard({
           <span>{isCancelling ? 'Cancelling…' : 'Cancel'}</span>
         </Button>
       )}
-    </section>
+    </Card>
   );
 }
