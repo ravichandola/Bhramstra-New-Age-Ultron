@@ -8,6 +8,7 @@ import { snapshotRecording } from '../testcase/recording';
 import type { ReviewDecision, TestCase, TestCaseRecording, TestCaseStep } from '../testcase/types';
 import { canReview, enqueueShared, shareTarget, type ShareTarget } from '../backend/shareTarget';
 import { redactRecordingForUpload, redactTestCaseForUpload } from '../backend/redactForUpload';
+import { vitalsForUpload } from '../backend/vitalsForUpload';
 import type { ActionItem, CheckpointItem, RecordingSession } from '../types/session';
 
 type StepPatch = Partial<Pick<TestCaseStep, 'action' | 'expected' | 'included' | 'optional' | 'assertion' | 'assertValue' | 'target'>>;
@@ -261,6 +262,10 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
             recording: target.attachRecording && snapshot ? redactRecordingForUpload(snapshot) : null,
           },
         });
+        // The Web Vitals measured while recording feed the team metrics (page paths and numbers only).
+        const run = await db.sessionRuns.get(tc.sessionId);
+        const vitals = vitalsForUpload(run?.stepVitals?.length ? run.stepVitals : run?.session.stepVitals);
+        if (vitals.length) await enqueueShared({ table: 'test_cases', key: id, op: 'vitals', payload: { vitals } });
         return true;
       }
       await commit({

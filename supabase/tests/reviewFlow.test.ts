@@ -307,3 +307,31 @@ describe('offline, large recordings and deletes', () => {
     expect(find()).toMatchObject({ status: 'draft' });
   });
 });
+
+describe('team metrics', () => {
+  it('the Web Vitals measured while recording reach the team metrics, as page paths and numbers only', async () => {
+    const sample = (name: string, value: number, rating: string) => ({ name, value, rating, navigationType: 'navigate', timestamp: 1 });
+    await local.sessionRuns.put({
+      id: 'rec-1', targetId: 't', targetLabel: 'Shop', origin: 'shop.test', entryRoute: '/', startedAt: 0, stoppedAt: 1,
+      session, actions, checkpoints: [],
+      stepVitals: [
+        { stepId: 's1', stepOrder: 1, pageUrl: 'https://shop.test/orders/asha.rao@acme.in?token=abc123secret', pagePathname: '/orders/asha.rao@acme.in',
+          navigationType: 'navigate', settleWindowMs: 0, lcp: sample('LCP', 1800, 'good'), cls: sample('CLS', 0.3, 'poor'), overallRating: 'poor', capturedAt: 1 },
+      ],
+    } as never);
+    try {
+      await draft();
+      await store().submit('rec-1', '', { session, actions, checkpoints: [] });
+      await sync();
+      expect(await local.outbox.count()).toBe(0);
+      const rows = await t.db.as<{ page: string; metric: string; p75: number }>(t.kiran, 'select page, metric, p75 from public.team_metrics($1)', [t.ws]);
+      expect(rows).toEqual([
+        { page: '/orders/[email]', metric: 'CLS', p75: 0.3 },
+        { page: '/orders/[email]', metric: 'LCP', p75: 1800 },
+      ]);
+      expect(errors).toEqual([]);
+    } finally {
+      await local.sessionRuns.delete('rec-1');
+    }
+  });
+});
