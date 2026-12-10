@@ -4,6 +4,10 @@
  * Colours, fonts and radii come from tokens.css; change a colour there, never in an app.
  */
 @import './tokens.css';
+@import './components.css';
+
+/* Let Tailwind in each app find the classes the shared components use. */
+@source './components';
 
 @theme {
   --color-bg: var(--bg);

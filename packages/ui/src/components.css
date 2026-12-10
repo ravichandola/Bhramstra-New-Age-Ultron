@@ -1,0 +1,53 @@
+/*
+ * Classes the shared components rely on (Button, AccordionSection, ThemedSelect, EmptyState).
+ * They are plain, unlayered CSS on purpose, so they look exactly as they did in the extension.
+ * theme.css imports this file, so both apps get them.
+ */
+
+/* Colour changes fade when the theme changes. */
+.theme-surface {
+  transition:
+    background-color 250ms ease,
+    color 250ms ease,
+    border-color 250ms ease;
+}
+
+/* Cards: soft depth, lift on hover */
+.surface {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--card) 100%, white 3%), var(--card));
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-soft);
+}
+.surface-interactive {
+  transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+.surface-interactive:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+}
+
+/* Primary button: gradient, glow, tactile press */
+.btn-primary {
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 70%, var(--accent-blend)));
+  color: var(--accent-ink);
+  /* One soft lift, not a halo: a page can have a main button without it shouting over everything else. */
+  box-shadow: 0 6px 16px -10px color-mix(in srgb, var(--accent) 70%, transparent);
+  transition: transform 150ms ease, filter 150ms ease, box-shadow 150ms ease;
+}
+.btn-primary:hover:not(:disabled) { filter: brightness(1.08); transform: translateY(-1px); }
+.btn-primary:active:not(:disabled) { transform: scale(0.98); }
+.btn-primary:disabled { box-shadow: none; }
+
+.btn-ghost { transition: transform 150ms ease, background-color 150ms ease, border-color 150ms ease; }
+.btn-ghost:active:not(:disabled) { transform: scale(0.98); }
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-surface,
+  .surface-interactive,
+  .btn-primary,
+  .btn-ghost {
+    animation: none !important;
+    transition: none !important;
+  }
+}
