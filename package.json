@@ -29,6 +29,7 @@
     "admin:preview": "vite preview --config admin/vite.config.ts"
   },
   "dependencies": {
+    "@bhramastra/ui": "workspace:*",
     "@fontsource/inter": "^5.2.5",
     "@fontsource/jetbrains-mono": "^5.2.5",
     "@fontsource/rajdhani": "^5.3.1",

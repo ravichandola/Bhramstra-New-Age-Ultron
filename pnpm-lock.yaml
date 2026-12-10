@@ -11,6 +11,9 @@ importers:
 
   .:
     dependencies:
+      '@bhramastra/ui':
+        specifier: workspace:*
+        version: link:packages/ui
       '@fontsource/inter':
         specifier: ^5.2.5
         version: 5.3.0
@@ -126,6 +129,8 @@ importers:
       wxt:
         specifier: ^0.21.5
         version: 0.21.5(esbuild@0.28.2)(rollup@4.70.0)(typescript@5.9.3)(vite@7.3.8(@types/node@22.20.8)(jiti@2.7.0)(lightningcss@1.33.0))
+
+  packages/ui: {}
 
 packages:
 
