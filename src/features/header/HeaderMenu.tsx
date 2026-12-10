@@ -1,13 +1,14 @@
 import { confirmAndDelete } from '../../shared/confirm';
 import { requestDeleteEverything } from '../feedback/deleteEverythingFlow';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Check, Copy, LogIn, LogOut, MailPlus, MoreVertical, Plus, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
+import { Check, Copy, ExternalLink, LogIn, LogOut, MailPlus, MoreVertical, Plus, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
 import { METHOD_LABEL } from '../../auth/providers';
 import { signInEnabled, useAuthStore } from '../../store/useAuthStore';
 import { useState } from 'react';
 import { useSessionStore } from '../../store/useSessionStore';
 import { useWorkspaceStore } from '../../store/useWorkspaceStore';
 import { ROLE_LABEL } from '../../backend/workspaces';
+import { adminConsoleUrl, openAdminConsole } from '../../backend/adminConsole';
 
 export function HeaderMenu() {
   const session = useSessionStore((state) => state.session);
@@ -33,6 +34,8 @@ export function HeaderMenu() {
   const isActive =
     session?.status === 'recording' || session?.status === 'paused';
   const signedIn = signInEnabled() && authStatus === 'signedIn';
+  const adminUrl = adminConsoleUrl();
+  const managesAWorkspace = workspaces.some((ws) => ws.role === 'owner' || ws.role === 'admin');
 
   const handleCopyId = async () => {
     if (!session) return;
@@ -122,6 +125,12 @@ export function HeaderMenu() {
                     <span>Create a team workspace</span>
                   </DropdownMenu.Item>
                 )
+              )}
+              {adminUrl && managesAWorkspace && (
+                <DropdownMenu.Item data-testid="open-admin-console" onSelect={() => openAdminConsole(adminUrl)} className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[var(--radius-btn)] px-3 text-[13px] text-text outline-none data-[highlighted]:bg-bg">
+                  <ExternalLink size={15} className="text-muted" aria-hidden="true" />
+                  <span>Open Admin Console</span>
+                </DropdownMenu.Item>
               )}
               {workspaceError && (
                 <p role="alert" data-testid="workspace-error" className="px-3 pb-1 pt-1 text-[12px] text-danger">{workspaceError}</p>
