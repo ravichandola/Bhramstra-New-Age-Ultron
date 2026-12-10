@@ -30,6 +30,18 @@ describe('Badge', () => {
     expect(badge).toHaveAttribute('aria-label', '3 runs');
   });
 
+  it('has a small size for statuses in list rows', () => {
+    render(
+      <>
+        <Badge data-testid="d">Default</Badge>
+        <Badge size="small" data-testid="s">Small</Badge>
+      </>,
+    );
+    expect(screen.getByTestId('d').className).toContain('text-[12px]');
+    expect(screen.getByTestId('s').className).toContain('text-[11px]');
+    expect(screen.getByTestId('s').className).not.toContain('text-[12px]');
+  });
+
   it('Pill is the same component', () => {
     expect(Pill).toBe(Badge);
   });
