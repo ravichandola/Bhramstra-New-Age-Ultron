@@ -10,6 +10,8 @@
   --accent: #f97316;
   --accent-ink: #1c0a00;
   --accent-text: #fdba74;
+  /* The warm end of the primary button's gradient. Set here once, so every theme shares it. */
+  --accent-blend: #fbbf24;
   --danger: #f27b73;
   --success: #34d399;
   --warning: #fbbf24;
