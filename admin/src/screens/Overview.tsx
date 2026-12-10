@@ -1,7 +1,9 @@
+import { Button, Card, Field, Input, KpiTile, Note } from '@bhramastra/ui';
 import { useState, type FormEvent } from 'react';
 import type { ScreenProps } from '../App';
 import { activity, pendingInvites, regressionRuns, renameWorkspace, ROLE_LABEL, waitingForReview, when } from '../api';
 import { REGION } from '../supabase';
+import { GRID2, H2, HEAD, LineItem, LinkButton, PageHead, ROW } from '../ui';
 import { message, useLoad } from '../useLoad';
 
 export function Overview({ workspace, reloadWorkspaces, go }: ScreenProps) {
@@ -27,79 +29,67 @@ export function Overview({ workspace, reloadWorkspaces, go }: ScreenProps) {
 
   return (
     <>
-      <div>
-        <h1>{workspace.name}</h1>
-        <p className="lead">You are the {ROLE_LABEL[workspace.role].toLowerCase()} of this workspace.</p>
+      <PageHead title={workspace.name} lead={`You are the ${ROLE_LABEL[workspace.role].toLowerCase()} of this workspace.`} />
+
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-4">
+        <KpiTile href="#/members" value={workspace.memberCount} label={workspace.memberCount === 1 ? 'Member' : 'Members'} />
+        <KpiTile href="#/members" value={invites.data?.length ?? '–'} label="Pending invites" />
+        <KpiTile href="#h-waiting" valueTestId="waiting-count" value={waiting.error ? '–' : waiting.data?.length ?? '–'} label="Waiting for review" />
+        <KpiTile
+          href="#/runs"
+          valueTestId="runs-count"
+          value={runs.error ? '–' : runs.data?.length ?? '–'}
+          label={runs.data && runs.data.length >= 50 ? 'Latest regression runs' : 'Regression runs'}
+        />
       </div>
 
-      <div className="kpis">
-        <a className="kpi" href="#/members" style={{ textDecoration: 'none', color: 'inherit' }}>
-          <b>{workspace.memberCount}</b><span>{workspace.memberCount === 1 ? 'Member' : 'Members'}</span>
-        </a>
-        <a className="kpi" href="#/members" style={{ textDecoration: 'none', color: 'inherit' }}>
-          <b>{invites.data?.length ?? '–'}</b><span>Pending invites</span>
-        </a>
-        <a className="kpi" href="#h-waiting" style={{ textDecoration: 'none', color: 'inherit' }}>
-          <b data-testid="waiting-count">{waiting.error ? '–' : waiting.data?.length ?? '–'}</b><span>Waiting for review</span>
-        </a>
-        <a className="kpi" href="#/runs" style={{ textDecoration: 'none', color: 'inherit' }}>
-          <b data-testid="runs-count">{runs.error ? '–' : runs.data?.length ?? '–'}</b>
-          <span>{runs.data && runs.data.length >= 50 ? 'Latest regression runs' : 'Regression runs'}</span>
-        </a>
-      </div>
-
-      <section className="card" aria-labelledby="h-waiting">
-        <h2 id="h-waiting">Waiting for review</h2>
-        {waiting.error && <p className="note error">{waiting.error}</p>}
-        {waiting.data?.length === 0 && <p className="note">Nothing is waiting. Test cases appear here when a tester submits them in the extension.</p>}
+      <Card as="section" aria-labelledby="h-waiting">
+        <h2 id="h-waiting" className={H2}>Waiting for review</h2>
+        {waiting.error && <Note tone="error">{waiting.error}</Note>}
+        {waiting.data?.length === 0 && <Note>Nothing is waiting. Test cases appear here when a tester submits them in the extension.</Note>}
         {waiting.data?.map((tc) => (
-          <div key={tc.id} className="line-item" data-testid="waiting-row">
-            <span>
-              <b style={{ fontWeight: 500, fontSize: 14 }}>{tc.title}</b>
-              <small className="muted">
-                {tc.author} · {when(tc.submittedAt)}{tc.approvalsNeeded > 1 ? ` · ${tc.approvals} of ${tc.approvalsNeeded} approvals` : ''}
-              </small>
-            </span>
-          </div>
+          <LineItem
+            key={tc.id}
+            data-testid="waiting-row"
+            quiet
+            title={tc.title}
+            detail={<>{tc.author} · {when(tc.submittedAt)}{tc.approvalsNeeded > 1 ? ` · ${tc.approvals} of ${tc.approvalsNeeded} approvals` : ''}</>}
+          />
         ))}
-        {(waiting.data?.length ?? 0) > 0 && <p className="note">Reviewers authorize these in the extension's Review tab.</p>}
-      </section>
+        {(waiting.data?.length ?? 0) > 0 && <Note>Reviewers authorize these in the extension's Review tab.</Note>}
+      </Card>
 
-      <div className="grid2">
-        <section className="card" aria-labelledby="h-recent">
-          <div className="head">
-            <h2 id="h-recent">Recent activity</h2>
-            <button type="button" className="link" onClick={() => go('activity')}>See all</button>
+      <div className={GRID2}>
+        <Card as="section" aria-labelledby="h-recent">
+          <div className={HEAD}>
+            <h2 id="h-recent" className={H2}>Recent activity</h2>
+            <LinkButton onClick={() => go('activity')}>See all</LinkButton>
           </div>
-          {log.error && <p className="note error">{log.error}</p>}
-          {log.data?.length === 0 && <p className="note">Nothing yet.</p>}
+          {log.error && <Note tone="error">{log.error}</Note>}
+          {log.data?.length === 0 && <Note>Nothing yet.</Note>}
           {log.data?.map((entry) => (
-            <div key={entry.id} className="line-item">
-              <span><b style={{ fontWeight: 500, fontSize: 14 }}>{entry.message}</b></span>
-              <small className="muted">{when(entry.createdAt)}</small>
-            </div>
+            <LineItem key={entry.id} quiet title={entry.message}>
+              <small className="text-[12.5px] text-muted">{when(entry.createdAt)}</small>
+            </LineItem>
           ))}
-        </section>
+        </Card>
 
-        <section className="card" aria-labelledby="h-setup">
-          <h2 id="h-setup">Workspace</h2>
-          <form className="row" onSubmit={(e) => void rename(e)}>
-            <div className="field" style={{ flex: '1 1 220px' }}>
-              <label htmlFor="ws-name">Name</label>
-              <input id="ws-name" className="input" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
-            </div>
-            <button type="submit" className="btn" disabled={!name.trim() || name.trim() === workspace.name}>Rename</button>
+        <Card as="section" aria-labelledby="h-setup">
+          <h2 id="h-setup" className={H2}>Workspace</h2>
+          <form className={ROW} onSubmit={(e) => void rename(e)}>
+            <Field label="Name" id="ws-name" className="flex-[1_1_220px]">
+              <Input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
+            </Field>
+            <Button type="submit" disabled={!name.trim() || name.trim() === workspace.name}>Rename</Button>
           </form>
-          {note && <p className={`note ${note.error ? 'error' : 'ok'}`} role="status">{note.text}</p>}
-          <div className="line-item">
-            <span><b>Data region</b><small className="muted">{REGION ?? 'Not set in .env'}</small></span>
-            <button type="button" className="link" onClick={() => go('data')}>Data and region</button>
-          </div>
-          <div className="line-item">
-            <span><b>Sign-in and review rules</b><small className="muted">Who can join, and how test cases are approved</small></span>
-            <button type="button" className="link" onClick={() => go('rules')}>Open</button>
-          </div>
-        </section>
+          {note && <Note tone={note.error ? 'error' : 'success'} live="polite">{note.text}</Note>}
+          <LineItem title="Data region" detail={REGION ?? 'Not set in .env'}>
+            <LinkButton onClick={() => go('data')}>Data and region</LinkButton>
+          </LineItem>
+          <LineItem title="Sign-in and review rules" detail="Who can join, and how test cases are approved">
+            <LinkButton onClick={() => go('rules')}>Open</LinkButton>
+          </LineItem>
+        </Card>
       </div>
     </>
   );
