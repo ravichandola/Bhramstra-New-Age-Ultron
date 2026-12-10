@@ -20,6 +20,9 @@ const api = vi.hoisted(() => ({
   waitingForReview: vi.fn(),
   regressionRuns: vi.fn(),
   fileLink: vi.fn(),
+  scanReports: vi.fn(),
+  fileText: vi.fn(),
+  sharedTestCase: vi.fn(),
 }));
 vi.mock('../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../api')>()), ...api }));
 
@@ -38,7 +41,7 @@ vi.mock('../supabase', () => ({
   }),
 }));
 
-import { App } from '../App';
+import { App, caseFromHash } from '../App';
 import { until, when } from '../api';
 
 const acme = { id: 'w1', name: 'Acme QA', role: 'owner', memberCount: 2 };
@@ -68,6 +71,7 @@ beforeEach(() => {
   api.settings.mockResolvedValue(rules);
   api.waitingForReview.mockResolvedValue([]);
   api.regressionRuns.mockResolvedValue([]);
+  api.scanReports.mockResolvedValue([]);
 });
 
 describe('Admin Console', () => {
@@ -121,6 +125,49 @@ describe('Admin Console', () => {
     await user.click(screen.getByRole('button', { name: 'Open screenshot' }));
     await waitFor(() => expect(open).toHaveBeenCalledWith('https://signed.example/shot.png', '_blank', 'noopener'));
     expect(api.fileLink).toHaveBeenCalledWith('w1/runs/r1/0-shot.png');
+  });
+
+  it('lists shared scans and opens the report in a frame where nothing can run', async () => {
+    window.location.hash = '#/scans';
+    api.scanReports.mockResolvedValue([
+      { id: 's1', origin: 'https://shop.acme.test', target: 'https://shop.acme.test/', mode: 'quick', status: 'completed', finishedAt: new Date().toISOString(),
+        issues: 2, failedChecks: 2, passedChecks: 5, htmlPath: 'w1/scans/s1.html', sharedBy: 'u2' },
+    ]);
+    api.fileText.mockResolvedValue('<html><body><h1>Scan report</h1><script>alert(1)</script></body></html>');
+    const user = userEvent.setup();
+    render(<App />);
+    const row = await screen.findByTestId('scan-row');
+    expect(row).toHaveTextContent('https://shop.acme.test');
+    expect(row).toHaveTextContent('Finished · 2 issues');
+    await waitFor(() => expect(row).toHaveTextContent('Kiran Shah'));
+    await user.click(screen.getByRole('button', { name: 'Open report' }));
+    const frame = await screen.findByTestId('scan-report');
+    expect(frame).toHaveAttribute('sandbox', '');
+    expect(frame.getAttribute('srcdoc')).toContain('Scan report');
+    expect(api.fileText).toHaveBeenCalledWith('w1/scans/s1.html');
+  });
+
+  it('opens a shared test case from a bug report link', async () => {
+    window.location.hash = '#/case/w1/tc-9';
+    api.sharedTestCase.mockResolvedValue({ id: 'tc-9', title: 'Refund an order', status: 'approved', author: 'Asha Rao', updatedAt: null,
+      steps: [{ action: 'Open the order', expected: 'The order page shows' }] });
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Refund an order' })).toBeInTheDocument();
+    expect(screen.getByTestId('case-steps')).toHaveTextContent('Expected: The order page shows');
+    expect(api.sharedTestCase).toHaveBeenCalledWith('w1', 'tc-9');
+  });
+
+  it('says so when a linked test case is gone, or is in a workspace you do not manage', async () => {
+    window.location.hash = '#/case/w1/gone';
+    api.sharedTestCase.mockResolvedValue(null);
+    const { unmount } = render(<App />);
+    expect(await screen.findByTestId('case-missing')).toHaveTextContent('may have been deleted');
+    unmount();
+    window.location.hash = '#/case/w9/tc-1';
+    render(<App />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('workspace you do not manage');
+    expect(caseFromHash('#/case/w%201/a%2Fb')).toEqual({ workspaceId: 'w 1', id: 'a/b' });
+    expect(caseFromHash('#/runs')).toBeNull();
   });
 
   it('invites people and shows the server message when one is refused', async () => {
