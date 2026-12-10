@@ -1,11 +1,10 @@
-import { PAGE_TITLE } from '../ui/EmptyState';
+import { Badge, Button, PAGE_TITLE } from '@bhramastra/ui';
 import { Library } from 'lucide-react';
 import { useState } from 'react';
 import { useSessionStore } from '../../store/useSessionStore';
 import { useTestCaseStore } from '../../store/useTestCaseStore';
 import { AutomationSuitePanel } from './AutomationSuitePanel';
 import { ManualSuitePanel } from './ManualSuitePanel';
-import { ghostBtn } from './ui';
 
 type Kind = 'manual' | 'automation';
 
@@ -30,7 +29,7 @@ export function TestRepositoryTab() {
         <h1 className={`${PAGE_TITLE} flex items-center gap-2`}>
           <Library size={17} className="text-accent-text" aria-hidden="true" /> Test repository
         </h1>
-        <span className="rounded-full border border-line bg-card px-2.5 py-0.5 font-mono text-[12px] text-muted" title="Authorized test cases" data-testid="repo-count">{authorized}</span>
+        <Badge mono title="Authorized test cases" data-testid="repo-count">{authorized}</Badge>
       </header>
 
       <div role="tablist" aria-label="Suite type" className="grid grid-cols-2 gap-1 rounded-[var(--radius-btn)] border border-line bg-bg p-1">
@@ -54,7 +53,7 @@ export function TestRepositoryTab() {
       {waiting > 0 && (
         <p className="m-0 flex flex-wrap items-center gap-2 text-[12px] text-muted" data-testid="repo-waiting">
           {waiting} {waiting === 1 ? 'test case is' : 'test cases are'} waiting for authorization in Review.
-          <button type="button" className={`${ghostBtn} !min-h-[32px] !w-auto !px-3 !text-[12px]`} onClick={() => setActiveTab('review')}>Open Review</button>
+          <Button className="!min-h-[32px] !px-3 !text-[12px]" onClick={() => setActiveTab('review')}>Open Review</Button>
         </p>
       )}
 

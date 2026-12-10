@@ -1,3 +1,4 @@
+import { Badge } from '@bhramastra/ui';
 import { CheckCircle2, Trash2, XCircle } from 'lucide-react';
 import { confirmAndDelete } from '../../shared/confirm';
 import { useSessionStore } from '../../store/useSessionStore';
@@ -35,20 +36,14 @@ export function CheckpointList({ checkpoints }: CheckpointListProps) {
               {cp.pageName ? `${cp.pageName} · ${cp.selector}` : cp.selector}
             </div>
           </div>
-          <span
-            className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-              cp.status === 'pass'
-                ? 'bg-success/15 text-success'
-                : 'bg-danger/15 text-danger'
-            }`}
-          >
+          <Badge tone={cp.status === 'pass' ? 'success' : 'danger'} size="small" className="shrink-0">
             {cp.status === 'pass' ? (
               <CheckCircle2 size={12} aria-hidden="true" />
             ) : (
               <XCircle size={12} aria-hidden="true" />
             )}
             <span>{cp.status === 'pass' ? 'Pass' : 'Fail'}</span>
-          </span>
+          </Badge>
           <button
             type="button"
             disabled={live}

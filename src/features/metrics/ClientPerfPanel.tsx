@@ -1,3 +1,4 @@
+import { Card } from '@bhramastra/ui';
 import { ChevronDown, Code2, Cpu, Gauge, Globe, Layers, MemoryStick, type LucideIcon } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import type {
@@ -235,10 +236,11 @@ export function ClientPerfPanel({
   const { navigation, network, dom, cpuRendering, memory, coverage, cpuProfile } = perf;
 
   return (
-    <section
+    <Card
+      as="section"
+      size="compact"
       aria-labelledby="client-perf-heading"
       data-testid={panelTestId}
-      className="theme-surface flex flex-col gap-2.5 rounded-[var(--radius-card)] border border-line bg-card p-3.5"
     >
       <div className="flex items-center justify-between gap-2">
         <h2
@@ -423,6 +425,6 @@ export function ClientPerfPanel({
           );
         })()}
       </div>
-    </section>
+    </Card>
   );
 }

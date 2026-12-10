@@ -1,3 +1,4 @@
+import { Badge, Button } from '@bhramastra/ui';
 import { ArrowDown, ArrowUp, CheckCircle2, Play, X } from 'lucide-react';
 import { useMemo } from 'react';
 import { isManualEligible, summarizeRun, verdict } from '../../manual/model';
@@ -7,7 +8,7 @@ import { inProgressRun, useManualStore } from '../../store/useManualStore';
 import { useTestCaseStore } from '../../store/useTestCaseStore';
 import { CasePicker } from './CasePicker';
 import { SuitePicker } from './SuitePicker';
-import { field, primaryBtn } from './ui';
+import { field } from './ui';
 
 const STATUS_BUTTONS: { status: Exclude<ManualStatus, 'pending'>; label: string; tone: string }[] = [
   { status: 'passed', label: 'Pass', tone: 'border-success/50 bg-success/15 text-success' },
@@ -17,10 +18,10 @@ const STATUS_BUTTONS: { status: Exclude<ManualStatus, 'pending'>; label: string;
 ];
 
 const VERDICT_TEXT = {
-  passed: { text: 'Passed', tone: 'bg-success/15 text-success' },
-  failed: { text: 'Failed', tone: 'bg-danger/15 text-danger' },
-  incomplete: { text: 'Incomplete', tone: 'bg-warning/15 text-warning' },
-  empty: { text: 'Empty', tone: 'bg-accent/12 text-muted' },
+  passed: { text: 'Passed', tone: 'success' },
+  failed: { text: 'Failed', tone: 'danger' },
+  incomplete: { text: 'Incomplete', tone: 'warning' },
+  empty: { text: 'Empty', tone: 'neutral' },
 } as const;
 
 const when = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ');
@@ -98,9 +99,9 @@ function RunTracker({ run }: { run: ManualRun }) {
         })}
       </ul>
       <div className="grid gap-2">
-        <button type="button" className={primaryBtn} data-testid="manual-finish" onClick={() => void finish()}>
+        <Button variant="primary" block data-testid="manual-finish" onClick={() => void finish()}>
           <CheckCircle2 size={15} aria-hidden="true" /> Finish run
-        </button>
+        </Button>
         <button
           type="button"
           className="self-start text-[12px] text-muted underline hover:text-danger"
@@ -129,7 +130,7 @@ function RunHistory({ runs }: { runs: ManualRun[] }) {
               <details>
                 <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-[12.5px] text-text">
                   <span className="min-w-0 truncate">{when(run.startedAt)}{run.tester ? ` · ${run.tester}` : ''}</span>
-                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${v.tone}`}>{v.text}</span>
+                  <Badge tone={v.tone} size="small" className="shrink-0">{v.text}</Badge>
                 </summary>
                 <p className="m-0 mt-1.5 text-[12px] text-muted">{countsText(run)}</p>
                 <ul className="m-0 mt-1.5 flex list-none flex-col gap-1 p-0 text-[12.5px]">
@@ -226,9 +227,9 @@ export function ManualSuitePanel() {
                 value={tester}
                 onChange={(e) => setTester(e.target.value)}
               />
-              <button type="button" className={primaryBtn} data-testid="manual-start" disabled={members.length === 0} onClick={() => void start(testCases)}>
+              <Button variant="primary" block data-testid="manual-start" disabled={members.length === 0} onClick={() => void start(testCases)}>
                 <Play size={15} aria-hidden="true" /> Start manual run ({members.length})
-              </button>
+              </Button>
             </div>
           )}
 

@@ -34,6 +34,14 @@ describe('Card', () => {
     expect(form.className).toContain('extra');
   });
 
+  it('has a compact size for the side panel', () => {
+    expect(cardClass()).toContain('p-5');
+    expect(cardClass()).toContain('gap-3');
+    expect(cardClass('plain', 'compact')).toContain('p-3.5');
+    expect(cardClass('plain', 'compact')).toContain('gap-2.5');
+    expect(cardClass('plain', 'compact')).not.toContain('p-5');
+  });
+
   it('uses no raw colours, so every theme works', () => {
     for (const v of ['plain', 'danger', 'dashed'] as const) expect(cardClass(v)).not.toMatch(/#|rgb/);
   });

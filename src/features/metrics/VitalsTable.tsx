@@ -1,4 +1,4 @@
-import { ThemedSelect } from '../ui/ThemedSelect';
+import { ThemedSelect } from '@bhramastra/ui';
 import { useMemo, useState } from 'react';
 import { Activity, ArrowUpRight } from 'lucide-react';
 import { formatVitalValue, rateMetric } from './metricsUtils';

@@ -1,5 +1,4 @@
-import { primaryBtn, ghostBtn } from '../ui/Button';
-import { EmptyState, PAGE_TITLE } from '../ui/EmptyState';
+import { Badge, Button, EmptyState, PAGE_TITLE, type BadgeTone } from '@bhramastra/ui';
 import { AlertTriangle, Check, CheckCircle2, ChevronDown, ClipboardList, CornerUpLeft, Plus, ShieldCheck, Trash2, Users, XCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { CHECKPOINT_KINDS, CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../../shared/checkpointKinds';
@@ -23,18 +22,18 @@ const field =
 const area = `${field} field-sizing-content min-h-[40px] resize-none`;
 const label = 'flex flex-col gap-1 text-[12px] font-medium text-muted';
 
-const STATUS: Record<TestCaseStatus, { text: string; tone: string }> = {
-  draft: { text: 'Draft', tone: 'bg-accent/12 text-accent-text' },
-  submitted: { text: 'In review', tone: 'bg-warning/15 text-warning' },
-  approved: { text: 'Authorized', tone: 'bg-success/15 text-success' },
-  rejected: { text: 'Rejected', tone: 'bg-danger/15 text-danger' },
+const STATUS: Record<TestCaseStatus, { text: string; tone: BadgeTone }> = {
+  draft: { text: 'Draft', tone: 'accent' },
+  submitted: { text: 'In review', tone: 'warning' },
+  approved: { text: 'Authorized', tone: 'success' },
+  rejected: { text: 'Rejected', tone: 'danger' },
 };
 
 /** One word per step: what the reviewer still has to do, or that it is done. */
-function stepState(step: TestCaseStep): { text: string; tone: string } {
-  if (step.validation === 'failed') return { text: 'Failed', tone: 'bg-danger/15 text-danger' };
-  if (step.edited || step.validation === 'passed') return { text: 'Checked', tone: 'bg-success/15 text-success' };
-  return { text: 'To verify', tone: 'bg-accent/12 text-accent-text' };
+function stepState(step: TestCaseStep): { text: string; tone: BadgeTone } {
+  if (step.validation === 'failed') return { text: 'Failed', tone: 'danger' };
+  if (step.edited || step.validation === 'passed') return { text: 'Checked', tone: 'success' };
+  return { text: 'To verify', tone: 'accent' };
 }
 
 function StepRow({ tcId, step, locked, open, onToggle }: { tcId: string; step: TestCaseStep; locked: boolean; open: boolean; onToggle: () => void }) {
@@ -62,7 +61,7 @@ function StepRow({ tcId, step, locked, open, onToggle }: { tcId: string; step: T
             </span>
           )}
         </span>
-        <span className={`mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${state.tone}`}>{state.text}</span>
+        <Badge tone={state.tone} size="small" className="mt-0.5 shrink-0">{state.text}</Badge>
       </button>
 
       {open && (
@@ -204,9 +203,9 @@ function Decision({ testCase }: { testCase: TestCase }) {
         ) : (
           <input className={field} placeholder="Your name" aria-label="Your name" value={author} data-testid="tc-author" onChange={(e) => setAuthor(e.target.value)} />
         )}
-        <button type="button" className={primaryBtn} data-testid="tc-submit" onClick={() => void submit(testCase.id, author, snapshot())}>
+        <Button variant="primary" block data-testid="tc-submit" onClick={() => void submit(testCase.id, author, snapshot())}>
           <ShieldCheck size={15} aria-hidden="true" /> Submit for authorization
-        </button>
+        </Button>
       </div>
     );
   }
@@ -237,16 +236,16 @@ function Decision({ testCase }: { testCase: TestCase }) {
             )}
             {confirmBox('tc-reviewer-checked', !!testCase.reviewerChecked, (v) => void setChecked(testCase.id, 'reviewer', v), 'I compared the expected results with the spec.')}
             <textarea className={`${area} min-h-[52px]`} placeholder="Comment (needed to send back or reject)" aria-label="Comment" value={comment} data-testid="tc-comment" onChange={(e) => setComment(e.target.value)} />
-            <button type="button" className={primaryBtn} data-testid="tc-approve" onClick={() => void decide(testCase.id, shared.userName, 'approved', comment)}>
+            <Button variant="primary" block data-testid="tc-approve" onClick={() => void decide(testCase.id, shared.userName, 'approved', comment)}>
               <CheckCircle2 size={15} aria-hidden="true" /> Authorize
-            </button>
+            </Button>
             <div className="grid grid-cols-2 gap-2.5">
-              <button type="button" className={ghostBtn} data-testid="tc-send-back" onClick={() => void decide(testCase.id, shared.userName, 'sent_back', comment)}>
+              <Button block data-testid="tc-send-back" onClick={() => void decide(testCase.id, shared.userName, 'sent_back', comment)}>
                 <CornerUpLeft size={15} aria-hidden="true" /> Send back
-              </button>
-              <button type="button" className={ghostBtn} data-testid="tc-reject" onClick={() => void decide(testCase.id, shared.userName, 'rejected', comment)}>
+              </Button>
+              <Button block data-testid="tc-reject" onClick={() => void decide(testCase.id, shared.userName, 'rejected', comment)}>
                 <XCircle size={15} aria-hidden="true" /> Reject
-              </button>
+              </Button>
             </div>
           </>
         ) : (
@@ -283,12 +282,12 @@ function Decision({ testCase }: { testCase: TestCase }) {
         <input className={field} placeholder="Authorized tester name" aria-label="Authorized tester name" value={reviewer} data-testid="tc-reviewer" onChange={(e) => setReviewer(e.target.value)} />
         <textarea className={`${area} min-h-[52px]`} placeholder="Comment (needed to reject)" aria-label="Comment" value={comment} data-testid="tc-comment" onChange={(e) => setComment(e.target.value)} />
         <div className="grid grid-cols-2 gap-2.5">
-          <button type="button" className={ghostBtn} data-testid="tc-reject" onClick={() => void decide(testCase.id, reviewer, 'rejected', comment)}>
+          <Button block data-testid="tc-reject" onClick={() => void decide(testCase.id, reviewer, 'rejected', comment)}>
             <XCircle size={15} aria-hidden="true" /> Reject
-          </button>
-          <button type="button" className={primaryBtn} data-testid="tc-approve" onClick={() => void decide(testCase.id, reviewer, 'approved', comment, snapshot())}>
+          </Button>
+          <Button variant="primary" block data-testid="tc-approve" onClick={() => void decide(testCase.id, reviewer, 'approved', comment, snapshot())}>
             <CheckCircle2 size={15} aria-hidden="true" /> Authorize
-          </button>
+          </Button>
         </div>
         <button type="button" className="self-start text-[12px] text-muted underline hover:text-text" onClick={() => void reopen(testCase.id)}>Withdraw and edit</button>
       </div>
@@ -305,7 +304,7 @@ function Decision({ testCase }: { testCase: TestCase }) {
       {testCase.decidedAt && <p className="m-0 text-[12px] text-muted">{new Date(testCase.decidedAt).toLocaleDateString()}</p>}
       {testCase.reviewComment && <p className="m-0 text-[12.5px] text-text">“{testCase.reviewComment}”</p>}
       {!approved && (!testCase.workspaceId || (shared && (!testCase.authorId || testCase.authorId === shared.userId))) && (
-        <button type="button" className={ghostBtn} data-testid="tc-reopen" onClick={() => void reopen(testCase.id)}>Reopen to fix</button>
+        <Button block data-testid="tc-reopen" onClick={() => void reopen(testCase.id)}>Reopen to fix</Button>
       )}
     </div>
   );
@@ -397,7 +396,7 @@ function TestCaseCard({ testCase, defaultOpen }: { testCase: TestCase; defaultOp
             {kept} {kept === 1 ? 'step' : 'steps'}{!locked && toVerify > 0 ? ` · ${toVerify} to verify` : ''}
           </span>
         </span>
-        <span data-testid="tc-status" className={`shrink-0 rounded-full px-2.5 py-1 text-[11.5px] font-semibold ${st.tone}`}>{st.text}</span>
+        <Badge data-testid="tc-status" tone={st.tone} className="shrink-0">{st.text}</Badge>
       </button>
 
       {open && (
@@ -511,7 +510,7 @@ export function ReviewTab() {
         <h1 className={`${PAGE_TITLE} flex items-center gap-2`}>
           <ClipboardList size={17} className="text-accent-text" aria-hidden="true" /> Test cases
         </h1>
-        <span className="rounded-full border border-line bg-card px-2.5 py-0.5 font-mono text-[12px] text-muted">{pending.length}</span>
+        <Badge mono>{pending.length}</Badge>
       </header>
       <SyncNote />
       {pending.length === 0 && (

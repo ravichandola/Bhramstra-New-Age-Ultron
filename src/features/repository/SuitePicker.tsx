@@ -1,7 +1,8 @@
+import { Button } from '@bhramastra/ui';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { confirmAndDelete } from '../../shared/confirm';
-import { field, smallBtn } from './ui';
+import { field } from './ui';
 
 export interface SuiteOption {
   id: string;
@@ -63,18 +64,18 @@ export function SuitePicker({ kind, suites, activeId, disabled, error, canDelete
           ) : (
             <p className="m-0 flex-1 text-[12.5px] text-muted">No suites yet.</p>
           )}
-          <button type="button" className={smallBtn} data-testid={id('new')} disabled={disabled} onClick={() => open('create')}>
+          <Button size="small" data-testid={id('new')} disabled={disabled} onClick={() => open('create')}>
             <Plus size={14} aria-hidden="true" /> New
-          </button>
+          </Button>
           {active && (
             <>
-              <button type="button" className={smallBtn} data-testid={id('rename')} aria-label="Rename suite" disabled={disabled} onClick={() => open('rename')}>
+              <Button size="small" data-testid={id('rename')} aria-label="Rename suite" disabled={disabled} onClick={() => open('rename')}>
                 <Pencil size={13} aria-hidden="true" />
-              </button>
+              </Button>
               {canDelete && (
-                <button
-                  type="button"
-                  className={`${smallBtn} hover:!border-danger hover:text-danger`}
+                <Button
+                  size="small"
+                  className="hover:!border-danger hover:text-danger"
                   data-testid={id('delete')}
                   aria-label="Delete suite"
                   disabled={disabled}
@@ -92,7 +93,7 @@ export function SuitePicker({ kind, suites, activeId, disabled, error, canDelete
                   }
                 >
                   <Trash2 size={13} aria-hidden="true" />
-                </button>
+                </Button>
               )}
             </>
           )}
@@ -115,8 +116,8 @@ export function SuitePicker({ kind, suites, activeId, disabled, error, canDelete
             value={text}
             onChange={(e) => setText(e.target.value)}
           />
-          <button type="submit" className={smallBtn} data-testid={id('save')}>{mode === 'create' ? 'Create' : 'Save'}</button>
-          <button type="button" className={smallBtn} data-testid={id('cancel')} onClick={() => setMode('idle')}>Cancel</button>
+          <Button size="small" type="submit" data-testid={id('save')}>{mode === 'create' ? 'Create' : 'Save'}</Button>
+          <Button size="small" data-testid={id('cancel')} onClick={() => setMode('idle')}>Cancel</Button>
         </form>
       )}
       {error && <span role="alert" data-testid={id('error')} className="text-[12px] text-danger">{error}</span>}

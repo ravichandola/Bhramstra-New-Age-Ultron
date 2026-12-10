@@ -1,3 +1,4 @@
+import { Card } from '@bhramastra/ui';
 import { CheckCircle2 } from 'lucide-react';
 import type { ScanReport } from '../../scan/contracts';
 import {
@@ -41,10 +42,11 @@ export function ScanReportView({ report }: ScanReportViewProps) {
       </section>
 
       {/* Issues Detected */}
-      <section
+      <Card
+        as="section"
+        size="compact"
         aria-labelledby="issues-detected-heading"
         data-testid="scan-issues-section"
-        className="theme-surface flex flex-col gap-2.5 rounded-[var(--radius-card)] border border-line bg-card p-3.5"
       >
         <div className="flex items-center justify-between gap-2">
           <h2
@@ -78,13 +80,14 @@ export function ScanReportView({ report }: ScanReportViewProps) {
             ))}
           </ul>
         )}
-      </section>
+      </Card>
 
       {/* Working Summary */}
-      <section
+      <Card
+        as="section"
+        size="compact"
         aria-labelledby="working-summary-heading"
         data-testid="scan-working-summary"
-        className="theme-surface flex flex-col gap-2.5 rounded-[var(--radius-card)] border border-line bg-card p-3.5"
       >
         <div className="flex items-center justify-between gap-2">
           <h2
@@ -163,7 +166,7 @@ export function ScanReportView({ report }: ScanReportViewProps) {
             {report.summary.unrecordedPages} {report.summary.unrecordedPages === 1 ? 'attempt has' : 'attempts have'} no saved page details.
           </p>
         )}
-      </section>
+      </Card>
 
       <section
         aria-labelledby="scan-pages-attempted-heading"

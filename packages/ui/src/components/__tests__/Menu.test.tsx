@@ -95,4 +95,26 @@ describe('Menu', () => {
     await user.click(del);
     expect(onDelete).toHaveBeenCalled();
   });
+
+  it('lets an item colour its icon with iconClassName', async () => {
+    const user = userEvent.setup();
+    render(
+      <Menu>
+        <MenuTrigger asChild>
+          <button type="button">Open</button>
+        </MenuTrigger>
+        <MenuContent>
+          <MenuItem icon={Copy}>Plain</MenuItem>
+          <MenuItem icon={Copy} iconClassName="text-accent-text">
+            Highlighted
+          </MenuItem>
+        </MenuContent>
+      </Menu>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+    const iconOf = (name: string) => screen.getByRole('menuitem', { name }).querySelector('svg')!;
+    expect(iconOf('Plain').getAttribute('class')).toContain('text-muted');
+    expect(iconOf('Highlighted').getAttribute('class')).toContain('text-accent-text');
+    expect(iconOf('Highlighted').getAttribute('class')).not.toContain('text-muted');
+  });
 });

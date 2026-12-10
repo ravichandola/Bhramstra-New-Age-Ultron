@@ -1,3 +1,4 @@
+import { Button, Card } from '@bhramastra/ui';
 import { Loader2, Square } from 'lucide-react';
 import { isTerminalScanStatus, type ScanRun } from '../../scan/contracts';
 
@@ -28,10 +29,11 @@ export function ScanProgressCard({
           : 'border-accent/40 bg-accent/15 text-accent-text';
 
   return (
-    <section
+    <Card
+      as="section"
+      size="compact"
       aria-label="Scan progress"
       data-testid="scan-progress-card"
-      className="theme-surface flex flex-col gap-2.5 rounded-[var(--radius-card)] border border-line bg-card p-3.5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
@@ -85,17 +87,11 @@ export function ScanProgressCard({
       </div>
 
       {!isTerminal && (
-        <button
-          type="button"
-          disabled={isCancelling}
-          data-testid="scan-cancel-btn"
-          onClick={onCancel}
-          className="theme-surface inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[var(--radius-btn)] border border-danger/40 bg-danger/10 px-4 text-[13px] font-semibold text-danger hover:bg-danger/20 disabled:opacity-50"
-        >
+        <Button variant="danger" block disabled={isCancelling} data-testid="scan-cancel-btn" onClick={onCancel}>
           <Square size={14} aria-hidden="true" />
           <span>{isCancelling ? 'Cancelling…' : 'Cancel'}</span>
-        </button>
+        </Button>
       )}
-    </section>
+    </Card>
   );
 }

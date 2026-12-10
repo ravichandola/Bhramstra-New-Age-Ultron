@@ -1,6 +1,6 @@
+import { Button } from '@bhramastra/ui';
 import { ArrowRight, CheckCircle2 } from 'lucide-react';
 import { useSessionStore } from '../../store/useSessionStore';
-import { buttonClass } from '../ui/Button';
 
 /** After Stop: one line that it is saved, the single main action, and a toggle for the steps. */
 export function SavedStrip({
@@ -33,9 +33,9 @@ export function SavedStrip({
           {stepsOpen ? 'Hide steps' : 'Show steps'}
         </button>
       </div>
-      <button type="button" data-testid="next-review-btn" onClick={() => setActiveTab('review')} className={buttonClass('primary', 'default', true)}>
+      <Button variant="primary" block data-testid="next-review-btn" onClick={() => setActiveTab('review')}>
         Review test case <ArrowRight size={14} aria-hidden="true" />
-      </button>
+      </Button>
     </section>
   );
 }

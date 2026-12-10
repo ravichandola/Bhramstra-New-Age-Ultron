@@ -1,4 +1,4 @@
-import { smallBtn } from '../ui/Button';
+import { Button } from '@bhramastra/ui';
 import { ShieldAlert, X } from 'lucide-react';
 import { useState } from 'react';
 import { blockedOriginOf } from '../../regression/protocol';
@@ -23,27 +23,26 @@ export function BlockedOriginNotice({ message }: { message: string }) {
         <strong>{origin}</strong> is not a local address, so the companion will not test it until you allow it.
       </p>
       {!confirming ? (
-        <button type="button" className={smallBtn} data-testid="reg-allow-origin" onClick={() => setConfirming(true)}>
+        <Button size="small" data-testid="reg-allow-origin" onClick={() => setConfirming(true)}>
           Allow {origin}…
-        </button>
+        </Button>
       ) : (
         <div className="flex flex-col gap-2 rounded-[var(--radius-btn)] border border-line bg-bg/60 p-2.5 text-text" data-testid="reg-allow-confirm">
           <p className="m-0 text-[12.5px]">
             Let the companion run automated tests, including logins you type, against <strong>{origin}</strong>? Only allow sites you own or have permission to test.
           </p>
           <div className="flex gap-2">
-            <button
-              type="button"
-              className={smallBtn}
+            <Button
+              size="small"
               data-testid="reg-allow-confirm-yes"
               disabled={busy}
               onClick={() => void allowOrigin(origin).then((ok) => { if (ok) setConfirming(false); })}
             >
               {busy ? 'Allowing…' : 'Allow'}
-            </button>
-            <button type="button" className={smallBtn} data-testid="reg-allow-confirm-no" disabled={busy} onClick={() => setConfirming(false)}>
+            </Button>
+            <Button size="small" data-testid="reg-allow-confirm-no" disabled={busy} onClick={() => setConfirming(false)}>
               Cancel
-            </button>
+            </Button>
           </div>
         </div>
       )}
