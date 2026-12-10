@@ -55,7 +55,7 @@ export function LinkButton({ tone = 'accent', className, type = 'button', ...res
     <button
       type={type}
       className={cx(
-        'cursor-pointer border-0 bg-transparent p-0 text-[13px] underline underline-offset-2 hover:text-text disabled:cursor-not-allowed disabled:opacity-50',
+        'cursor-pointer whitespace-nowrap border-0 bg-transparent p-0 text-[13px] underline underline-offset-2 hover:text-text disabled:cursor-not-allowed disabled:opacity-50',
         tone === 'danger' ? 'text-danger' : 'text-accent-text',
         className,
       )}
