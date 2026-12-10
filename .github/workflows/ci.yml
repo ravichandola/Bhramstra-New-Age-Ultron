@@ -73,6 +73,11 @@ jobs:
 
       - run: pnpm test:e2e:backend
 
+      # Screenshots of the Admin Console and the side panel, compared in the official Playwright Docker image
+      # (the same image `pnpm test:visual:update` uses on a laptop). See docs/testing.md.
+      - name: Visual regression screenshots
+        run: pnpm test:visual
+
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

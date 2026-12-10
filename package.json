@@ -21,6 +21,8 @@
     "record:browser": "node scripts/record-browser.mjs",
     "test:e2e": "playwright test",
     "test:e2e:backend": "node scripts/e2e-env.mjs && wxt build --mode e2e && playwright test -c playwright.backend.config.ts",
+    "test:visual": "node scripts/visual.mjs",
+    "test:visual:update": "node scripts/visual.mjs --update",
     "db:start": "supabase start",
     "db:stop": "supabase stop",
     "db:reset": "supabase db reset",
