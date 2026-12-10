@@ -1,6 +1,8 @@
+import { Card, Note, Pill } from '@bhramastra/ui';
 import { useMemo, useState } from 'react';
 import type { ScreenProps } from '../App';
 import { fileLink, people, regressionRuns, when, type TeamRun } from '../api';
+import { HEAD, LineItem, LinkButton, PageHead } from '../ui';
 import { message, useLoad } from '../useLoad';
 
 const OUTCOME: Record<TeamRun['outcome'], string> = { completed: 'Completed', stopped: 'Stopped', error: 'Could not run' };
@@ -24,42 +26,41 @@ export function Runs({ workspace }: ScreenProps) {
 
   return (
     <>
-      <div>
-        <h1>Regression runs</h1>
-        <p className="lead">Runs of shared suites, sent by the extension when they finish. Traces and videos stay on the computer that ran them.</p>
-      </div>
-      {note && <p className="note error" role="alert">{note}</p>}
-      {runs.error && <p className="note error">{runs.error}</p>}
+      <PageHead
+        title="Regression runs"
+        lead="Runs of shared suites, sent by the extension when they finish. Traces and videos stay on the computer that ran them."
+      />
+      {note && <Note tone="error" live="assertive">{note}</Note>}
+      {runs.error && <Note tone="error">{runs.error}</Note>}
       {runs.data?.length === 0 && (
-        <section className="card"><p className="note">No runs yet. Runs of a suite shared with this workspace appear here when they finish.</p></section>
+        <Card as="section"><Note>No runs yet. Runs of a suite shared with this workspace appear here when they finish.</Note></Card>
       )}
       {runs.data?.map((run) => (
-        <section key={run.id} className="card" data-testid="run-row">
-          <div className="head">
+        <Card as="section" key={run.id} data-testid="run-row">
+          <div className={HEAD}>
             <span>
-              <b>{run.suite}</b>
-              <small className="muted"> · {when(run.startedAt)} · {run.ranBy ? names.get(run.ranBy) ?? 'Former member' : 'Unknown'}</small>
+              <b className="font-semibold">{run.suite}</b>
+              <small className="text-[12.5px] text-muted"> · {when(run.startedAt)} · {run.ranBy ? names.get(run.ranBy) ?? 'Former member' : 'Unknown'}</small>
             </span>
-            <span className={`pill ${run.failed ? 'error' : 'ok'}`}>
+            <Pill tone={run.failed ? 'danger' : 'success'}>
               {run.outcome === 'completed' ? `${run.passed} of ${run.total} passed${run.failed ? `, ${run.failed} failed` : ''}${run.flaky ? `, ${run.flaky} flaky` : ''}` : OUTCOME[run.outcome]}
-            </span>
+            </Pill>
           </div>
           {run.failures.length > 0 && (
-            <button type="button" className="link" aria-expanded={open === run.id} onClick={() => setOpen(open === run.id ? null : run.id)}>
+            <LinkButton className="self-start" aria-expanded={open === run.id} onClick={() => setOpen(open === run.id ? null : run.id)}>
               {open === run.id ? 'Hide failures' : `Show ${run.failures.length} ${run.failures.length === 1 ? 'failure' : 'failures'}`}
-            </button>
+            </LinkButton>
           )}
           {open === run.id && run.failures.map((f, i) => (
-            <div key={i} className="line-item" data-testid="run-failure">
-              <span><b style={{ fontWeight: 500, fontSize: 14 }}>{f.title}</b>{f.error && <small className="muted">{f.error}</small>}</span>
+            <LineItem key={i} data-testid="run-failure" quiet title={f.title} detail={f.error || undefined}>
               {f.screenshots.map((path, n) => (
-                <button key={path} type="button" className="link" onClick={() => void show(path)}>
+                <LinkButton key={path} onClick={() => void show(path)}>
                   {f.screenshots.length > 1 ? `Screenshot ${n + 1}` : 'Open screenshot'}
-                </button>
+                </LinkButton>
               ))}
-            </div>
+            </LineItem>
           ))}
-        </section>
+        </Card>
       ))}
     </>
   );
