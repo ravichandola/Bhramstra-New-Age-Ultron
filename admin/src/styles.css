@@ -99,6 +99,9 @@ h2 { margin: 0; font-size: 18px; font-weight: 600; }
 .pill.rules { background: rgba(251, 191, 36, 0.14); color: var(--amber); }
 .pill.sign_in { background: rgba(61, 232, 160, 0.12); color: var(--green); }
 .pill.workspace { background: rgba(167, 139, 250, 0.14); color: #c4b5fd; }
+.pill.ok { background: rgba(61, 232, 160, 0.12); color: var(--green); }
+.pill.warn { background: rgba(251, 191, 36, 0.14); color: var(--amber); }
+.pill.error { background: rgba(248, 113, 113, 0.14); color: #fca5a5; }
 
 .radio { display: flex; align-items: flex-start; gap: 12px; text-align: left; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(148, 180, 255, 0.18); background: transparent; cursor: pointer; width: 100%; }
 .radio[aria-checked='true'] { border-color: rgba(34, 211, 238, 0.6); background: rgba(34, 211, 238, 0.08); }

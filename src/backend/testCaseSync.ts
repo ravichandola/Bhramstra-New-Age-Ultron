@@ -118,6 +118,9 @@ export function testCaseAdapter(hooks: TestCaseSyncHooks): TableAdapter {
         }
         case 'withdraw':
           return single(client, 'withdraw_test_case', { p_workspace: ws, p_id: entry.key });
+        case 'vitals':
+          await client.rpc('record_test_case_vitals', { p_workspace: ws, p_id: entry.key, p_vitals: (entry.payload as { vitals: unknown[] }).vitals });
+          return [];
         case 'delete':
           await client.rpc('delete_test_case', { p_workspace: ws, p_id: entry.key });
           return [];
@@ -153,6 +156,8 @@ export function testCaseAdapter(hooks: TestCaseSyncHooks): TableAdapter {
     },
 
     async onRejected(entry, message) {
+      // Web Vitals only feed the team metrics; when the test case itself was refused, that error is the one to show.
+      if (entry.op === 'vitals') return;
       const tc = await db.testCases.get(entry.key);
       if (tc && entry.op === 'submit' && tc.status === 'submitted' && !tc.round) {
         // Never reached the workspace: it is a local draft again.

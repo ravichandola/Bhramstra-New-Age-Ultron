@@ -23,6 +23,10 @@ const api = vi.hoisted(() => ({
   scanReports: vi.fn(),
   fileText: vi.fn(),
   sharedTestCase: vi.fn(),
+  teamMetrics: vi.fn(),
+  ciTokens: vi.fn(),
+  createCiToken: vi.fn(),
+  revokeCiToken: vi.fn(),
 }));
 vi.mock('../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../api')>()), ...api }));
 
@@ -32,6 +36,7 @@ vi.mock('../supabase', () => ({
   configured: () => true,
   REGION: 'ap-northeast-1',
   EXTENSION_URL: 'https://chromewebstore.google.com/detail/bhramastra/abc',
+  CI_SUITES_URL: 'https://ref.supabase.co/functions/v1/ci-suites',
   sb: () => ({
     auth: {
       getSession: async () => ({ data: { session: auth.session } }),
@@ -72,6 +77,8 @@ beforeEach(() => {
   api.waitingForReview.mockResolvedValue([]);
   api.regressionRuns.mockResolvedValue([]);
   api.scanReports.mockResolvedValue([]);
+  api.teamMetrics.mockResolvedValue([]);
+  api.ciTokens.mockResolvedValue([]);
 });
 
 describe('Admin Console', () => {
@@ -168,6 +175,63 @@ describe('Admin Console', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('workspace you do not manage');
     expect(caseFromHash('#/case/w%201/a%2Fb')).toEqual({ workspaceId: 'w 1', id: 'a/b' });
     expect(caseFromHash('#/runs')).toBeNull();
+  });
+
+  it('shows the team Web Vitals per page, rated against the usual limits', async () => {
+    window.location.hash = '#/metrics';
+    api.teamMetrics.mockResolvedValue([
+      { page: '/checkout', metric: 'LCP', samples: 4, p75: 3250, goodShare: 0.5, testCases: 2 },
+      { page: '/checkout', metric: 'CLS', samples: 4, p75: 0.02, goodShare: 1, testCases: 2 },
+      { page: '/cart', metric: 'INP', samples: 1, p75: 640, goodShare: 0, testCases: 1 },
+    ]);
+    const user = userEvent.setup();
+    render(<App />);
+    const rows = await screen.findAllByTestId('metrics-row');
+    expect(rows).toHaveLength(2);
+    const checkout = rows.find((r) => r.textContent!.includes('/checkout'))!;
+    expect(checkout).toHaveTextContent('3.3 s');
+    expect(checkout).toHaveTextContent('0.02');
+    expect(screen.getByText('3.3 s')).toHaveClass('warn');
+    expect(screen.getByText('640 ms')).toHaveClass('error');
+    expect(api.teamMetrics).toHaveBeenCalledWith('w1', 30);
+    await user.selectOptions(screen.getByLabelText('Period'), '7');
+    await waitFor(() => expect(api.teamMetrics).toHaveBeenCalledWith('w1', 7));
+  });
+
+  it('creates a CI token, shows it once, and revokes it', async () => {
+    window.location.hash = '#/ci';
+    const token = `bhci_${'a'.repeat(64)}`;
+    api.createCiToken.mockResolvedValue({ id: 't1', token });
+    const listed = { id: 't1', name: 'Nightly', hint: token.slice(0, 10), createdBy: 'Ravi Chandola', createdAt: new Date().toISOString(), lastUsedAt: null, revokedAt: null };
+    api.ciTokens.mockResolvedValueOnce([]).mockResolvedValueOnce([listed]).mockResolvedValue([{ ...listed, revokedAt: new Date().toISOString() }]);
+    api.revokeCiToken.mockResolvedValue(undefined);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const user = userEvent.setup();
+    render(<App />);
+    await user.type(await screen.findByLabelText('Token name'), 'Nightly');
+    await user.click(screen.getByRole('button', { name: 'Create token' }));
+    expect(await screen.findByLabelText('New CI token')).toHaveValue(token);
+    expect(screen.getByTestId('ci-fresh')).toHaveTextContent('curl -H "Authorization: Bearer $BHRAMASTRA_CI_TOKEN" https://ref.supabase.co/functions/v1/ci-suites');
+    expect(api.createCiToken).toHaveBeenCalledWith('w1', 'Nightly');
+    const row = await screen.findByTestId('ci-row');
+    expect(row).toHaveTextContent('last used never');
+    expect(row).not.toHaveTextContent(token);
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByLabelText('New CI token')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Revoke' }));
+    expect(api.revokeCiToken).toHaveBeenCalledWith('w1', 't1');
+    expect(await screen.findByText(/^Revoked/)).toBeInTheDocument();
+    expect(screen.getByTestId('ci-note')).toHaveTextContent('Nightly revoked.');
+  });
+
+  it('shows the server message when a CI token cannot be created', async () => {
+    window.location.hash = '#/ci';
+    api.createCiToken.mockRejectedValue(new Error('This workspace has 20 CI tokens. Revoke one you no longer use first.'));
+    const user = userEvent.setup();
+    render(<App />);
+    await user.type(await screen.findByLabelText('Token name'), 'One more');
+    await user.click(screen.getByRole('button', { name: 'Create token' }));
+    expect(await screen.findByText('This workspace has 20 CI tokens. Revoke one you no longer use first.')).toBeInTheDocument();
   });
 
   it('invites people and shows the server message when one is refused', async () => {

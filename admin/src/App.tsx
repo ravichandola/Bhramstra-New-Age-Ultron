@@ -10,6 +10,8 @@ import { Data } from './screens/Data';
 import { Activity } from './screens/Activity';
 import { Runs } from './screens/Runs';
 import { Scans } from './screens/Scans';
+import { Metrics } from './screens/Metrics';
+import { CiTokens } from './screens/CiTokens';
 import { TestCase } from './screens/TestCase';
 
 export const PAGES = [
@@ -17,6 +19,8 @@ export const PAGES = [
   { id: 'members', label: 'Members and invites' },
   { id: 'runs', label: 'Regression runs' },
   { id: 'scans', label: 'Scans' },
+  { id: 'metrics', label: 'Team metrics' },
+  { id: 'ci', label: 'CI tokens' },
   { id: 'rules', label: 'Sign-in and review rules' },
   { id: 'data', label: 'Data and region' },
   { id: 'activity', label: 'Activity log' },
@@ -174,6 +178,8 @@ export function App() {
             {page === 'members' && <Members {...props} />}
             {page === 'runs' && <Runs {...props} />}
             {page === 'scans' && <Scans {...props} />}
+            {page === 'metrics' && <Metrics {...props} />}
+            {page === 'ci' && <CiTokens {...props} />}
             {page === 'rules' && <Rules {...props} />}
             {page === 'data' && <Data {...props} />}
             {page === 'activity' && <Activity {...props} />}

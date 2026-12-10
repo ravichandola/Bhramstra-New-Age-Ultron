@@ -11,6 +11,9 @@ export const REGION = env.WXT_SUPABASE_REGION?.trim() || null;
 /** Optional https link to install the extension (for example its Chrome Web Store page), used in the invite message you copy. */
 export const EXTENSION_URL = env.WXT_EXTENSION_URL?.trim() || null;
 
+/** Where the ci-suites Edge Function answers, shown with each new CI token. */
+export const CI_SUITES_URL = URL_ ? `${URL_.replace(/\/+$/, '')}/functions/v1/ci-suites` : null;
+
 export function configured(): boolean {
   return Boolean(URL_ && KEY);
 }
