@@ -29,6 +29,8 @@ import type {
 import { computeActiveDurationMs } from './timer';
 import { notify } from '../shared/confirm';
 import { useTestCaseStore } from './useTestCaseStore';
+import { shareTarget } from '../backend/shareTarget';
+import { shareEnvironment, sharedEnvironments, sharedPages, sharePage } from '../backend/settingsSync';
 
 let activeService: SessionService = isLiveChromeExtensionRuntime()
   ? liveSessionService
@@ -76,6 +78,11 @@ interface SessionStoreState {
   deletePage: (pageName: string) => Promise<void>;
   /** Ids of environments the user added (the only ones that can be removed). */
   customTargetIds: string[];
+  /** Environments and pages that come from the open workspace (shared with the team). */
+  sharedTargetIds: string[];
+  sharedPageNames: string[];
+  /** Merge the open workspace's environments and pages into the lists (or drop them when none is open). */
+  refreshShared: () => Promise<void>;
   resetAfterWipe: () => Promise<void>;
   loadDemoSession: () => Promise<void>;
   pickElement: () => Promise<PickedElement>;
@@ -148,6 +155,8 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
   stepVitals: [],
   runHistory: [],
   customTargetIds: [],
+  sharedTargetIds: [],
+  sharedPageNames: [],
   activeDurationMs: 0,
   activeTab: 'overview',
   hydrated: false,
@@ -241,6 +250,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
       });
 
       attachStreamIfRecording(snapshot.session, set);
+      await get().refreshShared();
     } catch (err) {
       set({
         hydrated: true,
@@ -287,12 +297,20 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
     };
 
     const nextTargets = [...targets, newEnv];
+    const shared = Boolean(shareTarget());
     set({
       targets: nextTargets,
       customTargetIds: [...get().customTargetIds, newEnv.id],
+      sharedTargetIds: shared ? [...get().sharedTargetIds, newEnv.id] : get().sharedTargetIds,
       selectedTargetId: newEnv.id,
       error: null,
     });
+
+    if (shared) {
+      // The team sees it too; only the choice of environment stays on this computer.
+      await Promise.all([shareEnvironment(newEnv), saveLastTargetId(newEnv.id)]);
+      return newEnv;
+    }
 
     const existingCustom = await loadCustomEnvironments();
     await Promise.all([
@@ -340,7 +358,12 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
 
     const nextPages = [...pages, trimmed];
     set({ pages: nextPages });
-    await saveSavedPages(nextPages);
+    if (shareTarget()) {
+      set({ sharedPageNames: [...get().sharedPageNames, trimmed] });
+      await sharePage(trimmed);
+    } else {
+      await saveSavedPages(nextPages.filter((p) => !get().sharedPageNames.includes(p)));
+    }
     await get().selectPage(trimmed);
     return trimmed;
   },
@@ -486,25 +509,60 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
   },
 
   deleteEnvironment: async (environmentId) => {
-    const { targets, customTargetIds, selectedTargetId } = get();
+    const { targets, customTargetIds, selectedTargetId, sharedTargetIds } = get();
     if (!customTargetIds.includes(environmentId)) return;
+    const removed = targets.find((t) => t.id === environmentId);
     const nextTargets = targets.filter((t) => t.id !== environmentId);
     set({
       targets: nextTargets,
       customTargetIds: customTargetIds.filter((id) => id !== environmentId),
+      sharedTargetIds: sharedTargetIds.filter((id) => id !== environmentId),
       selectedTargetId: selectedTargetId === environmentId ? null : selectedTargetId,
     });
+    if (removed && sharedTargetIds.includes(environmentId)) await shareEnvironment(removed, true);
     const custom = await loadCustomEnvironments();
     await saveCustomEnvironments(custom.filter((env) => env.id !== environmentId));
     if (selectedTargetId === environmentId) await saveLastTargetId(null);
   },
 
   deletePage: async (pageName) => {
-    const { pages, currentPageName } = get();
+    const { pages, currentPageName, sharedPageNames } = get();
     const nextPages = pages.filter((p) => p !== pageName);
-    set({ pages: nextPages, currentPageName: currentPageName === pageName ? null : currentPageName });
-    await saveSavedPages(nextPages);
+    set({
+      pages: nextPages,
+      currentPageName: currentPageName === pageName ? null : currentPageName,
+      sharedPageNames: sharedPageNames.filter((p) => p !== pageName),
+    });
+    if (sharedPageNames.includes(pageName)) await sharePage(pageName, true);
+    await saveSavedPages(nextPages.filter((p) => !sharedPageNames.includes(p)));
     if (currentPageName === pageName) await get().selectPage(null);
+  },
+
+  refreshShared: async () => {
+    const workspaceId = shareTarget()?.workspaceId;
+    const [envs, names] = workspaceId
+      ? await Promise.all([sharedEnvironments(workspaceId), sharedPages(workspaceId)])
+      : [[], []];
+    const state = get();
+    const localTargets = state.targets.filter((t) => !state.sharedTargetIds.includes(t.id));
+    const seen = new Set(localTargets.map((t) => t.id));
+    const addedTargets = envs.filter((env) => !seen.has(env.id));
+    const localPages = state.pages.filter((p) => !state.sharedPageNames.includes(p));
+    const lower = new Set(localPages.map((p) => p.toLowerCase()));
+    const addedPages = names.filter((name) => !lower.has(name.toLowerCase()));
+    const targets = [...localTargets, ...addedTargets];
+    const dropped = state.sharedTargetIds.filter((id) => !addedTargets.some((t) => t.id === id));
+    set({
+      targets,
+      sharedTargetIds: addedTargets.map((t) => t.id),
+      customTargetIds: [
+        ...state.customTargetIds.filter((id) => !dropped.includes(id)),
+        ...addedTargets.map((t) => t.id).filter((id) => !state.customTargetIds.includes(id)),
+      ],
+      selectedTargetId: state.selectedTargetId && targets.some((t) => t.id === state.selectedTargetId) ? state.selectedTargetId : null,
+      pages: [...localPages, ...addedPages],
+      sharedPageNames: addedPages,
+    });
   },
 
   resetAfterWipe: async () => {
@@ -516,6 +574,8 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
     set({
       targets: baseTargets,
       customTargetIds: [],
+      sharedTargetIds: [],
+      sharedPageNames: [],
       selectedTargetId: null,
       pages: [],
       currentPageName: null,

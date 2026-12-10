@@ -80,7 +80,7 @@ Setup: [Sign-in](./sign-in.md).
 | 1 | Profiles, workspaces, members, invites, account deletion, header workspace switcher | Two accounts share one workspace. |
 | 2 | Test case sync and server-side review (built) | A tester submits on one machine and a reviewer approves on another within seconds. |
 | 3 | Suites, manual runs, regression runs, failure screenshots (built) | A teammate opens a run and its screenshots. |
-| 4 | Scan reports, shared environments and page labels | |
+| 4 | Scan reports, shared environments and page labels (built) | A teammate sees a new environment, and the team's scans are in the Admin Console. |
 | 5 | Team metrics, CI token to pull authorized suites | |
 
 ## Testing
@@ -137,3 +137,17 @@ In the extension:
 - Traces and videos stay on the computer, and saved login state stays in the companion.
 
 The Admin Console has a Regression runs page that lists failures and opens their screenshots through five-minute signed links.
+
+Phase 4 is built, not yet run against Supabase (2026-12-13). Run `supabase/migrations/20261213090000_scans_and_shared_settings.sql` in the SQL Editor after the phase 3 file. It adds:
+
+- `scan_reports`: one summary row per shared scan. The full report is in the bucket at `workspace/<id>/scans/<scan>.json` and `.html`. Only the person who shared a scan, an admin or the owner changes it.
+- `environments` and `page_labels`, shared per workspace. Any member adds, changes or removes one. A page label is stored in lower case, so "Checkout" and "checkout" are one label. An environment address cannot carry a user name or password.
+- Retention also covers scans (`keep_run_days`), and their report files go to `private.storage_trash` for `purge-storage`.
+
+In the extension:
+
+- An environment or page added while a workspace is open is shared with the team; one removed is removed for everyone. Environments and pages added before joining, the theme, and the environment and page picked stay on the computer.
+- A scan that finishes (or partly finishes) while a workspace is open is shared with its report. Failed and cancelled scans are not.
+- A bug report exported from a recording whose test case was shared names the test case. When the Admin Console address is set (`WXT_ADMIN_URL`), it links to it.
+
+The Admin Console has a Scans page that opens each HTML report in a sandboxed frame, and a test case page for the links in bug reports (`#/case/<workspace>/<test case>`).

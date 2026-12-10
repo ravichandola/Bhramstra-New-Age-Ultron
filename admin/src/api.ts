@@ -46,7 +46,7 @@ export interface Settings {
 
 export interface LogEntry {
   id: number;
-  kind: 'members' | 'test_cases' | 'rules' | 'sign_in' | 'workspace' | 'suites' | 'runs' | 'retention';
+  kind: 'members' | 'test_cases' | 'rules' | 'sign_in' | 'workspace' | 'suites' | 'runs' | 'retention' | 'scans' | 'settings';
   message: string;
   actorId: string | null;
   createdAt: string;
@@ -254,6 +254,74 @@ export async function fileLink(path: string): Promise<string> {
   const { data, error } = await sb().storage.from('workspace').createSignedUrl(path, 300);
   if (error || !data) throw new Error('Could not open the file. It may have been removed by the retention rules.');
   return data.signedUrl;
+}
+
+export interface TeamScan {
+  id: string;
+  origin: string;
+  target: string;
+  mode: 'quick' | 'deep';
+  status: string;
+  finishedAt: string | null;
+  issues: number;
+  failedChecks: number;
+  passedChecks: number;
+  htmlPath: string | null;
+  sharedBy: string | null;
+}
+
+/** Scans the team shared from the extension, newest first. */
+export async function scanReports(workspaceId: string, limit = 50): Promise<TeamScan[]> {
+  const rows = check(
+    await sb().from('scan_reports').select('id, origin, target, mode, status, finished_at, started_at, issue_count, summary, report_html_path, created_by')
+      .eq('workspace_id', workspaceId).is('deleted_at', null).order('started_at', { ascending: false }).limit(limit),
+  ) as Array<{
+    id: string; origin: string; target: string; mode: TeamScan['mode']; status: string; finished_at: string | null; started_at: string;
+    issue_count: number | null; summary: { failedChecks?: number; passedChecks?: number } | null; report_html_path: string | null; created_by: string | null;
+  }>;
+  return (rows ?? []).map((r) => ({
+    id: r.id,
+    origin: r.origin,
+    target: r.target,
+    mode: r.mode,
+    status: r.status,
+    finishedAt: r.finished_at ?? r.started_at,
+    issues: r.issue_count ?? 0,
+    failedChecks: r.summary?.failedChecks ?? 0,
+    passedChecks: r.summary?.passedChecks ?? 0,
+    htmlPath: r.report_html_path,
+    sharedBy: r.created_by,
+  }));
+}
+
+/** The text of a stored file (a scan's HTML report). It is shown in a sandboxed frame, so nothing in it can run. */
+export async function fileText(path: string): Promise<string> {
+  const { data, error } = await sb().storage.from('workspace').download(path);
+  if (error || !data) throw new Error('Could not open the report. It may have been removed by the retention rules.');
+  return data.text();
+}
+
+export interface SharedTestCase {
+  id: string;
+  title: string;
+  status: string;
+  author: string;
+  updatedAt: string | null;
+  steps: Array<{ action: string; expected: string }>;
+}
+
+/** One shared test case, for links from exported bug reports. Null when it was deleted or never shared here. */
+export async function sharedTestCase(workspaceId: string, id: string): Promise<SharedTestCase | null> {
+  const rows = check(
+    await sb().from('test_cases').select('id, title, status, author_name, updated_at, steps')
+      .eq('workspace_id', workspaceId).eq('id', id).is('deleted_at', null).limit(1),
+  ) as Array<{ id: string; title: string; status: string; author_name: string | null; updated_at: string | null; steps: unknown }>;
+  const r = rows?.[0];
+  if (!r) return null;
+  const steps = Array.isArray(r.steps)
+    ? (r.steps as Array<{ action?: unknown; expected?: unknown }>).map((s) => ({ action: String(s.action ?? ''), expected: String(s.expected ?? '') }))
+    : [];
+  return { id: r.id, title: r.title || 'Untitled test case', status: r.status, author: r.author_name ?? 'Someone', updatedAt: r.updated_at, steps };
 }
 
 /** "12 min ago", "Yesterday", "8 Dec". */

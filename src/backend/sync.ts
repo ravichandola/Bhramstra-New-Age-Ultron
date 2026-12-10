@@ -63,6 +63,8 @@ export interface ApplyContext {
 /** How one table is sent and received. */
 export interface TableAdapter {
   table: SyncTable;
+  /** False for a table this computer only sends (nothing to pull). */
+  pull?: boolean;
   /** Send one function-call entry; returns server rows to apply right away. */
   push?(client: SyncClient, entry: OutboxEntry): Promise<Row[] | void>;
   /** Send upserts and tombstones together. Defaults to client.upsert with each payload. */
@@ -195,7 +197,7 @@ export function createSyncEngine(options: SyncEngineOptions) {
       return;
     }
     for (const adapter of adapters) {
-      if (tables && !tables.includes(adapter.table)) continue;
+      if (adapter.pull === false || (tables && !tables.includes(adapter.table))) continue;
       const cursorKey = `${workspaceId}:${adapter.table}`;
       let since = (await db.syncCursors.get(cursorKey))?.since ?? null;
       // Only the first page reaches back; later pages continue from the newest row seen.

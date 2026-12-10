@@ -15,6 +15,15 @@ export function adminConsoleUrl(): string | null {
   return null;
 }
 
+/** A link that opens a shared test case in the Admin Console, or null when no Admin Console address is set. */
+export function sharedCaseLink(workspaceId: string, testCaseId: string): string | null {
+  const base = adminConsoleUrl();
+  if (!base) return null;
+  const url = new URL(base);
+  url.hash = `/case/${encodeURIComponent(workspaceId)}/${encodeURIComponent(testCaseId)}`;
+  return url.toString();
+}
+
 /** Opens the Admin Console in a new tab. */
 export function openAdminConsole(url: string): void {
   if (typeof chrome !== 'undefined' && chrome.tabs?.create) {

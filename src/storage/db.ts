@@ -1,4 +1,4 @@
-import Dexie, { type EntityTable } from 'dexie';
+import Dexie, { type EntityTable, type Table } from 'dexie';
 import type { ScanRun } from '../scan/contracts';
 import { sanitizeScanRun } from '../scan/redact';
 import type { ManualRun, ManualSuite } from '../manual/types';
@@ -6,6 +6,14 @@ import type { RegressionRun, Suite } from '../regression/types';
 import { snapshotRecording } from '../testcase/recording';
 import type { TestCase } from '../testcase/types';
 import type { OutboxEntry, SyncCursor } from '../backend/sync';
+
+/** An environment or page label shared by the open workspace (team vocabulary), kept per workspace. */
+export interface SharedSetting {
+  workspaceId: string;
+  kind: 'environment' | 'page';
+  id: string;
+  value: { label: string; origin: string; entryRoute: string } | { name: string };
+}
 import type {
   ActionItem,
   CheckpointItem,
@@ -28,6 +36,7 @@ class BhramastraDatabase extends Dexie {
   manualRuns!: EntityTable<ManualRun, 'id'>;
   outbox!: EntityTable<OutboxEntry, 'seq'>;
   syncCursors!: EntityTable<SyncCursor, 'key'>;
+  sharedSettings!: Table<SharedSetting, [string, string, string]>;
 
   constructor() {
     super('bhramastra_panel_db');
@@ -117,6 +126,23 @@ class BhramastraDatabase extends Dexie {
       outbox: '++seq, workspaceId, [table+key]',
       syncCursors: 'key',
     });
+    // Environments and page labels shared by a workspace.
+    this.version(9).stores({
+      sessions: 'id, startedAt, status, targetId',
+      actions: 'id, sessionId, step, timestamp, kind',
+      checkpoints: 'id, sessionId, createdAt, status',
+      scanRuns: 'runId, requestId, windowId, mode, status, startedAt, updatedAt',
+      vitalsEvents: 'id, sessionId, timestamp',
+      sessionRuns: 'id, targetId, startedAt, stoppedAt',
+      testCases: 'id, sessionId, status, generatedAt, workspaceId',
+      suites: 'id, createdAt',
+      regressionRuns: 'id, suiteId, startedAt',
+      manualSuites: 'id, createdAt',
+      manualRuns: 'id, suiteId, startedAt',
+      outbox: '++seq, workspaceId, [table+key]',
+      syncCursors: 'key',
+      sharedSettings: '[workspaceId+kind+id], workspaceId',
+    });
   }
 }
 
@@ -165,7 +191,7 @@ export async function clearScanDatabase(): Promise<void> {
 export async function clearAllDatabases(): Promise<void> {
   await db.transaction(
     'rw',
-    [db.sessions, db.actions, db.checkpoints, db.vitalsEvents, db.sessionRuns, db.scanRuns, db.testCases, db.suites, db.regressionRuns, db.manualSuites, db.manualRuns, db.outbox, db.syncCursors],
+    [db.sessions, db.actions, db.checkpoints, db.vitalsEvents, db.sessionRuns, db.scanRuns, db.testCases, db.suites, db.regressionRuns, db.manualSuites, db.manualRuns, db.outbox, db.syncCursors, db.sharedSettings],
     async () => {
       await Promise.all([
         db.sessions.clear(),
@@ -181,6 +207,7 @@ export async function clearAllDatabases(): Promise<void> {
         db.manualRuns.clear(),
         db.outbox.clear(),
         db.syncCursors.clear(),
+        db.sharedSettings.clear(),
       ]);
     }
   );
