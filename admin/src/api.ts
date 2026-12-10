@@ -88,9 +88,41 @@ export async function pendingInvites(workspaceId: string): Promise<PendingInvite
   return (rows ?? []).map((r) => ({ id: r.id, email: r.email, role: r.role, createdAt: r.created_at, expiresAt: r.expires_at }));
 }
 
-export async function invite(workspaceId: string, emails: string[], role: WorkspaceRole): Promise<number> {
-  const rows = check(await sb().rpc('invite_members', { p_workspace: workspaceId, p_emails: emails, p_role: role })) as unknown[];
-  return rows?.length ?? 0;
+/** Creates or renews the invites; returns the ones made (people who are already members are skipped). */
+export async function invite(workspaceId: string, emails: string[], role: WorkspaceRole): Promise<PendingInvite[]> {
+  const rows = check(await sb().rpc('invite_members', { p_workspace: workspaceId, p_emails: emails, p_role: role })) as Array<{
+    id: string; email: string; role: WorkspaceRole; created_at: string; expires_at: string;
+  }> | null;
+  return (rows ?? []).map((r) => ({ id: r.id, email: r.email, role: r.role, createdAt: r.created_at, expiresAt: r.expires_at }));
+}
+
+/** What the send-invites Edge Function did. `off` means emails are not set up (no secret, or the function is not deployed). */
+export type EmailResult =
+  | { status: 'sent'; sent: string[]; skipped: string[] }
+  | { status: 'off'; message: string }
+  | { status: 'failed'; message: string };
+
+/** Asks the send-invites Edge Function to email these invites. Never throws: the invites are already saved. */
+export async function emailInvites(workspaceId: string, inviteIds: string[]): Promise<EmailResult> {
+  if (!inviteIds.length) return { status: 'sent', sent: [], skipped: [] };
+  const { data, error } = await sb().functions.invoke('send-invites', { body: { workspaceId, inviteIds } });
+  if (error) {
+    const response = (error as { context?: unknown }).context;
+    if (response instanceof Response) {
+      if (response.status === 404) return { status: 'off', message: 'Invite emails are not set up yet.' };
+      try {
+        const body = (await response.json()) as { message?: unknown };
+        if (typeof body.message === 'string') return { status: 'failed', message: body.message };
+      } catch {
+        // Not JSON.
+      }
+    }
+    return { status: 'failed', message: 'Could not reach the email service.' };
+  }
+  const body = (data ?? {}) as { status?: string; message?: string; sent?: string[]; skipped?: Array<{ reason: string }> };
+  if (body.status === 'not_configured') return { status: 'off', message: body.message ?? 'Invite emails are not set up yet.' };
+  if (body.status === 'sent') return { status: 'sent', sent: body.sent ?? [], skipped: (body.skipped ?? []).map((s) => s.reason) };
+  return { status: 'failed', message: body.message ?? 'The email service gave an unexpected answer.' };
 }
 
 export async function revokeInvite(id: string): Promise<void> {
