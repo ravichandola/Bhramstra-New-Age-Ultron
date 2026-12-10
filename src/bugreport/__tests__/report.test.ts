@@ -40,6 +40,16 @@ describe('buildBugReport', () => {
     expect(report.environment).toEqual([['App', 'Shop (shop.test)'], ['Page', 'Cart'], ['Browser', 'Chrome 148'], ['Reported', '2026-12-09']]);
   });
 
+  it('links the shared test case when the recording was shared with the team', () => {
+    const [failure] = collectFailures([cp()], null);
+    const linked = buildBugReport(ctxFor(failure!, { sharedCase: { title: 'Pay for the cart', url: 'https://admin.acme.test/#/case/w1/tc-1' } }));
+    expect(linked.environment.at(-1)).toEqual(['Test case', 'Pay for the cart (https://admin.acme.test/#/case/w1/tc-1)']);
+    expect(bugReportMarkdown(linked)).toContain('- **Test case:** Pay for the cart (https://admin.acme.test/#/case/w1/tc-1)');
+    const noConsole = buildBugReport(ctxFor(failure!, { sharedCase: { title: 'Pay for the cart', url: null } }));
+    expect(noConsole.environment.at(-1)).toEqual(['Test case', 'Pay for the cart (shared with your team workspace)']);
+    expect(buildBugReport(ctxFor(failure!)).environment.some(([k]) => k === 'Test case')).toBe(false);
+  });
+
   it('reports a replay failure up to the failing step, with its locator and scrubbed error', () => {
     const locator: any = { version: 1, selector: '', selectedId: 'c0', frames: [], documentId: 'd', candidates: [{ id: 'c0', steps: [{ kind: 'testId', value: 'pay' }], matchCount: 1, fragile: false, reason: '' }] };
     const withLocator = [...actions.slice(0, 2), act(3, { locator }), act(4)];

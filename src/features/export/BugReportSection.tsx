@@ -4,6 +4,8 @@ import { collectFailures } from '../../bugreport/failures';
 import { buildBugFacts, buildBugReport, bugReportMarkdown, type BugContext } from '../../bugreport/report';
 import { selectReplayFor, useReplayStore } from '../../store/useReplayStore';
 import { useAiStore } from '../../store/useAiStore';
+import { useTestCaseStore } from '../../store/useTestCaseStore';
+import { sharedCaseLink } from '../../backend/adminConsole';
 import { applyTestData, variableValueRefs, type DetectedVariable } from '../../testdata/plan';
 import type { ActionItem, CheckpointItem, RecordingSession } from '../../types/session';
 import { AiActionButton } from './AiActionButton';
@@ -33,6 +35,7 @@ export function BugReportSection({ session, actions, checkpoints, variables }: {
   const draft = useAiStore((s) => (failure ? s.bugDrafts[failure.id] : undefined));
   const generateBugDraft = useAiStore((s) => s.generateBugDraft);
   const clearBugDraft = useAiStore((s) => s.clearBugDraft);
+  const sharedCase = useTestCaseStore((s) => s.testCases.find((tc) => tc.sessionId === session.id && tc.workspaceId && tc.remoteUpdatedAt));
 
   const ctx = useMemo<BugContext | null>(
     () => failure ? {
@@ -42,8 +45,11 @@ export function BugReportSection({ session, actions, checkpoints, variables }: {
       refs: variableValueRefs(actions, variables),
       browser: browserLabel(),
       date: new Date().toISOString().slice(0, 10),
+      ...(sharedCase?.workspaceId
+        ? { sharedCase: { title: sharedCase.title || 'Untitled test case', url: sharedCaseLink(sharedCase.workspaceId, sharedCase.id) } }
+        : {}),
     } : null,
-    [failure, session, actions, variables]
+    [failure, session, actions, variables, sharedCase]
   );
 
   if (!failure || !ctx) {

@@ -22,6 +22,8 @@ export interface BugContext {
   refs: readonly ValueRef[];
   browser?: string;
   date?: string;
+  /** The team's copy of this recording's test case, when it was shared; the link opens it in the Admin Console. */
+  sharedCase?: { title: string; url: string | null };
 }
 
 /** Facts the model may see: already scrubbed, short, and without raw values. */
@@ -118,6 +120,9 @@ export function buildBugReport(ctx: BugContext, draft?: BugDraft): BugReport {
   if (a.page) environment.push(['Page', a.page]);
   if (ctx.browser) environment.push(['Browser', ctx.browser]);
   if (ctx.date) environment.push(['Reported', ctx.date]);
+  if (ctx.sharedCase) {
+    environment.push(['Test case', ctx.sharedCase.url ? `${ctx.sharedCase.title} (${ctx.sharedCase.url})` : `${ctx.sharedCase.title} (shared with your team workspace)`]);
+  }
 
   const details: string[] = [];
   if (a.locator) details.push(`Failing locator: \`${a.locator}\``);
