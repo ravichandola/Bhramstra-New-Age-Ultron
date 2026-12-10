@@ -10,6 +10,7 @@ import { PGlite } from '@electric-sql/pglite';
 const AUTH_STUB = `
   create role anon nologin;
   create role authenticated nologin;
+  create role service_role nologin;
   create schema auth;
   grant usage on schema auth to anon, authenticated;
   create table auth.users (

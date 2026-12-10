@@ -5,6 +5,8 @@ export interface ManualSuite {
   /** Test case ids in the order they are run. */
   testCaseIds: string[];
   createdAt: number;
+  /** The workspace it is shared with; absent while it is on this computer only. */
+  workspaceId?: string;
 }
 
 export type ManualStatus = 'pending' | 'passed' | 'failed' | 'blocked' | 'skipped';
@@ -27,6 +29,7 @@ export interface ManualRun {
   /** Set when the run was finished; a run without it is still in progress. */
   finishedAt?: number;
   results: ManualCaseResult[];
+  workspaceId?: string;
 }
 
 export interface ManualRunSummary {

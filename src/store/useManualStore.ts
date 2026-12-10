@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { addCases, cleanName, createManualSuite, finishRun, isFinished, MAX_MANUAL_RUNS_PER_SUITE, moveCase, pruneManualSuite, removeCase, setNote, setResult, startRun } from '../manual/model';
 import type { ManualRun, ManualStatus, ManualSuite } from '../manual/types';
 import { db } from '../storage/db';
+import { shareRecord, tagForWorkspace, visibleHere } from '../backend/recordSync';
 import type { TestCase } from '../testcase/types';
 
 const ACTIVE_KEY = 'bhramastra.activeManualSuite';
@@ -55,13 +56,19 @@ export const inProgressRun = (state: Pick<ManualState, 'suite' | 'runs'>): Manua
   state.suite ? state.runs.find((r) => r.suiteId === state.suite!.id && !isFinished(r)) : undefined;
 
 export const useManualStore = create<ManualState>((set, get) => {
-  const commitSuite = async (suite: ManualSuite) => {
+  // A suite changed while a workspace is open is shared with it; its runs are shared once finished.
+  const commitSuite = async (changed: ManualSuite) => {
+    const suite = tagForWorkspace(changed);
     set((state) => ({ suite: state.suite?.id === suite.id ? suite : state.suite, suites: state.suites.map((x) => (x.id === suite.id ? suite : x)), error: null }));
     await db.manualSuites.put(suite);
+    await shareRecord('manual_suites', suite);
   };
-  const commitRun = async (run: ManualRun) => {
+  const commitRun = async (changed: ManualRun) => {
+    const workspaceId = get().suites.find((x) => x.id === changed.suiteId)?.workspaceId;
+    const run = workspaceId ? { ...changed, workspaceId } : changed;
     set((state) => ({ runs: state.runs.some((r) => r.id === run.id) ? state.runs.map((r) => (r.id === run.id ? run : r)) : newestFirst([run, ...state.runs]) }));
     await db.manualRuns.put(run);
+    if (isFinished(run)) await shareRecord('manual_runs', run);
   };
 
   return {
@@ -72,7 +79,9 @@ export const useManualStore = create<ManualState>((set, get) => {
     error: null,
 
     load: async () => {
-      const [stored, runs] = await Promise.all([db.manualSuites.toArray(), db.manualRuns.toArray()]);
+      const [all, allRuns] = await Promise.all([db.manualSuites.toArray(), db.manualRuns.toArray()]);
+      const stored = all.filter(visibleHere);
+      const runs = allRuns.filter(visibleHere);
       const suites = [...stored].sort((a, b) => a.createdAt - b.createdAt);
       const wanted = readActive();
       set({ suites, suite: suites.find((x) => x.id === wanted) ?? suites[0] ?? null, runs: newestFirst(runs), error: null });
@@ -91,8 +100,9 @@ export const useManualStore = create<ManualState>((set, get) => {
         set({ error: 'Give the suite a name.' });
         return null;
       }
-      const suite = createManualSuite(cleaned);
+      const suite = tagForWorkspace(createManualSuite(cleaned));
       await db.manualSuites.put(suite);
+      await shareRecord('manual_suites', suite);
       writeActive(suite.id);
       set((state) => ({ suites: [...state.suites, suite], suite, error: null }));
       return suite.id;
@@ -121,7 +131,9 @@ export const useManualStore = create<ManualState>((set, get) => {
       if (!suites.some((x) => x.id === id)) return;
       const rest = suites.filter((x) => x.id !== id);
       const goneRuns = runs.filter((r) => r.suiteId === id).map((r) => r.id);
+      const gone = suites.find((x) => x.id === id)!;
       await db.manualSuites.delete(id);
+      await shareRecord('manual_suites', gone, true);
       if (goneRuns.length) await db.manualRuns.bulkDelete(goneRuns);
       const suite = get().suite?.id === id ? rest[0] ?? null : get().suite;
       if (suite) writeActive(suite.id);

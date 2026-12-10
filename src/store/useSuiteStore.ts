@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import { addItems, cleanSuiteName, createSuite, moveItem, newSuite, normalizeBaseUrl, patchItem, removeItem, syncSuiteItems } from '../regression/suite';
 import type { RegressionRun, Suite, SuiteItem } from '../regression/types';
 import { db } from '../storage/db';
+import { shareRecord, tagForWorkspace, visibleHere } from '../backend/recordSync';
+import { shareTarget } from '../backend/shareTarget';
 import type { TestCase } from '../testcase/types';
 
 /** The newest runs kept in storage for each suite, per the plan's retention of the last 10. */
@@ -55,9 +57,12 @@ interface SuiteState {
 const newestFirst = (runs: RegressionRun[]) => [...runs].sort((a, b) => b.startedAt - a.startedAt);
 
 export const useSuiteStore = create<SuiteState>((set, get) => {
-  const commit = async (suite: Suite) => {
+  // A suite changed while a workspace is open is shared with it.
+  const commit = async (changed: Suite) => {
+    const suite = tagForWorkspace(changed);
     set((state) => ({ suite: state.suite?.id === suite.id ? suite : state.suite, suites: state.suites.map((x) => (x.id === suite.id ? suite : x)), error: null }));
     await db.suites.put(suite);
+    await shareRecord('suites', suite);
   };
 
   return {
@@ -67,7 +72,10 @@ export const useSuiteStore = create<SuiteState>((set, get) => {
     error: null,
 
     load: async () => {
-      const [stored, runs] = await Promise.all([db.suites.toArray(), db.regressionRuns.toArray()]);
+      const [all, allRuns] = await Promise.all([db.suites.toArray(), db.regressionRuns.toArray()]);
+      // Suites of another workspace stay stored but are not shown.
+      const stored = all.filter(visibleHere);
+      const runs = allRuns.filter(visibleHere);
       const suites = [...stored].sort((a, b) => a.createdAt - b.createdAt);
       if (suites.length === 0) {
         const first = newSuite();
@@ -96,8 +104,9 @@ export const useSuiteStore = create<SuiteState>((set, get) => {
         set({ error: 'Give the suite a name.' });
         return null;
       }
-      const suite = createSuite(cleaned);
+      const suite = tagForWorkspace(createSuite(cleaned));
       await db.suites.put(suite);
+      await shareRecord('suites', suite);
       writeActive(suite.id);
       set((state) => ({ suites: [...state.suites, suite], suite, error: null }));
       return suite.id;
@@ -126,7 +135,9 @@ export const useSuiteStore = create<SuiteState>((set, get) => {
       if (suites.length <= 1 || !suites.some((x) => x.id === id)) return;
       const rest = suites.filter((x) => x.id !== id);
       const staleRuns = runs.filter((r) => r.suiteId === id).map((r) => r.id);
+      const gone = suites.find((x) => x.id === id)!;
       await db.suites.delete(id);
+      await shareRecord('suites', gone, true);
       if (staleRuns.length) await db.regressionRuns.bulkDelete(staleRuns);
       const suite = get().suite?.id === id ? rest[0]! : get().suite;
       if (suite) writeActive(suite.id);
@@ -181,9 +192,14 @@ export const useSuiteStore = create<SuiteState>((set, get) => {
       if (next !== suite) await commit(next);
     },
 
-    saveRun: async (run) => {
+    saveRun: async (finished) => {
+      // A run of a shared suite is shared too (with its failure screenshots, see recordSync).
+      const suiteOfRun = get().suites.find((x) => x.id === finished.suiteId);
+      const shared = suiteOfRun?.workspaceId && suiteOfRun.workspaceId === shareTarget()?.workspaceId;
+      const run = shared ? { ...finished, workspaceId: suiteOfRun.workspaceId } : finished;
       await db.regressionRuns.put(run);
-      const all = newestFirst(await db.regressionRuns.toArray());
+      if (shared) await shareRecord('regression_runs', run);
+      const all = newestFirst((await db.regressionRuns.toArray()).filter(visibleHere));
       // The newest runs of each suite are kept, so a busy suite does not push out another suite's history.
       const seen = new Map<string, number>();
       const keep: RegressionRun[] = [];

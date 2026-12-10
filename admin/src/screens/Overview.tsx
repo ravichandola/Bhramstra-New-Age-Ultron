@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import type { ScreenProps } from '../App';
-import { activity, pendingInvites, renameWorkspace, ROLE_LABEL, waitingForReview, when } from '../api';
+import { activity, pendingInvites, regressionRuns, renameWorkspace, ROLE_LABEL, waitingForReview, when } from '../api';
 import { REGION } from '../supabase';
 import { message, useLoad } from '../useLoad';
 
@@ -8,6 +8,7 @@ export function Overview({ workspace, reloadWorkspaces, go }: ScreenProps) {
   const invites = useLoad(() => pendingInvites(workspace.id), [workspace.id]);
   const log = useLoad(() => activity(workspace.id, 6), [workspace.id]);
   const waiting = useLoad(() => waitingForReview(workspace.id), [workspace.id]);
+  const runs = useLoad(() => regressionRuns(workspace.id, 50), [workspace.id]);
   const [name, setName] = useState(workspace.name);
   const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null);
 
@@ -40,6 +41,10 @@ export function Overview({ workspace, reloadWorkspaces, go }: ScreenProps) {
         </a>
         <a className="kpi" href="#h-waiting" style={{ textDecoration: 'none', color: 'inherit' }}>
           <b data-testid="waiting-count">{waiting.error ? '–' : waiting.data?.length ?? '–'}</b><span>Waiting for review</span>
+        </a>
+        <a className="kpi" href="#/runs" style={{ textDecoration: 'none', color: 'inherit' }}>
+          <b data-testid="runs-count">{runs.error ? '–' : runs.data?.length ?? '–'}</b>
+          <span>{runs.data && runs.data.length >= 50 ? 'Latest regression runs' : 'Regression runs'}</span>
         </a>
       </div>
 

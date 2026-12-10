@@ -18,6 +18,8 @@ const api = vi.hoisted(() => ({
   deleteWorkspace: vi.fn(),
   activity: vi.fn(),
   waitingForReview: vi.fn(),
+  regressionRuns: vi.fn(),
+  fileLink: vi.fn(),
 }));
 vi.mock('../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../api')>()), ...api }));
 
@@ -65,6 +67,7 @@ beforeEach(() => {
   api.activity.mockResolvedValue([]);
   api.settings.mockResolvedValue(rules);
   api.waitingForReview.mockResolvedValue([]);
+  api.regressionRuns.mockResolvedValue([]);
 });
 
 describe('Admin Console', () => {
@@ -97,6 +100,27 @@ describe('Admin Console', () => {
     expect(screen.getByTestId('waiting-count')).toHaveTextContent('2');
     expect(screen.getAllByTestId('waiting-row')[0]).toHaveTextContent('Asha Rao · Never · 1 of 2 approvals');
     expect(api.waitingForReview).toHaveBeenCalledWith('w1');
+  });
+
+  it('lists shared regression runs and opens a failure screenshot through a short-lived link', async () => {
+    window.location.hash = '#/runs';
+    api.regressionRuns.mockResolvedValue([
+      { id: 'r1', suite: 'Checkout', startedAt: new Date().toISOString(), outcome: 'completed', passed: 1, failed: 1, flaky: 0, total: 2, ranBy: 'u2',
+        failures: [{ title: 'Refund', error: 'Button missing', screenshots: ['w1/runs/r1/0-shot.png'] }] },
+    ]);
+    api.fileLink.mockResolvedValue('https://signed.example/shot.png');
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const user = userEvent.setup();
+    render(<App />);
+    const row = await screen.findByTestId('run-row');
+    expect(row).toHaveTextContent('Checkout');
+    expect(row).toHaveTextContent('1 of 2 passed, 1 failed');
+    await waitFor(() => expect(row).toHaveTextContent('Kiran Shah'));
+    await user.click(screen.getByRole('button', { name: 'Show 1 failure' }));
+    expect(screen.getByTestId('run-failure')).toHaveTextContent('Refund');
+    await user.click(screen.getByRole('button', { name: 'Open screenshot' }));
+    await waitFor(() => expect(open).toHaveBeenCalledWith('https://signed.example/shot.png', '_blank', 'noopener'));
+    expect(api.fileLink).toHaveBeenCalledWith('w1/runs/r1/0-shot.png');
   });
 
   it('invites people and shows the server message when one is refused', async () => {
