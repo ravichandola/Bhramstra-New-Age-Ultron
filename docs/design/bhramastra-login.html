@@ -1,0 +1,906 @@
+<!DOCTYPE html>
+<!--
+  Bhramastra · animated sign-in (design prototype)
+  Single file, no dependencies except optional Google Fonts. Sign-in is simulated.
+  Intro: scan beam → Brahmastra charge → bugs hit the hex shield → shield locks,
+  title glitches in → shield flies into the logo and the sign-in card rises.
+  Skip with the "Skip intro" button or Esc. Reduced motion shows the card at once.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bhramastra · Sign in</title>
+<meta name="claude:search" content="An animated sign-in screen for a web testing tool, sized for a narrow browser side panel. A scan beam charges an arrow-and-bug emblem, red bugs fly in and shatter on a hexagonal cyan shield, the title types in with a glitch, then the shield shrinks into the logo above a sign-in card. The card has email and password fields with focus glow and error shake, a Sign in button whose spinner turns into a tick, and Google, Microsoft and GitHub buttons. Dark navy cinematic style with drifting particles and faint matrix rain.">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Rajdhani:wght@600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #04060c;
+    --card: rgba(11, 17, 33, 0.82);
+    --line: rgba(120, 170, 255, 0.16);
+    --text: #e8f0ff;
+    --muted: #a3b3cf;
+    --cyan: #22d3ee;
+    --cyan-soft: #67e8f9;
+    --fire: #ff6a2b;
+    --red: #ff4d5e;
+    --red-soft: #ff8f9a;
+    --green: #3de8a0;
+    --s: min(68vw, 270px);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: radial-gradient(120% 80% at 50% 30%, #0b1531 0%, #070b18 45%, var(--bg) 75%);
+    color: var(--text);
+    font: 14px/1.5 Inter, system-ui, -apple-system, sans-serif;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  :focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+
+  /* ── Backdrop ── */
+  .grid {
+    position: fixed; inset: -48px; pointer-events: none; z-index: 0;
+    background-image:
+      linear-gradient(var(--line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--line) 1px, transparent 1px);
+    background-size: 48px 48px;
+    -webkit-mask-image: radial-gradient(70% 55% at 50% 42%, #000 10%, transparent 75%);
+    mask-image: radial-gradient(70% 55% at 50% 42%, #000 10%, transparent 75%);
+    opacity: 0.55;
+    animation: grid-drift 14s linear infinite;
+  }
+  @keyframes grid-drift { to { transform: translate3d(0, 48px, 0); } }
+  canvas.layer { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  #bg { z-index: 0; }
+  #fx { z-index: 2; transition: opacity 0.6s ease; }
+  .vignette { position: fixed; inset: 0; pointer-events: none; z-index: 1; background: radial-gradient(90% 70% at 50% 45%, transparent 55%, rgba(0, 0, 0, 0.6)); }
+
+  /* ── Intro stage ── */
+  .stage {
+    position: fixed; z-index: 3; left: 50%; top: 40%;
+    width: var(--s); height: var(--s);
+    margin: calc(var(--s) / -2) 0 0 calc(var(--s) / -2);
+    pointer-events: none; will-change: transform;
+  }
+  .stage-in { width: 100%; height: 100%; }
+  .stage-in.hit { animation: hit 0.18s ease-out; }
+  @keyframes hit { 40% { transform: scale(0.975); } }
+
+  .emblem { width: 100%; height: 100%; overflow: visible; display: block; }
+  .emblem .bug, .emblem .arrow, .emblem .core, .emblem .dome, .emblem .dome-ring { opacity: 0; transform-origin: 100px 100px; }
+  .charge .bug { animation: bug-in 0.6s ease-out 0.15s both; }
+  .charge .arrow { animation: arrow-in 0.75s cubic-bezier(0.2, 0.9, 0.3, 1.2) 0.4s both; }
+  .charge .core { animation: core-pulse 0.9s ease-in-out infinite; }
+  .locked .dome { animation: dome-lock 0.6s ease-out both; }
+  .locked .dome-ring { animation: ring-lock 0.7s ease-out both; }
+  @keyframes bug-in { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: none; } }
+  @keyframes arrow-in { from { opacity: 0; transform: translate(-34px, 34px) scale(0.9); } to { opacity: 1; transform: none; } }
+  @keyframes core-pulse { 0%, 100% { opacity: 0.55; transform: scale(0.92); } 50% { opacity: 1; transform: scale(1.08); } }
+  @keyframes dome-lock { from { opacity: 0; transform: scale(0.88); } to { opacity: 1; transform: none; } }
+  @keyframes ring-lock { 0% { opacity: 0; transform: scale(1.18); } 60% { opacity: 1; } 100% { opacity: 1; transform: none; } }
+
+  /* Settled emblem (after the intro, in the logo) */
+  .final .bug, .final .arrow, .final .dome, .final .dome-ring { opacity: 1; animation: none; transform: none; }
+  .final .core { opacity: 0.8; animation: core-pulse 3.2s ease-in-out infinite; }
+  .final .arrow { animation: arrow-idle 4s ease-in-out infinite; }
+  @keyframes arrow-idle { 0%, 80%, 100% { filter: none; } 88% { filter: brightness(1.35); } }
+
+  .intro-text {
+    position: fixed; z-index: 3; left: 0; right: 0;
+    top: calc(40% + var(--s) / 2 + 18px);
+    text-align: center; pointer-events: none;
+    transition: opacity 0.4s ease, transform 0.5s ease;
+  }
+  .title {
+    margin: 0; padding-left: 0.24em;
+    font: 700 clamp(26px, 8.6vw, 36px)/1 Rajdhani, Inter, sans-serif;
+    letter-spacing: 0.24em; color: #f3f7ff;
+    text-shadow: 0 0 18px rgba(34, 211, 238, 0.45);
+  }
+  .title span { display: inline-block; opacity: 0; }
+  .title span.on { opacity: 1; }
+  .title span.scramble { color: var(--green); text-shadow: 0 0 10px rgba(61, 232, 160, 0.8); }
+  .title.glitch { animation: glitch 0.32s steps(2, end) 2; }
+  @keyframes glitch {
+    0% { transform: none; }
+    25% { transform: translate(-2px, 1px) skewX(-6deg); text-shadow: 2px 0 var(--red), -2px 0 var(--cyan); }
+    50% { transform: translate(2px, -1px); text-shadow: -2px 0 var(--red), 2px 0 var(--cyan); }
+    75% { transform: translate(-1px, 0) skewX(4deg); }
+    100% { transform: none; }
+  }
+  .tag { margin: 12px 0 0; color: var(--muted); font-size: 13.5px; letter-spacing: 0.04em; opacity: 0; transform: translateY(6px); transition: opacity 0.5s ease, transform 0.5s ease; }
+  .show-tag .tag { opacity: 1; transform: none; }
+  .leaving .intro-text { opacity: 0; transform: translateY(-14px); }
+
+  .skip {
+    position: fixed; z-index: 10; top: 12px; right: 12px;
+    padding: 7px 13px; border-radius: 999px;
+    border: 1px solid rgba(148, 180, 255, 0.28); background: rgba(10, 16, 32, 0.65);
+    color: var(--text); font: 500 12.5px Inter, sans-serif; cursor: pointer;
+    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+    transition: border-color 0.2s, opacity 0.3s;
+  }
+  .skip:hover { border-color: var(--cyan); }
+  .done .skip { opacity: 0; pointer-events: none; }
+
+  /* ── Sign-in ── */
+  .app { position: fixed; inset: 0; z-index: 4; overflow-y: auto; visibility: hidden; }
+  .show-app .app { visibility: visible; }
+  .wrap { max-width: 420px; min-height: 100%; margin: 0 auto; padding: 26px 18px 22px; display: flex; flex-direction: column; justify-content: center; gap: 16px; }
+
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo-slot { width: 54px; height: 54px; flex: none; }
+  .wordmark {
+    margin: 0; font: 700 22px/1 Rajdhani, Inter, sans-serif; letter-spacing: 0.26em;
+    background: linear-gradient(90deg, #eef4ff 0%, var(--cyan-soft) 55%, #ffb04a 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .brand-tag { margin: 4px 0 0; font-size: 12.5px; color: var(--muted); }
+  .brand-text, .card, .foot { opacity: 0; }
+  .show-app .brand-text { animation: rise 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.35s both; }
+  .show-app .card { animation: rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both; }
+  .show-app .foot { animation: rise 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.45s both; }
+  .quick .brand-text, .quick .card, .quick .foot { animation-duration: 0.35s !important; animation-delay: 0s !important; }
+  @keyframes rise { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: none; } }
+
+  .card {
+    position: relative; padding: 20px 18px 18px; border-radius: 18px;
+    background: var(--card); border: 1px solid rgba(120, 170, 255, 0.18);
+    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+    box-shadow: 0 24px 60px -24px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  }
+  .card::before {
+    content: ''; position: absolute; left: 18px; right: 18px; top: -1px; height: 1px;
+    background: linear-gradient(90deg, transparent, var(--cyan), var(--fire), transparent);
+  }
+  .card h1 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+  .sub { margin: 2px 0 16px; color: var(--muted); font-size: 13px; }
+
+  .field { margin-bottom: 12px; }
+  .field label { display: block; margin-bottom: 6px; font-size: 12.5px; font-weight: 600; color: #cfdaf0; }
+  .input-wrap { position: relative; }
+  .field input {
+    width: 100%; height: 44px; padding: 0 14px; border-radius: 12px;
+    border: 1px solid rgba(148, 180, 255, 0.24); background: rgba(4, 8, 18, 0.75);
+    color: var(--text); font: 14px Inter, sans-serif; outline: none;
+    transition: border-color 0.2s ease, box-shadow 0.25s ease;
+  }
+  .field input::placeholder { color: #7686a3; }
+  .field input:focus { border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.18), 0 0 22px -2px rgba(34, 211, 238, 0.45); }
+  .field.invalid input { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 77, 94, 0.18), 0 0 20px -2px rgba(255, 77, 94, 0.5); }
+  .field.shake .input-wrap { animation: shake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97) both; }
+  @keyframes shake { 10%, 90% { transform: translateX(-1px); } 20%, 80% { transform: translateX(3px); } 30%, 50%, 70% { transform: translateX(-6px); } 40%, 60% { transform: translateX(6px); } }
+  .err { margin: 6px 0 0; font-size: 12px; color: var(--red-soft); }
+  .err:empty { display: none; }
+  .field input[type='password'], .field input.pw { padding-right: 46px; }
+  .eye {
+    position: absolute; right: 4px; top: 4px; width: 36px; height: 36px;
+    display: grid; place-items: center; border: 0; border-radius: 9px;
+    background: transparent; color: var(--muted); cursor: pointer;
+  }
+  .eye:hover { color: var(--text); background: rgba(255, 255, 255, 0.05); }
+
+  .primary {
+    position: relative; width: 100%; height: 46px; margin-top: 4px;
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    border: 0; border-radius: 12px; cursor: pointer;
+    font: 700 14.5px Inter, sans-serif; color: #1d0800;
+    background: linear-gradient(135deg, #ff5f2a 0%, #ff8a3a 55%, #ffb84a 100%);
+    box-shadow: 0 10px 26px -12px rgba(255, 106, 43, 0.85);
+    transition: transform 0.15s ease, filter 0.2s ease;
+  }
+  .primary::after {
+    content: ''; position: absolute; inset: 0; border-radius: inherit;
+    border: 2px solid rgba(255, 150, 70, 0.7); opacity: 0; pointer-events: none;
+  }
+  .primary:hover:not(:disabled) { filter: brightness(1.06); }
+  .primary:hover:not(:disabled)::after { animation: btn-pulse 1.5s ease-out infinite; }
+  .primary:active:not(:disabled) { transform: scale(0.98); }
+  @keyframes btn-pulse { from { opacity: 0.9; transform: scale(1); } to { opacity: 0; transform: scale(1.07, 1.35); } }
+  .primary.success { background: linear-gradient(135deg, #2fe3a0, #22d3ee); color: #00170d; }
+
+  /* Spinner that becomes a tick */
+  .state-icon { display: none; width: 18px; height: 18px; }
+  .loading .state-icon, .success .state-icon { display: block; }
+  .loading .state-icon { animation: spin 0.8s linear infinite; }
+  .state-icon .ring { stroke-dasharray: 28 72; transition: stroke-dasharray 0.3s ease; }
+  .state-icon .tick { stroke-dasharray: 100; stroke-dashoffset: 100; transition: stroke-dashoffset 0.35s ease 0.2s; }
+  .success .state-icon .ring { stroke-dasharray: 100 0; }
+  .success .state-icon .tick { stroke-dashoffset: 0; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .divider { display: flex; align-items: center; gap: 10px; margin: 16px 0 14px; color: var(--muted); font-size: 12px; text-transform: lowercase; }
+  .divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: rgba(148, 180, 255, 0.18); }
+
+  .sso { display: grid; gap: 8px; }
+  .sso button {
+    height: 44px; padding: 0 14px; display: flex; align-items: center; gap: 12px;
+    border-radius: 12px; border: 1px solid rgba(148, 180, 255, 0.22); background: rgba(255, 255, 255, 0.03);
+    color: var(--text); font: 600 13.5px Inter, sans-serif; cursor: pointer;
+    transition: transform 0.18s ease, border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
+  }
+  .sso button:hover:not(:disabled) {
+    transform: translateY(-2px); border-color: rgba(103, 232, 249, 0.55);
+    background: rgba(34, 211, 238, 0.07); box-shadow: 0 12px 24px -16px rgba(34, 211, 238, 0.7);
+  }
+  .sso button:active:not(:disabled) { transform: translateY(0) scale(0.99); }
+  .sso button.success { border-color: rgba(61, 232, 160, 0.7); }
+  .sso .ico { width: 20px; height: 20px; display: grid; place-items: center; flex: none; }
+  .sso .loading .brand-ico, .sso .success .brand-ico { display: none; }
+  .sso .state-icon { color: var(--cyan-soft); }
+  .sso .success .state-icon { color: var(--green); }
+  button:disabled { cursor: default; opacity: 0.45; }
+  .primary.loading:disabled, .primary.success:disabled, .sso button.loading:disabled, .sso button.success:disabled { opacity: 1; }
+
+  .guest {
+    display: block; margin: 14px auto 0; padding: 6px 10px; border: 0; border-radius: 8px;
+    background: none; color: var(--cyan-soft); font: 600 13px Inter, sans-serif; cursor: pointer;
+  }
+  .guest:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+  .foot { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0; color: var(--muted); font-size: 12px; }
+
+  .toast {
+    position: fixed; z-index: 20; left: 50%; bottom: 18px; transform: translate(-50%, 20px);
+    padding: 9px 14px; border-radius: 999px; background: rgba(12, 20, 38, 0.95);
+    border: 1px solid rgba(103, 232, 249, 0.35); color: var(--text); font-size: 12.5px;
+    opacity: 0; pointer-events: none; transition: opacity 0.3s ease, transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+    white-space: nowrap;
+  }
+  .toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+    .brand-text, .card, .foot { opacity: 1; }
+  }
+</style>
+</head>
+<body>
+  <div class="grid" aria-hidden="true"></div>
+  <canvas id="bg" class="layer" aria-hidden="true"></canvas>
+  <div class="vignette" aria-hidden="true"></div>
+  <canvas id="fx" class="layer" aria-hidden="true"></canvas>
+
+  <button class="skip" id="skip" type="button">Skip intro</button>
+
+  <div class="stage" id="stage" aria-hidden="true">
+    <div class="stage-in" id="stageIn">
+      <svg class="emblem" id="emblem" viewBox="0 0 200 200">
+        <defs>
+          <linearGradient id="fire" x1="0" y1="1" x2="1" y2="0">
+            <stop offset="0" stop-color="#ff2d3d" />
+            <stop offset="0.55" stop-color="#ff6a1f" />
+            <stop offset="1" stop-color="#ffc247" />
+          </linearGradient>
+          <radialGradient id="coreGrad">
+            <stop offset="0" stop-color="#ff7a2f" stop-opacity="0.6" />
+            <stop offset="1" stop-color="#ff7a2f" stop-opacity="0" />
+          </radialGradient>
+          <radialGradient id="domeFill" cx="0.5" cy="0.5" r="0.5">
+            <stop offset="0.55" stop-color="#22d3ee" stop-opacity="0" />
+            <stop offset="1" stop-color="#22d3ee" stop-opacity="0.26" />
+          </radialGradient>
+          <radialGradient id="domeMaskGrad" cx="0.5" cy="0.5" r="0.5">
+            <stop offset="0.35" stop-color="#fff" stop-opacity="0.08" />
+            <stop offset="1" stop-color="#fff" stop-opacity="1" />
+          </radialGradient>
+          <mask id="domeMask"><circle cx="100" cy="100" r="92" fill="url(#domeMaskGrad)" /></mask>
+          <pattern id="hex" width="17.32" height="30" patternUnits="userSpaceOnUse">
+            <path d="M0 5L8.66 0L17.32 5V15L8.66 20L0 15ZM8.66 20V30" fill="none" stroke="#67e8f9" stroke-width="0.9" />
+          </pattern>
+          <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+            <feGaussianBlur stdDeviation="2.6" result="b" />
+            <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+          </filter>
+        </defs>
+
+        <circle class="core" cx="100" cy="100" r="70" fill="url(#coreGrad)" />
+
+        <g class="dome">
+          <circle cx="100" cy="100" r="92" fill="url(#hex)" mask="url(#domeMask)" opacity="0.7" />
+          <circle cx="100" cy="100" r="92" fill="url(#domeFill)" />
+        </g>
+        <circle class="dome-ring" cx="100" cy="100" r="92" fill="none" stroke="#67e8f9" stroke-width="1.6" filter="url(#glow)" />
+
+        <g class="bug" fill="rgba(34,211,238,0.10)" stroke="#67e8f9" stroke-width="3.2" stroke-linecap="round" filter="url(#glow)">
+          <path d="M94 68Q89 58 80 55M106 68Q111 58 120 55" fill="none" />
+          <circle cx="100" cy="76" r="9" />
+          <ellipse cx="100" cy="108" rx="17" ry="23" />
+          <path d="M100 87V130" fill="none" />
+          <path d="M84 96L70 88M83 108H67M84 120L70 129M116 96L130 88M117 108H133M116 120L130 129" fill="none" />
+        </g>
+
+        <g class="arrow" filter="url(#glow)">
+          <path d="M52 148L150 50" stroke="#04060c" stroke-width="11" stroke-linecap="round" />
+          <path d="M52 148L150 50" stroke="url(#fire)" stroke-width="5.5" stroke-linecap="round" />
+          <polygon points="166,34 138,44 156,62" fill="url(#fire)" stroke="#04060c" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke" />
+          <path d="M52 148h-13M52 148v13M59 141h-13M59 141v13M66 134h-13M66 134v13" stroke="#ffb020" stroke-width="3" stroke-linecap="round" />
+        </g>
+      </svg>
+    </div>
+  </div>
+
+  <div class="intro-text" id="introText" aria-hidden="true">
+    <p class="title" id="title"></p>
+    <p class="tag">No bug gets through.</p>
+  </div>
+
+  <main class="app" id="app">
+    <div class="wrap">
+      <header class="brand">
+        <div class="logo-slot" id="logoSlot" role="img" aria-label="Bhramastra emblem: an arrow through a bug, inside a shield"></div>
+        <div class="brand-text">
+          <p class="wordmark">BHRAMASTRA</p>
+          <p class="brand-tag">No bug gets through.</p>
+        </div>
+      </header>
+
+      <section class="card" aria-labelledby="signin-title">
+        <h1 id="signin-title">Sign in</h1>
+        <p class="sub">Pick up your test runs where you left them.</p>
+
+        <form id="form" novalidate>
+          <div class="field" id="fEmail">
+            <label for="email">Email</label>
+            <div class="input-wrap">
+              <input id="email" type="email" autocomplete="email" placeholder="you@company.com" aria-describedby="emailErr">
+            </div>
+            <p class="err" id="emailErr"></p>
+          </div>
+          <div class="field" id="fPass">
+            <label for="password">Password</label>
+            <div class="input-wrap">
+              <input id="password" class="pw" type="password" autocomplete="current-password" placeholder="At least 6 characters" aria-describedby="passErr">
+              <button class="eye" id="eye" type="button" aria-label="Show password" aria-pressed="false">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /><path class="slash" d="M3 3l18 18" />
+                </svg>
+              </button>
+            </div>
+            <p class="err" id="passErr"></p>
+          </div>
+          <button class="primary" id="submit" type="submit">
+            <svg class="state-icon" viewBox="0 0 24 24" aria-hidden="true"><circle class="ring" cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" pathLength="100" /><path class="tick" d="M7.5 12.5l3 3 6-6.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" pathLength="100" /></svg>
+            <span class="label">Sign in</span>
+          </button>
+        </form>
+
+        <div class="divider" role="separator"><span>or</span></div>
+
+        <div class="sso" role="group" aria-label="Sign in with">
+          <button type="button" data-provider="Google">
+            <span class="ico">
+              <svg class="brand-ico" width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
+            </span>
+            <span class="label">Continue with Google</span>
+          </button>
+          <button type="button" data-provider="Microsoft">
+            <span class="ico">
+              <svg class="brand-ico" width="17" height="17" viewBox="0 0 22 22" aria-hidden="true"><rect x="1" y="1" width="9.5" height="9.5" fill="#F25022"/><rect x="11.5" y="1" width="9.5" height="9.5" fill="#7FBA00"/><rect x="1" y="11.5" width="9.5" height="9.5" fill="#00A4EF"/><rect x="11.5" y="11.5" width="9.5" height="9.5" fill="#FFB900"/></svg>
+            </span>
+            <span class="label">Continue with Microsoft</span>
+          </button>
+          <button type="button" data-provider="GitHub">
+            <span class="ico">
+              <svg class="brand-ico" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg>
+            </span>
+            <span class="label">Continue with GitHub</span>
+          </button>
+        </div>
+
+        <button class="guest" id="guest" type="button">Continue without account</button>
+      </section>
+
+      <p class="foot">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        Your data stays on your computer.
+      </p>
+    </div>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = (s) => document.querySelector(s);
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const DPR = Math.min(window.devicePixelRatio || 1, 2);
+  const root = document.body;
+  const stage = $('#stage'), stageIn = $('#stageIn'), emblem = $('#emblem');
+  const titleEl = $('#title');
+  const WORD = 'BHRAMASTRA';
+  const GLYPHS = '01アイウエオカキクケコサシスセソ<>/{}#$%';
+  let W = innerWidth, H = innerHeight;
+
+  // ───────── Glow sprites (pre-rendered, cheap to draw) ─────────
+  function sprite(r, g, b, size = 64) {
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const x = c.getContext('2d');
+    const grad = x.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    grad.addColorStop(0, `rgba(${r},${g},${b},1)`);
+    grad.addColorStop(0.22, `rgba(${r},${g},${b},0.5)`);
+    grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    x.fillStyle = grad;
+    x.fillRect(0, 0, size, size);
+    return c;
+  }
+  const SPR = {
+    cyan: sprite(34, 211, 238), fire: sprite(255, 106, 43), red: sprite(255, 61, 78),
+    white: sprite(255, 255, 255), green: sprite(61, 232, 160),
+  };
+  function glow(ctx, spr, x, y, size, alpha) {
+    if (alpha <= 0) return;
+    ctx.globalAlpha = Math.min(1, alpha);
+    ctx.drawImage(spr, x - size / 2, y - size / 2, size, size);
+    ctx.globalAlpha = 1;
+  }
+  const ease = {
+    outCubic: (p) => 1 - Math.pow(1 - p, 3),
+    inCubic: (p) => p * p * p,
+    inOut: (p) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2),
+  };
+  const clamp01 = (v) => Math.max(0, Math.min(1, v));
+
+  // ───────── Canvases ─────────
+  const bg = $('#bg'), bctx = bg.getContext('2d');
+  const fx = $('#fx'), fctx = fx.getContext('2d');
+  function fit() {
+    W = innerWidth; H = innerHeight;
+    for (const [c, ctx] of [[bg, bctx], [fx, fctx]]) {
+      c.width = Math.round(W * DPR); c.height = Math.round(H * DPR);
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    }
+  }
+
+  // ───────── Background: drifting particles + faint matrix rain ─────────
+  const particles = [];
+  const columns = [];
+  const mouse = { x: 0, y: 0, tx: 0, ty: 0, px: -999, py: -999 };
+
+  function initBackground() {
+    particles.length = 0;
+    const n = Math.round(Math.min(90, Math.max(36, (W * H) / 7000)));
+    for (let i = 0; i < n; i++) {
+      particles.push({
+        x: Math.random() * W, y: Math.random() * H, z: 0.3 + Math.random() * 0.7,
+        vx: (Math.random() - 0.5) * 0.012, vy: -(0.004 + Math.random() * 0.012),
+        s: 5 + Math.random() * 9, fire: Math.random() < 0.2, tw: Math.random() * 6.28,
+      });
+    }
+    columns.length = 0;
+    const colW = 18;
+    for (let x = colW / 2; x < W; x += colW) {
+      if (Math.random() > 0.28) continue;
+      columns.push({
+        x, y: Math.random() * H, speed: 0.015 + Math.random() * 0.03, len: 6 + Math.floor(Math.random() * 8),
+        glyphs: Array.from({ length: 14 }, () => GLYPHS[Math.floor(Math.random() * GLYPHS.length)]),
+      });
+    }
+  }
+
+  function drawBackground(dt, now) {
+    bctx.clearRect(0, 0, W, H);
+    // Matrix rain: very faint, it only hints at the Matrix theme.
+    bctx.font = '13px "JetBrains Mono", ui-monospace, monospace';
+    bctx.textAlign = 'center';
+    for (const col of columns) {
+      col.y += col.speed * dt;
+      if (col.y - col.len * 16 > H) { col.y = -Math.random() * H * 0.5; }
+      if (Math.random() < 0.02) col.glyphs[Math.floor(Math.random() * col.glyphs.length)] = GLYPHS[Math.floor(Math.random() * GLYPHS.length)];
+      for (let k = 0; k < col.len; k++) {
+        const a = k === 0 ? 0.2 : 0.09 * (1 - k / col.len);
+        bctx.fillStyle = `rgba(61,232,160,${a})`;
+        bctx.fillText(col.glyphs[k % col.glyphs.length], col.x, col.y - k * 16);
+      }
+    }
+    // Particles, with parallax and a gentle push away from the pointer.
+    mouse.x += (mouse.tx - mouse.x) * 0.05;
+    mouse.y += (mouse.ty - mouse.y) * 0.05;
+    for (const p of particles) {
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      const dx = p.x - mouse.px, dy = p.y - mouse.py, d = Math.hypot(dx, dy);
+      if (d < 90 && d > 0.1) { p.x += (dx / d) * (90 - d) * 0.015; p.y += (dy / d) * (90 - d) * 0.015; }
+      if (p.y < -20) { p.y = H + 20; p.x = Math.random() * W; }
+      if (p.x < -20) p.x = W + 20; else if (p.x > W + 20) p.x = -20;
+      const x = p.x + mouse.x * p.z * 16, y = p.y + mouse.y * p.z * 16;
+      const twinkle = 0.55 + 0.45 * Math.sin(now * 0.002 + p.tw);
+      glow(bctx, p.fire ? SPR.fire : SPR.cyan, x, y, p.s * p.z * 2, 0.55 * p.z * twinkle);
+    }
+  }
+
+  addEventListener('pointermove', (e) => {
+    mouse.tx = (e.clientX / W) * 2 - 1; mouse.ty = (e.clientY / H) * 2 - 1;
+    mouse.px = e.clientX; mouse.py = e.clientY;
+  }, { passive: true });
+  document.addEventListener('pointerleave', () => { mouse.px = mouse.py = -999; mouse.tx = mouse.ty = 0; });
+
+  // ───────── Intro scene ─────────
+  let center = { x: 0, y: 0 }, R = 100, cells = [];
+  function measureStage() {
+    const r = stage.getBoundingClientRect();
+    center = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    R = r.width * 0.46;
+    cells = [];
+    const s = 8.5, w = Math.sqrt(3) * s, h = 1.5 * s;
+    const rows = Math.ceil((R + 12) / h), cols = Math.ceil((R + 12) / w) + 1;
+    for (let row = -rows; row <= rows; row++) {
+      for (let col = -cols; col <= cols; col++) {
+        const x = col * w + (row & 1 ? w / 2 : 0), y = row * h, d = Math.hypot(x, y);
+        if (d > R - 26 && d < R + 4) cells.push({ x: center.x + x, y: center.y + y });
+      }
+    }
+  }
+  function hexPath(ctx, x, y, s) {
+    for (let i = 0; i < 6; i++) {
+      const a = (Math.PI / 180) * (60 * i - 30);
+      const px = x + s * Math.cos(a), py = y + s * Math.sin(a);
+      i ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+    }
+    ctx.closePath();
+  }
+
+  const BUG_SPAWNS = [1980, 2100, 2230, 2350, 2470, 2600, 2720, 2850];
+  const BUG_ANGLES = [-150, 25, -75, 160, -20, 100, -115, 55];
+  let bugs = [], shards = [], ripples = [], energy = [], inwardRings = [];
+  let nextBug = 0, lastRing = 0, lockAt = -1;
+
+  function spawnBug(t) {
+    const ang = ((BUG_ANGLES[nextBug] + (Math.random() - 0.5) * 18) * Math.PI) / 180;
+    const from = Math.hypot(W, H) / 2 + 30;
+    bugs.push({ ang, t0: t, dur: 520 + Math.random() * 120, from, trail: [] });
+    nextBug++;
+  }
+
+  function impact(bug, t) {
+    const dir = { x: Math.cos(bug.ang), y: Math.sin(bug.ang) };
+    const x = center.x + dir.x * (R + 2), y = center.y + dir.y * (R + 2);
+    for (let i = 0; i < 18; i++) {
+      const a = bug.ang + (Math.random() - 0.5) * 2.4;
+      const sp = 0.05 + Math.random() * 0.2;
+      shards.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, t0: t, life: 420 + Math.random() * 420,
+        size: 1.2 + Math.random() * 2.2, spr: Math.random() < 0.5 ? SPR.red : Math.random() < 0.6 ? SPR.fire : SPR.white });
+    }
+    ripples.push({ x, y, ang: bug.ang, t0: t });
+    stageIn.classList.remove('hit'); void stageIn.offsetWidth; stageIn.classList.add('hit');
+  }
+
+  function drawBug(x, y, heading, now) {
+    glow(fctx, SPR.red, x, y, 34, 0.85);
+    fctx.save();
+    fctx.translate(x, y);
+    fctx.rotate(heading);
+    const wig = Math.sin(now * 0.045) * 1.4;
+    fctx.strokeStyle = '#ff9aa4'; fctx.lineWidth = 1.2; fctx.lineCap = 'round';
+    fctx.beginPath();
+    for (let i = -1; i <= 1; i++) {
+      const w = i % 2 === 0 ? wig : -wig;
+      fctx.moveTo(i * 3, -3); fctx.lineTo(i * 3 - 2 + w, -7.5);
+      fctx.moveTo(i * 3, 3); fctx.lineTo(i * 3 - 2 - w, 7.5);
+    }
+    fctx.stroke();
+    fctx.fillStyle = '#ff3d4e';
+    fctx.beginPath(); fctx.ellipse(0, 0, 6.2, 4.4, 0, 0, Math.PI * 2); fctx.fill();
+    fctx.beginPath(); fctx.arc(7, 0, 2.7, 0, Math.PI * 2); fctx.fill();
+    fctx.restore();
+  }
+
+  function drawFx(t, dt, now) {
+    fctx.clearRect(0, 0, W, H);
+    const { x: cx, y: cy } = center;
+
+    // 1 · Point of light that opens into a scan beam, then folds back into the core.
+    if (t < 1450) {
+      let L = 0, point = 1;
+      if (t < 400) point = ease.outCubic(t / 400);
+      else if (t < 1000) L = ease.outCubic((t - 400) / 600) * W * 0.92;
+      else L = (1 - ease.inCubic(clamp01((t - 1000) / 400))) * W * 0.92;
+      if (L > 1) {
+        const g = fctx.createLinearGradient(cx - L / 2, 0, cx + L / 2, 0);
+        g.addColorStop(0, 'rgba(34,211,238,0)'); g.addColorStop(0.35, 'rgba(34,211,238,0.9)');
+        g.addColorStop(0.5, 'rgba(255,255,255,1)'); g.addColorStop(0.65, 'rgba(34,211,238,0.9)');
+        g.addColorStop(1, 'rgba(34,211,238,0)');
+        fctx.fillStyle = g;
+        fctx.fillRect(cx - L / 2, cy - 1, L, 2);
+        fctx.globalAlpha = 0.45;
+        fctx.drawImage(SPR.cyan, cx - L / 2, cy - 12, L, 24);
+        fctx.globalAlpha = 1;
+      }
+      glow(fctx, SPR.cyan, cx, cy, 20 + 60 * point, point);
+      glow(fctx, SPR.white, cx, cy, 8 + 14 * point, point);
+    }
+
+    // 2 · Charge: energy pulled into the emblem, rings closing in, sparks in orbit.
+    if (t > 1000 && t < 4500) {
+      const pulse = 1 + 0.08 * Math.sin(now * 0.012);
+      const coreFade = t < 1300 ? (t - 1000) / 300 : t > 3900 ? 1 - (t - 3900) / 600 : 1;
+      glow(fctx, SPR.fire, cx, cy, R * 1.6 * pulse, 0.38 * clamp01(coreFade));
+    }
+    if (t > 1000 && t < 2100) {
+      const count = Math.round(dt * 0.25);
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2, d = R * (1.15 + Math.random() * 0.8);
+        energy.push({ a, d, v: 0.1 + Math.random() * 0.12, fire: Math.random() < 0.6 });
+      }
+      if (t - lastRing > 260) { inwardRings.push(t); lastRing = t; }
+    }
+    for (let i = energy.length - 1; i >= 0; i--) {
+      const e = energy[i];
+      e.v *= 1 + 0.004 * dt; e.d -= e.v * dt;
+      if (e.d < R * 0.32) { energy.splice(i, 1); continue; }
+      glow(fctx, e.fire ? SPR.fire : SPR.cyan, cx + Math.cos(e.a) * e.d, cy + Math.sin(e.a) * e.d, 9, clamp01((R * 1.9 - e.d) / (R * 0.6)));
+    }
+    fctx.lineWidth = 1.5;
+    for (let i = inwardRings.length - 1; i >= 0; i--) {
+      const p = (t - inwardRings[i]) / 650;
+      if (p >= 1) { inwardRings.splice(i, 1); continue; }
+      const r = R * (1.35 - p * 1.0);
+      fctx.strokeStyle = `rgba(255,140,60,${Math.sin(p * Math.PI) * 0.45})`;
+      fctx.beginPath(); fctx.arc(cx, cy, r, 0, Math.PI * 2); fctx.stroke();
+    }
+    if (t > 1100 && t < 4700) {
+      const fade = clamp01((t - 1100) / 300) * (t > 4300 ? 1 - (t - 4300) / 400 : 1);
+      for (let i = 0; i < 5; i++) {
+        const tilt = (i * Math.PI) / 5, dirn = i % 2 ? 1 : -1;
+        for (let k = 0; k < 6; k++) {
+          const a = (i * Math.PI * 2) / 5 + dirn * ((t - 1100) * 0.0034 - k * 0.06);
+          const ex = Math.cos(a) * R * 0.74, ey = Math.sin(a) * R * 0.3;
+          const x = cx + ex * Math.cos(tilt) - ey * Math.sin(tilt), y = cy + ex * Math.sin(tilt) + ey * Math.cos(tilt);
+          glow(fctx, k === 0 ? SPR.white : i % 2 ? SPR.fire : SPR.cyan, x, y, k === 0 ? 10 : 9 - k, fade * (1 - k / 6));
+        }
+      }
+    }
+
+    // 3 · Bugs fly in from the edges and break on the shield.
+    while (nextBug < BUG_SPAWNS.length && t >= BUG_SPAWNS[nextBug]) spawnBug(t);
+    for (let i = bugs.length - 1; i >= 0; i--) {
+      const b = bugs[i];
+      const p = clamp01((t - b.t0) / b.dur);
+      const d = b.from - (b.from - (R + 2)) * Math.pow(p, 1.7);
+      const x = cx + Math.cos(b.ang) * d, y = cy + Math.sin(b.ang) * d;
+      for (let k = 1; k <= 4; k++) {
+        const td = d + k * 9;
+        glow(fctx, SPR.red, cx + Math.cos(b.ang) * td, cy + Math.sin(b.ang) * td, 18 - k * 3, 0.5 - k * 0.1);
+      }
+      drawBug(x, y, b.ang + Math.PI, now);
+      if (p >= 1) { bugs.splice(i, 1); impact(b, t); }
+    }
+    for (let i = shards.length - 1; i >= 0; i--) {
+      const s = shards[i], age = t - s.t0;
+      if (age > s.life) { shards.splice(i, 1); continue; }
+      const drag = Math.pow(0.985, dt / 16);
+      s.vx *= drag; s.vy *= drag; s.x += s.vx * dt; s.y += s.vy * dt;
+      const a = 1 - age / s.life;
+      glow(fctx, s.spr, s.x, s.y, s.size * 5, a);
+      fctx.fillStyle = `rgba(255,220,220,${a})`;
+      fctx.fillRect(s.x - s.size / 2, s.y - s.size / 2, s.size, s.size);
+    }
+
+    // Shield ripple: hex cells light up in a wave from each impact.
+    fctx.lineWidth = 1.1;
+    for (let i = ripples.length - 1; i >= 0; i--) {
+      const r = ripples[i], age = t - r.t0;
+      if (age > 700) { ripples.splice(i, 1); continue; }
+      const wave = age * 0.24, fade = 1 - age / 700;
+      for (const c of cells) {
+        const d = Math.hypot(c.x - r.x, c.y - r.y);
+        if (d > 130) continue;
+        const k = 1 - Math.abs(d - wave) / 16;
+        if (k <= 0) continue;
+        fctx.strokeStyle = `rgba(103,232,249,${(k * fade * (1 - d / 130) * 0.95).toFixed(3)})`;
+        fctx.beginPath(); hexPath(fctx, c.x, c.y, 8); fctx.stroke();
+      }
+      fctx.strokeStyle = `rgba(165,243,252,${fade * 0.9})`;
+      fctx.lineWidth = 2;
+      fctx.beginPath(); fctx.arc(cx, cy, R + 2, r.ang - 0.5 * (0.4 + age / 700), r.ang + 0.5 * (0.4 + age / 700)); fctx.stroke();
+      fctx.lineWidth = 1.1;
+      glow(fctx, SPR.cyan, r.x, r.y, 70 * (1 - fade * 0.4), fade * 0.8);
+    }
+
+    // 4 · Lock: the whole dome flashes once.
+    if (lockAt >= 0 && t - lockAt < 650) {
+      const a = 1 - (t - lockAt) / 650;
+      fctx.strokeStyle = `rgba(103,232,249,${(a * 0.6).toFixed(3)})`;
+      fctx.beginPath();
+      for (const c of cells) hexPath(fctx, c.x, c.y, 8);
+      fctx.stroke();
+      glow(fctx, SPR.cyan, cx, cy, R * 3 * (1 + (1 - a) * 0.3), a * 0.35);
+    }
+  }
+
+  // ───────── Timeline ─────────
+  const timers = [];
+  const at = (ms, fn) => timers.push(setTimeout(fn, ms));
+  let introStart = 0, introRunning = false, done = false;
+
+  function typeTitle() {
+    titleEl.innerHTML = '';
+    const spans = [...WORD].map((ch) => {
+      const s = document.createElement('span');
+      s.textContent = ch;
+      titleEl.appendChild(s);
+      return s;
+    });
+    titleEl.setAttribute('aria-label', 'Bhramastra');
+    spans.forEach((s, i) => {
+      const rand = () => GLYPHS[Math.floor(Math.random() * GLYPHS.length)];
+      at(i * 55, () => { s.textContent = rand(); s.classList.add('on', 'scramble'); });
+      at(i * 55 + 28, () => { s.textContent = rand(); });
+      at(i * 55 + 58, () => { s.textContent = WORD[i]; s.classList.remove('scramble'); });
+    });
+    at(WORD.length * 55 + 70, () => titleEl.classList.add('glitch'));
+    at(WORD.length * 55 + 800, () => titleEl.classList.remove('glitch'));
+  }
+
+  function playIntro() {
+    introRunning = true;
+    introStart = performance.now();
+    at(1000, () => stage.classList.add('charge'));
+    at(3500, () => { stage.classList.add('locked'); lockAt = performance.now() - introStart; });
+    at(3550, typeTitle);
+    at(4000, () => root.classList.add('show-tag'));
+    at(4550, flyToLogo);
+  }
+
+  // The shield shrinks into the logo slot of the card (measured where it will rest).
+  function flyToLogo() {
+    root.classList.add('leaving');
+    const slot = $('#logoSlot').getBoundingClientRect();
+    const box = stage.getBoundingClientRect();
+    const dx = slot.left + slot.width / 2 - (box.left + box.width / 2);
+    const dy = slot.top + slot.height / 2 - (box.top + box.height / 2);
+    const scale = slot.width / box.width;
+    stage.style.transition = 'transform 0.85s cubic-bezier(0.65, 0, 0.35, 1)';
+    stage.style.transform = `translate(${dx}px, ${dy}px) scale(${scale})`;
+    fx.style.opacity = '0';
+    root.classList.add('show-app');
+    $('#app').setAttribute('aria-hidden', 'false');
+    at(880, settle);
+  }
+
+  // Move the emblem into the card so it scrolls with it; stop the intro loop.
+  function settle() {
+    if (done) return;
+    done = true;
+    introRunning = false;
+    stage.classList.add('final');
+    emblem.classList.add('final');
+    $('#logoSlot').appendChild(emblem);
+    stage.style.display = 'none';
+    $('#introText').style.display = 'none';
+    fx.style.display = 'none';
+    root.classList.add('done');
+    try { localStorage.setItem('bhramastra.introSeen', '1'); } catch {}
+  }
+
+  function skip() {
+    if (done) return;
+    timers.forEach(clearTimeout);
+    timers.length = 0;
+    root.classList.add('show-app', 'quick', 'leaving');
+    settle();
+  }
+
+  // ───────── Frame loop ─────────
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(48, now - last);
+    last = now;
+    drawBackground(dt, now);
+    if (introRunning) drawFx(now - introStart, dt, now);
+    requestAnimationFrame(frame);
+  }
+
+  // ───────── Sign-in interactions (simulated) ─────────
+  const toast = $('#toast');
+  let toastTimer;
+  function say(text) {
+    toast.textContent = text;
+    toast.classList.add('on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove('on'), 2600);
+  }
+
+  const allButtons = () => [...document.querySelectorAll('.primary, .sso button, .guest')];
+  let busy = false;
+  function run(btn, loadingText, doneText) {
+    if (busy) return;
+    busy = true;
+    const label = btn.querySelector('.label');
+    const original = label.textContent;
+    allButtons().forEach((b) => { b.disabled = true; });
+    btn.classList.add('loading');
+    btn.setAttribute('aria-busy', 'true');
+    label.textContent = loadingText;
+    setTimeout(() => {
+      btn.classList.remove('loading');
+      btn.classList.add('success');
+      btn.removeAttribute('aria-busy');
+      label.textContent = doneText;
+      say(`${doneText} · demo, nothing was sent`);
+      setTimeout(() => {
+        btn.classList.remove('success');
+        label.textContent = original;
+        allButtons().forEach((b) => { b.disabled = false; });
+        busy = false;
+      }, 2200);
+    }, 1400);
+  }
+
+  const form = $('#form'), email = $('#email'), password = $('#password');
+  function fail(field, message) {
+    const input = field.querySelector('input');
+    field.classList.remove('shake');
+    void field.offsetWidth;
+    field.classList.add('invalid', 'shake');
+    field.querySelector('.err').textContent = message;
+    input.setAttribute('aria-invalid', 'true');
+  }
+  for (const input of [email, password]) {
+    input.addEventListener('input', () => {
+      const field = input.closest('.field');
+      field.classList.remove('invalid', 'shake');
+      field.querySelector('.err').textContent = '';
+      input.removeAttribute('aria-invalid');
+    });
+  }
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (busy) return;
+    const fEmail = $('#fEmail'), fPass = $('#fPass');
+    const value = email.value.trim();
+    let first = null;
+    if (!value) { fail(fEmail, 'Enter your email.'); first = email; }
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) { fail(fEmail, 'That email doesn’t look right. Check for a missing @ or dot.'); first = email; }
+    if (!password.value) { fail(fPass, 'Enter your password.'); first = first || password; }
+    else if (password.value.length < 6) { fail(fPass, 'Passwords are at least 6 characters.'); first = first || password; }
+    if (first) { first.focus(); return; }
+    run($('#submit'), 'Signing in…', 'Signed in');
+  });
+
+  $('#eye').addEventListener('click', (e) => {
+    const btn = e.currentTarget;
+    const show = password.type === 'password';
+    password.type = show ? 'text' : 'password';
+    btn.setAttribute('aria-pressed', String(show));
+    btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    btn.querySelector('.slash').style.display = show ? '' : 'none';
+  });
+  $('#eye .slash').style.display = 'none';
+
+  document.querySelectorAll('.sso button').forEach((btn) => {
+    btn.addEventListener('click', () => run(btn, `Opening ${btn.dataset.provider}…`, `Signed in with ${btn.dataset.provider}`));
+  });
+  $('#guest').addEventListener('click', () => { if (!busy) say('Continuing without an account'); });
+
+  $('#skip').addEventListener('click', skip);
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') skip(); });
+
+  addEventListener('resize', () => {
+    fit();
+    initBackground();
+    if (!done) measureStage();
+  });
+
+  // ───────── Start ─────────
+  fit();
+  initBackground();
+  measureStage();
+  if (reduce) {
+    skip();
+    drawBackground(0, 0);
+  } else {
+    playIntro();
+    requestAnimationFrame((t) => { last = t; frame(t); });
+  }
+})();
+</script>
+</body>
+</html>
