@@ -5,6 +5,8 @@
 | `pnpm test` | Unit tests (Vitest), including the database rules in PGlite (`supabase/tests`) | Nothing |
 | `pnpm test:e2e` | Extension E2E (`e2e/`), built extension in `.output/chrome-mv3` | `pnpm build` first |
 | `pnpm test:e2e:backend` | Sign-in, workspaces, Admin Console and access rules (`e2e-backend/`) against a local Supabase | Docker |
+| `pnpm lint:design` | No new hard-coded colours outside `packages/ui` | Nothing |
+| `pnpm test:visual` | Screenshots of the Admin Console and the side panel (`e2e-visual/`), compared in the Playwright Docker image | Docker, local Supabase |
 
 To click through the app by hand against a local database, use `pnpm start` (see [Testing and deployment](./testing-and-deployment.md#local-development-with-the-database)).
 
@@ -48,8 +50,69 @@ the database does not need resetting between them.
 To run one spec after the first full run: `pnpm exec playwright test -c playwright.backend.config.ts sign-in`.
 After changing extension code, run `pnpm test:e2e:backend` again so the e2e build is fresh.
 
+## Design guardrails
+
+Colours live only in `packages/ui/src/tokens.css` ([UX rules](./ux-rules.md)). Two checks keep the apps on it.
+
+### `pnpm lint:design`
+
+`scripts/check-design-tokens.mjs` scans `.ts`, `.tsx` and `.css` under `src/` and `admin/src/` and fails on a
+hard-coded colour: a hex value (`#abc`, `#aabbcc`, `#aabbccdd`), a colour function with literal values (`rgb()`,
+`rgba()`, `hsl()`, `oklch()` and the like) and Tailwind arbitrary colours such as `bg-[#123456]`. It prints the file,
+line and value, and says to use a token from `packages/ui/src/tokens.css`.
+
+It skips `packages/ui`, test files (`*.test.*`, `__tests__/`, `src/test/`), generated files, comments, SVG path
+data (`d="M…"`), data URIs, and colour functions built from a token (`rgb(var(--x) / 0.5)`, `color-mix(…var(--x)…)`).
+
+`scripts/design-tokens-baseline.json` holds:
+
+- `files`: the colours each file had when the check was added. A file may stay at its number or go below it; one
+  more fails. After moving a file onto tokens, run `pnpm lint:design --update` (it only ever lowers numbers and
+  drops clean files) and commit the JSON. Do not raise a number to make CI pass: add a token instead.
+- `exempt`: files that are not themed app UI, each with the reason: the exported HTML reports (opened outside
+  the app), canvas drawing on the sign-in intro, the Google and Microsoft logos, and the content script's overlay
+  in the page under test. Keep this list short.
+
+The script has its own tests (`scripts/check-design-tokens.test.ts`, run by `pnpm test`). It is plain Node with
+no dependencies; the repo has no ESLint or Stylelint, and one pass over TypeScript and CSS covers both.
+
+### Visual regression screenshots
+
+`e2e-visual/` takes screenshots of the main screens and compares them with the committed ones in
+`e2e-visual/__screenshots__/`:
+
+| Spec | Screens |
+| --- | --- |
+| `admin.visual.spec.ts` | Admin Console: sign-in, then Overview, Members and invites, Sign-in and review rules, Activity log for an owner with one member and one pending invite (real data in the local Supabase) |
+| `panel.visual.spec.ts` | Side panel as a page: the sign-in card (`sidepanel.html?login`), and the demo session (Load demo session) in the dark, light, reading and matrix themes (`bhramastra:theme`, checked on `data-theme`) |
+
+Fonts and text rendering differ between macOS, Windows and Linux, so screenshots are only taken and compared in
+the official Playwright Docker image (`mcr.microsoft.com/playwright:v<version>-noble`, x86-64, the version in
+`node_modules/@playwright/test`), on every machine and in CI. Docker and the local Supabase must be running:
+
+```sh
+pnpm db:start
+pnpm test:visual                          # compare with the committed screenshots
+pnpm test:visual:update                   # after an intended UI change: write new screenshots, then commit them
+pnpm test:visual -- panel                 # one spec; anything after -- goes to Playwright
+VISUAL_SKIP_BUILD=1 pnpm test:visual      # reuse the builds from the last run
+```
+
+`scripts/visual.mjs` writes `.env.e2e`, builds the extension (`.output/chrome-mv3-e2e`) and the Admin Console
+(`dist-admin-e2e/`, git-ignored) in mode `e2e` on your machine, then runs `playwright.visual.config.ts` in the
+container with the repo mounted. On Linux the container uses the host network; on macOS and Windows a small
+forwarder inside it (`scripts/tcp-forward.mjs`) passes the Supabase and Mailpit ports through to the host. Running
+the config outside the container is refused, so nobody commits screenshots from another system by mistake.
+
+What changes between runs is held still: the test accounts' generated names and addresses are shown without
+their random part, relative times and date stamps are replaced with fixed text, avatars are masked, the panel's
+clock is fixed, the sign-in backdrop canvas (random particles) is hidden, and animations and the caret are off.
+When a comparison fails, the expected, actual and diff images are in `test-results/visual/` (and in the CI
+artifact `playwright-report-backend`).
+
 ## CI
 
-`.github/workflows/ci.yml` runs on every pull request: unit tests, typecheck and both builds in one job, and the
-backend E2E in another (`supabase start` on the Ubuntu runner, Chromium only, pnpm and browsers cached). The
-Playwright report is uploaded when the backend job fails.
+`.github/workflows/ci.yml` runs on every pull request: unit tests, `pnpm lint:design`, typecheck and both builds in
+one job, and the backend E2E in another (`supabase start` on the Ubuntu runner, Chromium only, pnpm and browsers
+cached), followed by `pnpm test:visual` against the same local Supabase. The Playwright reports and screenshot
+diffs are uploaded when the backend job fails.

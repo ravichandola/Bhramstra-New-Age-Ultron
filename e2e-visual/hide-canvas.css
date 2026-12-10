@@ -1,0 +1,2 @@
+/* Applied to the side panel sign-in screenshot: the backdrop canvas draws particles at random positions. */
+canvas { visibility: hidden !important; }
