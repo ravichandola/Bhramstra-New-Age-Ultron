@@ -46,7 +46,7 @@ export interface Settings {
 
 export interface LogEntry {
   id: number;
-  kind: 'members' | 'test_cases' | 'rules' | 'sign_in' | 'workspace' | 'suites' | 'runs' | 'retention' | 'scans' | 'settings';
+  kind: 'members' | 'test_cases' | 'rules' | 'sign_in' | 'workspace' | 'suites' | 'runs' | 'retention' | 'scans' | 'settings' | 'ci';
   message: string;
   actorId: string | null;
   createdAt: string;
@@ -345,4 +345,51 @@ export function until(iso: string, now = Date.now()): { text: string; soon: bool
   if (days <= 0) return { text: 'Expired', soon: true };
   if (days === 1) return { text: 'Tomorrow', soon: true };
   return { text: `In ${days} days`, soon: false };
+}
+
+export interface TeamMetric {
+  page: string;
+  metric: 'LCP' | 'INP' | 'CLS' | 'FCP' | 'TTFB';
+  samples: number;
+  p75: number;
+  goodShare: number;
+  testCases: number;
+}
+
+/** The 75th percentile of each Web Vital per page, from the recordings of shared test cases. */
+export async function teamMetrics(workspaceId: string, days = 30): Promise<TeamMetric[]> {
+  const rows = check(await sb().rpc('team_metrics', { p_workspace: workspaceId, p_days: days })) as Array<{
+    page: string; metric: TeamMetric['metric']; samples: number; p75: number; good_share: number; test_cases: number;
+  }> | null;
+  return (rows ?? []).map((r) => ({ page: r.page, metric: r.metric, samples: r.samples, p75: r.p75, goodShare: r.good_share, testCases: r.test_cases }));
+}
+
+export interface CiToken {
+  id: string;
+  name: string;
+  hint: string;
+  createdBy: string | null;
+  createdAt: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+}
+
+export async function ciTokens(workspaceId: string): Promise<CiToken[]> {
+  const rows = check(await sb().rpc('list_ci_tokens', { p_workspace: workspaceId })) as Array<{
+    id: string; name: string; hint: string; created_by_name: string | null; created_at: string; last_used_at: string | null; revoked_at: string | null;
+  }> | null;
+  return (rows ?? []).map((r) => ({
+    id: r.id, name: r.name, hint: r.hint, createdBy: r.created_by_name, createdAt: r.created_at, lastUsedAt: r.last_used_at, revokedAt: r.revoked_at,
+  }));
+}
+
+/** Creates a CI token. The token is returned once; only its hash is kept. */
+export async function createCiToken(workspaceId: string, name: string): Promise<{ id: string; token: string }> {
+  const rows = check(await sb().rpc('create_ci_token', { p_workspace: workspaceId, p_name: name })) as Array<{ id: string; token: string }> | null;
+  if (!rows?.[0]) throw new Error('Could not create the token. Try again.');
+  return rows[0];
+}
+
+export async function revokeCiToken(workspaceId: string, id: string): Promise<void> {
+  check(await sb().rpc('revoke_ci_token', { p_workspace: workspaceId, p_id: id }));
 }

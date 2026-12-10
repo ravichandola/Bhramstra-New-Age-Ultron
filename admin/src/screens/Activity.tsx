@@ -14,6 +14,7 @@ const KIND_LABEL: Record<LogEntry['kind'], string> = {
   retention: 'Retention',
   scans: 'Scans',
   settings: 'Shared settings',
+  ci: 'CI tokens',
 };
 
 function stamp(iso: string): string {

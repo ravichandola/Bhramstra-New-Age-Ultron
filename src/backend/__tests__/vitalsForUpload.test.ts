@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { StepVitalsRecord } from '../../features/metrics/webVitalsTypes';
+import type { StepVitalsRecord, VitalSample } from '../../features/metrics/webVitalsTypes';
 import { MAX_SHARED_VITALS, vitalsForUpload } from '../vitalsForUpload';
 
-const sample = (name: string, value: number, rating = 'good') => ({ name, value, rating, navigationType: 'navigate', timestamp: 1 });
+const sample = (name: string, value: number, rating = 'good') => ({ name, value, rating, navigationType: 'navigate', timestamp: 1 }) as VitalSample;
 const record = (over: Partial<StepVitalsRecord>): StepVitalsRecord =>
   ({ stepId: 's', stepOrder: 1, pageUrl: 'https://shop.test/', pagePathname: '/', navigationType: 'navigate', settleWindowMs: 0, overallRating: 'good', capturedAt: 1, ...over }) as StepVitalsRecord;
 
