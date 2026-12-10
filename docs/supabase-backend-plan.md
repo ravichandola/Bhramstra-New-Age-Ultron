@@ -98,6 +98,6 @@ The free plan is enough to build and try this. It pauses a project after a week 
 
 1. **A recording is shared only as part of a test case.** It goes to the team when the tester submits the test case for review, never before. Practice and unfinished recordings stay on the computer. (2026-12-10)
 2. **Who can create a workspace** is set in the Admin Console (to be designed).
-3. **Where the data lives** (Supabase region) is chosen in the Admin Console (to be designed). The current project runs in Tokyo (ap-northeast-1).
+3. **Where the data lives**: India, in Mumbai (ap-south-1). A Supabase region is fixed per project, so we move by creating a new project in Mumbai and pointing sign-in at it. The current Tokyo (ap-northeast-1) project holds no real data yet. The Admin Console only shows the region.
 
 Phase 0 is live: sign-in with Google, Microsoft, GitHub, and email and password was confirmed working on 2026-12-10.
