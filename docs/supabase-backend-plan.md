@@ -81,7 +81,7 @@ Setup: [Sign-in](./sign-in.md).
 | 2 | Test case sync and server-side review (built) | A tester submits on one machine and a reviewer approves on another within seconds. |
 | 3 | Suites, manual runs, regression runs, failure screenshots (built) | A teammate opens a run and its screenshots. |
 | 4 | Scan reports, shared environments and page labels (built) | A teammate sees a new environment, and the team's scans are in the Admin Console. |
-| 5 | Team metrics, CI token to pull authorized suites | |
+| 5 | Team metrics, CI token to pull authorized suites (built) | The Admin Console shows Web Vitals per page; a CI job pulls the approved suites with a token. |
 
 ## Testing
 
@@ -151,3 +151,22 @@ In the extension:
 - A bug report exported from a recording whose test case was shared names the test case. When the Admin Console address is set (`WXT_ADMIN_URL`), it links to it.
 
 The Admin Console has a Scans page that opens each HTML report in a sandboxed frame, and a test case page for the links in bug reports (`#/case/<workspace>/<test case>`).
+
+Phase 5 is built, not yet run against Supabase (2026-12-14). Run `supabase/migrations/20261214090000_team_metrics_and_ci.sql` in the SQL Editor after the phase 4 file. It adds:
+
+- `test_case_vitals`: after a shared submit, the extension sends the Web Vitals measured while recording. It sends only the page path (redacted, without the query), the metric, the value and the rating. Only the author sends them, at most 200 per test case, and each submit replaces the last.
+- `team_metrics(workspace, days)`: the 75th percentile per page and metric, from test cases that are still shared.
+- CI tokens. An owner or admin creates one (`create_ci_token`) and revokes it (`revoke_ci_token`). The token is shown once; the database keeps only its SHA-256 hash and the first 10 characters. A workspace has at most 20 active tokens. `ci_suites(token hash)` returns each suite with its enabled, approved test cases in order. Only the service role can call it.
+
+Deploy the Edge Function. It reads the service-role key from its own environment:
+
+    supabase functions deploy ci-suites --no-verify-jwt
+
+A CI job calls it with the token:
+
+    curl -H "Authorization: Bearer $BHRAMASTRA_CI_TOKEN" https://<project-ref>.supabase.co/functions/v1/ci-suites
+
+Recordings stored as files come back as links that work for 10 minutes. The Admin Console has two new pages:
+
+- Team metrics: the 75th percentile per page, over 7, 30 or 90 days.
+- CI tokens: create, copy once and revoke tokens.
