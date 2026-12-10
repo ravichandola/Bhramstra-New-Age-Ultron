@@ -101,3 +101,5 @@ The free plan is enough to build and try this. It pauses a project after a week 
 3. **Where the data lives**: Tokyo (ap-northeast-1), the current project. India (Mumbai) was considered on 2026-12-10 and dropped; moving later means a new Supabase project. The Admin Console only shows the region.
 
 Phase 0 is live: sign-in with Google, Microsoft, GitHub, and email and password was confirmed working on 2026-12-10.
+
+Phase 1 is live (2026-12-10): the migration in `supabase/migrations` adds workspaces, members, invites, rules and the activity log; the extension's account menu switches workspace and joins invites; the Admin Console (`admin/`, `pnpm admin:dev`) manages members, rules, data and the log. Two accounts sharing one workspace was confirmed. Database rules are tested in PGlite (`supabase/tests`), so `pnpm test` needs no Docker.
