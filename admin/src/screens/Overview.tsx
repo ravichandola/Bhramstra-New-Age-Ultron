@@ -68,7 +68,7 @@ export function Overview({ workspace, reloadWorkspaces, go }: ScreenProps) {
           {log.error && <Note tone="error">{log.error}</Note>}
           {log.data?.length === 0 && <Note>Nothing yet.</Note>}
           {log.data?.map((entry) => (
-            <LineItem key={entry.id} quiet title={entry.message}>
+            <LineItem key={entry.id} quiet title={entry.message} data-testid="recent-item">
               <small className="text-[12.5px] text-muted">{when(entry.createdAt)}</small>
             </LineItem>
           ))}

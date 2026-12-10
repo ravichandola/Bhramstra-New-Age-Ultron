@@ -4,7 +4,7 @@ import { LABEL, VISUAL_ADMIN_URL, stabilise } from './support';
 
 /**
  * Screenshots of the Admin Console's main pages against the local Supabase: sign-in, then an owner's workspace
- * with one member and one pending invite. Account names and times are made stable by stabilise(); avatars are masked.
+ * with one member and one pending invite. Account names and times are made stable by stabilise().
  */
 
 interface InviteRow {
@@ -19,7 +19,7 @@ let owner: Account;
 
 async function shot(name: string): Promise<void> {
   await stabilise(page);
-  await expect(page).toHaveScreenshot(name, { fullPage: true, mask: [page.locator('.avatar')] });
+  await expect(page).toHaveScreenshot(name, { fullPage: true });
 }
 
 test('sign-in page', async ({ browser }) => {
@@ -42,7 +42,7 @@ test('overview', async () => {
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Pages' })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole('heading', { name: 'Visual review', level: 1 })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Recent activity' }).locator('.line-item')).toHaveCount(4);
+  await expect(page.getByTestId('recent-item')).toHaveCount(4);
   await expect(page.getByTestId('waiting-count')).toHaveText('0');
   await expect(page.getByTestId('runs-count')).toHaveText('0');
   await shot('admin-overview.png');
