@@ -1,4 +1,4 @@
-import { primaryBtn, ghostBtn } from '../ui/Button';
+import { Button } from '@bhramastra/ui';
 import { AlertTriangle, Download, ArrowDown, ArrowUp, KeyRound, Loader2, Play, RotateCcw, ShieldCheck, Square, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { buildCiProject } from '../../regression/ciExport';
@@ -54,13 +54,13 @@ function ReloginButton({ testId }: { testId: string }) {
   const finishLogin = useRegressionStore((s) => s.finishLogin);
   const waiting = loginPhase === 'waiting' || loginPhase === 'saving';
   return waiting ? (
-    <button type="button" className={`${primaryBtn} mt-1.5`} data-testid={`${testId}-done`} disabled={loginPhase === 'saving'} onClick={() => void finishLogin()}>
+    <Button variant="primary" block className="mt-1.5" data-testid={`${testId}-done`} disabled={loginPhase === 'saving'} onClick={() => void finishLogin()}>
       {loginPhase === 'saving' ? 'Saving...' : "Done, I'm signed in. Now re-run"}
-    </button>
+    </Button>
   ) : (
-    <button type="button" className={`${ghostBtn} mt-1.5`} data-testid={testId} disabled={loginPhase === 'opening'} onClick={() => void startLogin()}>
+    <Button block className="mt-1.5" data-testid={testId} disabled={loginPhase === 'opening'} onClick={() => void startLogin()}>
       <KeyRound size={14} aria-hidden="true" /> {loginPhase === 'opening' ? 'Opening...' : 'Log in again'}
-    </button>
+    </Button>
   );
 }
 
@@ -221,13 +221,13 @@ export function RegressionPanel() {
             </div>
             <p className="m-0 text-[11.5px] text-muted">The password is kept in memory for this panel only. It is never stored or written to a file. For two-step verification, use Log in once.</p>
             {loginPhase === 'waiting' || loginPhase === 'saving' ? (
-              <button type="button" className={primaryBtn} data-testid="reg-login-done" disabled={loginPhase === 'saving'} onClick={() => void finishLogin()}>
+              <Button variant="primary" block data-testid="reg-login-done" disabled={loginPhase === 'saving'} onClick={() => void finishLogin()}>
                 {loginPhase === 'saving' ? 'Saving...' : "Done, I'm signed in"}
-              </button>
+              </Button>
             ) : (
-              <button type="button" className={ghostBtn} data-testid="reg-login-once" disabled={busy || loginPhase === 'opening'} onClick={() => void startLogin()}>
+              <Button block data-testid="reg-login-once" disabled={busy || loginPhase === 'opening'} onClick={() => void startLogin()}>
                 <KeyRound size={14} aria-hidden="true" /> {loginPhase === 'opening' ? 'Opening...' : 'Log in once'}
-              </button>
+              </Button>
             )}
             {savedLogin?.exists && (
               <button type="button" className="self-start text-[12px] text-muted underline hover:text-text" data-testid="reg-login-forget" onClick={() => void forgetLogin()}>Forget the saved login</button>
@@ -328,19 +328,19 @@ export function RegressionPanel() {
 
       <div className="grid gap-2.5">
         {phase === 'running' || phase === 'stopping' ? (
-          <button type="button" className={ghostBtn} data-testid="reg-stop" disabled={phase === 'stopping'} onClick={() => void stop()}>
+          <Button block data-testid="reg-stop" disabled={phase === 'stopping'} onClick={() => void stop()}>
             <Square size={14} aria-hidden="true" /> {phase === 'stopping' ? 'Stopping...' : 'Stop'}
-          </button>
+          </Button>
         ) : (
-          <button type="button" className={primaryBtn} data-testid="reg-run" disabled={busy || runnable === 0} onClick={() => void start()}>
+          <Button variant="primary" block data-testid="reg-run" disabled={busy || runnable === 0} onClick={() => void start()}>
             {phase === 'starting' ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Play size={15} aria-hidden="true" />}
             Run suite ({runnable})
-          </button>
+          </Button>
         )}
         {!busy && failedBefore && (
-          <button type="button" className={ghostBtn} data-testid="reg-rerun-failed" onClick={() => void rerunFailed()}>
+          <Button block data-testid="reg-rerun-failed" onClick={() => void rerunFailed()}>
             <RotateCcw size={14} aria-hidden="true" /> Re-run failed
-          </button>
+          </Button>
         )}
       </div>
     </section>

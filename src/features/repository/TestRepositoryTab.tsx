@@ -1,3 +1,4 @@
+import { Button } from '@bhramastra/ui';
 import { PAGE_TITLE } from '../ui/EmptyState';
 import { Library } from 'lucide-react';
 import { useState } from 'react';
@@ -5,7 +6,6 @@ import { useSessionStore } from '../../store/useSessionStore';
 import { useTestCaseStore } from '../../store/useTestCaseStore';
 import { AutomationSuitePanel } from './AutomationSuitePanel';
 import { ManualSuitePanel } from './ManualSuitePanel';
-import { ghostBtn } from './ui';
 
 type Kind = 'manual' | 'automation';
 
@@ -54,7 +54,7 @@ export function TestRepositoryTab() {
       {waiting > 0 && (
         <p className="m-0 flex flex-wrap items-center gap-2 text-[12px] text-muted" data-testid="repo-waiting">
           {waiting} {waiting === 1 ? 'test case is' : 'test cases are'} waiting for authorization in Review.
-          <button type="button" className={`${ghostBtn} !min-h-[32px] !w-auto !px-3 !text-[12px]`} onClick={() => setActiveTab('review')}>Open Review</button>
+          <Button className="!min-h-[32px] !px-3 !text-[12px]" onClick={() => setActiveTab('review')}>Open Review</Button>
         </p>
       )}
 

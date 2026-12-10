@@ -1,4 +1,4 @@
-import { buttonClass } from '../ui/Button';
+import { Button } from '@bhramastra/ui';
 import { PAGE_SUBTITLE, PAGE_TITLE } from '../ui/EmptyState';
 import * as Collapsible from '@radix-ui/react-collapsible';
 import { ChevronDown, FileCode2, ScanSearch, ShieldAlert, Trash2, type LucideIcon } from 'lucide-react';
@@ -210,15 +210,15 @@ function DangerZone() {
           </p>
         </div>
       </div>
-      <button
-        type="button"
+      <Button
+        variant="danger"
+        block
         data-testid="delete-all-btn"
         onClick={() => void requestDeleteEverything()}
-        className={buttonClass('danger')}
       >
         <Trash2 size={15} aria-hidden="true" />
         Delete all data…
-      </button>
+      </Button>
     </section>
   );
 }

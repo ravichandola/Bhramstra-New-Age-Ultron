@@ -1,6 +1,6 @@
+import { Button } from '@bhramastra/ui';
 import { PlusCircle } from 'lucide-react';
 import { useState } from 'react';
-import { smallBtn } from './ui';
 
 export interface Candidate {
   id: string;
@@ -61,24 +61,23 @@ export function CasePicker({ kind, candidates, disabled, onAdd }: Props) {
               ))}
             </ul>
             <div className="flex gap-2">
-              <button
-                type="button"
-                className={smallBtn}
+              <Button
+                size="small"
                 data-testid={`${kind}-pick-all`}
                 disabled={disabled || addable.length === 0}
                 onClick={() => setPicked(picked.size === addable.length ? new Set() : new Set(addable.map((c) => c.id)))}
               >
                 {picked.size === addable.length && addable.length > 0 ? 'Clear' : 'Select all'}
-              </button>
-              <button
-                type="button"
-                className={`${smallBtn} flex-1`}
+              </Button>
+              <Button
+                size="small"
+                className="flex-1"
                 data-testid={`${kind}-add-selected`}
                 disabled={disabled || picked.size === 0}
                 onClick={() => void onAdd([...picked]).then(() => setPicked(new Set()))}
               >
                 Add selected ({picked.size})
-              </button>
+              </Button>
             </div>
           </>
         )}

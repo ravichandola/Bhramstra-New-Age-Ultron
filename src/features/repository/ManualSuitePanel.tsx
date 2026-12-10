@@ -1,3 +1,4 @@
+import { Button } from '@bhramastra/ui';
 import { ArrowDown, ArrowUp, CheckCircle2, Play, X } from 'lucide-react';
 import { useMemo } from 'react';
 import { isManualEligible, summarizeRun, verdict } from '../../manual/model';
@@ -7,7 +8,7 @@ import { inProgressRun, useManualStore } from '../../store/useManualStore';
 import { useTestCaseStore } from '../../store/useTestCaseStore';
 import { CasePicker } from './CasePicker';
 import { SuitePicker } from './SuitePicker';
-import { field, primaryBtn } from './ui';
+import { field } from './ui';
 
 const STATUS_BUTTONS: { status: Exclude<ManualStatus, 'pending'>; label: string; tone: string }[] = [
   { status: 'passed', label: 'Pass', tone: 'border-success/50 bg-success/15 text-success' },
@@ -98,9 +99,9 @@ function RunTracker({ run }: { run: ManualRun }) {
         })}
       </ul>
       <div className="grid gap-2">
-        <button type="button" className={primaryBtn} data-testid="manual-finish" onClick={() => void finish()}>
+        <Button variant="primary" block data-testid="manual-finish" onClick={() => void finish()}>
           <CheckCircle2 size={15} aria-hidden="true" /> Finish run
-        </button>
+        </Button>
         <button
           type="button"
           className="self-start text-[12px] text-muted underline hover:text-danger"
@@ -226,9 +227,9 @@ export function ManualSuitePanel() {
                 value={tester}
                 onChange={(e) => setTester(e.target.value)}
               />
-              <button type="button" className={primaryBtn} data-testid="manual-start" disabled={members.length === 0} onClick={() => void start(testCases)}>
+              <Button variant="primary" block data-testid="manual-start" disabled={members.length === 0} onClick={() => void start(testCases)}>
                 <Play size={15} aria-hidden="true" /> Start manual run ({members.length})
-              </button>
+              </Button>
             </div>
           )}
 

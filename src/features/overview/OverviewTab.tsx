@@ -1,5 +1,5 @@
+import { Button } from '@bhramastra/ui';
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
-import { buttonClass } from '../ui/Button';
 import { PAGE_SUBTITLE, PAGE_TITLE } from '../ui/EmptyState';
 import { Circle, Pause, Play, Square } from 'lucide-react';
 import { formatDurationMmSs } from '../../store/timer';
@@ -75,39 +75,35 @@ export function OverviewTab() {
 
         <div className="grid grid-cols-2 gap-2.5">
           {isRecording ? (
-            <button
-              type="button"
+            <Button
               disabled={isBusy}
               data-testid="pause-btn"
               onClick={() => void pauseRecording()}
-              className={buttonClass('ghost', 'default', false)}
             >
               <Pause size={15} aria-hidden="true" />
               <span>Pause</span>
-            </button>
+            </Button>
           ) : (
-            <button
-              type="button"
+            <Button
+              variant="primary"
               disabled={isBusy}
               data-testid="resume-btn"
               onClick={() => void resumeRecording()}
-              className={buttonClass('primary', 'default', false)}
             >
               <Play size={15} aria-hidden="true" />
               <span>Resume</span>
-            </button>
+            </Button>
           )}
 
-          <button
-            type="button"
+          <Button
+            variant="danger"
             disabled={isBusy}
             data-testid="stop-btn"
             onClick={() => void stopRecording()}
-            className={buttonClass('danger', 'default', false)}
           >
             <Square size={14} aria-hidden="true" />
             <span>Stop</span>
-          </button>
+          </Button>
         </div>
 
         <PageSelector
@@ -139,16 +135,18 @@ export function OverviewTab() {
           Will record on {selectedTarget.origin}
         </p>
       )}
-      <button
-        type="button"
+      <Button
+        variant={hasFinished ? 'ghost' : 'primary'}
+        size={hasFinished ? 'default' : 'large'}
+        block
+        className="disabled:cursor-not-allowed disabled:opacity-45"
         disabled={!selectedTarget || isBusy}
         data-testid="start-recording-btn"
         onClick={() => void startRecording()}
-        className={`${buttonClass(hasFinished ? 'ghost' : 'primary', hasFinished ? 'default' : 'large')} disabled:cursor-not-allowed disabled:opacity-45`}
       >
         <Circle size={14} strokeWidth={2.5} aria-hidden="true" />
         <span>{hasFinished ? 'Record a new session' : 'Start recording'}</span>
-      </button>
+      </Button>
       <p className="m-0 text-center text-[11.5px] text-muted">
         {!selectedTarget
           ? 'Choose an environment above to begin.'

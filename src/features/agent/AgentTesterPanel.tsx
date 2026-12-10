@@ -1,4 +1,4 @@
-import { primaryBtn, ghostBtn } from '../ui/Button';
+import { Button } from '@bhramastra/ui';
 import { AlertTriangle, Bug, Check, KeyRound, Loader2, Play, ShieldAlert, Square } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { PROVIDER_LABEL, maskKey } from '../../agent/llm/detectKey';
@@ -52,16 +52,15 @@ function KeyBox() {
         data-testid="agent-key-input"
         className={field}
       />
-      <button
-        type="button"
+      <Button
+        block
         disabled={keyBusy || !raw.trim()}
         onClick={() => void connectKey(raw).then((ok) => ok && setRaw(''))}
         data-testid="agent-key-connect"
-        className={ghostBtn}
       >
         {keyBusy ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Check size={14} aria-hidden="true" />}
         Verify and save key
-      </button>
+      </Button>
       <p className="m-0 text-[11.5px] text-muted">Stored only in this browser. It never goes into a log, export or test case.</p>
     </div>
   );
@@ -158,13 +157,13 @@ export function AgentTesterPanel() {
       )}
 
       {running ? (
-        <button type="button" onClick={s.stop} data-testid="agent-stop" className={`${primaryBtn} !bg-danger`}>
+        <Button variant="primary" block className="!bg-danger" onClick={s.stop} data-testid="agent-stop">
           <Square size={14} aria-hidden="true" /> Stop
-        </button>
+        </Button>
       ) : (
-        <button type="button" onClick={() => void s.start()} disabled={needsKey || !s.targetUrl.trim()} data-testid="agent-start" className={primaryBtn}>
+        <Button variant="primary" block onClick={() => void s.start()} disabled={needsKey || !s.targetUrl.trim()} data-testid="agent-start">
           <Play size={14} aria-hidden="true" /> Start agentic testing
-        </button>
+        </Button>
       )}
       {!running && <p className="m-0 -mt-2 text-[11.5px] text-muted">Opens its own fresh Chrome window for the address above, stays on that site (plus the sign-in provider), up to {stepsLeftHint} steps. Keep this panel open while it runs.</p>}
 
@@ -173,8 +172,8 @@ export function AgentTesterPanel() {
           <p className="m-0 flex items-center gap-1.5 text-[13px] font-semibold text-warning"><ShieldAlert size={15} aria-hidden="true" /> Risky action</p>
           <p className="mt-1 text-[12.5px] text-text [overflow-wrap:anywhere]">“{s.approval.name}”: {s.approval.reason}</p>
           <div className="mt-2.5 grid grid-cols-2 gap-2">
-            <button type="button" onClick={() => s.decideApproval('allow')} data-testid="agent-approve-allow" className={ghostBtn}>Allow</button>
-            <button type="button" onClick={() => s.decideApproval('skip')} data-testid="agent-approve-skip" className={ghostBtn}>Skip</button>
+            <Button block onClick={() => s.decideApproval('allow')} data-testid="agent-approve-allow">Allow</Button>
+            <Button block onClick={() => s.decideApproval('skip')} data-testid="agent-approve-skip">Skip</Button>
           </div>
         </div>
       )}
@@ -239,12 +238,12 @@ export function AgentTesterPanel() {
           )}
           <div className="mt-2.5 grid grid-cols-2 gap-2">
             {s.recordedActions > 0 && (
-              <button type="button" onClick={() => useSessionStore.getState().setActiveTab('review')} data-testid="agent-open-review" className={ghostBtn}>Open draft test case</button>
+              <Button block onClick={() => useSessionStore.getState().setActiveTab('review')} data-testid="agent-open-review">Open draft test case</Button>
             )}
             {s.testWindow && (
-              <button type="button" onClick={() => void s.closeWindow()} data-testid="agent-close-window" className={ghostBtn}>Close test window</button>
+              <Button block onClick={() => void s.closeWindow()} data-testid="agent-close-window">Close test window</Button>
             )}
-            <button type="button" onClick={s.reset} className={ghostBtn}>Clear results</button>
+            <Button block onClick={s.reset}>Clear results</Button>
           </div>
         </section>
       )}

@@ -1,4 +1,4 @@
-import { primaryBtn, ghostBtn } from '../ui/Button';
+import { Button } from '@bhramastra/ui';
 import { EmptyState, PAGE_TITLE } from '../ui/EmptyState';
 import { AlertTriangle, Check, CheckCircle2, ChevronDown, ClipboardList, CornerUpLeft, Plus, ShieldCheck, Trash2, Users, XCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -204,9 +204,9 @@ function Decision({ testCase }: { testCase: TestCase }) {
         ) : (
           <input className={field} placeholder="Your name" aria-label="Your name" value={author} data-testid="tc-author" onChange={(e) => setAuthor(e.target.value)} />
         )}
-        <button type="button" className={primaryBtn} data-testid="tc-submit" onClick={() => void submit(testCase.id, author, snapshot())}>
+        <Button variant="primary" block data-testid="tc-submit" onClick={() => void submit(testCase.id, author, snapshot())}>
           <ShieldCheck size={15} aria-hidden="true" /> Submit for authorization
-        </button>
+        </Button>
       </div>
     );
   }
@@ -237,16 +237,16 @@ function Decision({ testCase }: { testCase: TestCase }) {
             )}
             {confirmBox('tc-reviewer-checked', !!testCase.reviewerChecked, (v) => void setChecked(testCase.id, 'reviewer', v), 'I compared the expected results with the spec.')}
             <textarea className={`${area} min-h-[52px]`} placeholder="Comment (needed to send back or reject)" aria-label="Comment" value={comment} data-testid="tc-comment" onChange={(e) => setComment(e.target.value)} />
-            <button type="button" className={primaryBtn} data-testid="tc-approve" onClick={() => void decide(testCase.id, shared.userName, 'approved', comment)}>
+            <Button variant="primary" block data-testid="tc-approve" onClick={() => void decide(testCase.id, shared.userName, 'approved', comment)}>
               <CheckCircle2 size={15} aria-hidden="true" /> Authorize
-            </button>
+            </Button>
             <div className="grid grid-cols-2 gap-2.5">
-              <button type="button" className={ghostBtn} data-testid="tc-send-back" onClick={() => void decide(testCase.id, shared.userName, 'sent_back', comment)}>
+              <Button block data-testid="tc-send-back" onClick={() => void decide(testCase.id, shared.userName, 'sent_back', comment)}>
                 <CornerUpLeft size={15} aria-hidden="true" /> Send back
-              </button>
-              <button type="button" className={ghostBtn} data-testid="tc-reject" onClick={() => void decide(testCase.id, shared.userName, 'rejected', comment)}>
+              </Button>
+              <Button block data-testid="tc-reject" onClick={() => void decide(testCase.id, shared.userName, 'rejected', comment)}>
                 <XCircle size={15} aria-hidden="true" /> Reject
-              </button>
+              </Button>
             </div>
           </>
         ) : (
@@ -283,12 +283,12 @@ function Decision({ testCase }: { testCase: TestCase }) {
         <input className={field} placeholder="Authorized tester name" aria-label="Authorized tester name" value={reviewer} data-testid="tc-reviewer" onChange={(e) => setReviewer(e.target.value)} />
         <textarea className={`${area} min-h-[52px]`} placeholder="Comment (needed to reject)" aria-label="Comment" value={comment} data-testid="tc-comment" onChange={(e) => setComment(e.target.value)} />
         <div className="grid grid-cols-2 gap-2.5">
-          <button type="button" className={ghostBtn} data-testid="tc-reject" onClick={() => void decide(testCase.id, reviewer, 'rejected', comment)}>
+          <Button block data-testid="tc-reject" onClick={() => void decide(testCase.id, reviewer, 'rejected', comment)}>
             <XCircle size={15} aria-hidden="true" /> Reject
-          </button>
-          <button type="button" className={primaryBtn} data-testid="tc-approve" onClick={() => void decide(testCase.id, reviewer, 'approved', comment, snapshot())}>
+          </Button>
+          <Button variant="primary" block data-testid="tc-approve" onClick={() => void decide(testCase.id, reviewer, 'approved', comment, snapshot())}>
             <CheckCircle2 size={15} aria-hidden="true" /> Authorize
-          </button>
+          </Button>
         </div>
         <button type="button" className="self-start text-[12px] text-muted underline hover:text-text" onClick={() => void reopen(testCase.id)}>Withdraw and edit</button>
       </div>
@@ -305,7 +305,7 @@ function Decision({ testCase }: { testCase: TestCase }) {
       {testCase.decidedAt && <p className="m-0 text-[12px] text-muted">{new Date(testCase.decidedAt).toLocaleDateString()}</p>}
       {testCase.reviewComment && <p className="m-0 text-[12.5px] text-text">“{testCase.reviewComment}”</p>}
       {!approved && (!testCase.workspaceId || (shared && (!testCase.authorId || testCase.authorId === shared.userId))) && (
-        <button type="button" className={ghostBtn} data-testid="tc-reopen" onClick={() => void reopen(testCase.id)}>Reopen to fix</button>
+        <Button block data-testid="tc-reopen" onClick={() => void reopen(testCase.id)}>Reopen to fix</Button>
       )}
     </div>
   );

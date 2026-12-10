@@ -1,4 +1,4 @@
-import { buttonClass } from '../ui/Button';
+import { Button } from '@bhramastra/ui';
 import { AlertCircle, CheckCircle2, ChevronDown, Loader2, RefreshCw, ScanLine, Settings2, ShieldAlert } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { ThemedSelect } from '../ui/ThemedSelect';
@@ -719,17 +719,19 @@ export function ScanConfigForm({
         </p>
       )}
 
-      <button
-        type="button"
+      <Button
+        variant="primary"
+        size="large"
+        block
+        className="disabled:cursor-not-allowed disabled:opacity-45"
         disabled={disabled || startBlockReason !== null}
         aria-describedby={startBlockReason ? 'start-scan-hint' : undefined}
         data-testid="start-scan-btn"
         onClick={onStartScan}
-        className={`${buttonClass('primary', 'large')} disabled:cursor-not-allowed disabled:opacity-45`}
       >
         <ScanLine size={16} aria-hidden="true" />
         {mode === 'quick' ? 'Scan this page' : 'Start site scan'}
-      </button>
+      </Button>
     </section>
   );
 }
