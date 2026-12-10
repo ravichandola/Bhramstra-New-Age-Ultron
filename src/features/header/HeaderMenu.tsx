@@ -28,6 +28,7 @@ export function HeaderMenu() {
   const join = useWorkspaceStore((state) => state.join);
   const decline = useWorkspaceStore((state) => state.decline);
   const createTeam = useWorkspaceStore((state) => state.createTeam);
+  const refreshWorkspaces = useWorkspaceStore((state) => state.refresh);
 
   const isActive =
     session?.status === 'recording' || session?.status === 'paused';
@@ -45,7 +46,7 @@ export function HeaderMenu() {
   };
 
   return (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root onOpenChange={(open) => { if (open && signedIn) void refreshWorkspaces(); }}>
       <DropdownMenu.Trigger asChild>
         <button
           type="button"

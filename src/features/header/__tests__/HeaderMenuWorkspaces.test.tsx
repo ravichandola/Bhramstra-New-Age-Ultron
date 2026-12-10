@@ -72,9 +72,13 @@ describe('HeaderMenu workspaces', () => {
   });
 
   it('shows an invite with a dot on the avatar, and joining opens that workspace', async () => {
-    backend.listWorkspaces.mockResolvedValueOnce([acme]).mockResolvedValue([acme, { ...side, id: 'w3', name: 'Beta Labs', role: 'tester' }]);
-    backend.listMyInvites.mockResolvedValueOnce([invite]).mockResolvedValue([]);
-    backend.acceptInvite.mockResolvedValue('w3');
+    let joined = false;
+    backend.listWorkspaces.mockImplementation(async () => (joined ? [acme, { ...side, id: 'w3', name: 'Beta Labs', role: 'tester' }] : [acme]));
+    backend.listMyInvites.mockImplementation(async () => (joined ? [] : [invite]));
+    backend.acceptInvite.mockImplementation(async () => {
+      joined = true;
+      return 'w3';
+    });
     await act(() => useWorkspaceStore.getState().load('u1'));
     render(<HeaderMenu />);
     expect(screen.getByTestId('header-invite-dot')).toBeInTheDocument();
@@ -105,9 +109,13 @@ describe('HeaderMenu workspaces', () => {
   });
 
   it('offers a team workspace to someone with none, named after them', async () => {
-    backend.listWorkspaces.mockResolvedValueOnce([]).mockResolvedValue([{ ...side, id: 'w5', name: "Ravi's team" }]);
+    let created = false;
+    backend.listWorkspaces.mockImplementation(async () => (created ? [{ ...side, id: 'w5', name: "Ravi's team" }] : []));
     backend.listMyInvites.mockResolvedValue([]);
-    backend.createWorkspace.mockResolvedValue('w5');
+    backend.createWorkspace.mockImplementation(async () => {
+      created = true;
+      return 'w5';
+    });
     await act(() => useWorkspaceStore.getState().load('u1'));
     const user = await openMenu();
     await act(async () => {
@@ -120,5 +128,16 @@ describe('HeaderMenu workspaces', () => {
   it('names a team from the first name', () => {
     expect(teamName('  Asha Rao ')).toBe("Asha's team");
     expect(teamName('')).toBe('My team');
+  });
+});
+
+describe('HeaderMenu workspace refresh', () => {
+  it('fetches invites again when the menu opens', async () => {
+    backend.listWorkspaces.mockResolvedValue([]);
+    backend.listMyInvites.mockResolvedValueOnce([]).mockResolvedValue([invite]);
+    await act(() => useWorkspaceStore.getState().load('u1'));
+    expect(useWorkspaceStore.getState().invites).toEqual([]);
+    await openMenu();
+    expect(await screen.findByTestId('invite-join')).toHaveTextContent('Join Beta Labs');
   });
 });

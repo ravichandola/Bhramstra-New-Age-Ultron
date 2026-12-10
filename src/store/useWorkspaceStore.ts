@@ -23,6 +23,8 @@ interface WorkspaceState {
   /** A plain sentence shown in the menu; cleared by the next action. */
   error: string | null;
   load: (userId: string) => Promise<void>;
+  /** Fetches again in the background, without showing a loading state or clearing an error. */
+  refresh: () => Promise<void>;
   clear: () => void;
   switchTo: (workspaceId: string) => Promise<void>;
   join: (inviteId: string) => Promise<void>;
@@ -97,6 +99,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
     load: async (userId) => {
       set({ userId, loading: true, error: null });
       await run(async () => undefined);
+    },
+
+    refresh: async () => {
+      const { userId, loading } = get();
+      if (!userId || loading) return;
+      await refresh(userId).catch(() => undefined);
     },
 
     clear: () => set({ userId: null, workspaces: [], invites: [], activeId: null, loading: false, error: null }),

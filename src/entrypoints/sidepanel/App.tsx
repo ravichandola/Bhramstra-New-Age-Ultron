@@ -52,8 +52,21 @@ export function App() {
   // Workspaces and invites follow the signed-in account.
   useEffect(() => {
     if (!backendConfigured()) return;
-    if (userId) void useWorkspaceStore.getState().load(userId);
-    else useWorkspaceStore.getState().clear();
+    if (!userId) {
+      useWorkspaceStore.getState().clear();
+      return;
+    }
+    void useWorkspaceStore.getState().load(userId);
+    // An invite sent while the panel was open shows up when the person comes back to it.
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void useWorkspaceStore.getState().refresh();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
   }, [userId]);
 
   useEffect(() => {
