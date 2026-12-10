@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url';
+import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { contentSecurityPolicy } from './csp';
@@ -37,7 +38,7 @@ export default defineConfig({
   root,
   envDir,
   envPrefix: 'WXT_',
-  plugins: [react(), cspMeta()],
+  plugins: [react(), tailwindcss(), cspMeta()],
   server: { port: 5174, strictPort: true },
   preview: { port: 5174, strictPort: true },
   build: { outDir: fileURLToPath(new URL('../dist-admin', import.meta.url)), emptyOutDir: true },

@@ -1,0 +1,5 @@
+/* Tailwind without its reset (preflight) for now, so the console's own styles keep their look. */
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities);
+@import '@bhramastra/ui/theme.css';
+@import './styles.css';
