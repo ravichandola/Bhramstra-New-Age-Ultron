@@ -31,6 +31,8 @@ jobs:
       # tsconfig.json extends .wxt/tsconfig.json, which is generated (not committed); Vitest needs it.
       - run: pnpm exec wxt prepare
       - run: pnpm test
+      - name: Design tokens (no new hard-coded colours)
+        run: pnpm lint:design
       - run: pnpm typecheck
       - run: pnpm build
       - run: pnpm admin:build

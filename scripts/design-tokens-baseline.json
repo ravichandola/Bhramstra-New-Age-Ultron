@@ -1,0 +1,17 @@
+{
+  "$comment": "Read by scripts/check-design-tokens.mjs (pnpm lint:design). \"files\": hard-coded colours that existed when the check was added; a file may only go down. Run `pnpm lint:design --update` after removing some. \"exempt\": files that are not themed app UI, with the reason; keep this list short.",
+  "files": {
+    "admin/src/screens/Scans.tsx": 1,
+    "admin/src/styles.css": 2,
+    "src/features/auth/ShieldEmblem.tsx": 16,
+    "src/features/auth/shield.css": 54,
+    "src/styles/global.css": 1
+  },
+  "exempt": {
+    "src/exporters/brandHtml.ts": "Styles of the exported HTML reports: self-contained files opened outside the app, where tokens.css is not loaded.",
+    "src/regression/report.ts": "Exported regression HTML report (uses the brandHtml palette), opened outside the app.",
+    "src/features/auth/shieldIntro.ts": "Canvas drawing for the sign-in intro; canvas takes literal colours, not CSS variables.",
+    "src/features/auth/ProviderIcons.tsx": "Google and Microsoft logos, whose colours are fixed by their brand guidelines.",
+    "src/entrypoints/content.ts": "Content script: draws highlight overlays inside the page under test, where tokens.css is not loaded."
+  }
+}
