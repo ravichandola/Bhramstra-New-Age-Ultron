@@ -1,4 +1,4 @@
-import { ThemedSelect } from '../ui/ThemedSelect';
+import { ThemedSelect } from '@bhramastra/ui';
 import { ArrowDownRight, ArrowLeftRight, ArrowUpRight, Download, GitCompareArrows, Minus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { downloadFile } from '../../services/exportService';

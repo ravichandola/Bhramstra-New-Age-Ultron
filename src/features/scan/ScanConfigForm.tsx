@@ -1,7 +1,6 @@
-import { Button } from '@bhramastra/ui';
+import { Button, ThemedSelect } from '@bhramastra/ui';
 import { AlertCircle, CheckCircle2, ChevronDown, Loader2, RefreshCw, ScanLine, Settings2, ShieldAlert } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { ThemedSelect } from '../ui/ThemedSelect';
 import { CopyTextButton } from '../export/CopyTextButton';
 import {
   type ActiveTabInfo,

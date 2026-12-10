@@ -1,13 +1,11 @@
-import { Button } from '@bhramastra/ui';
+import { AccordionSection, Button, nextOpen, PAGE_SUBTITLE, PAGE_TITLE } from '@bhramastra/ui';
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
-import { PAGE_SUBTITLE, PAGE_TITLE } from '../ui/EmptyState';
 import { Circle, Pause, Play, Square } from 'lucide-react';
 import { formatDurationMmSs } from '../../store/timer';
 import type { ActionItem, CaptureGap, CheckpointItem } from '../../types/session';
 import { useSessionStore } from '../../store/useSessionStore';
 import { StepsPanel } from '../actions/ActionsTab';
 import { ActionTimeline } from './ActionTimeline';
-import { AccordionSection, nextOpen } from '../ui/Accordion';
 import { ExternalOriginBanner } from './ExternalOriginBanner';
 import { CaptureGapsSection } from './CaptureGapsSection';
 import { AddCheckpoint, CheckpointSection } from './CheckpointSection';

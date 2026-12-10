@@ -1,5 +1,4 @@
-import { Badge, Button, type BadgeTone } from '@bhramastra/ui';
-import { EmptyState, PAGE_TITLE } from '../ui/EmptyState';
+import { Badge, Button, EmptyState, PAGE_TITLE, type BadgeTone } from '@bhramastra/ui';
 import { AlertTriangle, Check, CheckCircle2, ChevronDown, ClipboardList, CornerUpLeft, Plus, ShieldCheck, Trash2, Users, XCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { CHECKPOINT_KINDS, CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../../shared/checkpointKinds';

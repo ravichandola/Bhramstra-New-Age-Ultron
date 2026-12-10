@@ -1,5 +1,4 @@
-import { Button } from '@bhramastra/ui';
-import { PAGE_SUBTITLE, PAGE_TITLE } from '../ui/EmptyState';
+import { Button, PAGE_SUBTITLE, PAGE_TITLE } from '@bhramastra/ui';
 import * as Collapsible from '@radix-ui/react-collapsible';
 import { ChevronDown, FileCode2, ScanSearch, ShieldAlert, Trash2, type LucideIcon } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';

@@ -1,4 +1,4 @@
-import { EmptyState } from '../ui/EmptyState';
+import { EmptyState } from '@bhramastra/ui';
 import { ArrowUpDown, MousePointerClick, Trash2 } from 'lucide-react';
 import { confirmAndDelete } from '../../shared/confirm';
 import { useMemo, useState } from 'react';
