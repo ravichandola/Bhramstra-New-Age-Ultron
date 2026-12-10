@@ -46,7 +46,7 @@ export interface Settings {
 
 export interface LogEntry {
   id: number;
-  kind: 'members' | 'test_cases' | 'rules' | 'sign_in' | 'workspace' | 'suites' | 'runs' | 'retention';
+  kind: 'members' | 'test_cases' | 'rules' | 'sign_in' | 'workspace' | 'suites' | 'runs' | 'retention' | 'scans' | 'settings';
   message: string;
   actorId: string | null;
   createdAt: string;
