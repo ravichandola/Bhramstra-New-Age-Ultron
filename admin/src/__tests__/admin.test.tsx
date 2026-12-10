@@ -7,6 +7,7 @@ const api = vi.hoisted(() => ({
   people: vi.fn(),
   pendingInvites: vi.fn(),
   invite: vi.fn(),
+  emailInvites: vi.fn(),
   revokeInvite: vi.fn(),
   setRole: vi.fn(),
   removeMember: vi.fn(),
@@ -24,6 +25,7 @@ const auth = vi.hoisted(() => ({ session: null as unknown, signOut: vi.fn() }));
 vi.mock('../supabase', () => ({
   configured: () => true,
   REGION: 'ap-northeast-1',
+  EXTENSION_URL: 'https://chromewebstore.google.com/detail/bhramastra/abc',
   sb: () => ({
     auth: {
       getSession: async () => ({ data: { session: auth.session } }),
@@ -46,8 +48,13 @@ const rules = {
   approvals_required: 1, allow_self_approval: false, attach_recording: true, keep_run_days: 90, keep_recording_days: 365, keep_log_days: 365,
 };
 
+function invited(id: string, email: string, role = 'tester') {
+  return { id, email, role, createdAt: '2026-12-10T00:00:00Z', expiresAt: '2099-12-17T00:00:00Z' };
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
+  api.emailInvites.mockImplementation(async (_ws: string, ids: string[]) => ({ status: 'sent', sent: ids.map((i) => `${i}@acme.in`), skipped: [] }));
   localStorage.clear();
   window.location.hash = '';
   auth.session = session;
@@ -80,7 +87,8 @@ describe('Admin Console', () => {
 
   it('invites people and shows the server message when one is refused', async () => {
     window.location.hash = '#/members';
-    api.invite.mockResolvedValueOnce(2).mockRejectedValueOnce(new Error('These addresses are outside the allowed domains: sam@else.com.'));
+    api.emailInvites.mockResolvedValueOnce({ status: 'sent', sent: ['neha@acme.in', 'arjun@acme.in'], skipped: [] });
+    api.invite.mockResolvedValueOnce([invited('i1', 'neha@acme.in'), invited('i2', 'arjun@acme.in')]).mockRejectedValueOnce(new Error('These addresses are outside the allowed domains: sam@else.com.'));
     const user = userEvent.setup();
     render(<App />);
     expect(await screen.findAllByTestId('member-row')).toHaveLength(2);
@@ -89,11 +97,67 @@ describe('Admin Console', () => {
     await user.selectOptions(screen.getByLabelText('Role'), 'reviewer');
     await user.click(screen.getByRole('button', { name: 'Send invite' }));
     await waitFor(() => expect(api.invite).toHaveBeenCalledWith('w1', ['neha@acme.in', 'arjun@acme.in'], 'reviewer'));
-    expect(await screen.findByTestId('members-note')).toHaveTextContent('Invite sent to neha@acme.in, arjun@acme.in');
+    await waitFor(() => expect(api.emailInvites).toHaveBeenCalledWith('w1', ['i1', 'i2']));
+    expect(await screen.findByTestId('members-note')).toHaveTextContent('Invite emailed to neha@acme.in, arjun@acme.in.');
+    expect(screen.queryByRole('button', { name: 'Copy invite message' })).not.toBeInTheDocument();
 
     await user.type(screen.getByLabelText('Email addresses'), 'sam@else.com');
     await user.click(screen.getByRole('button', { name: 'Send invite' }));
     expect(await screen.findByText(/outside the allowed domains/)).toBeInTheDocument();
+  });
+
+  it('offers a message to copy when invite emails are not set up', async () => {
+    window.location.hash = '#/members';
+    api.invite.mockResolvedValueOnce([invited('i1', 'neha@acme.in')]);
+    api.emailInvites.mockResolvedValueOnce({ status: 'off', message: 'Invite emails are not set up yet.' });
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findAllByTestId('member-row');
+
+    await user.type(screen.getByLabelText('Email addresses'), 'neha@acme.in');
+    await user.click(screen.getByRole('button', { name: 'Send invite' }));
+    expect(await screen.findByTestId('members-note')).toHaveTextContent('Invite saved for neha@acme.in. Invite emails are not set up, so copy the message below');
+    const text = (screen.getByLabelText('Invite message') as HTMLTextAreaElement).value;
+    expect(text).toContain('Ravi Chandola invited you to join Acme QA on Bhramastra as Tester.');
+    expect(text).toContain('sign in with this email address (neha@acme.in)');
+    expect(text).toContain('https://chromewebstore.google.com/detail/bhramastra/abc');
+
+    await user.click(screen.getByRole('button', { name: 'Copy invite message' }));
+    // user-event puts a fake clipboard in place, so this reads what the button copied.
+    expect(await navigator.clipboard.readText()).toBe(text);
+    expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+  });
+
+  it('says the invite is saved when the email fails, and resends one email for a pending invite', async () => {
+    window.location.hash = '#/members';
+    api.pendingInvites.mockResolvedValue([invited('i7', 'kiran@else.in')]);
+    api.emailInvites
+      .mockResolvedValueOnce({ status: 'failed', message: 'The email service refused to send the invites (status 403).' })
+      .mockResolvedValueOnce({ status: 'sent', sent: ['kiran@else.in'], skipped: [] });
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: 'Resend email to kiran@else.in' }));
+    expect(api.emailInvites).toHaveBeenCalledWith('w1', ['i7']);
+    expect(await screen.findByTestId('members-note')).toHaveTextContent('Invite saved for kiran@else.in, but the email was not sent. The email service refused');
+    expect(screen.getByLabelText('Invite message')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Resend email to kiran@else.in' }));
+    await waitFor(() => expect(screen.getByTestId('members-note')).toHaveTextContent('Invite emailed to kiran@else.in.'));
+    expect(screen.queryByLabelText('Invite message')).not.toBeInTheDocument();
+  });
+
+  it('shows Copy message instead of Resend email once emails are known to be off', async () => {
+    window.location.hash = '#/members';
+    api.pendingInvites.mockResolvedValue([invited('i7', 'kiran@acme.in')]);
+    api.emailInvites.mockResolvedValue({ status: 'off', message: 'Invite emails are not set up yet.' });
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Resend email to kiran@acme.in' }));
+    await user.click(screen.getByRole('button', { name: 'Hide message' }));
+    await user.click(await screen.findByRole('button', { name: 'Copy message' }));
+    expect((screen.getByLabelText('Invite message') as HTMLTextAreaElement).value).toContain('(kiran@acme.in)');
+    expect(api.emailInvites).toHaveBeenCalledTimes(1);
   });
 
   it('lets the owner change a role but not their own', async () => {
