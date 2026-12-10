@@ -29,6 +29,10 @@ The extension ID comes from the folder you load unpacked (`dist`), so it stays t
 
 Open `sidepanel.html?login` (for example from the built `dist` folder over a local server). It always plays the intro; the buttons explain that sign-in is not set up.
 
+## Test against a local Supabase
+
+`pnpm db:start` runs Supabase in Docker with the migrations, and `pnpm test:e2e:backend` builds the extension against it and tests sign-up with the emailed code, sign-in, workspaces and the Admin Console. Nothing touches `.env` or the hosted project. See [Testing](testing.md).
+
 ## What the person sees
 
 1. First time only: a scan beam charges the emblem (an arrow through a bug), bugs fly in and break on a hexagon shield, the shield locks and **BHRAMASTRA** types in with a glitch. The shield then shrinks into the logo and the card rises. **Skip intro** or Esc jumps to the card. Later visits open on the card.

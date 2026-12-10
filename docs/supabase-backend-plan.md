@@ -88,7 +88,7 @@ Setup: [Sign-in](./sign-in.md).
 - Local Supabase in Docker (`supabase start`) with the migrations in `supabase/migrations`.
 - pgTAP tests for every row-level security policy: a non-member reads nothing; a tester cannot approve; an author cannot approve their own case.
 - Vitest for the sync engine against a fake client: offline queue, retry, tombstones, conflict.
-- Playwright: sign in with email against local Supabase; two browser contexts for submit and approve.
+- Playwright: sign in with email against local Supabase; two browser contexts for submit and approve. Phase 0 and 1 are covered by `pnpm test:e2e:backend` (`e2e-backend/`, see [testing.md](testing.md)).
 
 ## Costs and limits
 
