@@ -79,7 +79,7 @@ Setup: [Sign-in](./sign-in.md).
 | 0 | Supabase project, Auth with four sign-in methods, the new sign-in screen | A person signs in with each method and stays signed in after Chrome restarts. |
 | 1 | Profiles, workspaces, members, invites, account deletion, header workspace switcher | Two accounts share one workspace. |
 | 2 | Test case sync and server-side review (built) | A tester submits on one machine and a reviewer approves on another within seconds. |
-| 3 | Suites, manual runs, regression runs, failure screenshots | A teammate opens a run and its screenshots. |
+| 3 | Suites, manual runs, regression runs, failure screenshots (built) | A teammate opens a run and its screenshots. |
 | 4 | Scan reports, shared environments and page labels | |
 | 5 | Team metrics, CI token to pull authorized suites | |
 
@@ -111,3 +111,29 @@ Phase 2 is built, not yet run against Supabase (2026-12-11). To try it, paste `s
 - `test_cases` in the Realtime publication, so a reviewer sees a submitted test case while the panel is open.
 
 In the extension, Submit while signed in with a workspace open shares the test case under the person's account; typed values that look personal become test data variables and the rest passes the report redaction. Changes wait in a Dexie `outbox` and are sent in order with backoff; pulls fetch rows changed since the last `updated_at`. The Review tab names real authors and reviewers and shows approvals progress. The Admin Console Overview lists what is waiting for review. Tested in PGlite, including the extension's own store and sync engine running two "computers" against the migrations.
+
+Phase 3 is built, not yet run against Supabase (2026-12-12). Run `supabase/migrations/20261212090000_suites_and_runs.sql` in the SQL Editor after the phase 2 file. It adds:
+
+- `suites`, `manual_suites`, `manual_runs` and `regression_runs`. For a manual run, the database records the signed-in account as the tester.
+- Who may change what: any member adds or changes a suite. Only the person who ran a run, an admin or the owner changes that run. Deletes are tombstones.
+- `private.apply_retention()`, which makes the retention rules take effect:
+  - `keep_run_days`: removes older runs.
+  - `keep_recording_days`: removes older recordings of test cases that were not authorized.
+  - `keep_log_days`: removes older activity log entries.
+  - It also clears tombstones after 90 days.
+
+To have retention run daily, turn on pg_cron (Database → Extensions) before running the migration. Otherwise the `purge-storage` Edge Function runs it.
+
+SQL cannot delete Storage files. Deleted runs and recordings queue their files in `private.storage_trash`, and `purge-storage` removes them:
+
+    supabase functions deploy purge-storage --no-verify-jwt
+    supabase secrets set PURGE_SECRET=<long random string>
+    # daily: POST https://<project-ref>.supabase.co/functions/v1/purge-storage with header x-purge-secret
+
+In the extension:
+
+- A suite created or changed while a workspace is open is shared with it. Its finished manual runs and regression runs follow.
+- Failure screenshots go to `workspace/<id>/runs/<run>/`.
+- Traces and videos stay on the computer, and saved login state stays in the companion.
+
+The Admin Console has a Regression runs page that lists failures and opens their screenshots through five-minute signed links.
