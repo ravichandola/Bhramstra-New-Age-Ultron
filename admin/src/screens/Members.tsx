@@ -1,3 +1,6 @@
+import {
+  Avatar, Button, Card, Field, Input, Note, Pill, Select, Table, TableEmpty, TableWrap, TBody, Td, Textarea, Th, THead, Tr,
+} from '@bhramastra/ui';
 import { useState, type FormEvent } from 'react';
 import type { ScreenProps } from '../App';
 import {
@@ -6,7 +9,8 @@ import {
 } from '../api';
 import { inviteText } from '../../../supabase/functions/_shared/inviteEmail';
 import { EXTENSION_URL } from '../supabase';
-import { initials, message, useLoad } from '../useLoad';
+import { H2, H3, HEAD, LinkButton, PageHead, PROSE, ROW } from '../ui';
+import { message, useLoad } from '../useLoad';
 
 const METHOD: Record<string, string> = { google: 'Google', microsoft: 'Microsoft', github: 'GitHub', email: 'Email' };
 
@@ -119,109 +123,110 @@ export function Members({ workspace, me, reloadWorkspaces }: ScreenProps) {
 
   return (
     <>
-      <div>
-        <h1>Members and invites</h1>
-        <p className="lead">Invite people by email. They get an email with the steps, sign in to the extension with that address and choose Join.</p>
-      </div>
+      <PageHead
+        title="Members and invites"
+        lead="Invite people by email. They get an email with the steps, sign in to the extension with that address and choose Join."
+      />
 
-      <form className="card" onSubmit={(e) => void send(e)} aria-label="Invite people">
-        <div className="row">
-          <div className="field" style={{ flex: '3 1 260px' }}>
-            <label htmlFor="inv-email">Email addresses</label>
-            <input id="inv-email" className="input" value={emails} onChange={(e) => setEmails(e.target.value)} placeholder="neha@company.com, arjun@company.com" />
-          </div>
-          <div className="field" style={{ flex: '1 1 160px' }}>
-            <label htmlFor="inv-role">Role</label>
-            <select id="inv-role" className="select" value={role} onChange={(e) => setRoleChoice(e.target.value as WorkspaceRole)}>
+      <Card as="form" onSubmit={(e) => void send(e)} aria-label="Invite people">
+        <div className={ROW}>
+          <Field label="Email addresses" id="inv-email" className="flex-[3_1_260px]">
+            <Input value={emails} onChange={(e) => setEmails(e.target.value)} placeholder="neha@company.com, arjun@company.com" />
+          </Field>
+          <Field label="Role" id="inv-role" className="flex-[1_1_160px]">
+            <Select value={role} onChange={(e) => setRoleChoice(e.target.value as WorkspaceRole)}>
               <option value="tester">Tester</option>
               <option value="reviewer">Reviewer</option>
               {isOwner && <option value="admin">Admin</option>}
-            </select>
-          </div>
-          <button type="submit" className="btn primary" disabled={busy}>Send invite</button>
+            </Select>
+          </Field>
+          <Button type="submit" variant="primary" disabled={busy}>Send invite</Button>
         </div>
-        <p className={`note ${note.error ? 'error' : ''}`} role="status" data-testid="members-note">{note.text}</p>
+        <Note tone={note.error ? 'error' : 'info'} live="polite" data-testid="members-note">{note.text}</Note>
         {copy && (
-          <div className="copybox">
-            <textarea className="input" readOnly rows={10} aria-label="Invite message" value={copy.text} onFocus={(e) => e.currentTarget.select()} />
-            <div className="row">
-              <button type="button" className="btn sm" onClick={() => void copyNow()}>{copy.copied ? 'Copied' : 'Copy invite message'}</button>
-              <button type="button" className="link" onClick={() => setCopy(null)}>Hide message</button>
+          <div className="flex flex-col gap-2.5">
+            <Textarea readOnly rows={10} aria-label="Invite message" value={copy.text} onFocus={(e) => e.currentTarget.select()} className="whitespace-pre-wrap" />
+            <div className={ROW}>
+              <Button size="small" onClick={() => void copyNow()}>{copy.copied ? 'Copied' : 'Copy invite message'}</Button>
+              <LinkButton onClick={() => setCopy(null)}>Hide message</LinkButton>
             </div>
           </div>
         )}
-      </form>
+      </Card>
 
-      <section aria-labelledby="h-pending" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <h2 id="h-pending">Pending invites</h2>
-        <div className="table-wrap">
-          <table className="t" style={{ minWidth: 560 }}>
-            <thead>
-              <tr>
-                <th scope="col" style={{ width: '38%' }}>Email</th>
-                <th scope="col" style={{ width: '16%' }}>Role</th>
-                <th scope="col" style={{ width: '16%' }}>Expires</th>
-                <th scope="col" style={{ width: '30%' }} className="right"><span className="sr-only">Actions</span></th>
-              </tr>
-            </thead>
-            <tbody>
+      <section aria-labelledby="h-pending" className="flex flex-col gap-2.5">
+        <h2 id="h-pending" className={H2}>Pending invites</h2>
+        <TableWrap label="Pending invites">
+          <Table className="min-w-[560px]">
+            <THead>
+              <Tr>
+                <Th className="w-[38%]">Email</Th>
+                <Th className="w-[16%]">Role</Th>
+                <Th className="w-[16%]">Expires</Th>
+                <Th className="w-[30%]" align="right"><span className="sr-only">Actions</span></Th>
+              </Tr>
+            </THead>
+            <TBody>
               {invites.data?.map((inv) => {
                 const exp = until(inv.expiresAt);
                 return (
-                  <tr key={inv.id}>
-                    <td>{inv.email}</td>
-                    <td><span className="pill">{ROLE_LABEL[inv.role]}</span></td>
-                    <td style={{ color: exp.soon ? 'var(--amber)' : 'var(--muted)' }}>{exp.text}</td>
-                    <td className="right">
-                      <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
+                  <Tr key={inv.id}>
+                    <Td>{inv.email}</Td>
+                    <Td><Pill tone="accent">{ROLE_LABEL[inv.role]}</Pill></Td>
+                    <Td className={exp.soon ? 'text-warning' : 'text-muted'}>{exp.text}</Td>
+                    <Td align="right">
+                      <span className="inline-flex items-center gap-2">
                         {exp.text !== 'Expired' && (mail === 'off' ? (
-                          <button type="button" className="link" onClick={() => offerCopy(inv)}>Copy message</button>
+                          <LinkButton onClick={() => offerCopy(inv)}>Copy message</LinkButton>
                         ) : (
-                          <button type="button" className="link" disabled={busy} onClick={() => resend(inv)} aria-label={`Resend email to ${inv.email}`}>Resend email</button>
+                          <LinkButton disabled={busy} onClick={() => resend(inv)} aria-label={`Resend email to ${inv.email}`}>Resend email</LinkButton>
                         ))}
-                        <button type="button" className="btn sm" disabled={busy} onClick={() => void act(() => revokeInvite(inv.id), `Invite to ${inv.email} revoked.`)}>Revoke</button>
+                        <Button size="small" disabled={busy} onClick={() => void act(() => revokeInvite(inv.id), `Invite to ${inv.email} revoked.`)}>Revoke</Button>
                       </span>
-                    </td>
-                  </tr>
+                    </Td>
+                  </Tr>
                 );
               })}
-            </tbody>
-          </table>
-          {invites.data?.length === 0 && <p className="empty">No pending invites.</p>}
-          {invites.error && <p className="empty note error">{invites.error}</p>}
-        </div>
+            </TBody>
+          </Table>
+          {invites.data?.length === 0 && <TableEmpty>No pending invites.</TableEmpty>}
+          {invites.error && <TableEmpty className="text-danger">{invites.error}</TableEmpty>}
+        </TableWrap>
       </section>
 
-      <section aria-labelledby="h-members" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div className="head">
-          <h2 id="h-members">Members</h2>
-          <span className="small muted">{isOwner ? 'You can change any role except your own.' : 'Only the owner can add or remove admins.'}</span>
+      <section aria-labelledby="h-members" className="flex flex-col gap-2.5">
+        <div className={HEAD}>
+          <h2 id="h-members" className={H2}>Members</h2>
+          <span className="text-[13px] text-muted">{isOwner ? 'You can change any role except your own.' : 'Only the owner can add or remove admins.'}</span>
         </div>
-        <div className="table-wrap">
-          <table className="t" style={{ minWidth: 760 }}>
-            <thead>
-              <tr>
-                <th scope="col" style={{ width: '36%' }}>Person</th>
-                <th scope="col" style={{ width: '16%' }}>Role</th>
-                <th scope="col" style={{ width: '16%' }}>Signs in with</th>
-                <th scope="col" style={{ width: '14%' }}>Last sign-in</th>
-                <th scope="col" style={{ width: '18%' }} className="right"><span className="sr-only">Actions</span></th>
-              </tr>
-            </thead>
-            <tbody>
+        <TableWrap label="Members">
+          <Table className="min-w-[760px]">
+            <THead>
+              <Tr>
+                <Th className="w-[36%]">Person</Th>
+                <Th className="w-[16%]">Role</Th>
+                <Th className="w-[16%]">Signs in with</Th>
+                <Th className="w-[14%]">Last sign-in</Th>
+                <Th className="w-[18%]" align="right"><span className="sr-only">Actions</span></Th>
+              </Tr>
+            </THead>
+            <TBody>
               {team.data?.map((p) => (
-                <tr key={p.userId} data-testid="member-row">
-                  <th scope="row">
-                    <div className="person">
-                      <span className="avatar">{p.avatarUrl ? <img src={p.avatarUrl} alt="" referrerPolicy="no-referrer" /> : initials(p.name)}</span>
-                      <span><b>{p.name}</b><small>{p.email}</small></span>
+                <Tr key={p.userId} data-testid="member-row">
+                  <Th scope="row">
+                    <div className="flex items-center gap-2.5">
+                      <Avatar name={p.name} src={p.avatarUrl} />
+                      <span>
+                        <b className="block font-semibold">{p.name}</b>
+                        <small className="text-[12.5px] text-muted">{p.email}</small>
+                      </span>
                     </div>
-                  </th>
-                  <td>
+                  </Th>
+                  <Td>
                     {canManage(p) ? (
-                      <select
+                      <Select
+                        size="small"
                         aria-label={`Role for ${p.name}`}
-                        className="select sm"
                         value={p.role}
                         disabled={busy}
                         onChange={(e) => {
@@ -232,49 +237,49 @@ export function Members({ workspace, me, reloadWorkspaces }: ScreenProps) {
                         <option value="tester">Tester</option>
                         <option value="reviewer">Reviewer</option>
                         {isOwner && <option value="admin">Admin</option>}
-                      </select>
+                      </Select>
                     ) : (
-                      <b>{ROLE_LABEL[p.role]}</b>
+                      <b className="font-semibold">{ROLE_LABEL[p.role]}</b>
                     )}
-                  </td>
-                  <td className="muted">{p.methods.map((m) => METHOD[m] ?? m).join(', ') || '–'}</td>
-                  <td className="muted">{when(p.lastSignInAt)}</td>
-                  <td className="right">
+                  </Td>
+                  <Td muted>{p.methods.map((m) => METHOD[m] ?? m).join(', ') || '–'}</Td>
+                  <Td muted>{when(p.lastSignInAt)}</Td>
+                  <Td align="right">
                     {p.userId === me.id ? (
-                      <span className="muted">You</span>
+                      <span className="text-muted">You</span>
                     ) : (
-                      <span style={{ display: 'inline-flex', gap: 12 }}>
+                      <span className="inline-flex gap-3">
                         {isOwner && (
-                          <button type="button" className="link" disabled={busy} onClick={() => {
+                          <LinkButton disabled={busy} onClick={() => {
                             if (window.confirm(`Make ${p.name} the owner of ${workspace.name}? You become an admin.`)) {
                               void act(() => transferOwnership(workspace.id, p.userId), `${p.name} is now the owner. You are an admin.`);
                             }
-                          }}>Make owner</button>
+                          }}>Make owner</LinkButton>
                         )}
                         {canManage(p) && (
-                          <button type="button" className="link danger" disabled={busy} onClick={() => {
+                          <LinkButton tone="danger" disabled={busy} onClick={() => {
                             if (window.confirm(`Remove ${p.name} from ${workspace.name}?`)) {
                               void act(() => removeMember(workspace.id, p.userId), `${p.name} was removed.`);
                             }
-                          }}>Remove</button>
+                          }}>Remove</LinkButton>
                         )}
                       </span>
                     )}
-                  </td>
-                </tr>
+                  </Td>
+                </Tr>
               ))}
-            </tbody>
-          </table>
-          {team.error && <p className="empty note error">{team.error}</p>}
-        </div>
+            </TBody>
+          </Table>
+          {team.error && <TableEmpty className="text-danger">{team.error}</TableEmpty>}
+        </TableWrap>
       </section>
 
-      <section className="card dashed" aria-labelledby="h-roles">
-        <h2 id="h-roles" style={{ fontSize: 15 }}>What each role can do</h2>
-        <p className="note" style={{ lineHeight: 1.6 }}>
-          <b style={{ color: 'var(--text)' }}>Tester</b> records and submits test cases. <b style={{ color: 'var(--text)' }}>Reviewer</b> also approves or sends back other people's test cases. <b style={{ color: 'var(--text)' }}>Admin</b> also invites people and changes rules. <b style={{ color: 'var(--text)' }}>Owner</b> also adds admins and deletes the workspace; there is always exactly one.
-        </p>
-      </section>
+      <Card as="section" variant="dashed" aria-labelledby="h-roles">
+        <h2 id="h-roles" className={H3}>What each role can do</h2>
+        <Note className={PROSE}>
+          <b className="text-text">Tester</b> records and submits test cases. <b className="text-text">Reviewer</b> also approves or sends back other people's test cases. <b className="text-text">Admin</b> also invites people and changes rules. <b className="text-text">Owner</b> also adds admins and deletes the workspace; there is always exactly one.
+        </Note>
+      </Card>
     </>
   );
 }
