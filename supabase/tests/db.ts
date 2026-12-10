@@ -4,7 +4,8 @@ import { PGlite } from '@electric-sql/pglite';
 
 /**
  * An in-process Postgres with the parts of Supabase the migrations rely on: the anon and authenticated
- * roles, auth.users, and auth.uid() / auth.jwt() reading the request's JWT claims, as PostgREST sets them.
+ * roles, auth.users, and auth.uid() / auth.jwt() reading the request's JWT claims, as PostgREST sets them,
+ * plus a minimal Storage (buckets and objects) and the Realtime publication.
  */
 const AUTH_STUB = `
   create role anon nologin;
@@ -25,6 +26,31 @@ const AUTH_STUB = `
     select nullif(auth.jwt() ->> 'sub', '')::uuid
   $$;
   grant execute on function auth.jwt(), auth.uid() to anon, authenticated;
+
+  -- The part of Supabase Storage the policies use: buckets, objects with an owner, and row-level security.
+  create schema storage;
+  grant usage on schema storage to anon, authenticated;
+  create table storage.buckets (
+    id text primary key,
+    name text not null,
+    public boolean not null default false,
+    file_size_limit bigint,
+    allowed_mime_types text[]
+  );
+  create table storage.objects (
+    id uuid primary key default gen_random_uuid(),
+    bucket_id text references storage.buckets (id),
+    name text not null,
+    owner uuid default auth.uid(),
+    metadata jsonb,
+    created_at timestamptz not null default now(),
+    unique (bucket_id, name)
+  );
+  alter table storage.objects enable row level security;
+  grant select, insert, update, delete on storage.objects to authenticated;
+
+  -- Realtime's publication, so the migrations' guarded "add table" runs as it does on Supabase.
+  create publication supabase_realtime;
 `;
 
 const MIGRATIONS = join(import.meta.dirname, '..', 'migrations');

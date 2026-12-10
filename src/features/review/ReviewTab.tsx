@@ -1,12 +1,14 @@
 import { primaryBtn, ghostBtn } from '../ui/Button';
 import { EmptyState, PAGE_TITLE } from '../ui/EmptyState';
-import { AlertTriangle, Check, CheckCircle2, ChevronDown, ClipboardList, Plus, ShieldCheck, Trash2, XCircle } from 'lucide-react';
+import { AlertTriangle, Check, CheckCircle2, ChevronDown, ClipboardList, CornerUpLeft, Plus, ShieldCheck, Trash2, Users, XCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { CHECKPOINT_KINDS, CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../../shared/checkpointKinds';
 import { confirmAction, confirmAndDelete, notify } from '../../shared/confirm';
 import { db } from '../../storage/db';
 import { useSessionStore } from '../../store/useSessionStore';
 import { useTestCaseStore } from '../../store/useTestCaseStore';
+import { useSyncStore } from '../../store/useSyncStore';
+import { canReview, type ShareTarget } from '../../backend/shareTarget';
 import { buildTestCaseMarkdown, buildTestCasePlaywright } from '../../testcase/export';
 import { stepsNeedingAttention } from '../../testcase/generate';
 import { snapshotRecording } from '../../testcase/recording';
@@ -140,8 +142,22 @@ function StepRow({ tcId, step, locked, open, onToggle }: { tcId: string; step: T
   );
 }
 
+/** The open workspace when this test case is shared in it; null for a local test case or another workspace. */
+function useShared(testCase: TestCase): ShareTarget | null {
+  const target = useSyncStore((s) => s.target);
+  return testCase.workspaceId && target?.workspaceId === testCase.workspaceId ? target : null;
+}
+
+/** Someone else's shared draft (sent back to them) is read-only here. */
+function lockedFor(testCase: TestCase, shared: ShareTarget | null): boolean {
+  return testCase.status !== 'draft' || (!!testCase.workspaceId && (!shared || (!!testCase.authorId && testCase.authorId !== shared.userId)));
+}
+
 function Decision({ testCase }: { testCase: TestCase }) {
-  const source = useSource(testCase.sessionId);
+  const source = useSource(testCase.sessionId, testCase.recording);
+  const shared = useShared(testCase);
+  const openTarget = useSyncStore((s) => s.target);
+  const syncPhase = useSyncStore((s) => s.phase);
   const submit = useTestCaseStore((s) => s.submit);
   const decide = useTestCaseStore((s) => s.decide);
   const reopen = useTestCaseStore((s) => s.reopen);
@@ -157,16 +173,100 @@ function Decision({ testCase }: { testCase: TestCase }) {
     </label>
   );
 
+  const snapshot = () => (source ? snapshotRecording(source.session, source.actions, source.checkpoints) : null);
+  const sentBack = testCase.status === 'draft' && !!testCase.workspaceId && !!testCase.reviewComment && !!testCase.reviewer;
+  // Where a submit goes: the test case's workspace if it is shared, else the open one (if any).
+  const submitTo = testCase.workspaceId ? shared : openTarget;
+
   if (testCase.status === 'draft') {
+    if (lockedFor(testCase, shared)) {
+      return (
+        <p data-testid="tc-shared-draft" className="m-0 text-[12.5px] text-muted">
+          {sentBack && shared
+            ? <>Sent back to <span className="font-semibold text-text">{testCase.submittedBy ?? 'its author'}</span> to fix. Only they can change it.</>
+            : 'Open the workspace this test case is shared in to change it.'}
+        </p>
+      );
+    }
     return (
       <div className="flex flex-col gap-3" aria-label="Submit for authorization">
+        {sentBack && (
+          <p data-testid="tc-sent-back" className="m-0 flex items-start gap-2 rounded-[var(--radius-btn)] border border-warning/40 bg-warning/10 px-3 py-2 text-[12.5px] text-text">
+            <CornerUpLeft size={14} className="mt-0.5 shrink-0 text-warning" aria-hidden="true" />
+            <span><span className="font-semibold">{testCase.reviewer}</span> sent this back: “{testCase.reviewComment}”</span>
+          </p>
+        )}
         {confirmBox('tc-author-checked', !!testCase.authorChecked, (v) => void setChecked(testCase.id, 'author', v), 'I compared the expected results with the spec.')}
-        <input className={field} placeholder="Your name" aria-label="Your name" value={author} data-testid="tc-author" onChange={(e) => setAuthor(e.target.value)} />
-        <button type="button" className={primaryBtn} data-testid="tc-submit" onClick={() => void submit(testCase.id, author)}>
+        {submitTo ? (
+          <p data-testid="tc-share-note" className="m-0 flex items-center gap-2 text-[12px] text-muted">
+            <Users size={13} aria-hidden="true" /> Shared with {submitTo.workspaceName} as {submitTo.userName}.
+          </p>
+        ) : (
+          <input className={field} placeholder="Your name" aria-label="Your name" value={author} data-testid="tc-author" onChange={(e) => setAuthor(e.target.value)} />
+        )}
+        <button type="button" className={primaryBtn} data-testid="tc-submit" onClick={() => void submit(testCase.id, author, snapshot())}>
           <ShieldCheck size={15} aria-hidden="true" /> Submit for authorization
         </button>
       </div>
     );
+  }
+
+  if (testCase.status === 'submitted' && shared) {
+    const mine = testCase.authorId === shared.userId;
+    const approvedByMe = testCase.approvals?.some((a) => a.userId === shared.userId) ?? false;
+    const needed = testCase.approvalsNeeded ?? 1;
+    const given = testCase.approvals?.length ?? 0;
+    const mayDecide = canReview(shared.role) && !approvedByMe && (!mine || shared.allowSelfApproval);
+    return (
+      <div className="flex flex-col gap-3" aria-label="Authorization">
+        <p className="m-0 text-[12.5px] text-muted">
+          Submitted by <span className="font-semibold text-text">{mine ? 'you' : testCase.submittedBy}</span> to {shared.workspaceName}.
+          {needed > 1 && <span data-testid="tc-approvals"> {given} of {needed} approvals{given ? ` (${testCase.approvals!.map((a) => a.name).join(', ')})` : ''}.</span>}
+        </p>
+        {testCase.pendingDecision ? (
+          <p data-testid="tc-pending" role="status" className="m-0 text-[12.5px] text-text">
+            {syncPhase === 'offline' ? 'Your decision is saved. It is sent when you are back online.' : 'Sending your decision…'}
+          </p>
+        ) : mayDecide ? (
+          <>
+            {lowCoverage(testCaseCoverage(testCase)) && (
+              <p data-testid="tc-low-coverage" className="m-0 flex items-start gap-2 text-[12px] leading-snug text-accent-text">
+                <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
+                Only {testCaseCoverage(testCase).asserted} of {testCaseCoverage(testCase).steps} steps have an automated check. In a regression run this test would mostly prove the steps can be clicked, not that the results are right.
+              </p>
+            )}
+            {confirmBox('tc-reviewer-checked', !!testCase.reviewerChecked, (v) => void setChecked(testCase.id, 'reviewer', v), 'I compared the expected results with the spec.')}
+            <textarea className={`${area} min-h-[52px]`} placeholder="Comment (needed to send back or reject)" aria-label="Comment" value={comment} data-testid="tc-comment" onChange={(e) => setComment(e.target.value)} />
+            <button type="button" className={primaryBtn} data-testid="tc-approve" onClick={() => void decide(testCase.id, shared.userName, 'approved', comment)}>
+              <CheckCircle2 size={15} aria-hidden="true" /> Authorize
+            </button>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button type="button" className={ghostBtn} data-testid="tc-send-back" onClick={() => void decide(testCase.id, shared.userName, 'sent_back', comment)}>
+                <CornerUpLeft size={15} aria-hidden="true" /> Send back
+              </button>
+              <button type="button" className={ghostBtn} data-testid="tc-reject" onClick={() => void decide(testCase.id, shared.userName, 'rejected', comment)}>
+                <XCircle size={15} aria-hidden="true" /> Reject
+              </button>
+            </div>
+          </>
+        ) : (
+          <p data-testid="tc-waiting" className="m-0 text-[12.5px] text-text">
+            {approvedByMe
+              ? 'You authorized this. It needs one more reviewer.'
+              : mine
+                ? 'Waiting for a reviewer. You submitted it, so someone else must authorize it.'
+                : 'Waiting for a reviewer. Only reviewers, admins and the owner can authorize test cases.'}
+          </p>
+        )}
+        {mine && !testCase.pendingDecision && (
+          <button type="button" className="self-start text-[12px] text-muted underline hover:text-text" data-testid="tc-withdraw" onClick={() => void reopen(testCase.id)}>Withdraw and edit</button>
+        )}
+      </div>
+    );
+  }
+
+  if (testCase.status === 'submitted' && testCase.workspaceId) {
+    return <p data-testid="tc-shared-elsewhere" className="m-0 text-[12.5px] text-muted">Submitted by {testCase.submittedBy}. Open the workspace it is shared in to review it.</p>;
   }
 
   if (testCase.status === 'submitted') {
@@ -186,7 +286,7 @@ function Decision({ testCase }: { testCase: TestCase }) {
           <button type="button" className={ghostBtn} data-testid="tc-reject" onClick={() => void decide(testCase.id, reviewer, 'rejected', comment)}>
             <XCircle size={15} aria-hidden="true" /> Reject
           </button>
-          <button type="button" className={primaryBtn} data-testid="tc-approve" onClick={() => void decide(testCase.id, reviewer, 'approved', comment, source ? snapshotRecording(source.session, source.actions, source.checkpoints) : null)}>
+          <button type="button" className={primaryBtn} data-testid="tc-approve" onClick={() => void decide(testCase.id, reviewer, 'approved', comment, snapshot())}>
             <CheckCircle2 size={15} aria-hidden="true" /> Authorize
           </button>
         </div>
@@ -204,7 +304,9 @@ function Decision({ testCase }: { testCase: TestCase }) {
       </p>
       {testCase.decidedAt && <p className="m-0 text-[12px] text-muted">{new Date(testCase.decidedAt).toLocaleDateString()}</p>}
       {testCase.reviewComment && <p className="m-0 text-[12.5px] text-text">“{testCase.reviewComment}”</p>}
-      {!approved && <button type="button" className={ghostBtn} data-testid="tc-reopen" onClick={() => void reopen(testCase.id)}>Reopen to fix</button>}
+      {!approved && (!testCase.workspaceId || (shared && (!testCase.authorId || testCase.authorId === shared.userId))) && (
+        <button type="button" className={ghostBtn} data-testid="tc-reopen" onClick={() => void reopen(testCase.id)}>Reopen to fix</button>
+      )}
     </div>
   );
 }
@@ -212,7 +314,7 @@ function Decision({ testCase }: { testCase: TestCase }) {
 interface Source { session: RecordingSession; actions: ActionItem[]; checkpoints: CheckpointItem[] }
 
 /** The recording behind a test case: live if it is the current one, else its saved run snapshot. */
-function useSource(sessionId: string): Source | null {
+function useSource(sessionId: string, shared?: TestCase['recording']): Source | null {
   const session = useSessionStore((s) => s.session);
   const actions = useSessionStore((s) => s.actions);
   const checkpoints = useSessionStore((s) => s.checkpoints);
@@ -226,11 +328,13 @@ function useSource(sessionId: string): Source | null {
     });
     return () => { active = false; };
   }, [isCurrent, sessionId]);
-  return isCurrent && session ? { session, actions, checkpoints } : saved;
+  if (isCurrent && session) return { session, actions, checkpoints };
+  // A test case from a teammate carries its own (redacted) recording.
+  return saved ?? (shared ? { session: shared.session, actions: shared.actions, checkpoints: shared.checkpoints } : null);
 }
 
 function AuthorizedExport({ testCase }: { testCase: TestCase }) {
-  const source = useSource(testCase.sessionId);
+  const source = useSource(testCase.sessionId, testCase.recording);
   if (!source) return <p className="m-0 text-[12px] text-muted">The recording for this test case is no longer stored, so it cannot be exported as code.</p>;
   return (
     <div data-testid="tc-export" className="mt-1 border-t border-line pt-3">
@@ -256,8 +360,9 @@ function TestCaseCard({ testCase, defaultOpen }: { testCase: TestCase; defaultOp
   const checkpoints = useSessionStore((s) => s.checkpoints);
   const [open, setOpen] = useState(defaultOpen);
   const [openStep, setOpenStep] = useState<string | null>(null);
+  const shared = useShared(testCase);
 
-  const locked = testCase.status !== 'draft';
+  const locked = lockedFor(testCase, shared);
   const kept = testCase.steps.filter((s) => s.included).length;
   const toVerify = stepsNeedingAttention(testCase).length;
   const st = STATUS[testCase.status];
@@ -360,14 +465,30 @@ function TestCaseCard({ testCase, defaultOpen }: { testCase: TestCase; defaultOp
   );
 }
 
+/** One quiet line about shared changes that have not reached the workspace yet. Nothing when all is sent. */
+function SyncNote() {
+  const workspaceId = useSyncStore((s) => s.workspaceId);
+  const phase = useSyncStore((s) => s.phase);
+  const pending = useSyncStore((s) => s.pending);
+  const problem = useSyncStore((s) => s.problem);
+  if (!workspaceId || (pending === 0 && !problem)) return null;
+  const text = phase === 'offline'
+    ? `You are offline. ${pending} ${pending === 1 ? 'change waits' : 'changes wait'} to be sent to the workspace.`
+    : problem ?? `Sending ${pending} ${pending === 1 ? 'change' : 'changes'} to the workspace…`;
+  return <p data-testid="sync-status" role="status" className="m-0 px-1 text-[12px] text-muted">{text}</p>;
+}
+
 /**
  * Review is a "Test cases" section. Each test case is one card that opens and closes: a one-line
  * header (title, steps, status) and, when open, the summary, steps and sign-off. Advanced fields
  * sit behind "More".
  */
 export function ReviewTab() {
-  const testCases = useTestCaseStore((s) => s.testCases);
+  const allTestCases = useTestCaseStore((s) => s.testCases);
   const setActiveTab = useSessionStore((s) => s.setActiveTab);
+  const workspaceId = useSyncStore((s) => s.workspaceId);
+  // Switching workspace swaps which shared test cases are shown; local ones always show.
+  const testCases = allTestCases.filter((t) => !t.workspaceId || t.workspaceId === workspaceId);
   // Review is where a test case waits to be authorized. Once authorized it moves to the Test repository.
   const pending = testCases.filter((t) => t.status !== 'approved');
   const authorized = testCases.length - pending.length;
@@ -392,6 +513,7 @@ export function ReviewTab() {
         </h1>
         <span className="rounded-full border border-line bg-card px-2.5 py-0.5 font-mono text-[12px] text-muted">{pending.length}</span>
       </header>
+      <SyncNote />
       {pending.length === 0 && (
         <section data-testid="tc-all-authorized" className="surface flex flex-col items-center gap-2 p-6 text-center">
           <span className="flex size-11 items-center justify-center rounded-full bg-success/15 text-success"><CheckCircle2 size={22} aria-hidden="true" /></span>

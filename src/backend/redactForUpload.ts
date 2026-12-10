@@ -1,0 +1,78 @@
+import { redactSensitiveText, redactTypedValue } from '../regression/redact';
+import { applyTestData, applyTestVariables, detectTestData, scrubValues, variableValueRefs, type ValueRef } from '../testdata/plan';
+import type { TestCase, TestCaseRecording, TestCaseStep } from '../testcase/types';
+
+/**
+ * What leaves the computer when a test case is shared. Typed values that look personal or secret become test
+ * data variables (`TEST_DATA.email`) with no default value; anything else typed, and free text from the page,
+ * passes the report redaction. Cookies, API keys and companion login state are never part of a test case.
+ */
+
+/** The test case as the server's submit_test_case expects it. */
+export interface WireTestCase {
+  id: string;
+  title: string;
+  objective: string;
+  preconditions: string;
+  steps: TestCaseStep[];
+  author_checked: boolean;
+  generated_at: number;
+}
+
+const text = (value: string, refs: readonly ValueRef[]) => redactSensitiveText(scrubValues(value, refs));
+
+function valueRefs(recording: TestCaseRecording | undefined): ValueRef[] {
+  if (!recording) return [];
+  return variableValueRefs(recording.actions, detectTestData(recording.actions));
+}
+
+export function redactTestCaseForUpload(tc: TestCase, recording?: TestCaseRecording): WireTestCase {
+  const refs = valueRefs(recording ?? tc.recording);
+  return {
+    id: tc.id,
+    title: text(tc.title, refs),
+    objective: text(tc.objective, refs),
+    preconditions: text(tc.preconditions, refs),
+    steps: tc.steps.map((s) => ({
+      ...s,
+      action: text(s.action, refs),
+      expected: text(s.expected, refs),
+      assertValue: text(s.assertValue, refs),
+      observed: text(s.observed, refs),
+    })),
+    author_checked: Boolean(tc.authorChecked),
+    generated_at: tc.generatedAt,
+  };
+}
+
+export function redactRecordingForUpload(recording: TestCaseRecording): TestCaseRecording {
+  const variables = detectTestData(recording.actions);
+  const refs = variableValueRefs(recording.actions, variables);
+  const actions = applyTestData(recording.actions, variables).map((a) => {
+    const typed = a.inputValue && !a.dataRef ? redactTypedValue({ label: a.label, elementType: a.elementType }, a.inputValue) : a.inputValue;
+    return {
+      ...a,
+      label: text(a.label, refs),
+      result: text(a.result, refs),
+      ...(a.aiLabel ? { aiLabel: text(a.aiLabel, refs) } : {}),
+      ...(typed !== undefined ? { inputValue: typed } : {}),
+    };
+  });
+  // Variables travel without their values: whoever runs the test supplies them.
+  const session = applyTestVariables(recording.session, variables);
+  const testData = session.testData?.map((v) => ({ ...v, defaultValue: '' }));
+  return {
+    session: {
+      ...session,
+      ...(testData ? { testData } : {}),
+      entryRoute: redactSensitiveText(session.entryRoute),
+      ...(session.pages ? { pages: session.pages.map((p) => redactSensitiveText(p)) } : {}),
+    },
+    actions,
+    checkpoints: recording.checkpoints.map((c) => ({
+      ...c,
+      expectedValue: text(c.expectedValue, refs),
+      actualValue: text(c.actualValue, refs),
+    })),
+  };
+}

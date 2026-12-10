@@ -72,4 +72,30 @@ export interface TestCase {
   reviewerChecked?: boolean;
   /** Snapshot of the recording, written when the test case is authorized. */
   recording?: TestCaseRecording;
+
+  // Team review (signed in). A test case without `workspaceId` lives on this computer only.
+  /** The workspace it was submitted to. Review then runs on the server and names real accounts. */
+  workspaceId?: string;
+  authorId?: string;
+  reviewerId?: string;
+  /** Approvals given in the current review round, when the workspace asks for more than one. */
+  approvals?: TestCaseApproval[];
+  approvalsNeeded?: number;
+  /** Review round on the server; each submit starts a new one. */
+  round?: number;
+  /** A decision sent from this computer that the server has not confirmed yet. */
+  pendingDecision?: ReviewDecision;
+  /** The server's updated_at of the copy last applied here. */
+  remoteUpdatedAt?: string;
+  /** Recording kept as a file in the workspace bucket and not downloaded yet. */
+  recordingPath?: string;
+}
+
+/** What a reviewer can do with a submitted test case. Sending back returns it to its author as a draft. */
+export type ReviewDecision = 'approved' | 'rejected' | 'sent_back';
+
+export interface TestCaseApproval {
+  userId: string;
+  name: string;
+  at: number;
 }

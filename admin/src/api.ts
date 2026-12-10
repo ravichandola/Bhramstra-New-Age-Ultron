@@ -173,6 +173,32 @@ export async function activity(workspaceId: string, limit = 200): Promise<LogEnt
   return (rows ?? []).map((r) => ({ id: r.id, kind: r.kind, message: r.message, actorId: r.actor_id, createdAt: r.created_at }));
 }
 
+export interface WaitingCase {
+  id: string;
+  title: string;
+  author: string;
+  submittedAt: string | null;
+  approvals: number;
+  approvalsNeeded: number;
+}
+
+/** Test cases submitted and not yet decided, oldest first, so the longest wait is on top. */
+export async function waitingForReview(workspaceId: string): Promise<WaitingCase[]> {
+  const rows = check(
+    await sb().from('test_cases').select('id, title, author_name, submitted_at, approvals, approvals_needed')
+      .eq('workspace_id', workspaceId).eq('status', 'submitted').is('deleted_at', null)
+      .order('submitted_at', { ascending: true }).limit(200),
+  ) as Array<{ id: string; title: string; author_name: string | null; submitted_at: string | null; approvals: unknown[] | null; approvals_needed: number }>;
+  return (rows ?? []).map((r) => ({
+    id: r.id,
+    title: r.title || 'Untitled test case',
+    author: r.author_name ?? 'Someone',
+    submittedAt: r.submitted_at,
+    approvals: r.approvals?.length ?? 0,
+    approvalsNeeded: r.approvals_needed,
+  }));
+}
+
 /** "12 min ago", "Yesterday", "8 Dec". */
 export function when(iso: string | null, now = Date.now()): string {
   if (!iso) return 'Never';

@@ -1,12 +1,13 @@
 import { useState, type FormEvent } from 'react';
 import type { ScreenProps } from '../App';
-import { activity, pendingInvites, renameWorkspace, ROLE_LABEL, when } from '../api';
+import { activity, pendingInvites, renameWorkspace, ROLE_LABEL, waitingForReview, when } from '../api';
 import { REGION } from '../supabase';
 import { message, useLoad } from '../useLoad';
 
 export function Overview({ workspace, reloadWorkspaces, go }: ScreenProps) {
   const invites = useLoad(() => pendingInvites(workspace.id), [workspace.id]);
   const log = useLoad(() => activity(workspace.id, 6), [workspace.id]);
+  const waiting = useLoad(() => waitingForReview(workspace.id), [workspace.id]);
   const [name, setName] = useState(workspace.name);
   const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null);
 
@@ -37,7 +38,27 @@ export function Overview({ workspace, reloadWorkspaces, go }: ScreenProps) {
         <a className="kpi" href="#/members" style={{ textDecoration: 'none', color: 'inherit' }}>
           <b>{invites.data?.length ?? '–'}</b><span>Pending invites</span>
         </a>
+        <a className="kpi" href="#h-waiting" style={{ textDecoration: 'none', color: 'inherit' }}>
+          <b data-testid="waiting-count">{waiting.error ? '–' : waiting.data?.length ?? '–'}</b><span>Waiting for review</span>
+        </a>
       </div>
+
+      <section className="card" aria-labelledby="h-waiting">
+        <h2 id="h-waiting">Waiting for review</h2>
+        {waiting.error && <p className="note error">{waiting.error}</p>}
+        {waiting.data?.length === 0 && <p className="note">Nothing is waiting. Test cases appear here when a tester submits them in the extension.</p>}
+        {waiting.data?.map((tc) => (
+          <div key={tc.id} className="line-item" data-testid="waiting-row">
+            <span>
+              <b style={{ fontWeight: 500, fontSize: 14 }}>{tc.title}</b>
+              <small className="muted">
+                {tc.author} · {when(tc.submittedAt)}{tc.approvalsNeeded > 1 ? ` · ${tc.approvals} of ${tc.approvalsNeeded} approvals` : ''}
+              </small>
+            </span>
+          </div>
+        ))}
+        {(waiting.data?.length ?? 0) > 0 && <p className="note">Reviewers authorize these in the extension's Review tab.</p>}
+      </section>
 
       <div className="grid2">
         <section className="card" aria-labelledby="h-recent">
