@@ -1,0 +1,165 @@
+import { friendlyRpcError, type WorkspaceRole } from '../../src/backend/workspaces';
+import { sb } from './supabase';
+
+/** Every rule is enforced by the database (supabase/migrations); these calls only ask it. */
+
+export type { WorkspaceRole };
+export { ROLE_LABEL } from '../../src/backend/workspaces';
+
+export interface AdminWorkspace {
+  id: string;
+  name: string;
+  role: WorkspaceRole;
+  memberCount: number;
+}
+
+export interface Person {
+  userId: string;
+  name: string;
+  email: string;
+  avatarUrl: string | null;
+  role: WorkspaceRole;
+  joinedAt: string;
+  lastSignInAt: string | null;
+  methods: string[];
+}
+
+export interface PendingInvite {
+  id: string;
+  email: string;
+  role: WorkspaceRole;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface Settings {
+  sign_in_methods: string[];
+  allowed_domains: string[];
+  workspace_creators: 'owner' | 'admins' | 'anyone';
+  approvals_required: number;
+  allow_self_approval: boolean;
+  attach_recording: boolean;
+  keep_run_days: number;
+  keep_recording_days: number;
+  keep_log_days: number;
+}
+
+export interface LogEntry {
+  id: number;
+  kind: 'members' | 'test_cases' | 'rules' | 'sign_in' | 'workspace';
+  message: string;
+  actorId: string | null;
+  createdAt: string;
+}
+
+function check<T>({ data, error }: { data: T; error: { message: string; code?: string } | null }): T {
+  if (error) throw friendlyRpcError(error);
+  return data;
+}
+
+export async function myWorkspaces(): Promise<AdminWorkspace[]> {
+  const rows = check(await sb().rpc('my_workspaces')) as Array<{ id: string; name: string; role: WorkspaceRole; member_count: number; sign_in_allowed: boolean }>;
+  return (rows ?? []).filter((r) => r.sign_in_allowed).map((r) => ({ id: r.id, name: r.name, role: r.role, memberCount: r.member_count }));
+}
+
+export async function people(workspaceId: string): Promise<Person[]> {
+  const rows = check(await sb().rpc('workspace_people', { p_workspace: workspaceId })) as Array<{
+    user_id: string; display_name: string | null; email: string | null; avatar_url: string | null; role: WorkspaceRole;
+    joined_at: string; last_sign_in_at: string | null; sign_in_methods: string[];
+  }>;
+  return (rows ?? []).map((r) => ({
+    userId: r.user_id,
+    name: r.display_name || r.email || 'Unnamed',
+    email: r.email ?? '',
+    avatarUrl: r.avatar_url,
+    role: r.role,
+    joinedAt: r.joined_at,
+    lastSignInAt: r.last_sign_in_at,
+    methods: r.sign_in_methods ?? [],
+  }));
+}
+
+export async function pendingInvites(workspaceId: string): Promise<PendingInvite[]> {
+  const rows = check(
+    await sb().from('invites').select('id, email, role, created_at, expires_at')
+      .eq('workspace_id', workspaceId).is('accepted_at', null).is('closed_at', null)
+      .order('created_at', { ascending: false }),
+  ) as Array<{ id: string; email: string; role: WorkspaceRole; created_at: string; expires_at: string }>;
+  return (rows ?? []).map((r) => ({ id: r.id, email: r.email, role: r.role, createdAt: r.created_at, expiresAt: r.expires_at }));
+}
+
+export async function invite(workspaceId: string, emails: string[], role: WorkspaceRole): Promise<number> {
+  const rows = check(await sb().rpc('invite_members', { p_workspace: workspaceId, p_emails: emails, p_role: role })) as unknown[];
+  return rows?.length ?? 0;
+}
+
+export async function revokeInvite(id: string): Promise<void> {
+  check(await sb().rpc('revoke_invite', { p_invite: id }));
+}
+
+export async function setRole(workspaceId: string, userId: string, role: WorkspaceRole): Promise<void> {
+  check(await sb().rpc('set_member_role', { p_workspace: workspaceId, p_user: userId, p_role: role }));
+}
+
+export async function removeMember(workspaceId: string, userId: string): Promise<void> {
+  check(await sb().rpc('remove_member', { p_workspace: workspaceId, p_user: userId }));
+}
+
+export async function transferOwnership(workspaceId: string, userId: string): Promise<void> {
+  check(await sb().rpc('transfer_ownership', { p_workspace: workspaceId, p_user: userId }));
+}
+
+export async function settings(workspaceId: string): Promise<Settings> {
+  return check(
+    await sb().from('workspace_settings')
+      .select('sign_in_methods, allowed_domains, workspace_creators, approvals_required, allow_self_approval, attach_recording, keep_run_days, keep_recording_days, keep_log_days')
+      .eq('workspace_id', workspaceId).single(),
+  ) as Settings;
+}
+
+export async function saveSettings(workspaceId: string, patch: Partial<Settings>): Promise<Settings> {
+  return check(
+    await sb().from('workspace_settings').update(patch).eq('workspace_id', workspaceId)
+      .select('sign_in_methods, allowed_domains, workspace_creators, approvals_required, allow_self_approval, attach_recording, keep_run_days, keep_recording_days, keep_log_days')
+      .single(),
+  ) as Settings;
+}
+
+export async function renameWorkspace(workspaceId: string, name: string): Promise<void> {
+  check(await sb().from('workspaces').update({ name }).eq('id', workspaceId));
+}
+
+export async function deleteWorkspace(workspaceId: string, confirmName: string): Promise<void> {
+  check(await sb().rpc('delete_workspace', { p_workspace: workspaceId, p_confirm_name: confirmName }));
+}
+
+export async function activity(workspaceId: string, limit = 200): Promise<LogEntry[]> {
+  const rows = check(
+    await sb().from('activity_log').select('id, kind, message, actor_id, created_at')
+      .eq('workspace_id', workspaceId).order('created_at', { ascending: false }).limit(limit),
+  ) as Array<{ id: number; kind: LogEntry['kind']; message: string; actor_id: string | null; created_at: string }>;
+  return (rows ?? []).map((r) => ({ id: r.id, kind: r.kind, message: r.message, actorId: r.actor_id, createdAt: r.created_at }));
+}
+
+/** "12 min ago", "Yesterday", "8 Dec". */
+export function when(iso: string | null, now = Date.now()): string {
+  if (!iso) return 'Never';
+  const t = new Date(iso).getTime();
+  const mins = Math.round((now - t) / 60000);
+  if (mins < 1) return 'Just now';
+  if (mins < 60) return `${mins} min ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `${hours} h ago`;
+  if (hours < 48) return 'Yesterday';
+  const days = Math.round(hours / 24);
+  if (days < 7) return `${days} days ago`;
+  return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}
+
+/** "Tomorrow", "In 6 days", "Expired". */
+export function until(iso: string, now = Date.now()): { text: string; soon: boolean } {
+  const days = Math.ceil((new Date(iso).getTime() - now) / 86_400_000);
+  if (days <= 0) return { text: 'Expired', soon: true };
+  if (days === 1) return { text: 'Tomorrow', soon: true };
+  return { text: `In ${days} days`, soon: false };
+}
