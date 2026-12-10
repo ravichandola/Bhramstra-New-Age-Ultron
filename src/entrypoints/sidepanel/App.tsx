@@ -12,6 +12,10 @@ import { TestRepositoryTab } from '../../features/repository/TestRepositoryTab';
 import { ScanTab } from '../../features/scan/ScanTab';
 import { useThemeStore } from '../../features/theme/useThemeStore';
 import { useSessionStore } from '../../store/useSessionStore';
+import { LoginScreen } from '../../features/auth/LoginScreen';
+import { signInEnabled, useAuthStore } from '../../store/useAuthStore';
+import { useWorkspaceStore } from '../../store/useWorkspaceStore';
+import { backendConfigured } from '../../backend/supabase';
 
 const NAV_BASE = [
   { id: 'overview', label: 'Record', icon: CircleDot },
@@ -34,12 +38,36 @@ export function App() {
     (state) => state.cleanupSubscription
   );
   const hydrateTheme = useThemeStore((state) => state.hydrateTheme);
+  const authStatus = useAuthStore((state) => state.status);
+  const hydrateAuth = useAuthStore((state) => state.hydrateAuth);
+  const userId = useAuthStore((state) => (state.status === 'signedIn' ? state.profile?.id : undefined));
 
   useEffect(() => {
     void hydrateTheme();
+    void hydrateAuth();
     void hydrate();
     return () => cleanupSubscription();
-  }, [hydrate, hydrateTheme, cleanupSubscription]);
+  }, [hydrate, hydrateTheme, hydrateAuth, cleanupSubscription]);
+
+  // Workspaces and invites follow the signed-in account.
+  useEffect(() => {
+    if (!backendConfigured()) return;
+    if (!userId) {
+      useWorkspaceStore.getState().clear();
+      return;
+    }
+    void useWorkspaceStore.getState().load(userId);
+    // An invite sent while the panel was open shows up when the person comes back to it.
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void useWorkspaceStore.getState().refresh();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
+  }, [userId]);
 
   useEffect(() => {
     if (sessionStatus !== 'recording') return;
@@ -55,6 +83,15 @@ export function App() {
     live: item.id === 'overview' && sessionStatus === 'recording',
     badge: item.id === 'overview' ? actionCount : undefined,
   }));
+
+  // Sign-in is asked for only when this build has a provider set up; otherwise the panel opens as before.
+  if (signInEnabled() && (authStatus === 'loading' || authStatus === 'signedOut')) {
+    return (
+      <div className="theme-surface h-full w-full overflow-clip bg-bg text-text">
+        {authStatus === 'signedOut' && <LoginScreen />}
+      </div>
+    );
+  }
 
   return (
     <div

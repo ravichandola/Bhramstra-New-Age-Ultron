@@ -1,0 +1,23 @@
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+
+/** The Admin Console's Supabase client. Same project and public anon key as the extension; the session lives in this site's storage. */
+const env = import.meta.env as Record<string, string | undefined>;
+const URL_ = env.WXT_SUPABASE_URL?.trim();
+const KEY = env.WXT_SUPABASE_ANON_KEY?.trim();
+
+/** Shown on the Data page. Not secret; set WXT_SUPABASE_REGION in .env (for example ap-northeast-1). */
+export const REGION = env.WXT_SUPABASE_REGION?.trim() || null;
+
+export function configured(): boolean {
+  return Boolean(URL_ && KEY);
+}
+
+let client: SupabaseClient | null = null;
+
+export function sb(): SupabaseClient {
+  if (!URL_ || !KEY) throw new Error('The Admin Console is not set up: add WXT_SUPABASE_URL and WXT_SUPABASE_ANON_KEY to .env.');
+  client ??= createClient(URL_, KEY, {
+    auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'bhramastra-admin:auth' },
+  });
+  return client;
+}

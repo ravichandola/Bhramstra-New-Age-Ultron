@@ -1,0 +1,236 @@
+/* ───────── Sign-in: "shield and arsenal" ─────────
+   Its own cinematic palette in every panel theme: it is the first thing a person sees.
+   Classes on .shield-login drive the intro: charge → locked → show-tag → leaving → show-app → settled.
+   Only transform and opacity animate; reduced motion shows the card at once. */
+
+.shield-login {
+  --sl-text: #e8f0ff;
+  --sl-muted: #a3b3cf;
+  --sl-cyan: #22d3ee;
+  --sl-cyan-soft: #67e8f9;
+  --sl-fire: #ff6a2b;
+  --sl-red: #ff4d5e;
+  --sl-red-soft: #ff8f9a;
+  --sl-green: #3de8a0;
+  --sl-s: min(68vw, 260px);
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  color: var(--sl-text);
+  font-family: Inter, system-ui, -apple-system, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  background: radial-gradient(120% 80% at 50% 30%, #0b1531 0%, #070b18 45%, #04060c 75%);
+  color-scheme: dark;
+}
+.shield-login :focus-visible { outline: 2px solid var(--sl-cyan); outline-offset: 2px; }
+
+.sl-grid {
+  position: absolute; inset: -48px; pointer-events: none;
+  background-image: linear-gradient(rgba(120, 170, 255, 0.16) 1px, transparent 1px), linear-gradient(90deg, rgba(120, 170, 255, 0.16) 1px, transparent 1px);
+  background-size: 48px 48px;
+  -webkit-mask-image: radial-gradient(70% 55% at 50% 42%, #000 10%, transparent 75%);
+  mask-image: radial-gradient(70% 55% at 50% 42%, #000 10%, transparent 75%);
+  opacity: 0.55;
+  animation: sl-grid-drift 14s linear infinite;
+}
+@keyframes sl-grid-drift { to { transform: translate3d(0, 48px, 0); } }
+.sl-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.sl-fx { z-index: 2; transition: opacity 0.6s ease; }
+.sl-vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(90% 70% at 50% 45%, transparent 55%, rgba(0, 0, 0, 0.6)); }
+
+/* ── Intro ── */
+.sl-stage {
+  position: absolute; z-index: 3; left: 50%; top: 40%;
+  width: var(--sl-s); height: var(--sl-s);
+  margin: calc(var(--sl-s) / -2) 0 0 calc(var(--sl-s) / -2);
+  pointer-events: none; will-change: transform;
+}
+.sl-stage-in { width: 100%; height: 100%; }
+.sl-stage-in.hit { animation: sl-hit 0.18s ease-out; }
+@keyframes sl-hit { 40% { transform: scale(0.975); } }
+
+.sl-emblem { display: block; width: 100%; height: 100%; overflow: visible; }
+.sl-emblem .sl-bug, .sl-emblem .sl-arrow, .sl-emblem .sl-core, .sl-emblem .sl-dome, .sl-emblem .sl-dome-ring { opacity: 0; transform-origin: 100px 100px; }
+.shield-login.charge .sl-stage .sl-bug { animation: sl-bug-in 0.6s ease-out 0.15s both; }
+.shield-login.charge .sl-stage .sl-arrow { animation: sl-arrow-in 0.75s cubic-bezier(0.2, 0.9, 0.3, 1.2) 0.4s both; }
+.shield-login.charge .sl-stage .sl-core { animation: sl-core 0.9s ease-in-out infinite; }
+.shield-login.locked .sl-stage .sl-dome { animation: sl-dome-lock 0.6s ease-out both; }
+.shield-login.locked .sl-stage .sl-dome-ring { animation: sl-ring-lock 0.7s ease-out both; }
+
+/* The emblem in the logo appears the moment the flying one lands on it. */
+.sl-final { opacity: 0; }
+.shield-login.settled .sl-final { opacity: 1; }
+.sl-final .sl-bug, .sl-final .sl-arrow, .sl-final .sl-dome, .sl-final .sl-dome-ring { opacity: 1; }
+.sl-final .sl-core { opacity: 0.8; animation: sl-core 3.2s ease-in-out infinite; }
+.sl-final .sl-arrow { animation: sl-arrow-idle 4s ease-in-out infinite; }
+
+@keyframes sl-bug-in { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: none; } }
+@keyframes sl-arrow-in { from { opacity: 0; transform: translate(-34px, 34px) scale(0.9); } to { opacity: 1; transform: none; } }
+@keyframes sl-core { 0%, 100% { opacity: 0.55; transform: scale(0.92); } 50% { opacity: 1; transform: scale(1.08); } }
+@keyframes sl-dome-lock { from { opacity: 0; transform: scale(0.88); } to { opacity: 1; transform: none; } }
+@keyframes sl-ring-lock { 0% { opacity: 0; transform: scale(1.18); } 60% { opacity: 1; } 100% { opacity: 1; transform: none; } }
+@keyframes sl-arrow-idle { 0%, 80%, 100% { filter: none; } 88% { filter: brightness(1.35); } }
+
+.sl-intro-text {
+  position: absolute; z-index: 3; left: 0; right: 0;
+  top: calc(40% + var(--sl-s) / 2 + 18px);
+  text-align: center; pointer-events: none;
+  transition: opacity 0.4s ease, transform 0.5s ease;
+}
+.sl-title {
+  margin: 0; padding-left: 0.24em; min-height: 1em;
+  font: 700 clamp(26px, 8.6vw, 36px)/1 var(--font-brand, 'Rajdhani'), Inter, sans-serif;
+  letter-spacing: 0.24em; color: #f3f7ff;
+  text-shadow: 0 0 18px rgba(34, 211, 238, 0.45);
+}
+.sl-title span { display: inline-block; opacity: 0; }
+.sl-title span.on { opacity: 1; }
+.sl-title span.scramble { color: var(--sl-green); text-shadow: 0 0 10px rgba(61, 232, 160, 0.8); }
+.sl-title.glitch { animation: sl-glitch 0.32s steps(2, end) 2; }
+@keyframes sl-glitch {
+  25% { transform: translate(-2px, 1px) skewX(-6deg); text-shadow: 2px 0 var(--sl-red), -2px 0 var(--sl-cyan); }
+  50% { transform: translate(2px, -1px); text-shadow: -2px 0 var(--sl-red), 2px 0 var(--sl-cyan); }
+  75% { transform: translate(-1px, 0) skewX(4deg); }
+}
+.sl-tag { margin: 12px 0 0; color: var(--sl-muted); font-size: 13.5px; letter-spacing: 0.04em; opacity: 0; transform: translateY(6px); transition: opacity 0.5s ease, transform 0.5s ease; }
+.shield-login.show-tag .sl-tag { opacity: 1; transform: none; }
+.shield-login.leaving .sl-intro-text { opacity: 0; transform: translateY(-14px); }
+
+.sl-skip {
+  position: absolute; z-index: 10; top: 12px; right: 12px;
+  min-height: 32px; padding: 6px 13px; border-radius: 999px;
+  border: 1px solid rgba(148, 180, 255, 0.28); background: rgba(10, 16, 32, 0.65);
+  color: var(--sl-text); font: 500 12.5px Inter, sans-serif; cursor: pointer;
+  backdrop-filter: blur(6px);
+}
+.sl-skip:hover { border-color: var(--sl-cyan); }
+
+/* ── Card ── */
+.sl-app { position: absolute; inset: 0; z-index: 4; overflow-y: auto; visibility: hidden; }
+.shield-login.show-app .sl-app { visibility: visible; }
+.sl-wrap { max-width: 420px; min-height: 100%; margin: 0 auto; padding: 24px 16px 20px; display: flex; flex-direction: column; justify-content: center; gap: 14px; }
+
+.sl-brand { display: flex; align-items: center; gap: 12px; }
+.sl-logo-slot { width: 52px; height: 52px; flex: none; }
+.sl-wordmark {
+  margin: 0; font: 700 22px/1 var(--font-brand, 'Rajdhani'), Inter, sans-serif; letter-spacing: 0.26em;
+  background: linear-gradient(90deg, #eef4ff 0%, var(--sl-cyan-soft) 55%, #ffb04a 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.sl-brand-tag { margin: 4px 0 0; font-size: 12.5px; color: var(--sl-muted); }
+.sl-brand-text, .sl-card, .sl-foot { opacity: 0; }
+.shield-login.show-app .sl-brand-text { animation: sl-rise 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.35s both; }
+.shield-login.show-app .sl-card { animation: sl-rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both; }
+.shield-login.show-app .sl-foot { animation: sl-rise 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.45s both; }
+.shield-login.quick .sl-brand-text, .shield-login.quick .sl-card, .shield-login.quick .sl-foot { animation-duration: 0.4s; animation-delay: 0s; }
+@keyframes sl-rise { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: none; } }
+
+.sl-card {
+  position: relative; padding: 18px 16px 16px; border-radius: 18px;
+  background: rgba(11, 17, 33, 0.84); border: 1px solid rgba(120, 170, 255, 0.18);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 24px 60px -24px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+.sl-card::before {
+  content: ''; position: absolute; left: 18px; right: 18px; top: -1px; height: 1px;
+  background: linear-gradient(90deg, transparent, var(--sl-cyan), var(--sl-fire), transparent);
+}
+.sl-card-title { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+.sl-sub { margin: 2px 0 14px; color: var(--sl-muted); font-size: 13px; overflow-wrap: anywhere; }
+.sl-info { margin: -6px 0 12px; padding: 7px 10px; border-radius: 10px; background: rgba(34, 211, 238, 0.1); color: var(--sl-cyan-soft); font-size: 12.5px; }
+
+.sl-field { margin-bottom: 12px; }
+.sl-label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.sl-label-row label { font-size: 12.5px; font-weight: 600; color: #cfdaf0; }
+.sl-input-wrap { position: relative; }
+.sl-field input {
+  width: 100%; height: 44px; padding: 0 14px; border-radius: 12px;
+  border: 1px solid rgba(148, 180, 255, 0.24); background: rgba(4, 8, 18, 0.75);
+  color: var(--sl-text); font: 14px Inter, sans-serif; outline: none;
+  transition: border-color 0.2s ease, box-shadow 0.25s ease;
+}
+.sl-field input.has-eye { padding-right: 46px; }
+.sl-field input.mono { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 17px; letter-spacing: 0.3em; }
+.sl-field input::placeholder { color: #7686a3; letter-spacing: normal; }
+.sl-field input:focus { border-color: var(--sl-cyan); box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.18), 0 0 22px -2px rgba(34, 211, 238, 0.45); }
+.sl-field input:disabled { opacity: 0.6; }
+.sl-field.invalid input { border-color: var(--sl-red); box-shadow: 0 0 0 3px rgba(255, 77, 94, 0.18), 0 0 20px -2px rgba(255, 77, 94, 0.5); }
+.sl-input-wrap.shake { animation: sl-shake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97) both; }
+@keyframes sl-shake { 10%, 90% { transform: translateX(-1px); } 20%, 80% { transform: translateX(3px); } 30%, 50%, 70% { transform: translateX(-6px); } 40%, 60% { transform: translateX(6px); } }
+.sl-err { margin: 6px 0 0; font-size: 12px; color: var(--sl-red-soft); }
+.sl-eye {
+  position: absolute; right: 4px; top: 4px; width: 36px; height: 36px;
+  display: grid; place-items: center; border: 0; border-radius: 9px;
+  background: transparent; color: var(--sl-muted); cursor: pointer;
+}
+.sl-eye:hover { color: var(--sl-text); background: rgba(255, 255, 255, 0.05); }
+
+.sl-primary {
+  position: relative; width: 100%; min-height: 46px; margin-top: 4px;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  border: 0; border-radius: 12px; cursor: pointer;
+  font: 700 14.5px Inter, sans-serif; color: #1d0800;
+  background: linear-gradient(135deg, #ff5f2a 0%, #ff8a3a 55%, #ffb84a 100%);
+  box-shadow: 0 10px 26px -12px rgba(255, 106, 43, 0.85);
+  transition: transform 0.15s ease, filter 0.2s ease;
+}
+.sl-primary::after { content: ''; position: absolute; inset: 0; border-radius: inherit; border: 2px solid rgba(255, 150, 70, 0.7); opacity: 0; pointer-events: none; }
+.sl-primary:hover:not(:disabled) { filter: brightness(1.06); }
+.sl-primary:hover:not(:disabled)::after { animation: sl-pulse 1.5s ease-out infinite; }
+.sl-primary:active:not(:disabled) { transform: scale(0.98); }
+.sl-primary.success { background: linear-gradient(135deg, #2fe3a0, #22d3ee); color: #00170d; }
+@keyframes sl-pulse { from { opacity: 0.9; transform: scale(1); } to { opacity: 0; transform: scale(1.07, 1.35); } }
+
+.sl-state-icon { display: none; width: 18px; height: 18px; flex: none; }
+.loading .sl-state-icon, .success .sl-state-icon { display: block; }
+.loading .sl-state-icon { animation: sl-spin 0.8s linear infinite; }
+.sl-state-icon .ring { stroke-dasharray: 28 72; transition: stroke-dasharray 0.3s ease; }
+.sl-state-icon .tick { stroke-dasharray: 100; stroke-dashoffset: 100; transition: stroke-dashoffset 0.35s ease 0.2s; }
+.success .sl-state-icon .ring { stroke-dasharray: 100 0; }
+.success .sl-state-icon .tick { stroke-dashoffset: 0; }
+@keyframes sl-spin { to { transform: rotate(360deg); } }
+
+.sl-form-error { margin: 10px 0 0; text-align: center; font-size: 12.5px; color: var(--sl-red-soft); animation: sl-shake 0.42s both; }
+.sl-row-links { display: flex; justify-content: space-between; gap: 8px; margin-top: 12px; }
+
+.sl-divider { display: flex; align-items: center; gap: 10px; margin: 14px 0 12px; color: var(--sl-muted); font-size: 12px; }
+.sl-divider::before, .sl-divider::after { content: ''; flex: 1; height: 1px; background: rgba(148, 180, 255, 0.18); }
+
+.sl-sso { display: grid; gap: 8px; }
+.sl-sso button {
+  min-height: 44px; padding: 0 14px; display: flex; align-items: center; gap: 12px;
+  border-radius: 12px; border: 1px solid rgba(148, 180, 255, 0.22); background: rgba(255, 255, 255, 0.03);
+  color: var(--sl-text); font: 600 13.5px Inter, sans-serif; cursor: pointer; text-align: left;
+  transition: transform 0.18s ease, border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
+}
+.sl-sso button:hover:not(:disabled) {
+  transform: translateY(-2px); border-color: rgba(103, 232, 249, 0.55);
+  background: rgba(34, 211, 238, 0.07); box-shadow: 0 12px 24px -16px rgba(34, 211, 238, 0.7);
+}
+.sl-sso button.success { border-color: rgba(61, 232, 160, 0.7); }
+.sl-ico { width: 20px; height: 20px; display: grid; place-items: center; flex: none; color: var(--sl-text); }
+.sl-sso .loading .sl-ico { color: var(--sl-cyan-soft); }
+.sl-sso .success .sl-ico { color: var(--sl-green); }
+.sl-sso-label { flex: 1; min-width: 0; }
+.sl-badge { flex: none; padding: 1px 8px; border-radius: 999px; background: rgba(34, 211, 238, 0.14); color: var(--sl-cyan-soft); font-size: 10.5px; font-weight: 600; }
+
+.shield-login button:disabled { cursor: default; opacity: 0.45; }
+.shield-login button.loading:disabled, .shield-login button.success:disabled { opacity: 1; }
+
+.sl-link, .sl-link-sm { border: 0; background: none; padding: 2px 0; color: var(--sl-cyan-soft); font: 600 13px Inter, sans-serif; cursor: pointer; }
+.sl-link-sm { font-size: 12px; font-weight: 500; }
+.sl-link:hover, .sl-link-sm:hover { text-decoration: underline; text-underline-offset: 3px; }
+.sl-switch { margin: 14px 0 0; text-align: center; color: var(--sl-muted); font-size: 13px; }
+.sl-guest {
+  display: block; margin: 6px auto 0; padding: 6px 10px; border: 0; border-radius: 8px;
+  background: none; color: var(--sl-muted); font: 500 12.5px Inter, sans-serif; cursor: pointer;
+}
+.sl-guest:hover { color: var(--sl-text); text-decoration: underline; text-underline-offset: 3px; }
+
+.sl-foot { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0; color: var(--sl-muted); font-size: 12px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .shield-login *, .shield-login *::before, .shield-login *::after { animation: none !important; transition: none !important; }
+  .shield-login .sl-brand-text, .shield-login .sl-card, .shield-login .sl-foot { opacity: 1; }
+}
