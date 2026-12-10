@@ -78,7 +78,7 @@ Setup: [Sign-in](./sign-in.md).
 | --- | --- | --- |
 | 0 | Supabase project, Auth with four sign-in methods, the new sign-in screen | A person signs in with each method and stays signed in after Chrome restarts. |
 | 1 | Profiles, workspaces, members, invites, account deletion, header workspace switcher | Two accounts share one workspace. |
-| 2 | Test case sync and server-side review | A tester submits on one machine and a reviewer approves on another within seconds. |
+| 2 | Test case sync and server-side review (built) | A tester submits on one machine and a reviewer approves on another within seconds. |
 | 3 | Suites, manual runs, regression runs, failure screenshots | A teammate opens a run and its screenshots. |
 | 4 | Scan reports, shared environments and page labels | |
 | 5 | Team metrics, CI token to pull authorized suites | |
@@ -103,3 +103,11 @@ The free plan is enough to build and try this. It pauses a project after a week 
 Phase 0 is live: sign-in with Google, Microsoft, GitHub, and email and password was confirmed working on 2026-12-10.
 
 Phase 1 is live (2026-12-10): the migration in `supabase/migrations` adds workspaces, members, invites, rules and the activity log; the extension's account menu switches workspace and joins invites; the Admin Console (`admin/`, `pnpm admin:dev`) manages members, rules, data and the log. Two accounts sharing one workspace was confirmed. Database rules are tested in PGlite (`supabase/tests`), so `pnpm test` needs no Docker.
+
+Phase 2 is built, not yet run against Supabase (2026-12-11). To try it, paste `supabase/migrations/20261211090000_test_case_review.sql` into the Supabase SQL Editor after the phase 1 file. It adds:
+
+- `test_cases` (one row per submitted test case, keyed by workspace and the extension's id) and `test_case_reviews` (every submit, approval, rejection, send back, withdrawal and delete). Nobody writes to them directly: `submit_test_case`, `review_test_case` (approve, reject, send back), `withdraw_test_case` and `delete_test_case` enforce the status order, the four-eyes rule, the reviewer roles and the workspace rules (approvals needed 0 to 2, self-approval, attach recordings). Every step is in the activity log.
+- The private Storage bucket `workspace` with folder-per-workspace policies. A recording over 256 KB is uploaded there; a smaller one stays in the row.
+- `test_cases` in the Realtime publication, so a reviewer sees a submitted test case while the panel is open.
+
+In the extension, Submit while signed in with a workspace open shares the test case under the person's account; typed values that look personal become test data variables and the rest passes the report redaction. Changes wait in a Dexie `outbox` and are sent in order with backoff; pulls fetch rows changed since the last `updated_at`. The Review tab names real authors and reviewers and shows approvals progress. The Admin Console Overview lists what is waiting for review. Tested in PGlite, including the extension's own store and sync engine running two "computers" against the migrations.
