@@ -1,0 +1,107 @@
+# Admin Console
+
+The Admin Console is a small web app for workspace owners and admins. It lives in `admin/` and uses the same Supabase project and accounts as the extension. In it you:
+
+- invite people and change their roles (Members and invites),
+- choose sign-in methods, allowed email domains and review rules (Sign-in and review rules),
+- see where data is stored, rename or delete the workspace (Data and region),
+- read the activity log.
+
+Every rule is enforced by the database (`supabase/migrations`). The console only holds the public anon key, like the extension, so hosting it publicly is safe. Testers and reviewers who sign in are told it is for owners and admins.
+
+## Run it on your computer
+
+1. Make sure the root `.env` has `WXT_SUPABASE_URL` and `WXT_SUPABASE_ANON_KEY` (see [sign-in.md](sign-in.md)).
+2. Run `pnpm admin:dev` and open http://localhost:5174.
+3. Sign in with the same account you use in the extension.
+
+To try the production build, run `pnpm admin:build` and then `pnpm admin:preview`. The build goes to `dist-admin/`.
+
+## Put it online
+
+`dist-admin/` is a plain static site. The repository has ready configuration for two hosts; both build with `pnpm admin:build`, serve every path from `index.html` and add the security headers listed below.
+
+**Vercel** (`vercel.json`): import the repository as a new project. Leave the framework preset as Other; the build command and output folder come from `vercel.json`.
+
+**Netlify** (`netlify.toml`): add a new site from the repository. The build command and publish folder come from `netlify.toml`.
+
+Any other static host works too: run `pnpm admin:build` with the variables below set, upload `dist-admin/`, send unknown paths to `index.html`, and add the headers yourself.
+
+### Environment variables on the host
+
+Set these in the host's project settings (Vercel: Settings → Environment Variables; Netlify: Site configuration → Environment variables). They are read at build time, so redeploy after changing them.
+
+| Name | Required | Value |
+|---|---|---|
+| `WXT_SUPABASE_URL` | Yes | Your project URL, for example `https://abcd.supabase.co` |
+| `WXT_SUPABASE_ANON_KEY` | Yes | The anon (publishable) key. Never the service_role or secret key. |
+| `WXT_SUPABASE_REGION` | No | Shown on the Data page, for example `ap-northeast-1` |
+| `WXT_EXTENSION_URL` | No | An https link to install the extension (for example its Chrome Web Store page). Used in the invite message you can copy. |
+
+### Let Supabase send people back to the hosted address
+
+In Supabase, open **Authentication → URL Configuration → Redirect URLs** and add your hosted address with `/**` at the end, for example `https://admin.yourcompany.com/**`. Without it, Google, Microsoft and GitHub sign-in on the hosted console fails. Keep the existing entries for the extension and for `http://localhost:5174/**`.
+
+### Show "Open Admin Console" in the extension
+
+Add `WXT_ADMIN_URL=https://admin.yourcompany.com` to the root `.env` and rebuild the extension (`pnpm build`). Owners and admins then see **Open Admin Console** in the account menu; it opens the console in a new tab. Leave it empty to hide the item. Only https addresses (or `http://localhost`) are used.
+
+### Security headers
+
+- The build writes a strict Content-Security-Policy into `index.html`: scripts, styles and fonts only from the site itself, network calls only to the site and your Supabase project (the exact `WXT_SUPABASE_URL` the build was made with), pictures from any https address (profile pictures live on Google, Microsoft and GitHub domains). `pnpm admin:dev` does not use it, because hot reload needs inline scripts.
+- The host adds `Content-Security-Policy: frame-ancestors 'none'; base-uri 'none'; object-src 'none'`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `Permissions-Policy`, `Strict-Transport-Security` and `Cross-Origin-Opener-Policy`. These rules only work as headers, which is why they are in `vercel.json` and `netlify.toml`.
+
+## Invite emails
+
+When you send invites, the console asks the `send-invites` Edge Function to email each person. The email says who invited them, to which workspace and role, how to get the extension, and to sign in with the address the invite was sent to. Invited people also see the invite in the extension's account menu after they sign in, so the email is a convenience, not a requirement.
+
+Pending invites have **Resend email**. If emails are not set up, the console says so and shows the invite message with a **Copy invite message** button, so you can paste it into chat or your own email.
+
+### Set it up (about five minutes)
+
+1. Create an account at [resend.com](https://resend.com) and create an API key with permission to send.
+2. Store it as a secret in your Supabase project, either in **Edge Functions → Secrets** in the dashboard, or with the CLI:
+
+   ```sh
+   supabase secrets set RESEND_API_KEY=re_your_key
+   ```
+
+3. Deploy the function from the repository root:
+
+   ```sh
+   supabase functions deploy send-invites
+   ```
+
+4. To email people outside your own Resend account, verify your domain in Resend (**Domains → Add domain**, then add the DNS records it shows) and set the sender:
+
+   ```sh
+   supabase secrets set INVITE_FROM="Bhramastra <invites@yourcompany.com>"
+   ```
+
+   Until then the function sends from `onboarding@resend.dev`, which Resend only delivers to the address of your own Resend account. That is enough to try it.
+
+Optional: `supabase secrets set INVITE_EXTENSION_URL=https://chromewebstore.google.com/detail/...` puts an install link in the email. Without it the email tells people to ask the person who invited them for the install link.
+
+### How it works and why Resend
+
+The function (`supabase/functions/send-invites/index.ts`) checks the caller's sign-in token, reads the workspace and invites with that same token so row-level security applies, and refuses anyone who is not the owner or an admin of that workspace. It never uses the service-role key. It emails only open invites of that workspace, skips expired ones, takes at most 50 invites per call (the same limit as inviting), and escapes every name and address before putting it in the email. The email text is built in `supabase/functions/_shared/inviteEmail.ts`, which the console also uses for the copy-and-paste message.
+
+Supabase Auth's own invite email (`auth.admin.inviteUserByEmail`) was considered and not used:
+
+- It only works for addresses that have no account yet. Many invited people already use Bhramastra, so they would get nothing.
+- Its link signs the person in to a web page (the Site URL), not to the extension, which signs in through Chrome's own sign-in window. People would land on a page that cannot accept the invite.
+- It needs the service-role key, and the template is one per project, edited by hand in the dashboard.
+- Supabase's built-in mail server only sends to your own team's addresses and a few emails an hour. Real use needs your own SMTP server anyway, which is more setup than one API key.
+
+## Troubleshooting
+
+| What you see | What to do |
+|---|---|
+| "The Admin Console is not set up" | Set `WXT_SUPABASE_URL` and `WXT_SUPABASE_ANON_KEY` (in `.env` locally, or on the host) and rebuild. |
+| Google, Microsoft or GitHub sign-in fails on the hosted console | Add `https://your-address/**` to Supabase Redirect URLs (see above). |
+| The page loads but nothing works, and the browser console mentions Content Security Policy | The site was built with a different `WXT_SUPABASE_URL`. Set the right one on the host and redeploy. |
+| "Invite emails are not set up" after sending | Set `RESEND_API_KEY` and deploy `send-invites` (see above). Until then, use **Copy invite message**. |
+| "The email service refused to send the invites (status 403)" | The sender's domain is not verified in Resend, or you are sending from `onboarding@resend.dev` to someone other than yourself. Verify your domain and set `INVITE_FROM`. |
+| Every email attempt fails with "Invalid JWT" or status 401 | Your project uses the new JWT signing keys. Deploy with `supabase functions deploy send-invites --no-verify-jwt`; the function still checks the token itself. |
+| The invited person does not see the invite in the extension | They must sign in with exactly the address you invited. Check the address under Pending invites; revoke and invite the right one if needed. |
+| "Open Admin Console" is missing in the extension | Set `WXT_ADMIN_URL` in `.env`, rebuild the extension, and check you are the owner or an admin of a workspace. |
