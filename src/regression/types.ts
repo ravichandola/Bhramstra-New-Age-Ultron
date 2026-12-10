@@ -25,6 +25,8 @@ export interface Suite {
   /** How to sign in (no credentials: those are typed per run and never stored). */
   login?: SuiteLogin;
   createdAt: number;
+  /** The workspace it is shared with; absent while it is on this computer only. */
+  workspaceId?: string;
 }
 
 export interface ArtifactRef {
@@ -33,6 +35,8 @@ export interface ArtifactRef {
   path: string;
   /** Which attempt it came from (0 = first). The first failed attempt is always kept. */
   attempt: number;
+  /** Copy in the workspace bucket, for a run shared with the team (screenshots only). */
+  remotePath?: string;
 }
 
 export interface StepCoverage {
@@ -94,4 +98,7 @@ export interface RegressionRun {
   summary: RunSummary;
   results: RegressionResult[];
   errorMessage?: string;
+  workspaceId?: string;
+  /** Who ran it, when it came from a teammate. */
+  ranBy?: string;
 }

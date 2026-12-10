@@ -3,6 +3,10 @@ import { setShareTarget, type SharedChange, type ShareTarget } from '../backend/
 import { createSyncEngine, type SyncClient, type SyncEngine, type SyncStatus, type SyncTable, type TableAdapter } from '../backend/sync';
 import { supabaseSyncClient, type WorkspaceRules } from '../backend/syncClient';
 import { testCaseAdapter } from '../backend/testCaseSync';
+import { recordAdapters } from '../backend/recordSync';
+import { chromeRegressionClient } from '../services/regressionService';
+import { useManualStore } from './useManualStore';
+import { useSuiteStore } from './useSuiteStore';
 import { notify } from '../shared/confirm';
 import { useTestCaseStore } from './useTestCaseStore';
 
@@ -77,6 +81,16 @@ export const useSyncStore = create<SyncState>((set, get) => {
             notify(message, 'error');
             // The local copy may now differ from the server: fetch the table again from the start.
             if (engine && ws && (op === 'withdraw' || op === 'delete')) await engine.resetCursor(ws, 'test_cases');
+          },
+        }),
+        ...recordAdapters({
+          afterApply: async () => {
+            await Promise.all([useSuiteStore.getState().load(), useManualStore.getState().load()]);
+          },
+          fetchArtifact: async (runId, path) => {
+            const file = await chromeRegressionClient.runFile(runId, 'artifact', path);
+            const bytes = Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0));
+            return new Blob([bytes], { type: file.contentType.split(';')[0] });
           },
         }),
         ...extraAdapters.map((make) => make()),
