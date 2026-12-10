@@ -1,4 +1,4 @@
-import { Button } from '@bhramastra/ui';
+import { Badge, Button } from '@bhramastra/ui';
 import { PAGE_TITLE } from '../ui/EmptyState';
 import { Library } from 'lucide-react';
 import { useState } from 'react';
@@ -30,7 +30,7 @@ export function TestRepositoryTab() {
         <h1 className={`${PAGE_TITLE} flex items-center gap-2`}>
           <Library size={17} className="text-accent-text" aria-hidden="true" /> Test repository
         </h1>
-        <span className="rounded-full border border-line bg-card px-2.5 py-0.5 font-mono text-[12px] text-muted" title="Authorized test cases" data-testid="repo-count">{authorized}</span>
+        <Badge mono title="Authorized test cases" data-testid="repo-count">{authorized}</Badge>
       </header>
 
       <div role="tablist" aria-label="Suite type" className="grid grid-cols-2 gap-1 rounded-[var(--radius-btn)] border border-line bg-bg p-1">

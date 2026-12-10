@@ -1,4 +1,4 @@
-import { Button } from '@bhramastra/ui';
+import { Badge, Button } from '@bhramastra/ui';
 import { ArrowDown, ArrowUp, CheckCircle2, Play, X } from 'lucide-react';
 import { useMemo } from 'react';
 import { isManualEligible, summarizeRun, verdict } from '../../manual/model';
@@ -18,10 +18,10 @@ const STATUS_BUTTONS: { status: Exclude<ManualStatus, 'pending'>; label: string;
 ];
 
 const VERDICT_TEXT = {
-  passed: { text: 'Passed', tone: 'bg-success/15 text-success' },
-  failed: { text: 'Failed', tone: 'bg-danger/15 text-danger' },
-  incomplete: { text: 'Incomplete', tone: 'bg-warning/15 text-warning' },
-  empty: { text: 'Empty', tone: 'bg-accent/12 text-muted' },
+  passed: { text: 'Passed', tone: 'success' },
+  failed: { text: 'Failed', tone: 'danger' },
+  incomplete: { text: 'Incomplete', tone: 'warning' },
+  empty: { text: 'Empty', tone: 'neutral' },
 } as const;
 
 const when = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ');
@@ -130,7 +130,7 @@ function RunHistory({ runs }: { runs: ManualRun[] }) {
               <details>
                 <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-[12.5px] text-text">
                   <span className="min-w-0 truncate">{when(run.startedAt)}{run.tester ? ` · ${run.tester}` : ''}</span>
-                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${v.tone}`}>{v.text}</span>
+                  <Badge tone={v.tone} size="small" className="shrink-0">{v.text}</Badge>
                 </summary>
                 <p className="m-0 mt-1.5 text-[12px] text-muted">{countsText(run)}</p>
                 <ul className="m-0 mt-1.5 flex list-none flex-col gap-1 p-0 text-[12.5px]">

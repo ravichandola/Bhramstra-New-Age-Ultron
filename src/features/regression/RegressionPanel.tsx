@@ -1,4 +1,4 @@
-import { Button } from '@bhramastra/ui';
+import { Badge, Button, type BadgeTone } from '@bhramastra/ui';
 import { AlertTriangle, Download, ArrowDown, ArrowUp, KeyRound, Loader2, Play, RotateCcw, ShieldCheck, Square, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { buildCiProject } from '../../regression/ciExport';
@@ -17,14 +17,14 @@ import { blockedOriginOf } from '../../regression/protocol';
 const field =
   'w-full min-w-0 rounded-[var(--radius-btn)] border border-line bg-bg px-3 py-2 text-[13px] text-text outline-none transition-colors placeholder:text-muted focus:border-accent disabled:opacity-70';
 
-const STATUS_TEXT: Record<RowStatus | 'idle', { text: string; tone: string }> = {
-  idle: { text: 'Ready', tone: 'bg-accent/12 text-accent-text' },
-  queued: { text: 'Queued', tone: 'bg-accent/12 text-accent-text' },
-  running: { text: 'Running', tone: 'bg-warning/15 text-warning' },
-  passed: { text: 'Passed', tone: 'bg-success/15 text-success' },
-  failed: { text: 'Failed', tone: 'bg-danger/15 text-danger' },
-  flaky: { text: 'Flaky', tone: 'bg-warning/15 text-warning' },
-  skipped: { text: 'Skipped', tone: 'bg-accent/12 text-muted' },
+const STATUS_TEXT: Record<RowStatus | 'idle', { text: string; tone: BadgeTone }> = {
+  idle: { text: 'Ready', tone: 'accent' },
+  queued: { text: 'Queued', tone: 'accent' },
+  running: { text: 'Running', tone: 'warning' },
+  passed: { text: 'Passed', tone: 'success' },
+  failed: { text: 'Failed', tone: 'danger' },
+  flaky: { text: 'Flaky', tone: 'warning' },
+  skipped: { text: 'Skipped', tone: 'neutral' },
 };
 
 /** The failure screenshot, fetched from the companion with the pairing token (it is never a public URL). */
@@ -154,7 +154,7 @@ export function RegressionPanel() {
         <h2 className="m-0 flex items-center gap-2 text-[14px] font-bold text-text">
           <ShieldCheck size={16} className="text-accent-text" aria-hidden="true" /> {suite.name}
         </h2>
-        <span className="rounded-full border border-line bg-card px-2.5 py-0.5 font-mono text-[12px] text-muted">{items.length}</span>
+        <Badge mono>{items.length}</Badge>
       </header>
 
       {error && (
@@ -263,7 +263,7 @@ export function RegressionPanel() {
                 />
                 <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-text" title={tc?.title}>{tc?.title ?? 'Removed test case'}</span>
                 {status === 'running' && <Loader2 size={14} className="animate-spin text-warning" aria-hidden="true" />}
-                <span data-testid={`reg-status-${item.testCaseId}`} className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${st.tone}`}>{st.text}</span>
+                <Badge data-testid={`reg-status-${item.testCaseId}`} tone={st.tone} size="small" className="shrink-0">{st.text}</Badge>
                 <span className="flex shrink-0 flex-col">
                   <button type="button" className="text-muted hover:text-text disabled:opacity-30" disabled={busy || index === 0} aria-label="Move up" onClick={() => void move(item.testCaseId, -1)}><ArrowUp size={12} aria-hidden="true" /></button>
                   <button type="button" className="text-muted hover:text-text disabled:opacity-30" disabled={busy || index === items.length - 1} aria-label="Move down" onClick={() => void move(item.testCaseId, 1)}><ArrowDown size={12} aria-hidden="true" /></button>

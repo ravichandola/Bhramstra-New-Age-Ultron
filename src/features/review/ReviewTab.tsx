@@ -1,4 +1,4 @@
-import { Button } from '@bhramastra/ui';
+import { Badge, Button, type BadgeTone } from '@bhramastra/ui';
 import { EmptyState, PAGE_TITLE } from '../ui/EmptyState';
 import { AlertTriangle, Check, CheckCircle2, ChevronDown, ClipboardList, CornerUpLeft, Plus, ShieldCheck, Trash2, Users, XCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -23,18 +23,18 @@ const field =
 const area = `${field} field-sizing-content min-h-[40px] resize-none`;
 const label = 'flex flex-col gap-1 text-[12px] font-medium text-muted';
 
-const STATUS: Record<TestCaseStatus, { text: string; tone: string }> = {
-  draft: { text: 'Draft', tone: 'bg-accent/12 text-accent-text' },
-  submitted: { text: 'In review', tone: 'bg-warning/15 text-warning' },
-  approved: { text: 'Authorized', tone: 'bg-success/15 text-success' },
-  rejected: { text: 'Rejected', tone: 'bg-danger/15 text-danger' },
+const STATUS: Record<TestCaseStatus, { text: string; tone: BadgeTone }> = {
+  draft: { text: 'Draft', tone: 'accent' },
+  submitted: { text: 'In review', tone: 'warning' },
+  approved: { text: 'Authorized', tone: 'success' },
+  rejected: { text: 'Rejected', tone: 'danger' },
 };
 
 /** One word per step: what the reviewer still has to do, or that it is done. */
-function stepState(step: TestCaseStep): { text: string; tone: string } {
-  if (step.validation === 'failed') return { text: 'Failed', tone: 'bg-danger/15 text-danger' };
-  if (step.edited || step.validation === 'passed') return { text: 'Checked', tone: 'bg-success/15 text-success' };
-  return { text: 'To verify', tone: 'bg-accent/12 text-accent-text' };
+function stepState(step: TestCaseStep): { text: string; tone: BadgeTone } {
+  if (step.validation === 'failed') return { text: 'Failed', tone: 'danger' };
+  if (step.edited || step.validation === 'passed') return { text: 'Checked', tone: 'success' };
+  return { text: 'To verify', tone: 'accent' };
 }
 
 function StepRow({ tcId, step, locked, open, onToggle }: { tcId: string; step: TestCaseStep; locked: boolean; open: boolean; onToggle: () => void }) {
@@ -62,7 +62,7 @@ function StepRow({ tcId, step, locked, open, onToggle }: { tcId: string; step: T
             </span>
           )}
         </span>
-        <span className={`mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${state.tone}`}>{state.text}</span>
+        <Badge tone={state.tone} size="small" className="mt-0.5 shrink-0">{state.text}</Badge>
       </button>
 
       {open && (
@@ -397,7 +397,7 @@ function TestCaseCard({ testCase, defaultOpen }: { testCase: TestCase; defaultOp
             {kept} {kept === 1 ? 'step' : 'steps'}{!locked && toVerify > 0 ? ` · ${toVerify} to verify` : ''}
           </span>
         </span>
-        <span data-testid="tc-status" className={`shrink-0 rounded-full px-2.5 py-1 text-[11.5px] font-semibold ${st.tone}`}>{st.text}</span>
+        <Badge data-testid="tc-status" tone={st.tone} className="shrink-0">{st.text}</Badge>
       </button>
 
       {open && (
@@ -511,7 +511,7 @@ export function ReviewTab() {
         <h1 className={`${PAGE_TITLE} flex items-center gap-2`}>
           <ClipboardList size={17} className="text-accent-text" aria-hidden="true" /> Test cases
         </h1>
-        <span className="rounded-full border border-line bg-card px-2.5 py-0.5 font-mono text-[12px] text-muted">{pending.length}</span>
+        <Badge mono>{pending.length}</Badge>
       </header>
       <SyncNote />
       {pending.length === 0 && (

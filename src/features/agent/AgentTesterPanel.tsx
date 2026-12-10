@@ -1,4 +1,4 @@
-import { Button } from '@bhramastra/ui';
+import { Badge, Button } from '@bhramastra/ui';
 import { AlertTriangle, Bug, Check, KeyRound, Loader2, Play, ShieldAlert, Square } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { PROVIDER_LABEL, maskKey } from '../../agent/llm/detectKey';
@@ -18,7 +18,7 @@ const STATUS_TEXT: Record<RunStatus, string> = {
   stuck: 'Stopped: the agent was going in circles',
   error: 'Stopped by an error',
 };
-const SEVERITY_TONE = { low: 'bg-accent/12 text-accent-text', medium: 'bg-warning/15 text-warning', high: 'bg-danger/15 text-danger' } as const;
+const SEVERITY_TONE = { low: 'accent', medium: 'warning', high: 'danger' } as const;
 
 function KeyBox() {
   const keyConfig = useAgentStore((s) => s.keyConfig);
@@ -204,7 +204,7 @@ export function AgentTesterPanel() {
               <li key={b.id} className="border-b border-line px-4 py-3 last:border-b-0">
                 <div className="flex items-start justify-between gap-2">
                   <span className="text-[13px] font-medium text-text [overflow-wrap:anywhere]">{b.title}</span>
-                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${SEVERITY_TONE[b.severity]}`}>{b.severity}</span>
+                  <Badge tone={SEVERITY_TONE[b.severity]} size="small" className="shrink-0">{b.severity}</Badge>
                 </div>
                 <p className="mt-1 text-[12.5px] text-muted [overflow-wrap:anywhere]">Expected: {b.expected || 'not stated'}</p>
                 {b.evidence.length > 0 && <p className="mt-0.5 text-[12px] text-muted [overflow-wrap:anywhere]">Seen: {b.evidence.join(' · ')}</p>}
