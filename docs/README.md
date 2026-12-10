@@ -14,6 +14,8 @@ Bhramastra records manual web testing sessions in a Chrome side panel. The exten
 | Run a Quick or Deep audit and interpret its results | [Exploratory Scan guide](./exploratory-scan-implementation.md) |
 | See the proposed regression suite (run all authorized tests, report) | [Regression suite plan](./regression-suite-plan.md) |
 | Understand why a recorded test fails on the next run, and what the export does about it | [Automation failure scenarios](./automation-failure-scenarios.md) |
+| Set up sign-in for the extension | [Sign-in](./sign-in.md) |
+| Run or host the Admin Console, and turn on invite emails | [Admin Console](./admin-console.md) |
 
 ## Repository map
 

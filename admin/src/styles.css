@@ -129,3 +129,6 @@ h2 { margin: 0; font-size: 18px; font-weight: 600; }
 .signin .brand { justify-content: center; margin-bottom: 8px; }
 .or { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 12px; }
 .or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+
+.copybox { display: flex; flex-direction: column; gap: 10px; }
+.copybox textarea.input { height: auto; padding: 12px 14px; line-height: 1.5; resize: vertical; white-space: pre-wrap; }

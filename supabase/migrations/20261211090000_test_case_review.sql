@@ -91,22 +91,38 @@ $$;
 revoke all on function private.path_workspace(text) from public;
 grant execute on function private.path_workspace(text) to authenticated;
 
-insert into storage.buckets (id, name, public, file_size_limit)
-values ('workspace', 'workspace', false, 52428800)
-on conflict (id) do nothing;
-
-create policy bhramastra_workspace_files_read on storage.objects for select to authenticated
-  using (bucket_id = 'workspace' and private.my_role(private.path_workspace(name)) is not null);
-create policy bhramastra_workspace_files_add on storage.objects for insert to authenticated
-  with check (bucket_id = 'workspace' and private.my_role(private.path_workspace(name)) is not null);
-create policy bhramastra_workspace_files_replace on storage.objects for update to authenticated
-  using (bucket_id = 'workspace' and owner = auth.uid() and private.my_role(private.path_workspace(name)) is not null)
-  with check (bucket_id = 'workspace' and owner = auth.uid() and private.my_role(private.path_workspace(name)) is not null);
-create policy bhramastra_workspace_files_remove on storage.objects for delete to authenticated
-  using (bucket_id = 'workspace' and (
-    (owner = auth.uid() and private.my_role(private.path_workspace(name)) is not null)
-    or private.my_role(private.path_workspace(name)) in ('owner', 'admin')
-  ));
+-- Storage is part of every hosted Supabase project. A local stack can run without it (supabase/config.jsonc turns
+-- it off for the end-to-end tests); then the bucket and its policies are skipped and recordings stay inline.
+do $do$
+begin
+  if exists (select 1 from information_schema.tables where table_schema = 'storage' and table_name = 'objects') then
+    execute $sql$
+      insert into storage.buckets (id, name, public, file_size_limit)
+      values ('workspace', 'workspace', false, 52428800)
+      on conflict (id) do nothing
+    $sql$;
+    execute $sql$
+      create policy bhramastra_workspace_files_read on storage.objects for select to authenticated
+        using (bucket_id = 'workspace' and private.my_role(private.path_workspace(name)) is not null)
+    $sql$;
+    execute $sql$
+      create policy bhramastra_workspace_files_add on storage.objects for insert to authenticated
+        with check (bucket_id = 'workspace' and private.my_role(private.path_workspace(name)) is not null)
+    $sql$;
+    execute $sql$
+      create policy bhramastra_workspace_files_replace on storage.objects for update to authenticated
+        using (bucket_id = 'workspace' and owner = auth.uid() and private.my_role(private.path_workspace(name)) is not null)
+        with check (bucket_id = 'workspace' and owner = auth.uid() and private.my_role(private.path_workspace(name)) is not null)
+    $sql$;
+    execute $sql$
+      create policy bhramastra_workspace_files_remove on storage.objects for delete to authenticated
+        using (bucket_id = 'workspace' and (
+          (owner = auth.uid() and private.my_role(private.path_workspace(name)) is not null)
+          or private.my_role(private.path_workspace(name)) in ('owner', 'admin')
+        ))
+    $sql$;
+  end if;
+end $do$;
 
 -- ---------------------------------------------------------------------------------------------------------
 -- Helpers

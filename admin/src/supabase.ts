@@ -8,6 +8,9 @@ const KEY = env.WXT_SUPABASE_ANON_KEY?.trim();
 /** Shown on the Data page. Not secret; set WXT_SUPABASE_REGION in .env (for example ap-northeast-1). */
 export const REGION = env.WXT_SUPABASE_REGION?.trim() || null;
 
+/** Optional https link to install the extension (for example its Chrome Web Store page), used in the invite message you copy. */
+export const EXTENSION_URL = env.WXT_EXTENSION_URL?.trim() || null;
+
 export function configured(): boolean {
   return Boolean(URL_ && KEY);
 }

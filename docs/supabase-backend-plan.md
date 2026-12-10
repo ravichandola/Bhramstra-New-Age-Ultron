@@ -88,7 +88,7 @@ Setup: [Sign-in](./sign-in.md).
 - Local Supabase in Docker (`supabase start`) with the migrations in `supabase/migrations`.
 - pgTAP tests for every row-level security policy: a non-member reads nothing; a tester cannot approve; an author cannot approve their own case.
 - Vitest for the sync engine against a fake client: offline queue, retry, tombstones, conflict.
-- Playwright: sign in with email against local Supabase; two browser contexts for submit and approve.
+- Playwright: sign in with email against local Supabase; two browser contexts for submit and approve. Phase 0 and 1 are covered by `pnpm test:e2e:backend` (`e2e-backend/`, see [testing.md](testing.md)).
 
 ## Costs and limits
 
@@ -102,7 +102,7 @@ The free plan is enough to build and try this. It pauses a project after a week 
 
 Phase 0 is live: sign-in with Google, Microsoft, GitHub, and email and password was confirmed working on 2026-12-10.
 
-Phase 1 is live (2026-12-10): the migration in `supabase/migrations` adds workspaces, members, invites, rules and the activity log; the extension's account menu switches workspace and joins invites; the Admin Console (`admin/`, `pnpm admin:dev`) manages members, rules, data and the log. Two accounts sharing one workspace was confirmed. Database rules are tested in PGlite (`supabase/tests`), so `pnpm test` needs no Docker.
+Phase 1 is live (2026-12-10): the migration in `supabase/migrations` adds workspaces, members, invites, rules and the activity log; the extension's account menu switches workspace and joins invites; the Admin Console (`admin/`, `pnpm admin:dev`) manages members, rules, data and the log. Two accounts sharing one workspace was confirmed. Invite emails (the `send-invites` Edge Function) and hosting the Admin Console are described in [admin-console.md](admin-console.md). Database rules are tested in PGlite (`supabase/tests`), so `pnpm test` needs no Docker.
 
 Phase 2 is built, not yet run against Supabase (2026-12-11). To try it, paste `supabase/migrations/20261211090000_test_case_review.sql` into the Supabase SQL Editor after the phase 1 file. It adds:
 
