@@ -8,10 +8,12 @@ import { Members } from './screens/Members';
 import { Rules } from './screens/Rules';
 import { Data } from './screens/Data';
 import { Activity } from './screens/Activity';
+import { Runs } from './screens/Runs';
 
 export const PAGES = [
   { id: 'overview', label: 'Overview' },
   { id: 'members', label: 'Members and invites' },
+  { id: 'runs', label: 'Regression runs' },
   { id: 'rules', label: 'Sign-in and review rules' },
   { id: 'data', label: 'Data and region' },
   { id: 'activity', label: 'Activity log' },
@@ -144,6 +146,7 @@ export function App() {
       <main className="main" key={workspace.id}>
         {page === 'overview' && <Overview {...props} />}
         {page === 'members' && <Members {...props} />}
+        {page === 'runs' && <Runs {...props} />}
         {page === 'rules' && <Rules {...props} />}
         {page === 'data' && <Data {...props} />}
         {page === 'activity' && <Activity {...props} />}

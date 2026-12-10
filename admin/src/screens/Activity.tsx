@@ -9,6 +9,9 @@ const KIND_LABEL: Record<LogEntry['kind'], string> = {
   rules: 'Rules',
   sign_in: 'Sign-in',
   workspace: 'Workspace',
+  suites: 'Suites',
+  runs: 'Runs',
+  retention: 'Retention',
 };
 
 function stamp(iso: string): string {

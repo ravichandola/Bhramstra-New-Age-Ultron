@@ -17,7 +17,7 @@ const REGION_NAMES: Record<string, string> = {
 
 const KEEP: Array<{ key: 'keep_run_days' | 'keep_recording_days' | 'keep_log_days'; label: string; detail: string }> = [
   { key: 'keep_run_days', label: 'Regression run results', detail: 'Pass and fail history, screenshots and logs from each run.' },
-  { key: 'keep_recording_days', label: 'Recordings attached to test cases', detail: 'Removed from the server only; the test case itself stays.' },
+  { key: 'keep_recording_days', label: 'Recordings attached to test cases', detail: 'Removed from the server for test cases that were not authorized. Authorized ones keep theirs, because regression runs replay it.' },
   { key: 'keep_log_days', label: 'Activity log', detail: 'Who did what. Many audits ask for at least one year.' },
 ];
 

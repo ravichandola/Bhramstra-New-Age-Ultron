@@ -46,7 +46,7 @@ export interface Settings {
 
 export interface LogEntry {
   id: number;
-  kind: 'members' | 'test_cases' | 'rules' | 'sign_in' | 'workspace';
+  kind: 'members' | 'test_cases' | 'rules' | 'sign_in' | 'workspace' | 'suites' | 'runs' | 'retention';
   message: string;
   actorId: string | null;
   createdAt: string;
@@ -165,6 +165,63 @@ export async function waitingForReview(workspaceId: string): Promise<WaitingCase
     approvals: r.approvals?.length ?? 0,
     approvalsNeeded: r.approvals_needed,
   }));
+}
+
+export interface RunFailure {
+  title: string;
+  error: string | null;
+  screenshots: string[];
+}
+
+export interface TeamRun {
+  id: string;
+  suite: string;
+  startedAt: string;
+  outcome: 'completed' | 'stopped' | 'error';
+  passed: number;
+  failed: number;
+  flaky: number;
+  total: number;
+  ranBy: string | null;
+  failures: RunFailure[];
+}
+
+/** The newest regression runs shared with the workspace, with failed tests and their screenshot files. */
+export async function regressionRuns(workspaceId: string, limit = 50): Promise<TeamRun[]> {
+  const [runs, suites] = await Promise.all([
+    sb().from('regression_runs').select('id, suite_id, started_at, outcome, summary, results, created_by')
+      .eq('workspace_id', workspaceId).is('deleted_at', null).order('started_at', { ascending: false }).limit(limit),
+    sb().from('suites').select('id, name').eq('workspace_id', workspaceId),
+  ]);
+  const rows = check(runs) as Array<{
+    id: string; suite_id: string; started_at: string; outcome: TeamRun['outcome']; created_by: string | null;
+    summary: { total?: number; passed?: number; failed?: number; flaky?: number } | null;
+    results: Array<{ title: string; status: string; error?: string; artifacts?: Array<{ kind: string; remotePath?: string }> }> | null;
+  }>;
+  const names = new Map(((check(suites) ?? []) as Array<{ id: string; name: string }>).map((x) => [x.id, x.name]));
+  return (rows ?? []).map((r) => ({
+    id: r.id,
+    suite: names.get(r.suite_id) ?? 'Suite not shared',
+    startedAt: r.started_at,
+    outcome: r.outcome,
+    passed: r.summary?.passed ?? 0,
+    failed: r.summary?.failed ?? 0,
+    flaky: r.summary?.flaky ?? 0,
+    total: r.summary?.total ?? 0,
+    ranBy: r.created_by,
+    failures: (r.results ?? []).filter((x) => x.status === 'failed').map((x) => ({
+      title: x.title,
+      error: x.error ?? null,
+      screenshots: (x.artifacts ?? []).filter((a) => a.kind === 'screenshot' && a.remotePath).map((a) => a.remotePath!),
+    })),
+  }));
+}
+
+/** A link to a private file that works for five minutes. */
+export async function fileLink(path: string): Promise<string> {
+  const { data, error } = await sb().storage.from('workspace').createSignedUrl(path, 300);
+  if (error || !data) throw new Error('Could not open the file. It may have been removed by the retention rules.');
+  return data.signedUrl;
 }
 
 /** "12 min ago", "Yesterday", "8 Dec". */
