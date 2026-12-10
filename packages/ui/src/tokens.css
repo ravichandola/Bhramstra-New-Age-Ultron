@@ -15,6 +15,8 @@
   --danger: #f27b73;
   --success: #34d399;
   --warning: #fbbf24;
+  /* The dim layer behind a dialog. The same in every theme, so the dialog always stands out. */
+  --scrim: rgb(0 0 0 / 0.6);
   --font-ui: 'Inter', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
   --font-size-base: 14px;
@@ -39,6 +41,7 @@
   --danger: #b42318;
   --success: #047857;
   --warning: #b45309;
+  --scrim: rgb(0 0 0 / 0.6);
   --font-ui: 'Inter', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
   --font-size-base: 14px;
@@ -61,6 +64,7 @@
   --danger: #9b2c1f;
   --success: #276749;
   --warning: #92400e;
+  --scrim: rgb(0 0 0 / 0.6);
   --font-ui: 'Source Serif 4', Georgia, Cambria, serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
   --font-size-base: 16px;
@@ -83,6 +87,7 @@
   --danger: #ff7a7a;
   --success: #19e27a;
   --warning: #facc15;
+  --scrim: rgb(0 0 0 / 0.6);
   --font-ui: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
   --font-size-base: 13px;

@@ -69,7 +69,7 @@ export function ConfirmHost() {
         <div
           data-testid="confirm-backdrop"
           data-closing={closing}
-          className="dialog-backdrop fixed inset-0 z-[100] flex items-end justify-center bg-black/60 p-4 sm:items-center"
+          className="dialog-backdrop fixed inset-0 z-[100] flex items-end justify-center bg-scrim p-4 sm:items-center"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) finish(false);
           }}

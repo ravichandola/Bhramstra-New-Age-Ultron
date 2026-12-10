@@ -21,6 +21,7 @@
   --color-danger: var(--danger);
   --color-success: var(--success);
   --color-warning: var(--warning);
+  --color-scrim: var(--scrim);
   --font-sans: var(--font-ui);
   --font-mono: var(--font-mono);
   --radius-btn: var(--radius-btn);
