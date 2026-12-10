@@ -4,6 +4,10 @@ import { createSyncEngine, type SyncClient, type SyncEngine, type SyncStatus, ty
 import { supabaseSyncClient, type WorkspaceRules } from '../backend/syncClient';
 import { testCaseAdapter } from '../backend/testCaseSync';
 import { recordAdapters } from '../backend/recordSync';
+import { settingsAdapters, shareScan } from '../backend/settingsSync';
+import { isTerminalScanStatus } from '../scan/contracts';
+import { useScanStore } from './useScanStore';
+import { useSessionStore } from './useSessionStore';
 import { chromeRegressionClient } from '../services/regressionService';
 import { useManualStore } from './useManualStore';
 import { useSuiteStore } from './useSuiteStore';
@@ -28,6 +32,8 @@ interface SyncState extends SyncStatus {
   /** Push and pull now (panel opened, back online, after a change). */
   syncNow: () => Promise<void>;
 }
+
+const SHARED_SCAN_STATUSES = new Set(['completed', 'partial']);
 
 const IDLE: SyncStatus = { phase: 'idle', pending: 0, problem: null, lastSyncedAt: null };
 
@@ -93,6 +99,7 @@ export const useSyncStore = create<SyncState>((set, get) => {
             return new Blob([bytes], { type: file.contentType.split(';')[0] });
           },
         }),
+        ...settingsAdapters(() => useSessionStore.getState().refreshShared()),
         ...extraAdapters.map((make) => make()),
       ];
       const workspaceId = base.workspaceId;
@@ -135,10 +142,19 @@ export const useSyncStore = create<SyncState>((set, get) => {
       teardown.push(() => clearInterval(poll));
       if (client.subscribe) {
         for (const adapter of adapters) {
+          if (adapter.pull === false) continue;
           teardown.push(client.subscribe(adapter.table, workspaceId, () => void live.pull(workspaceId, [adapter.table])));
         }
       }
-      await useTestCaseStore.getState().loadAll();
+      // A scan that finishes while the workspace is open is shared with the team (finished or partial only).
+      teardown.push(useScanStore.subscribe((state, prev) => {
+        const run = state.activeRun;
+        const before = prev.activeRun;
+        if (!run || !before || run.runId !== before.runId) return;
+        if (isTerminalScanStatus(before.status) || !SHARED_SCAN_STATUSES.has(run.status)) return;
+        void shareScan(run);
+      }));
+      await Promise.all([useTestCaseStore.getState().loadAll(), useSessionStore.getState().refreshShared()]);
       await get().syncNow();
     },
 
@@ -151,6 +167,7 @@ export const useSyncStore = create<SyncState>((set, get) => {
       startedWith = '';
       setShareTarget(null, null);
       set({ ...IDLE, workspaceId: null, target: null });
+      void useSessionStore.getState().refreshShared();
     },
 
     syncNow: async () => {
