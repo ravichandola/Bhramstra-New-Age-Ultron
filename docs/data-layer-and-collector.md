@@ -4,7 +4,7 @@ A recording has a session record, a list of captured actions, and a list of chec
 
 ## Stored data
 
-The active Dexie database is `bhramastra_panel_db`, schema version 1. It has three tables. Time segments and capture gaps are arrays inside the session record.
+The active Dexie database is `bhramastra_panel_db`, schema version 9. The diagram shows the three recording tables. Time segments and capture gaps are arrays inside the session record.
 
 ```mermaid
 erDiagram
@@ -49,8 +49,14 @@ erDiagram
 | `sessions` | Environment label, origin, entry route, lifecycle status, page labels, capture gaps, and active time segments. |
 | `actions` | Ordered click, input, hover, navigation, and checkpoint steps. Each action can include a selector, page label, frame context, timestamp, duration, and result. |
 | `checkpoints` | Expected and observed values, pass or fail status, selector, and the time of the check. |
+| `vitalsEvents`, `sessionRuns` | Web Vitals per step, and the last 25 recordings. |
+| `scanRuns` | Sanitized scan reports. |
+| `testCases`, `suites`, `regressionRuns`, `manualSuites`, `manualRuns` | Test cases, suites and their runs. |
+| `outbox`, `syncCursors`, `sharedSettings` | Team sync: changes waiting to be sent, how far each table was pulled, and environments and page labels shared by a workspace. |
 
 A start, demo load, or clear operation can replace or clear the current session data. The stopped session remains available to review and export until it is replaced or cleared. The older `qa_journey_recorder` IndexedDB database belongs to the earlier collector. [Active schema](../src/storage/db.ts) · [Session types](../src/types/session.ts) · [Older schema](../src/storage/journeyStore.ts)
+
+Recording data stays on the computer. With a team workspace open, finished work is also copied to Supabase; see the [backend plan](./supabase-backend-plan.md).
 
 ## Preferences and capture state
 

@@ -1,28 +1,39 @@
 # Side panel guide
 
-Open Bhramastra from the Chrome toolbar while the web app you want to test is open. Choose **Record** for a manual test session, **Scan** for an on-demand audit, or **Export** to preview, copy, or download either report.
+Open Bhramastra from the Chrome toolbar while the web app you want to test is open. The bar at the bottom has six tabs.
 
 ```mermaid
-flowchart TB
-  Panel["Bhramastra side panel"] --> Header["Session status, theme, and menu"]
-  Panel --> Record["Record"]
-  Panel --> Export["Export"]
-  Panel --> Scan["Scan"]
-  Record --> Overview["Overview"]
-  Record --> Actions["Actions"]
-  Record --> Metrics["Metrics"]
-  Overview --> Capture["Record and add checkpoints"]
-  Actions --> Inspect["Filter and inspect steps"]
-  Metrics --> Measure["Review activity and checkpoint pass rate"]
-  Export --> Download["Preview, copy, or download"]
-  Scan --> Audit["Run a Quick audit or Deep scan"]
+flowchart LR
+  Record["Record"] --> Review["Review"] --> Export["Export"]
+  Repository["Repository"]
+  Scan["Scan"]
+  Metrics["Metrics"]
 ```
+
+| Tab | What you do there |
+| --- | --- |
+| **Record** | Set up and record a session, add checkpoints, and open **Steps** to inspect what was captured. |
+| **Review** | Turn a recording into a test case, submit it and authorize it. |
+| **Export** | Preview, copy or download the functional or scan report. |
+| **Repository** | Manual and automation suites made from authorized test cases. |
+| **Scan** | Quick audit, Deep scan and AI Tester. |
+| **Metrics** | Activity, checkpoint pass rate and Web Vitals. |
+
+A step bar (**Set up, Record, Review, Export**) shows where a recording is.
+
+## Sign in and workspaces
+
+A build with Supabase values shows a sign-in screen; **Continue without account** keeps everything local. See [Sign-in](./sign-in.md).
+
+The ⋮ menu holds **Sign in** or **Sign out**. When signed in it also shows pending invites (**Join** or **Decline**), your workspaces with your role, **Create a team workspace** when you have none, and, for owners and admins, **Open Admin Console** (when `WXT_ADMIN_URL` was set at build time).
+
+With a workspace open, submitted test cases, suites, runs, finished scans, environments and page labels are shared with it. See [what is shared](./supabase-backend-plan.md).
 
 ## Record in Overview
 
 1. Choose an **Environment**. The built-in options are **QA**, **Staging**, and **UAT**. Use the add button to save another environment label.
 2. Optionally add or select a **Current page** label, such as “Checkout”. You can change it during the recording. It tags captured steps and checkpoints.
-3. Click **Start recording** and interact with the web app. The timeline displays the latest eight actions. **Actions** shows the complete list.
+3. Click **Start recording** and interact with the web app. The timeline displays the latest eight actions. **Steps** shows the complete list.
 4. Use **Pause** to stop capturing temporarily, **Resume** to continue, and **Stop** to finish the session. Paused time is excluded from active duration.
 5. Expand **Capture gaps** to review events the collector could only partially cover, such as a route leaving the allowed origin or a file selection.
 
@@ -47,9 +58,9 @@ flowchart LR
 
 Use **Pick element** for element checks, then select the element in the target page. The panel fills a selector and can suggest an expected value. Review the recorded result in the checkpoint list. The current live checkpoint message targets the top frame. [Checkpoint composer](../src/features/overview/CheckpointComposer.tsx) · [Checkpoint evaluator](../src/entrypoints/content.ts)
 
-## Review in Actions
+## Review the captured steps
 
-Filter by clicks, inputs, hovers, navigations, or checkpoints. Toggle between oldest and newest first. Expand any row to inspect its selector, recorded result, and available page, frame, or duration details. When more than 200 actions match the filter, the view uses a virtualized list. [Actions view](../src/features/actions/ActionsTab.tsx) · [Action row](../src/features/actions/ActionRow.tsx)
+Open **Steps** on the Record tab. Filter by clicks, inputs, hovers, navigations, or checkpoints. Toggle between oldest and newest first. Expand any row to inspect its selector, recorded result, and available page, frame, or duration details. When more than 200 actions match the filter, the view uses a virtualized list. [Steps view](../src/features/actions/ActionsTab.tsx) · [Action row](../src/features/actions/ActionRow.tsx)
 
 ## Interpret Metrics
 
@@ -83,7 +94,7 @@ Use **Quick audit** for the active page or **Deep scan** for approved routes in 
 
 ## Header controls and keyboard navigation
 
-The Record header shows recording status and a menu with **Load demo session**, **Copy session ID**, and **Clear session**. An active or paused recording remains visible when you switch tools. Record reopens the last recording view you used in the current panel. Use Left and Right Arrow to move within the focused tab row and Home or End to jump to its first or last tab. The theme button is available in each tool. [Theme guide](./theming-and-design-tokens.md) · [Header](../src/features/header/PanelHeader.tsx) · [Tab bar](../src/features/header/TabBar.tsx)
+The Record header shows recording status. The ⋮ menu has **Load demo session**, **Copy session ID**, **Clear session** and **Delete all data…** (this computer only), besides the account items above. Use Left and Right Arrow to move within a focused tab row and Home or End to jump to its first or last tab. [Theme guide](./theming-and-design-tokens.md) · [Header menu](../src/features/header/HeaderMenu.tsx)
 
 ## AI Tester: address, sign-in and test window
 
@@ -97,7 +108,9 @@ Known limit: if the address redirects straight to the provider before the page l
 
 ## Authorization in Review
 
-A test case shows one name: the **authorized tester** who signed it off. Exports say `Authorized by <name> on <date>` and do not list the submitter. The submitter still cannot authorize their own test case.
+A test case shows one name: the **authorized tester** who signed it off. Exports say `Authorized by <name> on <date>` and do not list the submitter. The submitter cannot authorize their own test case.
+
+In a team workspace, authors and reviewers are signed-in accounts and the database enforces the rules. Owners and admins set how many approvals are needed (0 to 2), whether self-approval is allowed and whether recordings are attached. The tab shows approval progress and who a submit will be shared with.
 
 **Fresh browser** (on by default) opens the test window in Incognito, so there is no cache, no cookies and no saved logins, and nothing is left behind. It needs "Allow in Incognito" turned on for Bhramastra at `chrome://extensions`. Switching it off uses your normal profile, which can hide or cause bugs through old sessions and cached files.
 
@@ -109,7 +122,7 @@ Review lists the test cases that are waiting for authorization: drafts, test cas
 
 The **Repository** tab sits next to Review. It has two tabs at the top.
 
-**Manual suite.** Make a named suite, then club authorized test cases into it with **Add test cases** (tick several, press Add). Reorder with the arrows, take one out with the cross, rename or delete the suite (deleting asks first and never deletes the test cases). **Start manual run** lists every test case in order with its steps and expected results. Mark each one **Pass**, **Fail**, **Blocked** or **Skip** and add a note. **Finish run** saves it under **Past runs** with a verdict: any fail fails the run; blocked, skipped or not-run tests make it incomplete. A run in progress is saved, so closing the panel does not lose it, and the suite cannot be reshaped until it is finished or discarded. Tester name is free text and optional. The newest 20 finished runs of each suite are kept.
+**Manual suite.** Make a named suite, then club authorized test cases into it with **Add test cases** (tick several, press Add). Reorder with the arrows, take one out with the cross, rename or delete the suite (deleting asks first and never deletes the test cases). **Start manual run** lists every test case in order with its steps and expected results. Mark each one **Pass**, **Fail**, **Blocked** or **Skip** and add a note. **Finish run** saves it under **Past runs** with a verdict: any fail fails the run; blocked, skipped or not-run tests make it incomplete. A run in progress is saved, so closing the panel does not lose it, and the suite cannot be reshaped until it is finished or discarded. Tester name is free text and optional; for a shared run the database records the signed-in account. The newest 20 finished runs of each suite are kept.
 
 **Automation suite.** Several suites are possible, each with its own test cases, address, login and runs. Only authorized test cases that have a stored recording can join; ones without a recording are listed with the reason. A suite never fills itself: authorizing a test case does not add it anywhere. The run, report downloads, login, Allow this address and the CI project all work per suite, as described in [regression-suite-plan.md](regression-suite-plan.md). The newest 10 runs of each suite are kept.
 

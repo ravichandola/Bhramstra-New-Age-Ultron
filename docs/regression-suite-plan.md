@@ -1,6 +1,6 @@
 # Regression suite: plan
 
-Status: built on branch `feature/regression-suite`; see the "Status" section at the end for what is done, partial and unverified.
+Status: built and merged into `main`; see the "Status" section at the end for what is done, partial and unverified.
 
 ## Goal
 
@@ -149,7 +149,7 @@ Each phase is its own commit with tests, on one feature branch.
 
 ## Status
 
-Built on `feature/regression-suite`. Each phase is its own commit with tests.
+Built on `feature/regression-suite` and merged into `main`. Each phase is its own commit with tests. In a team workspace, suites and runs are also shared ([backend plan](./supabase-backend-plan.md)).
 
 | Phase | State | Notes |
 | --- | --- | --- |

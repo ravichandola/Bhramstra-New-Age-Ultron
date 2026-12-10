@@ -6,6 +6,8 @@
 | `pnpm test:e2e` | Extension E2E (`e2e/`), built extension in `.output/chrome-mv3` | `pnpm build` first |
 | `pnpm test:e2e:backend` | Sign-in, workspaces, Admin Console and access rules (`e2e-backend/`) against a local Supabase | Docker |
 
+To click through the app by hand against a local database, use `pnpm start` (see [Testing and deployment](./testing-and-deployment.md#local-development-with-the-database)).
+
 ## Backend E2E against a local Supabase
 
 Docker Desktop must be running. The Supabase CLI is a dev dependency, so nothing else needs installing.
