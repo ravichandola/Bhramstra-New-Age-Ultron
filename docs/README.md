@@ -1,6 +1,6 @@
 # Bhramastra documentation
 
-Bhramastra records manual web testing sessions in a Chrome side panel. The extension captures browser actions, lets testers add checkpoints, and exports the captured steps and results.
+Bhramastra records manual web testing sessions in a Chrome side panel. The extension captures browser actions, lets testers add checkpoints, and exports the captured steps and results. Signed-in teams share reviewed work through an optional Supabase backend and manage it in the Admin Console.
 
 ## Where to start
 
@@ -12,9 +12,11 @@ Bhramastra records manual web testing sessions in a Chrome side panel. The exten
 | Trace a captured action or change the data model | [Data and recording collector](./data-layer-and-collector.md) |
 | Change the side panel’s theme or styling | [Theme and design tokens](./theming-and-design-tokens.md) |
 | Run a Quick or Deep audit and interpret its results | [Exploratory Scan guide](./exploratory-scan-implementation.md) |
-| See the proposed regression suite (run all authorized tests, report) | [Regression suite plan](./regression-suite-plan.md) |
+| Run all authorized test cases and read the report | [Regression suite plan](./regression-suite-plan.md) |
 | Understand why a recorded test fails on the next run, and what the export does about it | [Automation failure scenarios](./automation-failure-scenarios.md) |
 | Set up sign-in for the extension | [Sign-in](./sign-in.md) |
+| Run the unit and backend end-to-end tests, or read what CI runs | [Testing](./testing.md) |
+| See what a team shares and how sync and review work | [Supabase backend](./supabase-backend-plan.md) |
 | Run or host the Admin Console, and turn on invite emails | [Admin Console](./admin-console.md) |
 
 ## Repository map
@@ -34,6 +36,11 @@ flowchart LR
 
 | Path | Responsibility |
 | --- | --- |
+| [admin](../admin) | Admin Console web app |
+| [supabase](../supabase) | Database migrations, Edge Functions (`send-invites`, `ci-suites`, `purge-storage`), local stack config and database tests |
+| [src/backend](../src/backend) and [src/auth](../src/auth) | Supabase client, sign-in, workspaces and team sync |
+| [scripts/start.mjs](../scripts/start.mjs) | `pnpm start`: local database, extension and Admin Console together |
+| [e2e-backend](../e2e-backend) | Playwright tests for sign-in, workspaces, the Admin Console and access rules |
 | [src/entrypoints](../src/entrypoints) | WXT entrypoints for the side panel, background worker, and page content script |
 | [src/features](../src/features) | Overview, Actions, Metrics, Export, Scan, header, and theme features |
 | [src/scan](../src/scan) and [server/scan](../server/scan) | Shared audit rules, Chrome Quick runner, Playwright Deep runner, and local companion |
@@ -47,4 +54,4 @@ flowchart LR
 
 ## Technology
 
-WXT and Vite build the Manifest V3 extension. The side panel uses React, TypeScript, Tailwind CSS, Radix UI, and Zustand. Dexie stores session data in IndexedDB. Chrome local storage holds preferences and the worker’s capture state. The test stack uses Vitest, React Testing Library, and Playwright. The [lockfile](../pnpm-lock.yaml) records the resolved package versions.
+WXT and Vite build the Manifest V3 extension. The side panel uses React, TypeScript, Tailwind CSS, Radix UI, and Zustand. Dexie stores session data in IndexedDB. Chrome local storage holds preferences and the worker’s capture state. The team backend uses Supabase: Auth, Postgres with row-level security, Storage, Realtime and Edge Functions. The test stack uses Vitest, React Testing Library, PGlite and Playwright. The [lockfile](../pnpm-lock.yaml) records the resolved package versions.

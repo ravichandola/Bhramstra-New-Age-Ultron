@@ -15,13 +15,16 @@ pnpm build
 
 | Command | Purpose |
 | --- | --- |
+| `pnpm start` | Start Docker, the local Supabase, the extension and the Admin Console together. `--cloud` uses the hosted project in `.env`. |
 | `pnpm dev` | Start the WXT development workflow. |
 | `pnpm typecheck` | Generate WXT types and run TypeScript checking. |
-| `pnpm test` | Run the active unit and React component tests once. |
+| `pnpm test` | Run the unit, component, Admin Console and database tests once. |
 | `pnpm test:watch` | Run Vitest in watch mode. |
 | `pnpm build` | Build the Chrome extension and refresh the `dist` copy. |
 | `pnpm build:server` | Build the Deep scan CLI, companion, and reference fixture. |
 | `pnpm test:e2e` | Run the current Playwright browser suite against the unpacked build. |
+| `pnpm test:e2e:backend` | Run the backend suite against a local Supabase ([Testing](./testing.md)). |
+| `pnpm admin:build` | Build the Admin Console into `dist-admin/`. |
 | `pnpm zip` | Create a WXT distribution archive for packaging. |
 
 [Package scripts](../package.json) · [Dependency lockfile](../pnpm-lock.yaml) · [WXT configuration](../wxt.config.ts)
@@ -48,7 +51,7 @@ The unpacked package includes `manifest.json`, `background.js`, `content-scripts
 
 ## Unit and component tests
 
-Vitest runs `src/**/*.test.{ts,tsx}` using jsdom, with fake IndexedDB provided by the test setup. [Vitest config](../vitest.config.ts) · [Test setup](../src/test/setup.ts)
+Vitest runs the tests under `src/`, `admin/` and `supabase/`. Panel tests use jsdom, with fake IndexedDB provided by the test setup. [Vitest config](../vitest.config.ts) · [Test setup](../src/test/setup.ts)
 
 | Suite | Coverage |
 | --- | --- |
@@ -71,10 +74,15 @@ The current suite is configured for `e2e/`. It launches a headed persistent Chro
 
 The recording spec verifies the four themes, 360px and 420px layout checks, live action capture, checkpoint picking, pause and resume, persistence after panel reload, metric views, exports, and stopping a session. The Scan spec verifies Quick and Deep behavior against controlled fixtures. The separate `tests/qa-*.spec.ts` suite was written for the earlier collector and its panel contract. The root Playwright command discovers the current `e2e/` suite. [Recording spec](../e2e/happy-path.spec.ts) · [Scan spec](../e2e/scan.spec.ts) · [Exploratory Scan guide](./exploratory-scan-implementation.md) · [Earlier specs](../tests)
 
+## Local development with the database
+
+`pnpm start` writes the dev extension to `.output/chrome-mv3-dev`; load that folder unpacked once. The local database is separate from the hosted one, so create an account in the panel; the 6-digit code arrives at http://127.0.0.1:54324. Google, Microsoft and GitHub sign-in and invite emails do not work locally. Ctrl+C stops the extension and console; `pnpm db:stop` stops the database.
+
 ## Troubleshooting
 
 | Symptom | Check |
 | --- | --- |
+| `pnpm start` says port 5174 is in use | Another Admin Console is still running. Stop it and run the command again. |
 | Chrome rejects the unpacked directory | Select the directory that contains the generated `manifest.json`. |
 | Panel opens but captures no events | Use a supported HTTP(S) tab, check Chrome’s extension site access, and refresh the target page after reloading the extension. |
 | Browser test cannot find the worker or panel | Build first and check the E2E extension path under `.output/chrome-mv3`. |

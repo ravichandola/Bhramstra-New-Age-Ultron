@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "start": "node scripts/start.mjs",
     "dev": "wxt",
     "build": "wxt prepare && tsc --noEmit && wxt build && rm -rf dist && cp -R .output/chrome-mv3 dist",
     "zip": "wxt zip",

@@ -4,6 +4,10 @@ The Admin Console is a small web app for workspace owners and admins. It lives i
 
 - invite people and change their roles (Members and invites),
 - choose sign-in methods, allowed email domains and review rules (Sign-in and review rules),
+- see what is waiting for review (Overview),
+- open shared regression runs, failure screenshots and scan reports (Regression runs, Scans),
+- compare Web Vitals per page (Team metrics),
+- create and revoke tokens for CI (CI tokens),
 - see where data is stored, rename or delete the workspace (Data and region),
 - read the activity log.
 
@@ -11,11 +15,34 @@ Every rule is enforced by the database (`supabase/migrations`). The console only
 
 ## Run it on your computer
 
+`pnpm start` runs the console with a local database and needs no `.env`. To use your hosted project:
+
 1. Make sure the root `.env` has `WXT_SUPABASE_URL` and `WXT_SUPABASE_ANON_KEY` (see [sign-in.md](sign-in.md)).
 2. Run `pnpm admin:dev` and open http://localhost:5174.
 3. Sign in with the same account you use in the extension.
 
 To try the production build, run `pnpm admin:build` and then `pnpm admin:preview`. The build goes to `dist-admin/`.
+
+## Set up the database and functions
+
+Run the files in `supabase/migrations` in the Supabase SQL Editor, in name order, each once. To have old data removed daily, turn on **pg_cron** (Database → Extensions) first. Afterwards check that Storage has a private bucket named `workspace`.
+
+Deploy the Edge Functions after `supabase login` (add `--project-ref <ref>` if the folder is not linked):
+
+```sh
+supabase functions deploy send-invites
+supabase functions deploy ci-suites --no-verify-jwt
+supabase functions deploy purge-storage --no-verify-jwt
+supabase secrets set PURGE_SECRET=<a long random string>
+```
+
+`purge-storage` deletes the files of removed runs, recordings and scans. Nothing calls it by itself: schedule a daily `POST https://<project-ref>.supabase.co/functions/v1/purge-storage` with the header `x-purge-secret`.
+
+A CI job downloads the authorized suites with a token from **CI tokens**:
+
+```sh
+curl -H "Authorization: Bearer $BHRAMASTRA_CI_TOKEN" https://<project-ref>.supabase.co/functions/v1/ci-suites
+```
 
 ## Put it online
 

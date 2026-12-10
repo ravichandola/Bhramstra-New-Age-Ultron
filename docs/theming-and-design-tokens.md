@@ -54,4 +54,4 @@ The source values are in `tokens.css`. `global.css` maps them to Tailwind utilit
 - Theme transitions and the recording pulse respect the reduced-motion preference.
 - The browser suite checks representative layouts at 360px and 420px. Review both widths when changing navigation, forms, or long text.
 
-[Tab bar](../src/features/header/TabBar.tsx) · [Global styles](../src/styles/global.css) · [Theme tests](../src/features/theme/__tests__/theme.test.tsx) · [Browser spec](../e2e/happy-path.spec.ts)
+[Bottom navigation](../src/features/header/BottomNav.tsx) · [Global styles](../src/styles/global.css) · [Theme tests](../src/features/theme/__tests__/theme.test.tsx) · [Browser spec](../e2e/happy-path.spec.ts)

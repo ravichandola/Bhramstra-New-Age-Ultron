@@ -1,8 +1,8 @@
-# Supabase backend: plan
+# Supabase backend
 
-Bhramastra is local-first today: every recording, test case, suite, run and scan lives in IndexedDB (Dexie) or `chrome.storage` on one computer. That keeps it private and fast, but a team cannot use it together. A tester and a test engineer cannot review the same test case from two machines, and nobody else can see a regression run.
+Bhramastra is local-first: every recording, test case, suite, run and scan lives in IndexedDB (Dexie) or `chrome.storage` on one computer. Supabase is an optional team backend on top. The extension keeps working fully offline and without an account; signing in adds sharing and review across machines.
 
-This plan adds Supabase as an optional team backend. The extension keeps working fully offline and without an account. Signing in adds sharing and review across machines.
+Phases 0 to 5 below are built and the hosted project has them (2026-12-11).
 
 ## Decisions
 
@@ -32,7 +32,7 @@ This plan adds Supabase as an optional team backend. The extension keeps working
 | Metrics | Web Vitals inside recordings | Read from shared test case recordings to compare across the team. No new upload. | 5 |
 | AI tester | API key in `chrome.storage` (`agentLlmConfig`) | Never uploaded. A server-side key proxy is a separate decision. | none |
 | Settings | Theme, environments, page labels in `chrome.storage` and `localStorage` | Environments and page labels sync per workspace (shared vocabulary). Theme stays per device. | 4 |
-| Delete all data | Clears Dexie and local settings | Clears this computer only and says so. "Delete my account" removes the cloud data through an Edge Function. | 1 |
+| Delete all data | Clears Dexie and local settings | Clears this computer only and says so. The database has `delete_my_account()`; no screen calls it yet. | 1 |
 | Header menu | Account name, sign out | Plus a workspace switcher and Invite. | 1 |
 
 ## Data model (Postgres)
@@ -42,9 +42,9 @@ Every shared table carries `workspace_id`, `created_by`, `created_at`, `updated_
 | Table | Key columns | Notes |
 | --- | --- | --- |
 | `profiles` | `id` = `auth.users.id`, `display_name`, `avatar_url` | Filled by a trigger on sign-up. |
-| `workspaces` | `id`, `name`, `owner_id` | A personal workspace is made on first sign-in. |
+| `workspaces` | `id`, `name` | Created from the extension's account menu; the owner is a row in `workspace_members`. |
 | `workspace_members` | `workspace_id`, `user_id`, `role` (owner, admin, reviewer, tester) | Only reviewers, admins and owners can authorize test cases. |
-| `invites` | `workspace_id`, `email`, `role`, `token`, `expires_at` | Sent by an Edge Function. |
+| `invites` | `workspace_id`, `email`, `role`, `expires_at` | Matched to the signed-in email; `send-invites` emails them. |
 | `environments` | `workspace_id`, `label`, `origin` | Replaces the per-device custom environment list when signed in. |
 | `test_cases` | `id`, `workspace_id`, `title`, `status`, `steps` (jsonb), `author_id`, `reviewer_id`, `submitted_at`, `decided_at`, `review_comment` | `recording` snapshot goes to Storage when larger than about 256 KB, otherwise jsonb. |
 | `suites` | `id`, `workspace_id`, `name`, `base_url`, `items` (jsonb), `login` (jsonb) | |
@@ -86,7 +86,7 @@ Setup: [Sign-in](./sign-in.md).
 ## Testing
 
 - Local Supabase in Docker (`supabase start`) with the migrations in `supabase/migrations`.
-- pgTAP tests for every row-level security policy: a non-member reads nothing; a tester cannot approve; an author cannot approve their own case.
+- PGlite tests (`supabase/tests`) for the row-level security rules: a non-member reads nothing; a tester cannot approve; an author cannot approve their own case.
 - Vitest for the sync engine against a fake client: offline queue, retry, tombstones, conflict.
 - Playwright: sign in with email against local Supabase; two browser contexts for submit and approve. Phase 0 and 1 are covered by `pnpm test:e2e:backend` (`e2e-backend/`, see [testing.md](testing.md)).
 
@@ -100,11 +100,13 @@ The free plan is enough to build and try this. It pauses a project after a week 
 2. **Who can create a workspace** is set in the Admin Console (to be designed).
 3. **Where the data lives**: Tokyo (ap-northeast-1), the current project. India (Mumbai) was considered on 2026-12-10 and dropped; moving later means a new Supabase project. The Admin Console only shows the region.
 
-Phase 0 is live: sign-in with Google, Microsoft, GitHub, and email and password was confirmed working on 2026-12-10.
+## What is built
 
-Phase 1 is live (2026-12-10): the migration in `supabase/migrations` adds workspaces, members, invites, rules and the activity log; the extension's account menu switches workspace and joins invites; the Admin Console (`admin/`, `pnpm admin:dev`) manages members, rules, data and the log. Two accounts sharing one workspace was confirmed. Invite emails (the `send-invites` Edge Function) and hosting the Admin Console are described in [admin-console.md](admin-console.md). Database rules are tested in PGlite (`supabase/tests`), so `pnpm test` needs no Docker.
+Phase 0: sign-in with Google, Microsoft, GitHub, and email and password.
 
-Phase 2 is built, not yet run against Supabase (2026-12-11). To try it, paste `supabase/migrations/20261211090000_test_case_review.sql` into the Supabase SQL Editor after the phase 1 file. It adds:
+Phase 1: workspaces, members, invites, rules and the activity log; the extension's account menu switches workspace and joins invites; the [Admin Console](admin-console.md) manages members, rules, data and the log. Database rules are tested in PGlite, so `pnpm test` needs no Docker. Setting up migrations and functions is described in the [Admin Console guide](admin-console.md#set-up-the-database-and-functions).
+
+Phase 2 (`supabase/migrations/20261211090000_test_case_review.sql`) adds:
 
 - `test_cases` (one row per submitted test case, keyed by workspace and the extension's id) and `test_case_reviews` (every submit, approval, rejection, send back, withdrawal and delete). Nobody writes to them directly: `submit_test_case`, `review_test_case` (approve, reject, send back), `withdraw_test_case` and `delete_test_case` enforce the status order, the four-eyes rule, the reviewer roles and the workspace rules (approvals needed 0 to 2, self-approval, attach recordings). Every step is in the activity log.
 - The private Storage bucket `workspace` with folder-per-workspace policies. A recording over 256 KB is uploaded there; a smaller one stays in the row.
@@ -112,7 +114,7 @@ Phase 2 is built, not yet run against Supabase (2026-12-11). To try it, paste `s
 
 In the extension, Submit while signed in with a workspace open shares the test case under the person's account; typed values that look personal become test data variables and the rest passes the report redaction. Changes wait in a Dexie `outbox` and are sent in order with backoff; pulls fetch rows changed since the last `updated_at`. The Review tab names real authors and reviewers and shows approvals progress. The Admin Console Overview lists what is waiting for review. Tested in PGlite, including the extension's own store and sync engine running two "computers" against the migrations.
 
-Phase 3 is built, not yet run against Supabase (2026-12-12). Run `supabase/migrations/20261212090000_suites_and_runs.sql` in the SQL Editor after the phase 2 file. It adds:
+Phase 3 (`supabase/migrations/20261212090000_suites_and_runs.sql`) adds:
 
 - `suites`, `manual_suites`, `manual_runs` and `regression_runs`. For a manual run, the database records the signed-in account as the tester.
 - Who may change what: any member adds or changes a suite. Only the person who ran a run, an admin or the owner changes that run. Deletes are tombstones.
@@ -138,7 +140,7 @@ In the extension:
 
 The Admin Console has a Regression runs page that lists failures and opens their screenshots through five-minute signed links.
 
-Phase 4 is built, not yet run against Supabase (2026-12-13). Run `supabase/migrations/20261213090000_scans_and_shared_settings.sql` in the SQL Editor after the phase 3 file. It adds:
+Phase 4 (`supabase/migrations/20261213090000_scans_and_shared_settings.sql`) adds:
 
 - `scan_reports`: one summary row per shared scan. The full report is in the bucket at `workspace/<id>/scans/<scan>.json` and `.html`. Only the person who shared a scan, an admin or the owner changes it.
 - `environments` and `page_labels`, shared per workspace. Any member adds, changes or removes one. A page label is stored in lower case, so "Checkout" and "checkout" are one label. An environment address cannot carry a user name or password.
@@ -152,7 +154,7 @@ In the extension:
 
 The Admin Console has a Scans page that opens each HTML report in a sandboxed frame, and a test case page for the links in bug reports (`#/case/<workspace>/<test case>`).
 
-Phase 5 is built, not yet run against Supabase (2026-12-14). Run `supabase/migrations/20261214090000_team_metrics_and_ci.sql` in the SQL Editor after the phase 4 file. It adds:
+Phase 5 (`supabase/migrations/20261214090000_team_metrics_and_ci.sql`) adds:
 
 - `test_case_vitals`: after a shared submit, the extension sends the Web Vitals measured while recording. It sends only the page path (redacted, without the query), the metric, the value and the rating. Only the author sends them, at most 200 per test case, and each submit replaces the last.
 - `team_metrics(workspace, days)`: the 75th percentile per page and metric, from test cases that are still shared.

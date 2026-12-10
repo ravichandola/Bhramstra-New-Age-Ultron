@@ -2,6 +2,8 @@
 
 Bhramastra has three Chrome extension entrypoints. The React side panel manages sessions and displays results. The background worker tracks recording tabs and queues events. The content script observes supported pages and sends captured actions to the worker.
 
+The diagrams below cover recording on one computer. [Team backend](#team-backend) covers sign-in and sharing.
+
 ## Runtime components
 
 ```mermaid
@@ -83,3 +85,32 @@ The packaged extension starts at `src/entrypoints/background.ts`, `src/entrypoin
 The earlier collector has its own message types, database, and debugger-related code. The older tests use this design as a reference. The current content entrypoint imports some shared locator, formatting, and URL helpers from those directories. TypeScript follows those imports even when the directories are outside the project’s root-file selection. [Earlier worker](../src/background/worker.ts) · [Earlier recorder](../src/content/recorder.ts) · [TypeScript config](../tsconfig.json)
 
 The Scan tab shares the extension worker and content entrypoints with recording. Quick requests a top-frame snapshot from the active tab. Deep submits a job to the loopback companion, which launches a fresh Playwright Chromium context. Scan runs use their own Dexie table and report format. [Exploratory Scan architecture](./exploratory-scan-implementation.md#choose-a-mode)
+
+## Team backend
+
+The backend is optional. Dexie stays the source of truth on each computer, and Supabase holds the shared copy of finished work.
+
+```mermaid
+flowchart LR
+  Panel["Side panel"] --> Dexie["Dexie"]
+  Panel --> Outbox["Outbox and sync engine"]
+  Outbox <--> DB["Postgres with row-level security"]
+  Outbox <--> Files["Private Storage bucket"]
+  Console["Admin Console"] <--> DB
+  Console --> Files
+  Console --> Invites["send-invites"]
+  CI["CI job with a token"] --> Suites["ci-suites"]
+  Suites --> DB
+  Purge["purge-storage"] --> Files
+```
+
+| Part | Responsibility |
+| --- | --- |
+| [Sync engine](../src/backend/sync.ts) | Queues changes, sends them in order with backoff, and pulls rows changed since the last visit. |
+| [Share target](../src/backend/shareTarget.ts) | The signed-in person and open workspace. Without one, work stays local. |
+| [Upload redaction](../src/backend/redactForUpload.ts) | Removes personal values before a test case leaves the computer. |
+| [Migrations](../supabase/migrations) | Tables, row-level security and the functions that enforce review and membership rules. |
+| [Edge Functions](../supabase/functions) | Invite emails, CI suite download and Storage clean-up. |
+| [Admin Console](../admin/src/App.tsx) | Web app for owners and admins. |
+
+See the [Supabase backend](./supabase-backend-plan.md) for the data model and rules.
