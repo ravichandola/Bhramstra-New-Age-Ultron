@@ -28,6 +28,8 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # tsconfig.json extends .wxt/tsconfig.json, which is generated (not committed); Vitest needs it.
+      - run: pnpm exec wxt prepare
       - run: pnpm test
       - run: pnpm typecheck
       - run: pnpm build
