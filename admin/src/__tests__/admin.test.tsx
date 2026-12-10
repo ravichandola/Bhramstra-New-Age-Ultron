@@ -16,6 +16,7 @@ const api = vi.hoisted(() => ({
   renameWorkspace: vi.fn(),
   deleteWorkspace: vi.fn(),
   activity: vi.fn(),
+  waitingForReview: vi.fn(),
 }));
 vi.mock('../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../api')>()), ...api }));
 
@@ -56,6 +57,7 @@ beforeEach(() => {
   api.pendingInvites.mockResolvedValue([]);
   api.activity.mockResolvedValue([]);
   api.settings.mockResolvedValue(rules);
+  api.waitingForReview.mockResolvedValue([]);
 });
 
 describe('Admin Console', () => {
@@ -76,6 +78,18 @@ describe('Admin Console', () => {
     render(<App />);
     expect(await screen.findByRole('heading', { name: 'Acme QA' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('lists the test cases waiting for review on the overview', async () => {
+    api.waitingForReview.mockResolvedValue([
+      { id: 'a', title: 'Checkout', author: 'Asha Rao', submittedAt: null, approvals: 1, approvalsNeeded: 2 },
+      { id: 'b', title: 'Sign in', author: 'Kiran Shah', submittedAt: null, approvals: 0, approvalsNeeded: 1 },
+    ]);
+    render(<App />);
+    expect(await screen.findAllByTestId('waiting-row')).toHaveLength(2);
+    expect(screen.getByTestId('waiting-count')).toHaveTextContent('2');
+    expect(screen.getAllByTestId('waiting-row')[0]).toHaveTextContent('Asha Rao · Never · 1 of 2 approvals');
+    expect(api.waitingForReview).toHaveBeenCalledWith('w1');
   });
 
   it('invites people and shows the server message when one is refused', async () => {
