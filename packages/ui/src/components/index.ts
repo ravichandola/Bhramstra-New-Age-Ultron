@@ -2,7 +2,7 @@ export { AccordionSection, nextOpen } from './Accordion';
 export { Avatar, initials, type AvatarProps, type AvatarSize } from './Avatar';
 export { Badge, Pill, type BadgeProps, type BadgeSize, type BadgeTone, type PillProps } from './Badge';
 export { Button, buttonClass, ghostBtn, primaryBtn, smallBtn, type ButtonProps, type ButtonSize, type ButtonVariant } from './Button';
-export { Card, cardClass, type CardProps, type CardVariant } from './Card';
+export { Card, cardClass, type CardProps, type CardSize, type CardVariant } from './Card';
 export { cx, FOCUS_RING } from './cx';
 export { EmptyState, PAGE_SUBTITLE, PAGE_TITLE, type EmptyStateProps } from './EmptyState';
 export {
