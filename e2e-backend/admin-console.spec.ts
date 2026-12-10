@@ -27,7 +27,10 @@ test('owner signs in to the Admin Console, invites, changes a role, revokes an i
   await page.getByLabel('Email addresses').fill(outsider);
   await page.getByLabel('Role', { exact: true }).selectOption('reviewer');
   await page.getByRole('button', { name: 'Send invite' }).click();
-  await expect(page.getByTestId('members-note')).toContainText(`Invite sent to ${outsider}`);
+  // The invite is saved either way. Local Supabase runs no Edge Functions, so in CI the email step
+  // fails and the note says "Invite saved for …"; with emails set up it says "Invite sent to …".
+  const escaped = outsider.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  await expect(page.getByTestId('members-note')).toContainText(new RegExp(`Invite (sent to|saved for) ${escaped}`));
   const pendingRow = page.getByRole('row').filter({ hasText: outsider });
   await expect(pendingRow).toBeVisible();
 
