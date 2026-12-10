@@ -14,6 +14,8 @@ import { useThemeStore } from '../../features/theme/useThemeStore';
 import { useSessionStore } from '../../store/useSessionStore';
 import { LoginScreen } from '../../features/auth/LoginScreen';
 import { signInEnabled, useAuthStore } from '../../store/useAuthStore';
+import { useWorkspaceStore } from '../../store/useWorkspaceStore';
+import { backendConfigured } from '../../backend/supabase';
 
 const NAV_BASE = [
   { id: 'overview', label: 'Record', icon: CircleDot },
@@ -38,6 +40,7 @@ export function App() {
   const hydrateTheme = useThemeStore((state) => state.hydrateTheme);
   const authStatus = useAuthStore((state) => state.status);
   const hydrateAuth = useAuthStore((state) => state.hydrateAuth);
+  const userId = useAuthStore((state) => (state.status === 'signedIn' ? state.profile?.id : undefined));
 
   useEffect(() => {
     void hydrateTheme();
@@ -45,6 +48,13 @@ export function App() {
     void hydrate();
     return () => cleanupSubscription();
   }, [hydrate, hydrateTheme, hydrateAuth, cleanupSubscription]);
+
+  // Workspaces and invites follow the signed-in account.
+  useEffect(() => {
+    if (!backendConfigured()) return;
+    if (userId) void useWorkspaceStore.getState().load(userId);
+    else useWorkspaceStore.getState().clear();
+  }, [userId]);
 
   useEffect(() => {
     if (sessionStatus !== 'recording') return;
