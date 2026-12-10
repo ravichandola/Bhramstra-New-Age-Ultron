@@ -5,7 +5,9 @@ import { useSuiteStore } from './useSuiteStore';
 import { type AgentStepFacts, enrichTestCase } from '../testcase/agentEnrich';
 import { GENERATOR_VERSION, generateTestCase, submitBlocker } from '../testcase/generate';
 import { snapshotRecording } from '../testcase/recording';
-import type { TestCase, TestCaseRecording, TestCaseStep } from '../testcase/types';
+import type { ReviewDecision, TestCase, TestCaseRecording, TestCaseStep } from '../testcase/types';
+import { canReview, enqueueShared, shareTarget, type ShareTarget } from '../backend/shareTarget';
+import { redactRecordingForUpload, redactTestCaseForUpload } from '../backend/redactForUpload';
 import type { ActionItem, CheckpointItem, RecordingSession } from '../types/session';
 
 type StepPatch = Partial<Pick<TestCaseStep, 'action' | 'expected' | 'included' | 'optional' | 'assertion' | 'assertValue' | 'target'>>;
@@ -35,16 +37,21 @@ interface TestCaseState {
   addStep: (id: string) => Promise<void>;
   /** Tick "I checked these against the spec" (author while drafting, engineer while reviewing). */
   setChecked: (id: string, who: 'author' | 'reviewer', value: boolean) => Promise<void>;
-  submit: (id: string, author: string) => Promise<boolean>;
+  /**
+   * Send for authorization. Signed in with a workspace open, the test case is shared with the workspace under the
+   * person's account (the typed name is ignored) and the recording goes with it when the workspace attaches recordings.
+   */
+  submit: (id: string, author: string, recording?: TestCaseRecording | null) => Promise<boolean>;
   /**
    * Authorized tester sign-off. Rejection needs a reason; the author cannot approve their own work.
    * Authorizing copies the recording into the test case (the live one if given, else the saved run
    * history), so a regression suite does not depend on the 25-run history.
+   * A shared test case is decided by the server: the decision is sent and the result arrives from the workspace.
    */
   decide: (
     id: string,
     reviewer: string,
-    decision: 'approved' | 'rejected',
+    decision: ReviewDecision,
     comment: string,
     recording?: TestCaseRecording | null
   ) => Promise<boolean>;
@@ -56,7 +63,31 @@ interface TestCaseState {
 const renumber = (steps: TestCaseStep[]): TestCaseStep[] => steps.map((s, i) => ({ ...s, step: i + 1 }));
 const newestFirst = (list: TestCase[]) => [...list].sort((a, b) => b.generatedAt - a.generatedAt);
 const untouched = (tc: TestCase) =>
-  tc.status === 'draft' && !tc.authorChecked && tc.steps.every((s) => !s.edited && s.included);
+  tc.status === 'draft' && !tc.workspaceId && !tc.authorChecked && tc.steps.every((s) => !s.edited && s.included);
+
+/** Fields that tie a test case to its shared copy; kept when the steps are rebuilt. */
+const sharedFields = (tc: TestCase): Partial<TestCase> =>
+  tc.workspaceId
+    ? { workspaceId: tc.workspaceId, authorId: tc.authorId, round: tc.round, remoteUpdatedAt: tc.remoteUpdatedAt, reviewer: tc.reviewer, reviewerId: tc.reviewerId, reviewComment: tc.reviewComment, submittedBy: tc.submittedBy }
+    : {};
+
+/**
+ * For a shared test case: the open workspace if it is the test case's one, else a sentence saying what to do.
+ * Null for a test case that lives on this computer only.
+ */
+function sharedContext(tc: TestCase): ShareTarget | string | null {
+  if (!tc.workspaceId) return null;
+  const target = shareTarget();
+  if (!target || target.workspaceId !== tc.workspaceId) return 'Sign in and open the workspace this test case is shared in to change it.';
+  return target;
+}
+
+async function recordingFor(tc: TestCase, given?: TestCaseRecording | null): Promise<TestCaseRecording | undefined> {
+  if (given) return given;
+  if (tc.recording) return tc.recording;
+  const run = await db.sessionRuns.get(tc.sessionId);
+  return run ? snapshotRecording(run.session, run.actions, run.checkpoints) : undefined;
+}
 
 /** Drop test cases that were deleted or are no longer authorized from every automation and manual suite. */
 const syncSuites = async (testCases: readonly TestCase[]) => {
@@ -85,6 +116,15 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
       fail(id, 'This test case is locked. Reopen it to edit.');
       return null;
     }
+    const shared = sharedContext(tc);
+    if (typeof shared === 'string') {
+      fail(id, shared);
+      return null;
+    }
+    if (shared && tc.authorId && tc.authorId !== shared.userId) {
+      fail(id, `Only ${tc.submittedBy ?? 'its author'} can change this test case.`);
+      return null;
+    }
     return tc;
   };
 
@@ -110,8 +150,9 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
     },
 
     regenerate: async (id, session, actions, checkpoints) => {
-      if (!editable(id)) return;
-      await commit(generateTestCase(session, actions, checkpoints));
+      const tc = editable(id);
+      if (!tc) return;
+      await commit({ ...generateTestCase(session, actions, checkpoints), ...sharedFields(tc) });
     },
 
     applyAgentRun: async (id, steps, meta) => {
@@ -120,6 +161,12 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
     },
 
     remove: async (id) => {
+      const tc = find(id);
+      const shared = tc ? sharedContext(tc) : null;
+      // Removing a shared test case removes it for the workspace; the server checks who may.
+      if (tc && shared && typeof shared !== 'string') {
+        await enqueueShared({ table: 'test_cases', key: id, workspaceId: tc.workspaceId, op: 'delete', payload: null });
+      }
       set((state) => ({ testCases: state.testCases.filter((t) => t.id !== id), error: null }));
       await db.testCases.delete(id);
       await syncSuites(get().testCases);
@@ -179,12 +226,43 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
       }
     },
 
-    submit: async (id, author) => {
+    submit: async (id, author, recording) => {
       const tc = editable(id);
       if (!tc) return false;
-      const name = author.trim();
+      const target = shareTarget();
+      const name = target ? target.userName : author.trim();
       const blocker = name ? submitBlocker(tc) : 'Enter your name to submit.';
       if (blocker) return fail(id, blocker);
+      if (target && (!tc.workspaceId || tc.workspaceId === target.workspaceId)) {
+        const snapshot = await recordingFor(tc, recording);
+        const next: TestCase = {
+          ...tc,
+          ...(snapshot ? { recording: snapshot } : {}),
+          steps: renumber(tc.steps.filter((s) => s.included)),
+          status: 'submitted',
+          submittedBy: name,
+          submittedAt: Date.now(),
+          reviewer: undefined,
+          reviewerId: undefined,
+          decidedAt: undefined,
+          reviewComment: undefined,
+          reviewerChecked: false,
+          approvals: [],
+          workspaceId: target.workspaceId,
+          authorId: target.userId,
+        };
+        await commit(next);
+        await enqueueShared({
+          table: 'test_cases',
+          key: id,
+          op: 'submit',
+          payload: {
+            testCase: redactTestCaseForUpload(next, snapshot),
+            recording: target.attachRecording && snapshot ? redactRecordingForUpload(snapshot) : null,
+          },
+        });
+        return true;
+      }
       await commit({
         ...tc,
         steps: renumber(tc.steps.filter((s) => s.included)),
@@ -202,6 +280,22 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
     decide: async (id, reviewer, decision, comment, recording) => {
       const tc = find(id);
       if (!tc || tc.status !== 'submitted') return false;
+      const shared = sharedContext(tc);
+      if (typeof shared === 'string') return fail(id, shared.replace('change it', 'review it'));
+      if (shared) {
+        if (tc.pendingDecision) return false;
+        if (!canReview(shared.role)) return fail(id, 'Only reviewers, admins and the owner can review test cases. Ask an admin to change your role.');
+        if (decision === 'approved' && tc.authorId === shared.userId && !shared.allowSelfApproval) {
+          return fail(id, 'You submitted this test case, so someone else must authorize it.');
+        }
+        if (decision === 'approved' && !tc.reviewerChecked) {
+          return fail(id, 'Confirm you checked the expected results against the spec before authorizing.');
+        }
+        if (decision !== 'approved' && !comment.trim()) return fail(id, 'Say what needs fixing, so the author knows what to change.');
+        await commit({ ...tc, pendingDecision: decision });
+        await enqueueShared({ table: 'test_cases', key: id, workspaceId: tc.workspaceId, op: 'review', payload: { decision, comment: comment.trim() } });
+        return true;
+      }
       const name = reviewer.trim();
       if (!name) return fail(id, 'Enter the authorized tester name.');
       if (name.toLowerCase() === tc.submittedBy?.toLowerCase()) {
@@ -210,7 +304,7 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
       if (decision === 'approved' && !tc.reviewerChecked) {
         return fail(id, 'Confirm you checked the expected results against the spec before authorizing.');
       }
-      if (decision === 'rejected' && !comment.trim()) return fail(id, 'Say what needs fixing when rejecting.');
+      if (decision !== 'approved' && !comment.trim()) return fail(id, 'Say what needs fixing when rejecting.');
       let snapshot = decision === 'approved' ? recording ?? undefined : undefined;
       if (decision === 'approved' && !snapshot) {
         const run = await db.sessionRuns.get(tc.sessionId);
@@ -219,7 +313,7 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
       await commit({
         ...tc,
         ...(snapshot ? { recording: snapshot } : {}),
-        status: decision,
+        status: decision === 'sent_back' ? 'draft' : decision,
         reviewer: name,
         decidedAt: Date.now(),
         reviewComment: comment.trim() || undefined,
@@ -231,7 +325,20 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
     reopen: async (id) => {
       const tc = find(id);
       if (!tc || (tc.status !== 'rejected' && tc.status !== 'submitted')) return;
-      await commit({ ...tc, status: 'draft', authorChecked: false, reviewerChecked: false });
+      const shared = sharedContext(tc);
+      if (typeof shared === 'string') {
+        fail(id, shared);
+        return;
+      }
+      if (shared && tc.authorId && tc.authorId !== shared.userId && shared.role !== 'owner' && shared.role !== 'admin') {
+        fail(id, 'Only the person who submitted this test case can withdraw it.');
+        return;
+      }
+      await commit({ ...tc, status: 'draft', authorChecked: false, reviewerChecked: false, pendingDecision: undefined });
+      // Taking it out of review is a server change; a rejected one simply becomes editable again here.
+      if (shared && tc.status === 'submitted') {
+        await enqueueShared({ table: 'test_cases', key: id, workspaceId: tc.workspaceId, op: 'withdraw', payload: null });
+      }
     },
 
     reset: () => {

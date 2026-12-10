@@ -15,6 +15,7 @@ import { useSessionStore } from '../../store/useSessionStore';
 import { LoginScreen } from '../../features/auth/LoginScreen';
 import { signInEnabled, useAuthStore } from '../../store/useAuthStore';
 import { useWorkspaceStore } from '../../store/useWorkspaceStore';
+import { useSyncStore } from '../../store/useSyncStore';
 import { backendConfigured } from '../../backend/supabase';
 
 const NAV_BASE = [
@@ -41,6 +42,8 @@ export function App() {
   const authStatus = useAuthStore((state) => state.status);
   const hydrateAuth = useAuthStore((state) => state.hydrateAuth);
   const userId = useAuthStore((state) => (state.status === 'signedIn' ? state.profile?.id : undefined));
+  const userName = useAuthStore((state) => state.profile?.name ?? '');
+  const activeWorkspace = useWorkspaceStore((state) => state.workspaces.find((w) => w.id === state.activeId));
 
   useEffect(() => {
     void hydrateTheme();
@@ -68,6 +71,23 @@ export function App() {
       window.removeEventListener('focus', onVisible);
     };
   }, [userId]);
+
+  // Shared work follows the open workspace. Without one, everything stays on this computer.
+  const workspaceKey = activeWorkspace ? `${activeWorkspace.id}:${activeWorkspace.role}:${activeWorkspace.name}` : '';
+  useEffect(() => {
+    if (!backendConfigured() || !userId || !activeWorkspace) {
+      useSyncStore.getState().stop();
+      return;
+    }
+    void useSyncStore.getState().start({
+      workspaceId: activeWorkspace.id,
+      workspaceName: activeWorkspace.name,
+      role: activeWorkspace.role,
+      userId,
+      userName,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, userName, workspaceKey]);
 
   useEffect(() => {
     if (sessionStatus !== 'recording') return;
