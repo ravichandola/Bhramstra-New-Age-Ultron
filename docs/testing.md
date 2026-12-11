@@ -105,7 +105,7 @@ forwarder inside it (`scripts/tcp-forward.mjs`) passes the Supabase and Mailpit 
 the config outside the container is refused, so nobody commits screenshots from another system by mistake.
 
 What changes between runs is held still: the test accounts' generated names and addresses are shown without
-their random part, relative times and date stamps are replaced with fixed text, avatars are masked, the panel's
+their random part, relative times and date stamps are replaced with fixed text, the panel's
 clock is fixed, the sign-in backdrop canvas (random particles) is hidden, and animations and the caret are off.
 When a comparison fails, the expected, actual and diff images are in `test-results/visual/` (and in the CI
 artifact `playwright-report-backend`).

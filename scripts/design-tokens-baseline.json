@@ -1,8 +1,6 @@
 {
   "$comment": "Read by scripts/check-design-tokens.mjs (pnpm lint:design). \"files\": hard-coded colours that existed when the check was added; a file may only go down. Run `pnpm lint:design --update` after removing some. \"exempt\": files that are not themed app UI, with the reason; keep this list short.",
   "files": {
-    "admin/src/screens/Scans.tsx": 1,
-    "admin/src/styles.css": 2,
     "src/features/auth/ShieldEmblem.tsx": 16,
     "src/features/auth/shield.css": 54
   },
