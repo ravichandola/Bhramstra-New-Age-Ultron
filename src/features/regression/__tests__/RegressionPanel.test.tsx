@@ -72,7 +72,7 @@ describe('RegressionPanel', () => {
   });
 
   it('shows live status as the run progresses, then the summary and the failure detail', async () => {
-    makeClient([
+    const frames = [
       snapshot({ statuses: { 0: 'running', 1: 'queued' } }),
       snapshot({ statuses: { 0: 'passed', 1: 'running' }, results: [res('a', 'passed', { coverage: { steps: 2, asserted: 1 } })] }),
       snapshot({
@@ -80,7 +80,11 @@ describe('RegressionPanel', () => {
         results: [res('a', 'passed', { coverage: { steps: 2, asserted: 1 } }), res('b', 'failed', { failedStep: 'Step 2: click', error: 'Locator not found', attempts: 2 })],
         finished: { outcome: 'completed', durationMs: 500, summary: { total: 2, passed: 1, failed: 1, flaky: 0, skipped: 0 } },
       }),
-    ]);
+    ];
+    makeClient(frames);
+    // The panel polls every few ms. The test moves the run on itself, so no state can pass by unseen on a slow machine.
+    let frame = 0;
+    client.getMock.mockImplementation(async () => frames[frame]!);
     render(<RegressionPanel />);
     fireEvent.click(await screen.findByTestId('reg-run'));
 
@@ -89,9 +93,12 @@ describe('RegressionPanel', () => {
     expect(sent.items.map((i) => i.testCase.id)).toEqual(['a', 'b']);
     expect(sent.headed).toBeUndefined();
     await waitFor(() => expect(screen.getByTestId('reg-status-a')).toHaveTextContent('Running'));
+    frame = 1;
     await waitFor(() => expect(screen.getByTestId('reg-status-a')).toHaveTextContent('Passed'));
     await waitFor(() => expect(screen.getByTestId('reg-status-b')).toHaveTextContent('Running'));
+    frame = 2;
     await waitFor(() => expect(screen.getByTestId('reg-status-b')).toHaveTextContent('Failed'));
+    await waitFor(() => expect(useSuiteStore.getState().runs[0]).toBeDefined());
     expect(screen.getByTestId('reg-summary')).toHaveTextContent('1 passed, 1 failed, 0 flaky');
     expect(screen.getByTestId('reg-detail-b')).toHaveTextContent('Step 2: click');
     expect(screen.getByTestId('reg-detail-b')).toHaveTextContent('Locator not found');
