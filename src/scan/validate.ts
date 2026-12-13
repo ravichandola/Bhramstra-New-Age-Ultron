@@ -1,3 +1,4 @@
+import { MAX_API_ORIGINS, MAX_EXTRA_PATHS } from './deepAccess.ts';
 import {
   FAULT_KINDS,
   THROTTLE_PROFILE_IDS,
@@ -48,6 +49,9 @@ function parseThrottling(raw: unknown): ScanThrottling | undefined {
   const profiles = THROTTLE_PROFILE_IDS.filter((id: ThrottleProfileId) => (raw.profiles as unknown[]).includes(id));
   return profiles.length > 0 ? { profiles } : undefined;
 }
+
+const stringList = (raw: unknown, max: number, ok: (value: string) => boolean): string[] =>
+  Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string' && v.length <= 500 && ok(v)).slice(0, max) : [];
 
 export function validateScanRequest(raw: unknown): ScanRequest | null {
   if (!isPlainObject(raw)) return null;
@@ -108,5 +112,8 @@ export function validateScanRequest(raw: unknown): ScanRequest | null {
     throttling: parseThrottling(raw.throttling),
     checkOffline: raw.checkOffline === true,
     windowId,
+    useSavedLogin: raw.useSavedLogin === true,
+    apiOrigins: stringList(raw.apiOrigins, MAX_API_ORIGINS, (v) => /^https?:\/\/[^/\s@?#]+$/i.test(v)),
+    extraPaths: stringList(raw.extraPaths, MAX_EXTRA_PATHS, (v) => /^\/(?![/\\])[^\s]*$/.test(v)),
   };
 }

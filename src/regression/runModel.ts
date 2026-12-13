@@ -1,3 +1,5 @@
+import { typesOwnPassword } from '../services/exportService';
+import { hasRecording } from '../testcase/recording';
 import type { TestCase } from '../testcase/types';
 import type { RunSnapshot, SuiteRunRequest } from './protocol';
 import { enabledItems, isRunnable, normalizeBaseUrl, summarize } from './suite';
@@ -12,6 +14,8 @@ export interface RunOptions {
   /** Typed for this run only; never stored. */
   credentials?: { username: string; password: string };
 }
+
+export const needsStepPassword = (tc: TestCase): boolean => hasRecording(tc) && typesOwnPassword(tc.recording.actions);
 
 /** The request for the companion: enabled, authorized test cases in suite order. */
 export function buildSuiteRequest(
@@ -29,6 +33,11 @@ export function buildSuiteRequest(
   if (items.length === 0) {
     return { ok: false, error: opts.only ? 'None of those test cases can run any more.' : 'No authorized test case is ready to run.' };
   }
+  const password = opts.credentials?.password;
+  const typing = items.find((i) => needsStepPassword(i.testCase));
+  if (typing && !password) {
+    return { ok: false, error: `"${typing.testCase.title}" types a password, which recordings never store. Enter it in the password box for this run.` };
+  }
   const base = normalizeBaseUrl(opts.baseUrl ?? suite.baseUrl);
   if (!base.ok) return base;
   return {
@@ -39,6 +48,7 @@ export function buildSuiteRequest(
       ...(base.value ? { baseUrl: base.value } : {}),
       ...(opts.headed ? { headed: true } : {}),
       ...(suite.authProfile ? { auth: { profile: suite.authProfile, ...(suite.login ?? {}), ...(opts.credentials?.username && opts.credentials.password ? { credentials: opts.credentials } : {}) } } : {}),
+      ...(typing ? { stepPassword: password } : {}),
       items,
     },
   };

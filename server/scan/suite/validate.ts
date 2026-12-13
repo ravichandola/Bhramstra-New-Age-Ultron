@@ -132,6 +132,7 @@ export function validateSuiteRunRequest(raw: unknown): Validated<SuiteRunRequest
   if (raw.suiteName !== undefined && (typeof raw.suiteName !== 'string' || raw.suiteName.length > 100)) return bad('suiteName is too long.');
   const auth = validateAuth(raw.auth);
   if (!auth.ok) return auth;
+  if (raw.stepPassword !== undefined && (typeof raw.stepPassword !== 'string' || !raw.stepPassword || raw.stepPassword.length > 500)) return bad('stepPassword is invalid.');
   if (!Array.isArray(raw.items) || raw.items.length === 0) return bad('Add at least one authorized test case to run.');
   if (raw.items.length > MAX_SUITE_ITEMS) return bad(`A suite can run at most ${MAX_SUITE_ITEMS} test cases at once.`);
   const items: { testCase: TestCase }[] = [];
@@ -152,6 +153,7 @@ export function validateSuiteRunRequest(raw: unknown): Validated<SuiteRunRequest
       ...(baseUrl ? { baseUrl } : {}),
       ...(raw.headed ? { headed: true } : {}),
       ...(auth.value ? { auth: auth.value } : {}),
+      ...(typeof raw.stepPassword === 'string' ? { stepPassword: raw.stepPassword } : {}),
       items,
     },
   };

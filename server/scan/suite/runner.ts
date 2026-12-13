@@ -45,11 +45,12 @@ const KILL_GRACE_MS = 4000;
 export function runEnvironment(
   base: NodeJS.ProcessEnv,
   baseUrl: string | undefined,
-  credentials?: { username: string; password: string }
+  credentials?: { username: string; password: string },
+  stepPassword?: string
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(base)) {
-    if (key === 'BASE_URL' || key === 'AUTH_STATE_PATH' || /^BH_AUTH_/.test(key) || /^(PARAM|UPLOAD)_\d+$/.test(key)) continue;
+    if (key === 'BASE_URL' || key === 'AUTH_STATE_PATH' || /^BH_(AUTH|STEP)_/.test(key) || /^(PARAM|UPLOAD)_\d+$/.test(key)) continue;
     env[key] = value;
   }
   if (baseUrl) env.BASE_URL = baseUrl;
@@ -58,6 +59,7 @@ export function runEnvironment(
     env.BH_AUTH_USER = credentials.username;
     env.BH_AUTH_PASS = credentials.password;
   }
+  if (stepPassword) env.BH_STEP_PASS = stepPassword;
   env.FORCE_COLOR = '0';
   env.NO_COLOR = '1';
   return env;
@@ -147,7 +149,7 @@ export async function executeSuiteRun(req: SuiteRunRequest, opts: RunnerOptions)
       if (!origin) throw new Error('No address to sign in to.');
       writeFileSync(join(workDir, SETUP_FILE), buildAuthSetupSpec({ auth: req.auth, origin, stateFile }));
     }
-    const secrets = [req.auth?.credentials?.password];
+    const secrets = [req.auth?.credentials?.password, req.stepPassword];
     const scrub = (text: string) => redactSecrets(text, secrets);
     writeFileSync(
       join(workDir, 'playwright.config.ts'),
@@ -163,7 +165,7 @@ export async function executeSuiteRun(req: SuiteRunRequest, opts: RunnerOptions)
     const cli = join(root, 'node_modules', '@playwright', 'test', 'cli.js');
     const child = spawn(process.execPath, [cli, 'test', '--config', join(workDir, 'playwright.config.ts')], {
       cwd: workDir,
-      env: runEnvironment(process.env, req.baseUrl, req.auth?.credentials),
+      env: runEnvironment(process.env, req.baseUrl, req.auth?.credentials, req.stepPassword),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 

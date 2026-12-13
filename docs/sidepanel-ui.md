@@ -92,6 +92,12 @@ The generated Playwright test supports a `BASE_URL` environment variable. Parame
 
 Use **Quick audit** for the active page or **Deep scan** for approved routes in a separate browser. Each issue and coverage item has a **Copy** button. Open **Export → Scan Report** to download the full report in Markdown, JSON, or HTML. [Exploratory Scan guide](./exploratory-scan-implementation.md)
 
+For an app behind a login, Deep scan has three extra fields:
+
+- **Scan signed in** uses the login saved by **Log in once** (the same one the regression suite uses). A login kept only in `sessionStorage` is not saved.
+- **App's API address** lets the pages read data from another domain. Only GET and HEAD are let through. The address must be a public one or one you allowed.
+- **Also scan these pages** lists pages that open from buttons, which the scan cannot follow.
+
 ## Header controls and keyboard navigation
 
 The Record header shows recording status. The ⋮ menu has **Load demo session**, **Copy session ID**, **Clear session** and **Delete all data…** (this computer only), besides the account items above. Use Left and Right Arrow to move within a focused tab row and Home or End to jump to its first or last tab. [Theme guide](./theming-and-design-tokens.md) · [Header menu](../src/features/header/HeaderMenu.tsx)

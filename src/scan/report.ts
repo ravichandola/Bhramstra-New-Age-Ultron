@@ -12,7 +12,8 @@ import {
 import { aggregatePageCoverage } from './checks/evaluators';
 import { sanitizeScanRun } from './redact';
 import { brandFooter, brandHeader, escapeHtml, htmlDocument } from '../exporters/brandHtml';
-import { buildManagementSummaryHtml, formatReportDate } from './reportHtml';
+import { buildIssuesByCategoryHtml, buildManagementSummaryHtml, formatReportDate } from './reportHtml';
+import { REPORT_PAGES_SCRIPT, reportPages } from './reportPages';
 import {
   buildCoverageDetails,
   describeScanCoverage,
@@ -587,8 +588,7 @@ export function buildScanReportHtml(report: ScanReport): string {
     ],
   });
 
-  const body = `${buildManagementSummaryHtml(report)}
-  <section><h2>Appendix: evidence</h2>
+  const evidence = `<section><h2>Appendix: evidence</h2>
   <p class="note">The sections below hold the full evidence behind the summary, for the people who fix the issues.</p></section>
   <section><h2>Working Summary</h2>
   <p>${escapeHtml(pageSummary.summary)}</p>
@@ -602,8 +602,13 @@ export function buildScanReportHtml(report: ScanReport): string {
   <section><h2>Issues Detected</h2>
   ${issuesRows}</section>
   <section><h2>Coverage &amp; Restrictions</h2>
-  ${coverageRows}</section>
+  ${coverageRows}</section>`;
+  const body = `${reportPages([
+    { id: 'summary', title: 'Summary', html: buildManagementSummaryHtml(report) },
+    { id: 'categories', title: 'Issues by category', html: buildIssuesByCategoryHtml(report) },
+    { id: 'evidence', title: 'Full evidence', html: evidence },
+  ])}
   ${brandFooter(`Run ${report.run.runId} · schema ${report.schemaVersion}`)}`;
 
-  return htmlDocument({ title: 'Bhramastra Scan Report', header, body });
+  return htmlDocument({ title: 'Bhramastra Scan Report', header, body, script: REPORT_PAGES_SCRIPT });
 }

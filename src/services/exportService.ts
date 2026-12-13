@@ -803,6 +803,23 @@ const evidenceHooks = (actions: ActionItem[]): string[] => [
   '',
 ];
 
+/**
+ * A step that typed a password. Recordings call the field a "text box" whatever its input type, so the sign is
+ * a value that was withheld from a field named like a password.
+ */
+export function isPasswordStep(a: ActionItem): boolean {
+  if (a.kind !== 'input' || a.inputValue || a.dataRef) return false;
+  return a.elementType === 'password' || /pass[-_ ]?(word|code|wd|phrase)/i.test(`${a.label} ${a.selector} ${JSON.stringify(a.locator ?? '')}`);
+}
+
+/**
+ * Whether the recording types a password into the app itself. The value is never stored, so a run has to be
+ * given it. Provider sign-in pages are left out: a signed-in run skips those steps.
+ */
+export function typesOwnPassword(actions: readonly ActionItem[]): boolean {
+  return actions.some((a) => isPasswordStep(a) && !a.pageOrigin);
+}
+
 export function buildPlaywrightSpec(
   session: RecordingSession,
   actions: ActionItem[],
@@ -863,6 +880,8 @@ export function buildPlaywrightSpec(
     '',
     ...browserContextLines(session),
     ...permissionLines(actions),
+    // The test signs in itself: a saved login would skip past its form. No trace, which would hold the password.
+    ...(regression && typesOwnPassword(actions) ? [`test.use({ storageState: { cookies: [], origins: [] }, trace: 'off' });`, ''] : []),
     DATA_HELPERS_AT,
     ...(hasDropdowns ? selectRecordedLines() : []),
     ...(hasDrags ? dragAndDropLines() : []),
@@ -1065,7 +1084,8 @@ export function buildPlaywrightSpec(
       } else {
         inputCounter += 1;
         runtimeInputs.push(`PARAM_${inputCounter}: value for "${action.label.replace(/\s+/g, ' ')}"`);
-        lines.push(`    await ${loc}.fill(process.env.PARAM_${inputCounter} ?? '');`);
+        const runPassword = regression && isPasswordStep(action) ? ' ?? process.env.BH_STEP_PASS' : '';
+        lines.push(`    await ${loc}.fill(process.env.PARAM_${inputCounter}${runPassword} ?? '');`);
       }
     } else if (action.kind === 'navigation') {
       const navRoute = navigationRoute(action);

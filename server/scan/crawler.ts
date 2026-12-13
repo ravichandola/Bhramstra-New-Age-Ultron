@@ -443,15 +443,17 @@ export async function runDeepCrawl(
   const domainProfile = getDomainProfile(request.domainProfileId);
   const matchedProfile =
     getTargetProfile(request.targetProfileId, extraOrigins) ??
-    matchTargetProfileForUrl(request.targetUrl, request.domainProfileId, extraOrigins);
+    // A read-only seed run must not borrow the demo app's route list just because its site was allowed.
+    matchTargetProfileForUrl(request.targetUrl, request.domainProfileId, options.allowReadonlySeedTarget ? [] : extraOrigins);
   const usingReadonlyFallback = Boolean(
     !matchedProfile &&
       !request.targetProfileId &&
       options.allowReadonlySeedTarget
   );
-  const targetProfile = usingReadonlyFallback
+  const baseProfile = usingReadonlyFallback
     ? createReadonlySeedTargetProfile(request.targetUrl, request.domainProfileId)
     : matchedProfile;
+  const targetProfile = baseProfile && request.apiOrigins?.length ? { ...baseProfile, apiOrigins: request.apiOrigins } : baseProfile;
   const effectiveCheckInteractions = usingReadonlyFallback
     ? false
     : request.checkInteractions !== false;
@@ -568,6 +570,18 @@ export async function runDeepCrawl(
   const queue: QueueEntry[] = [
     { url: request.targetUrl, canonicalKey: seedKey, depth: 0 },
   ];
+  // Pages the person listed come right after the first one; the same route rules apply to them.
+  for (const path of request.extraPaths ?? []) {
+    const url = new URL(path, seedParsed.origin);
+    const key = buildCanonicalCrawlKey(url.href, { allowedQueryKeys: targetProfile.allowedIdentityQueryKeys, allowHashRoutes: targetProfile.allowHashRoutes });
+    if (url.origin !== seedParsed.origin || !key || queuedOrVisited.has(key)) continue;
+    if (!matchApprovedRoute(sanitizeScanPath(url.pathname), targetProfile)) {
+      topCoverageEvents.push(sanitizeCoverageEvent({ code: 'blocked_request', message: 'This listed page is restricted by the scan policy', target: sanitizeScanDisplayUrl(url.href), count: 1 }));
+      continue;
+    }
+    queuedOrVisited.add(key);
+    queue.push({ url: url.href, canonicalKey: key, depth: Math.min(1, budgets.maxDepth) });
+  }
   let attemptedPages = 0;
   let cancelled = Boolean(options.signal?.aborted);
   let deadlineReached = false;
@@ -950,6 +964,8 @@ export async function runDeepCrawl(
         try {
           const navigation = await navigate(page, entry.url, 8000);
           if (navigation.kind === 'loaded') {
+            // A signed-in app fetches its data after the document loads: let that finish before looking.
+            if (request.useSavedLogin || request.apiOrigins?.length) await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
             docResponseStatus = navigation.response?.status() ?? null;
           } else {
             docResponseStatus = navigation.status;

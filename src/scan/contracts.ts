@@ -212,6 +212,12 @@ export interface ScanRequest {
   /** Opt-in: cut the connection after a page has loaded and watch what the page does. */
   checkOffline?: boolean;
   windowId?: number;
+  /** Deep scan: start signed in with the login saved for this site, if there is one. */
+  useSavedLogin?: boolean;
+  /** Deep scan: other origins the app reads its data from. GET and HEAD only; never crawled. */
+  apiOrigins?: string[];
+  /** Deep scan: pages of the site to inspect even when no link leads to them. */
+  extraPaths?: string[];
 }
 
 export interface NormalizedScanBudgets {
