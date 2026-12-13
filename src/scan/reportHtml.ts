@@ -78,7 +78,7 @@ const FALLBACK_AREA = {
 };
 
 const SEVERITY_LABEL: Record<IssueSeverity, string> = { high: 'High', medium: 'Medium', low: 'Low' };
-const MAX_PRIORITY_CARDS = 12;
+const MAX_PRIORITY_ROWS = 10;
 
 function areaFor(issue: ScanIssue) {
   return (issue.category && AREAS[issue.category]) || FALLBACK_AREA;
@@ -296,35 +296,138 @@ function riskOverview(report: ScanReport): string {
 </div>`;
 }
 
-function issueCard(issue: ScanIssue): string {
-  const sev = severityOf(issue);
-  const area = areaFor(issue);
-  const affected = issue.affectedPageCount && issue.affectedPageCount > 1
-    ? `${escapeHtml(issue.pageUrl)} <span class="note">and ${plural(issue.affectedPageCount - 1, 'other page')}</span>`
-    : escapeHtml(issue.pageUrl);
-  const rows: [string, string][] = [
-    ['Where', `${affected}<br><code>${escapeHtml(issue.target)}</code>`],
-  ];
-  if (issue.evidence.expected) rows.push(['Expected', escapeHtml(issue.evidence.expected)]);
-  if (issue.evidence.observed) rows.push(['What the scan saw', escapeHtml(issue.evidence.observed)]);
-  if (issue.evidence.detail) rows.push(['Detail', escapeHtml(issue.evidence.detail)]);
-  rows.push(['Why it matters', escapeHtml(area.impact)]);
-  rows.push(['Suggested next step', `<div class="action">${escapeHtml(area.action)}</div>`]);
-  return `<article class="issue s-${sev}">
-<h3><span class="chip c-${sev}">${SEVERITY_LABEL[sev]}</span>${escapeHtml(scanCheckLabel(issue.ruleId))}<span class="note">· ${escapeHtml(area.area)}${issue.occurrenceCount > 1 ? ` · seen ${issue.occurrenceCount} times` : ''}</span></h3>
-<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
-</article>`;
+/** A path for a page of the scanned site, the full address for anything else. */
+function shortAddress(report: ScanReport, address: string): string {
+  const origin = report.run.origin;
+  return origin && address.startsWith(`${origin}/`) ? address.slice(origin.length) : address;
 }
 
+/** The same problem on several elements or with different numbers reads as one line. */
+function problemTitle(report: ScanReport, issue: ScanIssue): string {
+  const observed = issue.evidence.observed ?? scanCheckLabel(issue.ruleId);
+  const titles: Record<string, string> = {
+    'ax-name': 'A control has no accessible name',
+    'ax-image-alt': 'An image or icon has no text alternative',
+    'ax-heading': 'Heading levels are skipped',
+    'perf-unused-css': 'Much of the CSS is unused',
+    'perf-unused-js': 'Much of the JavaScript is unused',
+    'perf-dom-size': 'The page has too many elements',
+    'perf-event-listeners': 'The page has too many event listeners',
+  };
+  if (issue.ruleId === 'network-asset-budget') return /took/.test(observed) ? 'Slow request' : 'Large response';
+  if (issue.category === 'HTTP_ERROR' && issue.evidence.statusCode !== undefined) {
+    return `${shortAddress(report, issue.target)} returns HTTP ${issue.evidence.statusCode}`;
+  }
+  return titles[issue.ruleId] ?? observed;
+}
+
+/**
+ * Findings the scan probably caused itself by blocking an outside address. Empty when it blocked nothing that
+ * explains the finding.
+ */
+function scanSideEffect(report: ScanReport, issue: ScanIssue): string {
+  const blocked = report.coverageDetails.filter((entry) => entry.reasonCode === 'blocked_request').map((entry) => entry.target ?? '');
+  if (issue.category === 'BROKEN_IMAGE') {
+    const image = /https?:\/\/[^\s/]+/.exec(issue.evidence.observed ?? '')?.[0];
+    if (image && blocked.some((target) => target.startsWith(`${image}/`))) return 'the scan blocked the server this image comes from';
+  }
+  if (/StylesheetLoadingIssue/.test(issue.evidence.observed ?? '') && blocked.some((target) => /\.css|fonts\.googleapis/.test(target))) {
+    return 'the scan blocked an outside stylesheet';
+  }
+  return '';
+}
+
+interface Problem {
+  title: string;
+  severity: IssueSeverity;
+  area: { area: string; impact: string; action: string };
+  sideEffect: string;
+  pages: string[];
+  issues: ScanIssue[];
+}
+
+const SEVERITY_RANK: Record<IssueSeverity, number> = { high: 0, medium: 1, low: 2 };
+
+const pagesOfIssue = (report: ScanReport, issue: ScanIssue): string[] =>
+  (issue.affectedPages?.length ? issue.affectedPages : [issue.pageUrl]).map((page) => shortAddress(report, page));
+
+function problemsOf(report: ScanReport): Problem[] {
+  const groups = new Map<string, Problem>();
+  for (const issue of report.issues) {
+    const area = areaFor(issue);
+    const title = problemTitle(report, issue);
+    const key = `${area.area}|${title}`;
+    const problem = groups.get(key) ?? { title, severity: severityOf(issue), area, sideEffect: scanSideEffect(report, issue), pages: [], issues: [] };
+    if (SEVERITY_RANK[severityOf(issue)] < SEVERITY_RANK[problem.severity]) problem.severity = severityOf(issue);
+    problem.pages = [...new Set([...problem.pages, ...pagesOfIssue(report, issue)])].sort();
+    problem.issues.push(issue);
+    groups.set(key, problem);
+  }
+  // Within one severity, something that fails comes before something that is only heavy or unlabelled.
+  const broken = (problem: Problem) => (problem.issues.some((issue) => issue.category === 'HTTP_ERROR' || issue.category === 'CONSOLE_ERROR') ? 0 : 1);
+  return [...groups.values()].sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] || broken(a) - broken(b) || b.pages.length - a.pages.length);
+}
+
+const chip = (severity: IssueSeverity) => `<span class="chip c-${severity}">${SEVERITY_LABEL[severity]}</span>`;
+const pageChips = (pages: string[]) => pages.map((page) => `<span class="pg">${escapeHtml(page)}</span>`).join('');
+
 function priorityIssues(report: ScanReport): string {
-  if (report.issues.length === 0) {
+  const problems = problemsOf(report).filter((problem) => !problem.sideEffect);
+  if (problems.length === 0) {
     return '<div class="card"><p class="empty">No issues were found in the checks that ran.</p></div>';
   }
-  const shown = report.issues.slice(0, MAX_PRIORITY_CARDS);
-  const rest = report.issues.length - shown.length;
-  return `${shown.map(issueCard).join('')}${rest > 0
-    ? `<p class="note">${plural(rest, 'more issue')} listed in the full table under "Issues Detected".</p>`
-    : ''}`;
+  const shown = problems.slice(0, MAX_PRIORITY_ROWS);
+  const rest = problems.length - shown.length;
+  const inspected = new Set(report.pages.map((page) => shortAddress(report, page.displayUrl))).size;
+  const where = (pages: string[]) => {
+    if (inspected > 3 && pages.length >= inspected * 0.8) return `Almost every page (${pages.length})`;
+    const listed = pages.slice(0, 3).map((page) => `<code>${escapeHtml(page)}</code>`).join(', ');
+    return pages.length > 3 ? `${listed} and ${pages.length - 3} more` : listed;
+  };
+  return `<div class="card"><table><thead><tr><th>Priority</th><th>Issue</th><th>Where</th><th>Suggested next step</th></tr></thead><tbody>${shown
+    .map((problem) => `<tr><td>${chip(problem.severity)}</td><td>${escapeHtml(problem.title)}</td><td>${where(problem.pages)}</td><td>${escapeHtml(problem.area.action)}</td></tr>`)
+    .join('')}</tbody></table>${rest > 0 ? `<p class="note">${plural(rest, 'more problem')} under "Issues by category".</p>` : ''}</div>`;
+}
+
+function sideEffects(report: ScanReport): string {
+  const problems = problemsOf(report).filter((problem) => problem.sideEffect);
+  if (problems.length === 0) return '';
+  return `<section><h2>Probably not defects</h2><div class="card"><ul>${problems
+    .map((problem) => `<li><strong>${escapeHtml(problem.title)}</strong>: ${escapeHtml(problem.sideEffect)}. Confirm in a normal browser.</li>`)
+    .join('')}</ul></div></section>`;
+}
+
+function pagesChecked(report: ScanReport): string {
+  const pages = [...new Set(report.pages.map((page) => shortAddress(report, page.displayUrl)))].sort();
+  if (pages.length === 0) return '';
+  const moved = report.pages
+    .filter((page) => page.requestedUrl && page.requestedUrl !== page.displayUrl)
+    .map((page) => `<li><code>${escapeHtml(shortAddress(report, page.requestedUrl!))}</code> opened <code>${escapeHtml(shortAddress(report, page.displayUrl))}</code></li>`);
+  return `<section><h2>Pages checked<small>${plural(pages.length, 'page')}</small></h2><div class="card">${pageChips(pages)}${moved.length ? `<p class="note">Redirected:</p><ul>${moved.join('')}</ul>` : ''}</div></section>`;
+}
+
+const anchorOf = (area: string) => `area-${area.toLowerCase().replace(/[^a-z]+/g, '-')}`;
+
+/** Every issue under its category, each problem with the pages it was found on. */
+export function buildIssuesByCategoryHtml(report: ScanReport): string {
+  const problems = problemsOf(report);
+  if (problems.length === 0) return '<section><h2>Issues by category</h2><div class="card"><p class="empty">No issues in any area.</p></div></section>';
+  const areas = new Map<string, Problem[]>();
+  for (const problem of problems) areas.set(problem.area.area, [...(areas.get(problem.area.area) ?? []), problem]);
+  const rows = [...areas].map(([name, list]) => {
+    const count = list.reduce((sum, problem) => sum + problem.issues.length, 0);
+    const pages = new Set(list.flatMap((problem) => problem.pages)).size;
+    return `<tr><th scope="row"><a href="#${anchorOf(name)}">${escapeHtml(name)}</a></th><td>${chip(list[0]!.severity)}</td><td>${count}</td><td>${pages}</td></tr>`;
+  });
+  const sections = [...areas].map(([name, list]) => `<div class="card" id="${anchorOf(name)}"><h3>${escapeHtml(name)}</h3><p class="note">${escapeHtml(list[0]!.area.impact)}</p>${list
+    .map((problem) => `<div class="problem"><h4>${chip(problem.severity)} ${escapeHtml(problem.title)}</h4>
+<p><strong>Found on ${plural(problem.pages.length, 'page')}:</strong> ${pageChips(problem.pages)}</p>
+${problem.sideEffect ? `<p class="note">Probably not a defect: ${escapeHtml(problem.sideEffect)}.</p>` : `<p class="note">Next step: ${escapeHtml(problem.area.action)}</p>`}
+<details><summary>Show ${plural(problem.issues.length, 'finding')}</summary><table><thead><tr><th>Element or address</th><th>What the scan saw</th><th>Pages</th></tr></thead><tbody>${problem.issues
+      .map((issue) => `<tr><td><code>${escapeHtml(shortAddress(report, issue.target))}</code></td><td>${escapeHtml([issue.evidence.observed, issue.evidence.detail].filter(Boolean).join(' '))}</td><td>${escapeHtml(pagesOfIssue(report, issue).join(', '))}</td></tr>`)
+      .join('')}</tbody></table></details></div>`)
+    .join('')}</div>`);
+  return `<section><h2>Where the problems are</h2><div class="card"><table><thead><tr><th>Category</th><th>Highest severity</th><th>Issues</th><th>Pages</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>${sections.join('')}</section>`;
 }
 
 /** Groups what could not be tested, so management sees the blind spots next to the findings. */
@@ -354,6 +457,8 @@ export function buildManagementSummaryHtml(report: ScanReport): string {
 ${kpiCards(report)}
 </section>
 <section><h2>Risk overview</h2>${riskGauge(report, verdict)}<div style="height:14px"></div>${riskOverview(report)}<div style="height:14px"></div>${riskHeatmap(report)}</section>
-<section><h2>Priority issues<small>highest severity first</small></h2>${priorityIssues(report)}</section>
-<section><h2>What was not tested</h2>${notTested(report)}</section>`;
+<section><h2>Priority issues<small>what to fix first</small></h2>${priorityIssues(report)}</section>
+${sideEffects(report)}
+<section><h2>What was not tested</h2>${notTested(report)}</section>
+${pagesChecked(report)}`;
 }

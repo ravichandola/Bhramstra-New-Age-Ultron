@@ -1,0 +1,25 @@
+/**
+ * The scan report's three pages. Without scripts, and in print, they simply follow one another.
+ */
+export const REPORT_PAGES_STYLE = `<style>
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:44px 0 18px}
+.tabs button{border:1px solid #cfd3de;background:#fff;color:#1a1d2b;border-radius:8px;padding:9px 16px;font:inherit;font-weight:600;cursor:pointer}
+.tabs button[aria-selected=true]{background:#1a1d2b;border-color:#1a1d2b;color:#fff}
+.pg{display:inline-block;border:1px solid #d9dce5;border-radius:6px;padding:0 8px;margin:0 4px 5px 0;font:12px ui-monospace,Menlo,monospace}
+td .chip{white-space:nowrap}
+.problem{border-top:1px solid #e3e5ec;padding:12px 0 4px}.problem h4{margin:0 0 6px}
+@media print{.tabs{display:none}[data-page][hidden]{display:block!important}[data-page]+[data-page]{break-before:page}}
+</style>`;
+
+export const REPORT_PAGES_SCRIPT = `(function(){
+var tabs=[].slice.call(document.querySelectorAll('.tabs button')),pages=[].slice.call(document.querySelectorAll('[data-page]'));
+function show(id){pages.forEach(function(p){p.hidden=p.getAttribute('data-page')!==id});tabs.forEach(function(t){t.setAttribute('aria-selected',String(t.getAttribute('data-tab')===id))})}
+tabs.forEach(function(t){t.onclick=function(){show(t.getAttribute('data-tab'));scrollTo(0,0)}});
+document.querySelector('.tabs').hidden=false;show('summary');
+})();`;
+
+export function reportPages(pages: { id: string; title: string; html: string }[]): string {
+  return `${REPORT_PAGES_STYLE}<div class="tabs" role="tablist" hidden>${pages.map((p, i) => `<button type="button" role="tab" data-tab="${p.id}">${i + 1}. ${p.title}</button>`).join('')}</div>${pages
+    .map((p) => `<div data-page="${p.id}">${p.html}</div>`)
+    .join('')}`;
+}
