@@ -1,3 +1,4 @@
+import { parseApiOrigins, parseExtraPaths } from '../scan/deepAccess';
 import { create } from 'zustand';
 import {
   DEFAULT_COMPANION_URL,
@@ -99,6 +100,10 @@ export interface ScanStoreState {
   setResilienceEnabled: (enabled: boolean) => void;
   setThrottlingEnabled: (enabled: boolean) => void;
   setOfflineEnabled: (enabled: boolean) => void;
+  deepUseSavedLogin: boolean;
+  deepApiAddresses: string;
+  deepExtraPages: string;
+  setDeepAccess: (patch: Partial<DeepAccess>) => void;
   startScan: () => Promise<void>;
   cancelScan: () => Promise<void>;
   clearAllScans: () => Promise<void>;
@@ -106,6 +111,18 @@ export interface ScanStoreState {
   clearError: () => void;
   setMetricsFocusPageId: (pageId: string | null) => void;
   cleanupPolling: () => void;
+}
+
+type DeepAccess = Pick<ScanStoreState, 'deepUseSavedLogin' | 'deepApiAddresses' | 'deepExtraPages'>;
+const DEEP_ACCESS_KEY = 'bh.deepScanAccess';
+
+function loadDeepAccess(): DeepAccess {
+  const empty = { deepUseSavedLogin: true, deepApiAddresses: '', deepExtraPages: '' };
+  try {
+    return { ...empty, ...(JSON.parse(localStorage.getItem(DEEP_ACCESS_KEY) ?? '{}') as Partial<DeepAccess>) };
+  } catch {
+    return empty;
+  }
 }
 
 function startPollingRun(
@@ -181,6 +198,16 @@ export const useScanStore = create<ScanStoreState>((set, get) => ({
   error: null,
   liveAnnouncement: '',
   metricsFocusPageId: null,
+  ...loadDeepAccess(),
+  setDeepAccess: (patch) => {
+    set(patch);
+    const { deepUseSavedLogin, deepApiAddresses, deepExtraPages } = get();
+    try {
+      localStorage.setItem(DEEP_ACCESS_KEY, JSON.stringify({ deepUseSavedLogin, deepApiAddresses, deepExtraPages }));
+    } catch {
+      // Not remembered for next time; the scan still uses it.
+    }
+  },
 
   hydrate: async () => {
     try {
@@ -395,6 +422,13 @@ export const useScanStore = create<ScanStoreState>((set, get) => ({
           state.mode === 'deep' && state.throttlingEnabled ? { profiles: [...THROTTLE_PROFILE_IDS] } : undefined,
         checkOffline: state.mode === 'deep' && state.offlineEnabled ? true : undefined,
         windowId: tabInfo?.windowId,
+        ...(state.mode === 'deep'
+          ? {
+              useSavedLogin: state.deepUseSavedLogin,
+              apiOrigins: parseApiOrigins(state.deepApiAddresses),
+              extraPaths: parseExtraPaths(state.deepExtraPages, targetUrl),
+            }
+          : {}),
       };
 
       const { runId, run } = await activeScanService.startScan(request);

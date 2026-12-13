@@ -75,7 +75,7 @@ export async function installCrawlNetwork(
 
   const restriction = (url: URL | null, document: boolean): string | undefined => {
     if (!url) return 'The URL scheme or credentials are outside scan policy';
-    if (!isApprovedOrigin(url.origin, profile)) return 'The destination origin is outside the target profile';
+    if (!isApprovedOrigin(url.origin, profile) && !(!document && profile.apiOrigins?.includes(url.origin))) return 'The destination origin is outside the target profile';
     if (isDeniedRoute(url.pathname, profile)) return 'The destination route is restricted by the target profile';
     if (document && !matchApprovedRoute(url.pathname, profile) &&
         !profile.authRedirectPaths.includes(url.pathname)) {

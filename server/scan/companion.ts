@@ -28,7 +28,7 @@ import { validateScanRequest } from '../../src/scan/validate.ts';
 import { runDeepCrawl } from './crawler.ts';
 import { readJsonBody as readJson, sendJson } from './http.ts';
 import { isLocalDevOrigin, replayOrigin, runReplay, validateReplayRequest } from './replay.ts';
-import { AuthStore, LoginOnceManager, type LoginLauncher } from './suite/auth.ts';
+import { AuthStore, LoginOnceManager, profileForOrigin, type LoginLauncher } from './suite/auth.ts';
 import { humanLoginLauncher } from './suite/humanBrowser.ts';
 import { SuiteRunManager, type SuiteRunner } from './suite/runManager.ts';
 import { handleSuiteRoute } from './suite/routes.ts';
@@ -373,11 +373,8 @@ export async function startScanCompanionServer(
 
       const matchedProfile =
         explicitTarget ??
-        matchTargetProfileForUrl(
-          validated.targetUrl,
-          validated.domainProfileId,
-          extraAllowedOrigins
-        );
+        // Only a profile's own addresses pick it. Allowing a site must not put the demo app's route list on it.
+        matchTargetProfileForUrl(validated.targetUrl, validated.domainProfileId);
 
       const canUseReadonlySeed = Boolean(
         !explicitTarget &&
@@ -408,7 +405,18 @@ export async function startScanCompanionServer(
         return;
       }
 
-      const budgets = clampScanBudgets(validated);
+      const refusedApi = (validated.apiOrigins ?? []).find(
+        (origin) => !extraAllowedOrigins.includes(origin) && !(allowPublicReadonly && !isPrivateOrMetadataHostname(new URL(origin).hostname))
+      );
+      if (refusedApi) {
+        sendJson(res, 403, { error: `API address ${refusedApi} is not permitted by server policy. Allow it first.` });
+        return;
+      }
+      // The same login "Log in once" saves for the regression suite.
+      const profileName = validated.useSavedLogin ? profileForOrigin(parsedUrl.origin) : null;
+      const savedLogin = profileName && authStore.exists(profileName) ? authStore.pathFor(profileName) : undefined;
+
+      const budgets = clampScanBudgets({ ...validated, maxPages: Math.max(validated.maxPages ?? 1, 1 + (validated.extraPaths?.length ?? 0)) });
       const clampedRequest: ScanRequest = {
         ...validated,
         targetProfileId: canUseReadonlySeed ? undefined : targetProfile.id,
@@ -454,7 +462,7 @@ export async function startScanCompanionServer(
         runId,
         extraAllowedOrigins,
         allowReadonlySeedTarget: canUseReadonlySeed,
-        storageStatePath: options.storageStatePath,
+        storageStatePath: savedLogin ?? options.storageStatePath,
         headless: options.headless ?? true,
         deadlineMs: options.deadlineMs,
         signal: abortController.signal,

@@ -472,6 +472,8 @@ async function handleStartScan(request: ScanRequest): Promise<ScanWorkerResponse
     maxDepth: budgets.maxDepth,
   });
 
+  // A rebuilt companion must not keep answering with its old scan rules.
+  await refreshStaleCompanion();
   const initialSettings = await loadCompanionSettings();
   let companionRes = initialSettings.pairingToken
     ? await fetchCompanionJson<{ runId: string; snapshot: ScanRun }>(

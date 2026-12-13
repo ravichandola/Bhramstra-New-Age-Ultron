@@ -105,6 +105,8 @@ export interface TargetProfile {
   label: string;
   domainProfileId: DomainProfileId;
   allowedOrigins: string[];
+  /** Origins the pages may read data from (GET and HEAD) without being crawled themselves. */
+  apiOrigins?: string[];
   approvedRoutes: RouteRule[];
   denyRoutePatterns: string[];
   denyControlSelectors: string[];

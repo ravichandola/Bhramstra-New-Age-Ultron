@@ -151,6 +151,13 @@ describe('allowed address routes', () => {
     expect((await call('/v1/suites', { body: suite('https://installed.test') })).status).toBe(202);
   });
 
+  it('deep scans any page of an allowed site, not only the routes of the demo app', async () => {
+    await start(['https://installed.test']);
+    const res = await call('/v1/scans', { body: { requestId: 'r1', mode: 'deep', domainProfileId: 'generic', targetUrl: 'https://installed.test/master-hub', checkInteractions: false, maxPages: 1, maxDepth: 1 } });
+    expect(await res.json()).not.toHaveProperty('error');
+    expect(res.status).toBeLessThan(300);
+  });
+
   it('refuses a body that is not an address', async () => {
     await start();
     for (const origin of ['', 'not a url', 'ftp://a.test', 'https://*.a.test', 5]) {

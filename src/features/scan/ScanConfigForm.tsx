@@ -19,6 +19,7 @@ import {
   listDomainProfiles,
   listTargetProfiles,
 } from '../../scan/profiles';
+import { DeepScanAccess } from './DeepScanAccess';
 
 const DIAGNOSTIC_OPTIONS: Array<{
   key: keyof ScanDiagnostics;
@@ -343,6 +344,8 @@ export function ScanConfigForm({
           />
         </div>
       )}
+
+      {mode === 'deep' && <DeepScanAccess targetUrl={deepTargetUrl} disabled={disabled} />}
 
       <div className="flex flex-col gap-3">
         <button
