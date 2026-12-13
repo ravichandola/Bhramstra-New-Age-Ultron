@@ -5,6 +5,7 @@ import { buildCiProject } from '../../regression/ciExport';
 import { base64ToBlob, REPORT_DOWNLOADS } from '../../regression/files';
 import { zipTextFiles } from '../../regression/zipStore';
 import { primaryScreenshot } from '../../regression/report';
+import { needsStepPassword } from '../../regression/runModel';
 import { enabledItems, isRunnable } from '../../regression/suite';
 import { downloadFile } from '../../services/exportService';
 import type { ResultStatus } from '../../regression/types';
@@ -114,6 +115,7 @@ export function RegressionPanel() {
   const runId = useRegressionStore((s) => s.runId);
   const setLogin = useSuiteStore((s) => s.setLogin);
   const needsLogin = !!suite?.authProfile;
+  const typesPassword = !!suite && enabledItems(suite).some((i) => testCases.some((t) => t.id === i.testCaseId && needsStepPassword(t)));
 
   const [address, setAddress] = useState('');
   useEffect(() => {
@@ -219,7 +221,7 @@ export function RegressionPanel() {
               <input className={field} placeholder="Username (this run only)" aria-label="Username" autoComplete="off" value={credentials.username} data-testid="reg-login-user" disabled={busy} onChange={(e) => setCredentials({ username: e.target.value })} />
               <input className={field} type="password" placeholder="Password (this run only)" aria-label="Password" autoComplete="new-password" value={credentials.password} data-testid="reg-login-pass" disabled={busy} onChange={(e) => setCredentials({ password: e.target.value })} />
             </div>
-            <p className="m-0 text-[11.5px] text-muted">The password is kept in memory for this panel only. It is never stored or written to a file. For two-step verification, use Log in once.</p>
+            <p className="m-0 text-[11.5px] text-muted">{typesPassword ? 'The password also fills the recorded password steps. ' : ''}The password is kept in memory for this panel only. It is never stored or written to a file. For two-step verification, use Log in once.</p>
             {loginPhase === 'waiting' || loginPhase === 'saving' ? (
               <Button variant="primary" block data-testid="reg-login-done" disabled={loginPhase === 'saving'} onClick={() => void finishLogin()}>
                 {loginPhase === 'saving' ? 'Saving...' : "Done, I'm signed in"}
@@ -235,6 +237,14 @@ export function RegressionPanel() {
           </>
         )}
       </div>
+
+      {typesPassword && !needsLogin && (
+        <label className="flex flex-col gap-1 text-[12px] font-medium text-muted">
+          Password typed by the recorded steps (this run only)
+          <input className={field} type="password" autoComplete="new-password" value={credentials.password} data-testid="reg-step-pass" disabled={busy} onChange={(e) => setCredentials({ password: e.target.value })} />
+          <span className="text-[11.5px] font-normal">Recordings never store passwords. It is kept in memory for this panel only.</span>
+        </label>
+      )}
 
       {items.length === 0 && (
         <p data-testid="reg-empty" className="m-0 rounded-[var(--radius-btn)] border border-dashed border-line px-3 py-4 text-center text-[12.5px] text-muted">

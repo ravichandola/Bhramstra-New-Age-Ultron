@@ -118,6 +118,7 @@ ${suite.baseUrl ? `BASE_URL=${suite.baseUrl} ` : ''}npx playwright test
 
 - \`BASE_URL\` points every test at another environment. Without it each test uses the address it was recorded on.
 - Several environments: copy \`environments/example.json\` to \`environments/qa.json\` (any name), set the address and any test data there, and run with \`TEST_ENV=qa\`. Keep passwords out of these files; set them as CI secrets.
+- Tests that type a password read it from \`BH_STEP_PASS\`. Set it as a CI secret.
 - More data: each test has a CSV in \`data/\` with one column per typed field and the recorded values. Add a row to run the test again with other values; leave a cell empty to keep the recorded value. Dates near the recording day and sign-up emails are made fresh on every run automatically, so their cells start empty.
 - For an app behind a login, save a login state once with \`node login.mjs <url>\` (it opens Chrome, you sign in, press Enter) and run with \`AUTH_STATE_PATH=auth.json\`. Do not commit that file. Use this instead of \`playwright codegen\`: Google and Microsoft show a captcha to codegen's blank, inspected, automation-flagged browser, but accept a normal Chrome window. Sign in once yourself; the saved login is reused until it runs out. In CI, store \`auth.json\` as a secret file, or use a test identity provider.
 - Failures keep a screenshot and a trace. Open a trace with \`npx playwright show-trace <trace.zip>\`. Traces can hold network bodies and storage; share them carefully.

@@ -3,6 +3,8 @@ import type { TestCase } from '../testcase/types';
 
 /** What the panel sends to start a run. Data only: the companion builds every spec itself. */
 export interface SuiteRunRequest {
+  /** Typed for this run only, for recorded steps that type a password. Handled like `auth.credentials`. */
+  stepPassword?: string;
   suiteId: string;
   /** Shown in the report. */
   suiteName?: string;
