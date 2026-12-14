@@ -1,0 +1,15 @@
+export interface LogEntry {
+  id: number;
+  kind: 'members' | 'test_cases' | 'rules' | 'sign_in' | 'workspace' | 'suites' | 'runs' | 'retention' | 'scans' | 'settings' | 'ci';
+  message: string;
+  actorId: string | null;
+  createdAt: string;
+}
+
+function csvCell(value: string): string {
+  return /[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+}
+
+export function toCsv(rows: string[][]): string {
+  return rows.map((row) => row.map(csvCell).join(',')).join('\n');
+}

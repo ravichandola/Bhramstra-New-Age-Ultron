@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Design-token guardrail: fails when a hard-coded colour appears in app code outside packages/ui.
 //
-//   pnpm lint:design            check src/ and admin/src/ against scripts/design-tokens-baseline.json
+//   pnpm lint:design            check src/ and web/src/ against scripts/design-tokens-baseline.json
 //   pnpm lint:design --update   lower the baseline after removing colours (never raises it)
 //
 // Colours belong in packages/ui/src/tokens.css; apps use them through var(--…) or the Tailwind theme
@@ -12,7 +12,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const ROOTS = ['src', 'admin/src'];
+export const ROOTS = ['src', 'web/src'];
 export const EXTENSIONS = ['.ts', '.tsx', '.css'];
 export const TOKENS_HINT = 'use a token from packages/ui/src/tokens.css';
 

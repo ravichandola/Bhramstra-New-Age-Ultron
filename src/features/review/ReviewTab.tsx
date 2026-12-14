@@ -1,10 +1,12 @@
 import { Badge, Button, EmptyState, PAGE_TITLE, type BadgeTone, ThemedSelect } from '@bhramastra/ui';
-import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, ChevronDown, FolderInput, ClipboardList, Copy, CornerUpLeft, GripVertical, Plus, ShieldCheck, Trash2, Users, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, ChevronDown, ExternalLink, FolderInput, ClipboardList, Copy, CornerUpLeft, GripVertical, Plus, ShieldCheck, Trash2, Users, XCircle } from 'lucide-react';
 import { useEffect, useState, type DragEvent, useMemo } from 'react';
+import { adminConsoleUrl, openAdminConsole, sharedCaseLink } from '../../backend/adminConsole';
 import { CHECKPOINT_KINDS, CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../../shared/checkpointKinds';
 import { confirmAction, confirmAndDelete, notify } from '../../shared/confirm';
 import { db } from '../../storage/db';
 import { useSessionStore } from '../../store/useSessionStore';
+import { branchLabel } from '../../testcase/branches';
 import { useTestCaseStore } from '../../store/useTestCaseStore';
 import { withCopied } from '../../testcase/transfer';
 import { pageProblems, type PageProblem } from '../../testcase/pages';
@@ -130,6 +132,9 @@ function StepRow({ tcId, step, index, count, locked, open, onToggle, page, onOpe
   const [dropTarget, setDropTarget] = useState(false);
   const state = stepState(step);
   const disabled = locked || !step.included;
+  const side = useTestCaseStore((s) => branchLabel(s.testCases.find((t) => t.id === tcId)?.steps ?? [], step));
+  /** An If is built in the web editor; here it is shown, moved or removed, not rewritten. */
+  const fixed = disabled || step.decision === true;
   const accepts = (e: DragEvent) => !locked && e.dataTransfer.types.includes(STEP_DRAG);
   return (
     <li
@@ -179,6 +184,7 @@ function StepRow({ tcId, step, index, count, locked, open, onToggle, page, onOpe
         >
           <span className="mt-0.5 w-4 shrink-0 text-right font-mono text-[12px] text-muted">{step.step}</span>
           <span className="min-w-0 flex-1">
+            {side && <span data-testid={`tc-branch-${step.step}`} className="block text-[11.5px] font-semibold text-accent-text">{side}</span>}
             <span className={`block text-[13px] font-medium leading-snug text-text [overflow-wrap:anywhere] ${open ? 'line-clamp-1' : 'line-clamp-2'} ${step.included ? '' : 'line-through'}`}>
               {step.action || 'Untitled step'}
             </span>
@@ -208,13 +214,14 @@ function StepRow({ tcId, step, index, count, locked, open, onToggle, page, onOpe
 
       {open && (
         <div className="animate-pop flex flex-col gap-3 bg-bg/40 px-4 pb-4 pt-2">
+          {step.decision && <p className="m-0 text-[12px] text-muted">This step chooses which steps run next. Change its condition and sides in the web editor.</p>}
           <label className={label}>
             Action
-            <textarea rows={1} className={area} value={step.action} disabled={disabled} data-testid={`tc-action-${step.step}`} onChange={(e) => void updateStep(tcId, step.id, { action: e.target.value })} />
+            <textarea rows={1} className={area} value={step.action} disabled={fixed} data-testid={`tc-action-${step.step}`} onChange={(e) => void updateStep(tcId, step.id, { action: e.target.value })} />
           </label>
           <label className={label}>
             Expected result
-            <textarea className={`${area} min-h-[60px]`} value={step.expected} disabled={disabled} data-testid={`tc-expected-${step.step}`} onChange={(e) => void updateStep(tcId, step.id, { expected: e.target.value })} />
+            <textarea className={`${area} min-h-[60px]`} value={step.expected} disabled={fixed} data-testid={`tc-expected-${step.step}`} onChange={(e) => void updateStep(tcId, step.id, { expected: e.target.value })} />
           </label>
 
           {!locked && (
@@ -245,7 +252,7 @@ function StepRow({ tcId, step, index, count, locked, open, onToggle, page, onOpe
                     testId={`tc-check-${step.step}`}
                     ariaLabel="Automated check"
                     value={step.assertion ?? ''}
-                    disabled={disabled}
+                    disabled={fixed}
                     options={[{ value: '', label: 'None (manual)' }, ...CHECKPOINT_KINDS.map((k) => ({ value: k, label: CHECKPOINT_KIND_LABELS[k] }))]}
                     onChange={(value) => void updateStep(tcId, step.id, { assertion: (value || null) as CheckpointKind | null })}
                   />
@@ -253,14 +260,14 @@ function StepRow({ tcId, step, index, count, locked, open, onToggle, page, onOpe
                 {step.assertion && kindNeedsValue(step.assertion) && (
                   <label className={label}>
                     Data
-                    <textarea rows={1} className={area} value={step.assertValue} disabled={disabled} data-testid={`tc-value-${step.step}`} onChange={(e) => void updateStep(tcId, step.id, { assertValue: e.target.value })} />
+                    <textarea rows={1} className={area} value={step.assertValue} disabled={fixed} data-testid={`tc-value-${step.step}`} onChange={(e) => void updateStep(tcId, step.id, { assertValue: e.target.value })} />
                   </label>
                 )}
               </div>
               {step.assertion && step.assertion !== 'url_matches' && (
                 <label className={label}>
                   Element{step.frameSelector ? ' (in iframe)' : ''}
-                  <textarea rows={1} className={`${area} font-mono text-[12px]`} value={step.target} disabled={disabled} data-testid={`tc-target-${step.step}`} onChange={(e) => void updateStep(tcId, step.id, { target: e.target.value })} />
+                  <textarea rows={1} className={`${area} font-mono text-[12px]`} value={step.target} disabled={fixed} data-testid={`tc-target-${step.step}`} onChange={(e) => void updateStep(tcId, step.id, { target: e.target.value })} />
                   {step.fragile && (
                     <span data-testid={`tc-fragile-${step.step}`} className="flex items-start gap-1.5 text-[11.5px] text-accent-text">
                       <AlertTriangle size={12} className="mt-0.5 shrink-0" aria-hidden="true" />
@@ -270,7 +277,7 @@ function StepRow({ tcId, step, index, count, locked, open, onToggle, page, onOpe
                 </label>
               )}
               <label className="flex cursor-pointer items-start gap-2 text-[12.5px] text-text">
-                <input type="checkbox" className="mt-0.5" checked={step.optional === true} disabled={disabled} data-testid={`tc-optional-${step.step}`} onChange={(e) => void updateStep(tcId, step.id, { optional: e.target.checked })} />
+                <input type="checkbox" className="mt-0.5" checked={step.optional === true} disabled={fixed} data-testid={`tc-optional-${step.step}`} onChange={(e) => void updateStep(tcId, step.id, { optional: e.target.checked })} />
                 <span>
                   Only when it appears
                   <span className="block text-[11.5px] text-muted">For a popup or prompt that shows on some runs only (KYC, survey, offer). The test skips it when it does not show, instead of failing.</span>
@@ -508,6 +515,10 @@ function TestCaseCard({ testCase, defaultOpen }: { testCase: TestCase; defaultOp
   const updateMeta = useTestCaseStore((s) => s.updateMeta);
   const regenerate = useTestCaseStore((s) => s.regenerate);
   const remove = useTestCaseStore((s) => s.remove);
+  const shareDraft = useTestCaseStore((s) => s.shareDraft);
+  const reloadShared = useTestCaseStore((s) => s.reloadShared);
+  const target = useSyncStore((s) => s.target);
+  const [sharing, setSharing] = useState(false);
   const session = useSessionStore((s) => s.session);
   const actions = useSessionStore((s) => s.actions);
   const checkpoints = useSessionStore((s) => s.checkpoints);
@@ -641,7 +652,76 @@ function TestCaseCard({ testCase, defaultOpen }: { testCase: TestCase; defaultOp
             )}
             <Decision testCase={testCase} />
             {testCase.status === 'approved' && <AuthorizedExport testCase={testCase} />}
-            <div className="flex items-center gap-4 text-[12px] text-muted">
+            <div className="flex flex-wrap items-center gap-3 text-[12px] text-muted">
+              {testCase.workspaceId && (() => {
+                const url = sharedCaseLink(testCase.workspaceId, testCase.id);
+                return url ? (
+                  <button
+                    type="button"
+                    data-testid="tc-open-web-editor"
+                    className="inline-flex items-center gap-1 text-accent-text underline hover:text-text"
+                    onClick={() => openAdminConsole(url)}
+                  >
+                    <ExternalLink size={12} aria-hidden="true" /> Open in web editor
+                  </button>
+                ) : null;
+              })()}
+              {!testCase.workspaceId && testCase.status === 'draft' && target && adminConsoleUrl() && (
+                <button
+                  type="button"
+                  data-testid="tc-share-draft-open"
+                  disabled={sharing}
+                  className="inline-flex items-center gap-1 text-accent-text underline hover:text-text disabled:opacity-50"
+                  onClick={() => {
+                    setSharing(true);
+                    const snap = source ? snapshotRecording(source.session, source.actions, source.checkpoints) : null;
+                    void shareDraft(testCase.id, snap).then((ok) => {
+                      setSharing(false);
+                      if (ok) {
+                        const url = sharedCaseLink(target.workspaceId, testCase.id);
+                        if (url) openAdminConsole(url);
+                      }
+                    });
+                  }}
+                >
+                  <ExternalLink size={12} aria-hidden="true" /> {sharing ? 'Sharing…' : 'Share draft and open'}
+                </button>
+              )}
+              {testCase.workspaceId && testCase.status === 'draft' && testCase.dirtyLocal && (
+                <>
+                  <button
+                    type="button"
+                    data-testid="tc-save-draft"
+                    disabled={sharing}
+                    className="text-accent-text underline hover:text-text disabled:opacity-50"
+                    onClick={() => {
+                      setSharing(true);
+                      const snap = source ? snapshotRecording(source.session, source.actions, source.checkpoints) : null;
+                      void shareDraft(testCase.id, snap).then((ok) => {
+                        setSharing(false);
+                        if (ok) notify('Draft saved to the workspace');
+                      });
+                    }}
+                  >
+                    {sharing ? 'Saving…' : 'Save to workspace'}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="tc-discard-edits"
+                    className="underline hover:text-danger"
+                    onClick={() => {
+                      void confirmAction({
+                        title: 'Discard your edits?',
+                        description: 'The workspace version replaces what you changed on this computer.',
+                        confirmLabel: 'Discard edits',
+                        tone: 'danger',
+                      }).then((ok) => (ok ? reloadShared(testCase.id) : false));
+                    }}
+                  >
+                    Discard my edits
+                  </button>
+                </>
+              )}
               {!locked && isCurrent && (
                 <button type="button" onClick={() => void onRegenerate()} data-testid="tc-regenerate" className="underline hover:text-text">Rebuild from recording</button>
               )}

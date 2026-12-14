@@ -9,12 +9,15 @@ import { type DataRowPatch, MAX_DATA_ROWS, moveDataRow, newDataRow, patchDataRow
 import { GENERATOR_VERSION, generateTestCase, submitBlocker } from '../testcase/generate';
 import { snapshotRecording } from '../testcase/recording';
 import { acceptHeal } from '../testcase/heal';
+import { activeSteps } from '../testcase/branches';
 import { deleteStep, duplicateStep, moveStep, renumber } from '../testcase/steps';
 import { transferStep, type TransferMode, withCopied } from '../testcase/transfer';
 import { addPageStep } from '../testcase/pages';
 import type { ReviewDecision, TestCase, TestCaseRecording, TestCaseStep, TestDataRow } from '../testcase/types';
 import { canReview, enqueueShared, shareTarget, type ShareTarget } from '../backend/shareTarget';
 import { redactRecordingForUpload, redactTestCaseForUpload } from '../backend/redactForUpload';
+import { supabaseSyncClient } from '../backend/syncClient';
+import { INLINE_RECORDING_LIMIT, mergeRemoteTestCase, recordingPath } from '../backend/testCaseSync';
 import { vitalsForUpload } from '../backend/vitalsForUpload';
 import type { HealedLocator } from '../regression/types';
 import type { ActionItem, CheckpointItem, RecordingSession } from '../types/session';
@@ -71,6 +74,13 @@ interface TestCaseState {
   /** Tick "I checked these against the spec" (author while drafting, engineer while reviewing). */
   setChecked: (id: string, who: 'author' | 'reviewer', value: boolean) => Promise<void>;
   /**
+   * Share a local draft to the open workspace (or push local draft edits) without submitting for review.
+   * Returns true when the server has the draft.
+   */
+  shareDraft: (id: string, recording?: TestCaseRecording | null) => Promise<boolean>;
+  /** Replace unsent local edits of a shared draft with the workspace's version. */
+  reloadShared: (id: string) => Promise<boolean>;
+  /**
    * Send for authorization. Signed in with a workspace open, the test case is shared with the workspace under the
    * person's account (the typed name is ignored) and the recording goes with it when the workspace attaches recordings.
    */
@@ -105,7 +115,7 @@ const untouched = (tc: TestCase) =>
 /** Fields that tie a test case to its shared copy; kept when the steps are rebuilt. */
 const sharedFields = (tc: TestCase): Partial<TestCase> =>
   tc.workspaceId
-    ? { workspaceId: tc.workspaceId, authorId: tc.authorId, round: tc.round, remoteUpdatedAt: tc.remoteUpdatedAt, reviewer: tc.reviewer, reviewerId: tc.reviewerId, reviewComment: tc.reviewComment, submittedBy: tc.submittedBy }
+    ? { workspaceId: tc.workspaceId, authorId: tc.authorId, round: tc.round, remoteUpdatedAt: tc.remoteUpdatedAt, reviewer: tc.reviewer, reviewerId: tc.reviewerId, reviewComment: tc.reviewComment, submittedBy: tc.submittedBy, revision: tc.revision, publishedSnapshot: tc.publishedSnapshot }
     : {};
 
 /**
@@ -135,12 +145,13 @@ const syncSuites = async (testCases: readonly TestCase[]) => {
 export const useTestCaseStore = create<TestCaseState>((set, get) => {
   const find = (id: string) => get().testCases.find((t) => t.id === id);
 
-  const commit = async (next: TestCase) => {
+  const commit = async (next: TestCase, markDirty = false) => {
+    const saved = markDirty && next.workspaceId && next.status === 'draft' ? { ...next, dirtyLocal: true } : next;
     set((state) => ({
-      testCases: newestFirst([...state.testCases.filter((t) => t.id !== next.id), next]),
+      testCases: newestFirst([...state.testCases.filter((t) => t.id !== saved.id), saved]),
       error: null,
     }));
-    await db.testCases.put(next);
+    await db.testCases.put(saved);
   };
   /**
    * Authorized test cases point at the shared element library, with no step for the person: the library saves the
@@ -199,12 +210,12 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
     regenerate: async (id, session, actions, checkpoints) => {
       const tc = editable(id);
       if (!tc) return;
-      await commit({ ...generateTestCase(session, actions, checkpoints), ...sharedFields(tc) });
+      await commit({ ...generateTestCase(session, actions, checkpoints), ...sharedFields(tc) }, true);
     },
 
     applyAgentRun: async (id, steps, meta) => {
       const tc = find(id);
-      if (tc && tc.status === 'draft') await commit(enrichTestCase(tc, steps, meta));
+      if (tc && tc.status === 'draft') await commit(enrichTestCase(tc, steps, meta), true);
     },
 
     remove: async (id) => {
@@ -226,7 +237,7 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
 
     updateMeta: async (id, patch) => {
       const tc = editable(id);
-      if (tc) await commit({ ...tc, ...patch });
+      if (tc) await commit({ ...tc, ...patch }, true);
     },
 
     updateStep: async (id, stepId, patch) => {
@@ -240,7 +251,7 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
             ? { ...s, ...patch, ...(textChanged ? { edited: true } : {}), ...('target' in patch ? { fragile: false } : {}) }
             : s
         ),
-      });
+      }, true);
     },
 
     addStep: async (id) => {
@@ -259,18 +270,18 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
         included: true,
         edited: true,
       };
-      await commit({ ...tc, steps: renumber([...tc.steps, step]) });
+      await commit({ ...tc, steps: renumber([...tc.steps, step]) }, true);
     },
 
     moveStep: async (id, stepId, toIndex) => {
       const tc = editable(id);
       // A step that is not here (a stray drop) changes nothing, so the draft is not marked as rearranged.
-      if (tc?.steps.some((s) => s.id === stepId)) await commit({ ...tc, steps: moveStep(tc.steps, stepId, toIndex), restructured: true });
+      if (tc?.steps.some((s) => s.id === stepId)) await commit({ ...tc, steps: moveStep(tc.steps, stepId, toIndex), restructured: true }, true);
     },
 
     duplicateStep: async (id, stepId) => {
       const tc = editable(id);
-      if (tc) await commit({ ...tc, steps: duplicateStep(tc.steps, stepId, `tcs-copy-${crypto.randomUUID()}`), restructured: true });
+      if (tc) await commit({ ...tc, steps: duplicateStep(tc.steps, stepId, `tcs-copy-${crypto.randomUUID()}`), restructured: true }, true);
     },
 
     deleteStep: async (id, stepId) => {
@@ -280,7 +291,7 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
         fail(id, `The data rows ${rows.join(', ')} use this step. Change or delete those rows first.`);
         return;
       }
-      if (tc) await commit({ ...tc, steps: deleteStep(tc.steps, stepId), restructured: true });
+      if (tc) await commit({ ...tc, steps: deleteStep(tc.steps, stepId), restructured: true }, true);
     },
 
     transferStep: async (fromId, stepId, toId, atIndex, mode, recording) => {
@@ -293,8 +304,8 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
       const result = transferStep({ ...source, recording: from }, { ...target, recording: into }, stepId, atIndex, mode, crypto.randomUUID().slice(0, 8));
       if ('error' in result) return fail(fromId, result.error);
       // The target first: if the second write fails the step exists twice rather than not at all.
-      await commit(result.target);
-      if (mode === 'move') await commit({ ...source, steps: result.source.steps, restructured: true });
+      await commit(result.target, true);
+      if (mode === 'move') await commit({ ...source, steps: result.source.steps, restructured: true }, true);
       return true;
     },
 
@@ -304,7 +315,7 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
       const own = await recordingFor(tc, recording);
       const next = own && addPageStep(tc, own, stepId, route, crypto.randomUUID().slice(0, 8));
       if (!next) return fail(id, 'That page could not be added to this test case.');
-      await commit(next);
+      await commit(next, true);
       return true;
     },
 
@@ -326,22 +337,22 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
         return;
       }
       const added = rows.map((r) => ({ ...newDataRow(`row-${crypto.randomUUID()}`, r.name), values: { ...r.values } }));
-      await commit({ ...tc, dataSets: [...current, ...added] });
+      await commit({ ...tc, dataSets: [...current, ...added] }, true);
     },
 
     updateDataRow: async (id, rowId, patch) => {
       const tc = editable(id);
-      if (tc) await commit({ ...tc, dataSets: patchDataRow(tc.dataSets ?? [], rowId, patch) });
+      if (tc) await commit({ ...tc, dataSets: patchDataRow(tc.dataSets ?? [], rowId, patch) }, true);
     },
 
     removeDataRow: async (id, rowId) => {
       const tc = editable(id);
-      if (tc) await commit({ ...tc, dataSets: (tc.dataSets ?? []).filter((r) => r.id !== rowId) });
+      if (tc) await commit({ ...tc, dataSets: (tc.dataSets ?? []).filter((r) => r.id !== rowId) }, true);
     },
 
     moveDataRow: async (id, rowId, delta) => {
       const tc = editable(id);
-      if (tc) await commit({ ...tc, dataSets: moveDataRow(tc.dataSets ?? [], rowId, delta) });
+      if (tc) await commit({ ...tc, dataSets: moveDataRow(tc.dataSets ?? [], rowId, delta) }, true);
     },
 
     setChecked: async (id, who, value) => {
@@ -349,9 +360,83 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
       if (!tc) return;
       if (who === 'author') {
         const draft = editable(id);
-        if (draft) await commit({ ...draft, authorChecked: value });
+        if (draft) await commit({ ...draft, authorChecked: value }, true);
       } else if (tc.status === 'submitted') {
         await commit({ ...tc, reviewerChecked: value });
+      }
+    },
+
+    shareDraft: async (id, recording) => {
+      const target = shareTarget();
+      if (!target) return fail(id, 'Sign in and open a workspace to share this draft.');
+      const tc = editable(id);
+      if (!tc) return false;
+      const unshared = await shareBlocksFor(tc.steps.flatMap((s) => (s.included && s.blockId ? [s.blockId] : [])), target.workspaceId);
+      if (unshared) return fail(id, unshared);
+      const rec = await recordingFor(tc, recording);
+      const wire = redactTestCaseForUpload(tc, rec);
+      const wireRec = target.attachRecording && rec ? redactRecordingForUpload(rec) : null;
+      try {
+        const client = supabaseSyncClient();
+        const json = wireRec ? JSON.stringify(wireRec) : null;
+        let data: unknown;
+        if (json && json.length > INLINE_RECORDING_LIMIT) {
+          const path = recordingPath(target.workspaceId, wire.id, tc.publishedSnapshot ? String(Date.now()) : undefined);
+          await client.upload(path, new Blob([json], { type: 'application/json' }), 'application/json');
+          data = await client.rpc('share_test_case_draft', {
+            p_workspace: target.workspaceId,
+            p_case: wire,
+            p_recording: null,
+            p_recording_path: path,
+            p_expected_revision: tc.revision ?? null,
+          });
+        } else {
+          data = await client.rpc('share_test_case_draft', {
+            p_workspace: target.workspaceId,
+            p_case: wire,
+            p_recording: wireRec,
+            p_recording_path: null,
+            p_expected_revision: tc.revision ?? null,
+          });
+        }
+        const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | undefined;
+        // What is on screen now: the person may have typed while the upload ran.
+        const latest = find(id) ?? tc;
+        const base: TestCase = row
+          ? mergeRemoteTestCase({ ...latest, dirtyLocal: false }, row)
+          : { ...latest, workspaceId: target.workspaceId, authorId: target.userId, submittedBy: target.userName };
+        await commit({
+          ...base,
+          // The server holds the redacted copy; this computer keeps what the person wrote.
+          title: latest.title,
+          objective: latest.objective,
+          preconditions: latest.preconditions,
+          steps: latest.steps,
+          dataSets: latest.dataSets,
+          authorChecked: latest.authorChecked,
+          dirtyLocal: latest !== tc,
+          ...(rec ? { recording: rec } : {}),
+        });
+        return true;
+      } catch (err) {
+        return fail(id, err instanceof Error ? err.message : 'Could not share this draft. Try again.');
+      }
+    },
+
+    reloadShared: async (id) => {
+      const tc = find(id);
+      if (!tc?.workspaceId) return false;
+      const shared = sharedContext(tc);
+      if (typeof shared === 'string') return fail(id, shared);
+      try {
+        const rows = await supabaseSyncClient().changes('test_cases', tc.workspaceId, tc.remoteUpdatedAt ?? null, 1000);
+        const row = rows.find((r) => r.id === id && !r.deleted_at);
+        if (!row) return fail(id, 'The shared version could not be found. It may have been deleted.');
+        // Without an author or revision the merge takes the server's text.
+        await commit({ ...mergeRemoteTestCase({ ...tc, dirtyLocal: false, authorId: undefined, revision: undefined }, row), dirtyLocal: false });
+        return true;
+      } catch (err) {
+        return fail(id, err instanceof Error ? err.message : 'Could not load the shared version. Try again.');
       }
     },
 
@@ -370,7 +455,7 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
         const next: TestCase = {
           ...tc,
           ...(snapshot ? { recording: snapshot } : {}),
-          steps: renumber(tc.steps.filter((s) => s.included)),
+          steps: renumber(activeSteps(tc.steps)),
           status: 'submitted',
           submittedBy: name,
           submittedAt: Date.now(),
@@ -382,6 +467,9 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
           approvals: [],
           workspaceId: target.workspaceId,
           authorId: target.userId,
+          dirtyLocal: false,
+          // The server starts a new round; knowing it keeps this computer's unredacted text.
+          ...(tc.revision ? { round: (tc.round ?? 0) + 1 } : {}),
         };
         await commit(next);
         await enqueueShared({
@@ -389,8 +477,9 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
           key: id,
           op: 'submit',
           payload: {
-            testCase: redactTestCaseForUpload(next, snapshot),
+            testCase: { ...redactTestCaseForUpload(next, snapshot), ...(tc.revision ? { expected_revision: tc.revision } : {}) },
             recording: target.attachRecording && snapshot ? redactRecordingForUpload(snapshot) : null,
+            ...(tc.publishedSnapshot ? { recordingVersion: String(Date.now()) } : {}),
           },
         });
         // The Web Vitals measured while recording feed the team metrics (page paths and numbers only).
@@ -401,7 +490,7 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
       }
       await commit({
         ...tc,
-        steps: renumber(tc.steps.filter((s) => s.included)),
+        steps: renumber(activeSteps(tc.steps)),
         status: 'submitted',
         submittedBy: name,
         submittedAt: Date.now(),
@@ -485,7 +574,7 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
       if (!tc) return false;
       const next = edit(tc);
       if ('error' in next) return fail(id, next.error);
-      await commit(next);
+      await commit(next, true);
       return true;
     },
 

@@ -56,7 +56,7 @@ Colours live only in `packages/ui/src/tokens.css` ([UX rules](./ux-rules.md)). T
 
 ### `pnpm lint:design`
 
-`scripts/check-design-tokens.mjs` scans `.ts`, `.tsx` and `.css` under `src/` and `admin/src/` and fails on a
+`scripts/check-design-tokens.mjs` scans `.ts`, `.tsx` and `.css` under `src/` and `web/src/` and fails on a
 hard-coded colour: a hex value (`#abc`, `#aabbcc`, `#aabbccdd`), a colour function with literal values (`rgb()`,
 `rgba()`, `hsl()`, `oklch()` and the like) and Tailwind arbitrary colours such as `bg-[#123456]`. It prints the file,
 line and value, and says to use a token from `packages/ui/src/tokens.css`.

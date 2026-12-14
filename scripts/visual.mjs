@@ -22,7 +22,7 @@ const run = (cmd, cmdArgs) => execFileSync(cmd, cmdArgs, { cwd: root, stdio: 'in
 if (!process.env.VISUAL_SKIP_BUILD) {
   run('node', ['scripts/e2e-env.mjs']);
   run('pnpm', ['exec', 'wxt', 'build', '--mode', 'e2e']);
-  run('pnpm', ['exec', 'vite', 'build', '--config', 'admin/vite.config.ts', '--mode', 'e2e', '--outDir', `${root}/dist-admin-e2e`, '--emptyOutDir']);
+  run('pnpm', ['exec', 'vite', 'build', '--config', 'web/vite.config.ts', '--mode', 'e2e', '--outDir', `${root}/dist-admin-e2e`, '--emptyOutDir']);
 }
 
 const version = JSON.parse(readFileSync(new URL('../node_modules/@playwright/test/package.json', import.meta.url), 'utf8')).version;

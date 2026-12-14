@@ -51,7 +51,7 @@ The unpacked package includes `manifest.json`, `background.js`, `content-scripts
 
 ## Unit and component tests
 
-Vitest runs the tests under `src/`, `admin/` and `supabase/`. Panel tests use jsdom, with fake IndexedDB provided by the test setup. [Vitest config](../vitest.config.ts) · [Test setup](../src/test/setup.ts)
+Vitest runs the tests under `src/`, `web/` and `supabase/`. Panel tests use jsdom, with fake IndexedDB provided by the test setup. [Vitest config](../vitest.config.ts) · [Test setup](../src/test/setup.ts)
 
 | Suite | Coverage |
 | --- | --- |

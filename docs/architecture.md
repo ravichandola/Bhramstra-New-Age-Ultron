@@ -111,6 +111,6 @@ flowchart LR
 | [Upload redaction](../src/backend/redactForUpload.ts) | Removes personal values before a test case leaves the computer. |
 | [Migrations](../supabase/migrations) | Tables, row-level security and the functions that enforce review and membership rules. |
 | [Edge Functions](../supabase/functions) | Invite emails, CI suite download and Storage clean-up. |
-| [Admin Console](../admin/src/App.tsx) | Web app for owners and admins. |
+| [Admin Console](../web/src/app/App.tsx) | Web app for owners and admins. |
 
 See the [Supabase backend](./supabase-backend-plan.md) for the data model and rules.

@@ -1,3 +1,4 @@
+import { hasApprovedRevision, resolveApprovedTestCase } from '../testcase/published';
 import type { TestCase } from '../testcase/types';
 import type { ManualCaseResult, ManualRun, ManualRunSummary, ManualStatus, ManualSuite } from './types';
 
@@ -10,7 +11,7 @@ const randomId = () => Math.random().toString(36).slice(2, 10);
 export const cleanName = (raw: string): string => raw.replace(/\s+/g, ' ').trim().slice(0, 60);
 
 /** A manual suite can hold any authorized test case: it needs no recording. */
-export const isManualEligible = (tc: TestCase): boolean => tc.status === 'approved';
+export const isManualEligible = (tc: TestCase): boolean => hasApprovedRevision(tc);
 
 export function createManualSuite(name: string, now = Date.now(), id: () => string = randomId): ManualSuite {
   return { id: `manual-${id()}`, name: cleanName(name) || 'Untitled suite', testCaseIds: [], createdAt: now };
@@ -47,7 +48,7 @@ export function startRun(suite: ManualSuite, testCases: readonly TestCase[], tes
   const byId = new Map(testCases.map((t) => [t.id, t]));
   const results: ManualCaseResult[] = suite.testCaseIds.flatMap((testCaseId) => {
     const tc = byId.get(testCaseId);
-    return tc ? [{ testCaseId, title: tc.title, status: 'pending' as const }] : [];
+    return tc ? [{ testCaseId, title: resolveApprovedTestCase(tc)?.title ?? tc.title, status: 'pending' as const }] : [];
   });
   return { id: `mrun-${id()}`, suiteId: suite.id, suiteName: suite.name, tester: tester.replace(/\s+/g, ' ').trim().slice(0, 80), startedAt: now, results };
 }

@@ -1,6 +1,6 @@
 # Admin Console
 
-The Admin Console is a small web app for workspace owners and admins. It lives in `admin/` and uses the same Supabase project and accounts as the extension. In it you:
+The Admin Console is a small web app for workspace owners and admins. It lives in `web/` and uses the same Supabase project and accounts as the extension. In it you:
 
 - invite people and change their roles (Members and invites),
 - choose sign-in methods, allowed email domains and review rules (Sign-in and review rules),
@@ -12,6 +12,23 @@ The Admin Console is a small web app for workspace owners and admins. It lives i
 - read the activity log.
 
 Every rule is enforced by the database (`supabase/migrations`). The console only holds the public anon key, like the extension, so hosting it publicly is safe. Testers and reviewers who sign in are told it is for owners and admins.
+
+
+## How the code is laid out
+
+The app in `web/src/` is layered. Each layer imports only from the ones below it, and `web/src/__tests__/architecture.test.ts` fails when that is broken.
+
+| Folder | What is in it |
+| --- | --- |
+| `app/` | The shell: session, routing, sidebar and the list of pages. A new page is one entry in `app/pages.ts`. |
+| `features/<name>/` | One folder per area of the console, with its screens, components and hooks. |
+| `infrastructure/` | The only code that knows Supabase. It implements the interfaces in `application/ports.ts`. |
+| `application/` | Those interfaces, and how screens get them (`useServices`). |
+| `domain/` | Types and rules with no React and no network. |
+| `shared/` | Layout pieces and hooks used by several features. |
+| `shared-kernel/` | The only imports from outside `web/` (the extension's test case model, sign-in icons, invite wording). |
+
+`main.tsx` is the one place that picks the Supabase implementations.
 
 ## Run it on your computer
 

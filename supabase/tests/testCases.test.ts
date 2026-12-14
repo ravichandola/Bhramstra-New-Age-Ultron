@@ -266,3 +266,12 @@ describe('live updates', () => {
     expect(rows.rows).toHaveLength(1);
   });
 });
+
+describe('submitting a shared draft', () => {
+  it('is refused when it was edited on the web since, so the web edits are kept', async () => {
+    const [shared] = await t.db.as<{ revision: number }>(t.asha, 'select * from public.share_test_case_draft($1, $2)', [t.ws, CASE]);
+    await t.db.as(t.asha, 'select public.save_test_case_draft($1, $2, $3, $4)', [t.ws, CASE.id, { title: 'Web title' }, shared!.revision]);
+    await expect(submit(t.asha, { expected_revision: shared!.revision } as Partial<typeof CASE>)).rejects.toThrow(/updated by someone else/);
+    expect(await submit(t.asha, { expected_revision: shared!.revision + 1 } as Partial<typeof CASE>)).toMatchObject({ status: 'submitted' });
+  });
+});

@@ -1,0 +1,110 @@
+import { Badge, Card, Field, Input, Note, Select, type BadgeTone } from '@bhramastra/ui';
+import { useMemo, useState } from 'react';
+import type { ScreenProps } from '../../application/screen';
+import { useServices } from '../../application/services';
+import type { TestCaseSummary } from '../../domain/testCase';
+import { when } from '../../domain/time';
+import { LineItem, PageHead, ROW } from '../../shared/layout';
+import { useLoad } from '../../shared/useLoad';
+
+const STATUS_LABEL: Record<TestCaseSummary['status'], { text: string; tone: BadgeTone }> = {
+  draft: { text: 'Draft', tone: 'accent' },
+  submitted: { text: 'In review', tone: 'warning' },
+  approved: { text: 'Approved', tone: 'success' },
+  rejected: { text: 'Rejected', tone: 'danger' },
+};
+
+/** Searchable workspace test case list for testers, reviewers, admins and owners. */
+export function TestCaseListPage({ workspace }: ScreenProps) {
+  const { testCases } = useServices();
+  const list = useLoad(() => testCases.list(workspace.id), [workspace.id]);
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | TestCaseSummary['status']>('all');
+
+  const filtered = useMemo(() => {
+    const items = list.data ?? [];
+    const q = query.trim().toLowerCase();
+    return items.filter((item) => {
+      if (statusFilter !== 'all' && item.status !== statusFilter) return false;
+      if (q && !item.title.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [list.data, query, statusFilter]);
+
+  return (
+    <>
+      <PageHead
+        title="Test cases"
+        lead={`Shared drafts, review items and approved cases in ${workspace.name}.`}
+      />
+
+      <Card as="section" aria-label="Filter test cases">
+        <div className={ROW}>
+          <Field label="Search by title" id="tc-search" className="min-w-[220px] flex-1">
+            <Input
+              id="tc-search"
+              data-testid="cases-search"
+              placeholder="Search test cases…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </Field>
+          <Field label="Status" id="tc-status">
+            <Select
+              id="tc-status"
+              data-testid="cases-status-filter"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as 'all' | TestCaseSummary['status'])}
+            >
+              <option value="all">All statuses</option>
+              <option value="draft">Draft</option>
+              <option value="submitted">In review</option>
+              <option value="approved">Approved</option>
+              <option value="rejected">Rejected</option>
+            </Select>
+          </Field>
+        </div>
+      </Card>
+
+      {list.error && <Note tone="error" live="assertive">{list.error}</Note>}
+      {!list.error && !list.data && <p className="m-0 text-muted" data-testid="cases-loading">Loading test cases…</p>}
+
+      {list.data && list.data.length === 0 && (
+        <Card as="section" data-testid="cases-empty">
+          <Note>
+            No shared test cases in {workspace.name} yet. Record a journey in the Bhramastra extension and share a draft or submit it for review.
+          </Note>
+        </Card>
+      )}
+
+      {list.data && list.data.length > 0 && (
+        <Card as="section" data-testid="cases-list">
+          {filtered.length === 0 ? (
+            <Note data-testid="cases-no-match">No test cases match your search or status filter.</Note>
+          ) : (
+            filtered.map((c) => {
+              const badge = STATUS_LABEL[c.status];
+              return (
+                <LineItem
+                  key={c.id}
+                  data-testid={`case-row-${c.id}`}
+                  title={
+                    <a
+                      href={`#/case/${encodeURIComponent(workspace.id)}/${encodeURIComponent(c.id)}`}
+                      className="text-text no-underline hover:text-accent-text hover:underline"
+                    >
+                      {c.title}
+                    </a>
+                  }
+                  detail={`${c.stepCount} ${c.stepCount === 1 ? 'step' : 'steps'} · by ${c.author} · updated ${when(c.updatedAt)}`}
+                >
+                  <Badge tone={badge.tone}>{badge.text}</Badge>
+                </LineItem>
+              );
+            })
+          )}
+        </Card>
+      )}
+    </>
+  );
+}

@@ -21,6 +21,8 @@ export interface WireTestCase {
   generated_at: number;
   /** Data rows, with the same redaction as the step text: a row can hold personal data. */
   data_sets: TestDataRow[];
+  /** The revision a shared draft was edited from; the server refuses to submit over a newer one. */
+  expected_revision?: number;
 }
 
 const text = (value: string, refs: readonly ValueRef[]) => redactSensitiveText(scrubValues(value, refs));

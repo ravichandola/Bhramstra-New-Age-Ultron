@@ -52,7 +52,10 @@ export interface StepCoverage {
  */
 export interface ExecutedStep {
   title: string;
-  status: 'passed' | 'failed' | 'not-run';
+  /** Stable step identity from TestCaseStep.id, when available. */
+  stepId?: string;
+  /** `not-taken`: the other side of an If ran. */
+  status: 'passed' | 'failed' | 'not-run' | 'not-taken';
   durationMs?: number;
   type?: 'action' | 'check' | 'safety';
   /** What is done, in plain words. */
@@ -82,6 +85,8 @@ export interface HealedLocator {
 
 export interface RegressionResult {
   testCaseId: string;
+  /** Approved revision number that ran, when known. */
+  revision?: number;
   title: string;
   status: ResultStatus;
   attempts: number;

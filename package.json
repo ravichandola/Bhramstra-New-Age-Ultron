@@ -27,9 +27,9 @@
     "db:stop": "supabase stop",
     "db:reset": "supabase db reset",
     "setup:sign-in": "node scripts/setup-sign-in.mjs",
-    "admin:dev": "vite --config admin/vite.config.ts",
-    "admin:build": "vite build --config admin/vite.config.ts",
-    "admin:preview": "vite preview --config admin/vite.config.ts"
+    "admin:dev": "vite --config web/vite.config.ts",
+    "admin:build": "vite build --config web/vite.config.ts",
+    "admin:preview": "vite preview --config web/vite.config.ts"
   },
   "dependencies": {
     "@bhramastra/ui": "workspace:*",

@@ -1,6 +1,7 @@
 import { hasRecording } from '../testcase/recording';
 import type { TestCase } from '../testcase/types';
 import type { ResultStatus, RunSummary, Suite, SuiteItem } from './types';
+import { resolveApprovedTestCase } from '../testcase/published';
 
 export const DEFAULT_SUITE_ID = 'default-suite';
 export const DEFAULT_SUITE_NAME = 'Regression suite';
@@ -21,7 +22,9 @@ export function cleanSuiteName(raw: string): string {
 
 /** A test case can join a suite only when a person authorized it and its recording was kept. */
 export function isRunnable(tc: TestCase): boolean {
-  return tc.status === 'approved' && hasRecording(tc);
+  // A case with a newer draft in progress still runs its approved revision.
+  const approved = resolveApprovedTestCase(tc);
+  return !!approved && hasRecording(approved);
 }
 
 /**

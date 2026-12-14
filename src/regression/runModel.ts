@@ -1,6 +1,7 @@
 import { typesOwnPassword } from '../services/exportService';
 import { baseTestCaseId } from '../testcase/dataSets';
 import { asStored, type TestCasePreparer } from '../testcase/prepare';
+import { resolveApprovedTestCase } from '../testcase/published';
 import { hasRecording } from '../testcase/recording';
 import type { TestCase } from '../testcase/types';
 import type { RunSnapshot, SuiteRunRequest } from './protocol';
@@ -36,7 +37,8 @@ export function buildSuiteRequest(
   const chosen: TestCase[] = [];
   for (const item of enabledItems(suite)) {
     if (onlyBase && !onlyBase.has(item.testCaseId)) continue;
-    const tc = byId.get(item.testCaseId);
+    const raw = byId.get(item.testCaseId);
+    const tc = raw ? resolveApprovedTestCase(raw) : null;
     if (tc && isRunnable(tc)) chosen.push(tc);
   }
   const prepared = (opts.prepare ?? asStored)(chosen);

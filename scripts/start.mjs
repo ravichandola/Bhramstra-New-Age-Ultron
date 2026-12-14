@@ -58,7 +58,7 @@ const env = { ...process.env, ...(cloud ? {} : localEnv()) };
 
 const children = [
   ['wxt'],
-  ['vite', '--config', 'admin/vite.config.ts', '--strictPort'],
+  ['vite', '--config', 'web/vite.config.ts', '--strictPort'],
 ].map((args) => spawn('pnpm', ['exec', ...args], { cwd: root, env, stdio: 'inherit' }));
 
 console.log(

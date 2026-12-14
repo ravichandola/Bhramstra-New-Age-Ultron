@@ -2,7 +2,8 @@ import { mergeVariables } from '../blocks/expand';
 import type { ActionItem, CheckpointItem } from '../types/session';
 import { rowsDependingOn } from './dataSets';
 import { COPIED, recordedPages } from './pages';
-import { renumber } from './steps';
+import { normalizeBranches } from './branches';
+import { deleteStep, renumber } from './steps';
 import type { TestCase, TestCaseRecording, TestCaseStep } from './types';
 
 /**
@@ -93,12 +94,15 @@ export function transferStep(source: TestCase, target: TestCase, stepId: string,
   }
 
   const at = Math.max(0, Math.min(Math.trunc(atIndex) || 0, target.steps.length));
-  const added: TestCaseStep = { ...step, id: `tcs${COPIED}${key}`, ...(actionId ? { actionId } : {}), edited: true };
+  // The copy joins the side of the step it lands before; its old If stays behind.
+  const { branch: _from, ...plain } = step;
+  const side = target.steps[at]?.branch;
+  const added: TestCaseStep = { ...plain, id: `tcs${COPIED}${key}`, ...(side ? { branch: side } : {}), ...(actionId ? { actionId } : {}), edited: true };
   return {
-    source: mode === 'move' ? { ...source, steps: renumber(source.steps.filter((s) => s.id !== stepId)), restructured: true } : source,
+    source: mode === 'move' ? { ...source, steps: deleteStep(source.steps, stepId), restructured: true } : source,
     target: {
       ...target,
-      steps: renumber([...target.steps.slice(0, at), added, ...target.steps.slice(at)]),
+      steps: renumber(normalizeBranches([...target.steps.slice(0, at), added, ...target.steps.slice(at)])),
       ...(recording ? { recording } : {}),
       restructured: true,
     },

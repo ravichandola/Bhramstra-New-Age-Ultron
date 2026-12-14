@@ -18,7 +18,7 @@ export default defineConfig({
   },
   webServer: {
     // The Admin Console in mode "e2e", so it reads .env.e2e (the local stack) on top of any .env.
-    command: 'pnpm exec vite --config admin/vite.config.ts --mode e2e --port 5175 --strictPort --host 127.0.0.1',
+    command: 'pnpm exec vite --config web/vite.config.ts --mode e2e --port 5175 --strictPort --host 127.0.0.1',
     url: 'http://127.0.0.1:5175',
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,

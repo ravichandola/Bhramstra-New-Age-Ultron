@@ -24,6 +24,15 @@ export function sharedCaseLink(workspaceId: string, testCaseId: string): string 
   return url.toString();
 }
 
+/** A link that opens Test Case Management (the workspace case list) in the web app, or null when not configured. */
+export function casesListLink(workspaceId?: string | null): string | null {
+  const base = adminConsoleUrl();
+  if (!base) return null;
+  const url = new URL(base);
+  url.hash = workspaceId ? `/cases/${encodeURIComponent(workspaceId)}` : '/cases';
+  return url.toString();
+}
+
 /** Opens the Admin Console in a new tab. */
 export function openAdminConsole(url: string): void {
   if (typeof chrome !== 'undefined' && chrome.tabs?.create) {

@@ -1,3 +1,4 @@
+import { activeSteps, branchChain, branchLabel, conditionText } from './branches';
 import { buildPlaywrightSpec, type SpecOptions } from '../services/exportService';
 import { CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../shared/checkpointKinds';
 import type { ActionItem, CheckpointItem, RecordingSession } from '../types/session';
@@ -31,7 +32,8 @@ export function buildTestCaseMarkdown(tc: TestCase): string {
     const basis = s.validation === 'passed' || s.validation === 'failed'
       ? `checkpoint ${s.validation}`
       : s.validation === 'observed' ? 'behavior when recorded' : 'written by hand';
-    lines.push(`| ${s.step} | ${oneLine(s.action)} | ${oneLine(s.expected)} | ${check} | ${basis} |`);
+    const side = branchLabel(tc.steps, s);
+    lines.push(`| ${s.step} | ${side ? `_${side}:_ ` : ''}${oneLine(s.action)} | ${oneLine(s.expected)} | ${check} | ${basis} |`);
   }
   if (tc.reviewComment) lines.push('', `**Comment:** ${tc.reviewComment}`);
   return lines.join('\n');
@@ -89,8 +91,37 @@ export function planTestCase(tc: TestCase, actions: ActionItem[], checkpoints: C
   const expected: Record<number, string> = {};
   let step = 0;
 
-  for (const s of tc.steps.filter((x) => x.included)) {
+  const steps = activeSteps(tc.steps);
+  /** If step id -> the spec variable holding how its condition came out. */
+  const flags = new Map(steps.filter((s) => s.decision).map((s, i) => [s.id, `branch${i + 1}`]));
+  const guardOf = (s: TestCaseStep) => {
+    const chain = branchChain(steps, s).map((ref) => ({ flag: flags.get(ref.decisionId)!, is: ref.path === 'then' }));
+    return chain.length ? { branch: chain } : {};
+  };
+  let lastAt = actions[0] ? actions[0].timestamp - 1 : 0;
+
+  for (const s of steps) {
     const action = s.actionId ? byId.get(s.actionId) : undefined;
+    const guard = guardOf(s);
+    if (s.decision) {
+      if (!s.assertion) continue;
+      step += 1;
+      const id = `if-${s.id}`;
+      // Just after the step before it, and unlike any recorded time, so the check pairs with this action only.
+      lastAt += 0.0001;
+      const selector = s.assertion === 'url_matches' ? 'window.location' : s.target;
+      outActions.push({
+        id, sessionId: tc.sessionId, step, kind: 'checkpoint', elementType: 'checkpoint', label: `If ${conditionText(s)}`,
+        selector, timestamp: lastAt, durationMs: 0, result: 'Passed', decides: flags.get(s.id)!, ...guard,
+      });
+      outChecks.push({
+        id, sessionId: tc.sessionId, kind: s.assertion, selector, ...(s.frameSelector ? { frameSelector: s.frameSelector } : {}),
+        expectedValue: s.assertValue, actualValue: s.assertValue, status: 'pass', createdAt: lastAt,
+        // "Hidden" as a condition is also true when the element is not there at all.
+        requireExists: false,
+      });
+      continue;
+    }
     const automated = !!s.assertion && (!kindNeedsValue(s.assertion) || !!s.assertValue.trim());
     if (!automated) manual.push(s);
     if (automated && s.fragile) fragile.push(s);
@@ -99,7 +130,8 @@ export function planTestCase(tc: TestCase, actions: ActionItem[], checkpoints: C
       const cp = checkpoints.find((c) => c.createdAt === action.timestamp && c.selector === action.selector);
       if (cp && s.assertion) {
         step += 1;
-        outActions.push({ ...action, step, ...(s.optional ? { optional: true } : {}) });
+        lastAt = action.timestamp;
+        outActions.push({ ...action, step, ...(s.optional ? { optional: true } : {}), ...guard });
         if (s.expected.trim()) expected[step] = s.expected.trim();
         outChecks.push({ ...cp, kind: s.assertion, expectedValue: s.assertValue || cp.expectedValue, selector: s.target || cp.selector });
       }
@@ -107,7 +139,8 @@ export function planTestCase(tc: TestCase, actions: ActionItem[], checkpoints: C
     }
     if (action) {
       step += 1;
-      outActions.push({ ...action, step, ...(s.optional ? { optional: true } : {}) });
+      lastAt = action.timestamp;
+      outActions.push({ ...action, step, ...(s.optional ? { optional: true } : {}), ...guard });
       // A step with no automatic check keeps its expectation on the action itself; with one, the check carries it.
       if (!automated && s.expected.trim()) expected[step] = s.expected.trim();
     }
@@ -129,6 +162,7 @@ export function planTestCase(tc: TestCase, actions: ActionItem[], checkpoints: C
         result: 'Passed',
         // The check of an optional step runs only when the step itself did.
         ...(s.optional ? { optional: true } : {}),
+        ...guard,
       });
       outChecks.push({
         id: `${action.id}-assert`,

@@ -6,7 +6,7 @@
   },
   "include": [
     "src/**/*",
-    "admin/**/*",
+    "web/**/*",
     "packages/*/src/**/*",
     "e2e/**/*",
     "e2e-backend/**/*",

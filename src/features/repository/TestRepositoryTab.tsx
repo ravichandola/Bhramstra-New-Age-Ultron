@@ -1,7 +1,9 @@
 import { Badge, Button, PAGE_TITLE } from '@bhramastra/ui';
-import { Library } from 'lucide-react';
+import { ExternalLink, Library } from 'lucide-react';
 import { useState } from 'react';
+import { casesListLink, openAdminConsole } from '../../backend/adminConsole';
 import { useSessionStore } from '../../store/useSessionStore';
+import { useSyncStore } from '../../store/useSyncStore';
 import { useTestCaseStore } from '../../store/useTestCaseStore';
 import { AutomationSuitePanel } from './AutomationSuitePanel';
 import { BlocksPanel } from './BlocksPanel';
@@ -27,14 +29,27 @@ export function TestRepositoryTab() {
   const authorized = useTestCaseStore((s) => s.testCases.filter((t) => t.status === 'approved').length);
   const waiting = useTestCaseStore((s) => s.testCases.filter((t) => t.status !== 'approved').length);
   const setActiveTab = useSessionStore((s) => s.setActiveTab);
+  const workspaceId = useSyncStore((s) => s.workspaceId);
+  const tcmUrl = workspaceId ? casesListLink(workspaceId) : null;
 
   return (
     <section aria-label="Test repository" data-testid="repo-section" className="flex flex-col gap-3">
-      <header className="flex items-center justify-between px-1">
+      <header className="flex flex-wrap items-center justify-between gap-2 px-1">
         <h1 className={`${PAGE_TITLE} flex items-center gap-2`}>
           <Library size={17} className="text-accent-text" aria-hidden="true" /> Test repository
         </h1>
-        <Badge mono title="Authorized test cases" data-testid="repo-count">{authorized}</Badge>
+        <div className="flex items-center gap-2">
+          {tcmUrl && (
+            <Button
+              className="!min-h-[32px] !px-2.5 !text-[12px]"
+              data-testid="repo-tcm-open"
+              onClick={() => openAdminConsole(tcmUrl)}
+            >
+              <ExternalLink size={13} aria-hidden="true" /> Test Case Management
+            </Button>
+          )}
+          <Badge mono title="Authorized test cases" data-testid="repo-count">{authorized}</Badge>
+        </div>
       </header>
 
       <div role="tablist" aria-label="Repository view" className="grid grid-cols-2 gap-1 rounded-[var(--radius-btn)] border border-line bg-bg p-1">

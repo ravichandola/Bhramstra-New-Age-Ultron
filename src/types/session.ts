@@ -185,6 +185,10 @@ export interface ActionItem {
   pageFlow?: 'sign-in' | 'payment';
   /** Replay only when its element shows up (set by the export layer from the reviewed test case). */
   optional?: boolean;
+  /** An If condition: the spec stores whether it holds in this variable instead of failing (set by the export layer). */
+  decides?: string;
+  /** Replay only when every one of these conditions came out this way (set by the export layer). */
+  branch?: Array<{ flag: string; is: boolean }>;
   /** Drag-and-drop: where the dragged element (`selector`/`locator`) was dropped. */
   dropTarget?: DropTarget;
   /** Native dialogs (alert, confirm, prompt) this step opened, with the answer given while recording. */

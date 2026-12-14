@@ -1,4 +1,4 @@
-# Hosts the Admin Console (admin/) as a static site. See docs/admin-console.md.
+# Hosts the Admin Console (web/) as a static site. See docs/admin-console.md.
 # Set WXT_SUPABASE_URL and WXT_SUPABASE_ANON_KEY in Site configuration → Environment variables.
 
 [build]
