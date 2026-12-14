@@ -178,6 +178,8 @@ export interface ActionItem {
   dialogs?: RecordedDialog[];
   /** Browser permissions the page asked for after this step (geolocation, notifications, camera...). */
   permissions?: BrowserPermission[];
+  /** Shared element this step acts on (src/elements). The replay uses the element's current locator. */
+  elementId?: string;
 }
 
 export interface DropTarget {
@@ -245,6 +247,8 @@ export interface CheckpointItem {
    * wrong or outdated locator fails instead of staying green. false: a removed element also counts.
    */
   requireExists?: boolean;
+  /** Shared element this check looks at (src/elements). The replay uses the element's current locator. */
+  elementId?: string;
 }
 
 export interface SessionSnapshot {
