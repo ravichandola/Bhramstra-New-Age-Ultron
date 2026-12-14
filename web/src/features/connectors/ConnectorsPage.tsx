@@ -5,7 +5,7 @@ import { useServices } from '../../application/services';
 import type { JiraIssueTypeOption, JiraProjectOption, McpToolCategory } from '../../domain/connectors';
 import { isAdmin } from '../../domain/workspace';
 import { H2, H3, LineItem, PageHead, ROW } from '../../shared/layout';
-import { when } from '../../domain/time';
+import { until, when } from '../../domain/time';
 import { useLoad } from '../../shared/useLoad';
 
 const TOOL_LABELS: Array<{ id: McpToolCategory; label: string }> = [
@@ -15,6 +15,10 @@ const TOOL_LABELS: Array<{ id: McpToolCategory; label: string }> = [
   { id: 'screenshots', label: 'Screenshots' },
 ];
 
+const expiry = (iso: string) => {
+  const { text } = until(iso);
+  return text === 'Expired' ? text : `Expires ${text.toLowerCase()}`;
+};
 const claudeSnippet = (url: string, token: string) => `claude mcp add --transport http bhramastra ${url} --header "Authorization: Bearer ${token}"`;
 const cursorSnippet = (url: string, token: string) =>
   JSON.stringify({ mcpServers: { bhramastra: { url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2);
@@ -449,7 +453,7 @@ export function ConnectorsPage({ workspace }: ScreenProps) {
                     key={t.id}
                     quiet
                     title={`${t.name} · ${t.hint}…`}
-                    detail={`${t.revokedAt ? 'Revoked' : `Expires ${when(t.expiresAt)}`}${t.lastUsedAt ? ` · used ${when(t.lastUsedAt)}` : ''}`}
+                    detail={`${t.revokedAt ? 'Revoked' : expiry(t.expiresAt)}${t.lastUsedAt ? ` · used ${when(t.lastUsedAt)}` : ''}`}
                   >
                     {!t.revokedAt && (
                       <Button size="small" onClick={() => void revokeToken(t.id)}>Revoke</Button>
@@ -467,7 +471,7 @@ export function ConnectorsPage({ workspace }: ScreenProps) {
                     key={t.id}
                     quiet
                     title={`${t.name} (${t.userName}) · ${t.hint}…`}
-                    detail={`${t.revokedAt ? 'Revoked' : `Expires ${when(t.expiresAt)}`}${t.lastUsedAt ? ` · used ${when(t.lastUsedAt)}` : ''}`}
+                    detail={`${t.revokedAt ? 'Revoked' : expiry(t.expiresAt)}${t.lastUsedAt ? ` · used ${when(t.lastUsedAt)}` : ''}`}
                   >
                     {!t.revokedAt && (
                       <Button size="small" onClick={() => void revokeToken(t.id)}>Revoke</Button>
