@@ -10,6 +10,8 @@ import { GENERATOR_VERSION, generateTestCase, submitBlocker } from '../testcase/
 import { snapshotRecording } from '../testcase/recording';
 import { acceptHeal } from '../testcase/heal';
 import { deleteStep, duplicateStep, moveStep, renumber } from '../testcase/steps';
+import { transferStep, type TransferMode, withCopied } from '../testcase/transfer';
+import { addPageStep } from '../testcase/pages';
 import type { ReviewDecision, TestCase, TestCaseRecording, TestCaseStep, TestDataRow } from '../testcase/types';
 import { canReview, enqueueShared, shareTarget, type ShareTarget } from '../backend/shareTarget';
 import { redactRecordingForUpload, redactTestCaseForUpload } from '../backend/redactForUpload';
@@ -48,6 +50,13 @@ interface TestCaseState {
   duplicateStep: (id: string, stepId: string) => Promise<void>;
   /** Remove a step for good (unlike excluding it, which keeps it in the list). */
   deleteStep: (id: string, stepId: string) => Promise<void>;
+  /**
+   * Copy or move a step into another draft, with the recorded action it replays. `recording` is the source's, when
+   * the caller has it (the live one). Problems show on the source's card. True when it was saved.
+   */
+  transferStep: (fromId: string, stepId: string, toId: string, atIndex: number, mode: TransferMode, recording?: TestCaseRecording | null) => Promise<boolean>;
+  /** Add a step before `stepId` that opens the page it was recorded on. */
+  openPageBefore: (id: string, stepId: string, route: string, recording?: TestCaseRecording | null) => Promise<boolean>;
   /**
    * Make the locator that healed a step in a regression run the action's selected one. Only an authorized test case is run,
    * and this changes which recorded locator replays, not what the reviewer approved, so it needs no new review.
@@ -111,7 +120,7 @@ function sharedContext(tc: TestCase): ShareTarget | string | null {
 }
 
 async function recordingFor(tc: TestCase, given?: TestCaseRecording | null): Promise<TestCaseRecording | undefined> {
-  if (given) return given;
+  if (given) return withCopied(given, tc.recording);
   if (tc.recording) return tc.recording;
   const run = await db.sessionRuns.get(tc.sessionId);
   return run ? snapshotRecording(run.session, run.actions, run.checkpoints) : undefined;
@@ -255,7 +264,8 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
 
     moveStep: async (id, stepId, toIndex) => {
       const tc = editable(id);
-      if (tc) await commit({ ...tc, steps: moveStep(tc.steps, stepId, toIndex), restructured: true });
+      // A step that is not here (a stray drop) changes nothing, so the draft is not marked as rearranged.
+      if (tc?.steps.some((s) => s.id === stepId)) await commit({ ...tc, steps: moveStep(tc.steps, stepId, toIndex), restructured: true });
     },
 
     duplicateStep: async (id, stepId) => {
@@ -271,6 +281,31 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
         return;
       }
       if (tc) await commit({ ...tc, steps: deleteStep(tc.steps, stepId), restructured: true });
+    },
+
+    transferStep: async (fromId, stepId, toId, atIndex, mode, recording) => {
+      // A move changes the source, so it has to be editable too; a copy only reads it.
+      const source = mode === 'move' ? editable(fromId) : find(fromId);
+      if (!source) return false;
+      const target = editable(toId);
+      if (!target) return fail(fromId, get().error?.message ?? 'That test case cannot be changed.');
+      const [from, into] = await Promise.all([recordingFor(source, recording), recordingFor(target)]);
+      const result = transferStep({ ...source, recording: from }, { ...target, recording: into }, stepId, atIndex, mode, crypto.randomUUID().slice(0, 8));
+      if ('error' in result) return fail(fromId, result.error);
+      // The target first: if the second write fails the step exists twice rather than not at all.
+      await commit(result.target);
+      if (mode === 'move') await commit({ ...source, steps: result.source.steps, restructured: true });
+      return true;
+    },
+
+    openPageBefore: async (id, stepId, route, recording) => {
+      const tc = editable(id);
+      if (!tc) return false;
+      const own = await recordingFor(tc, recording);
+      const next = own && addPageStep(tc, own, stepId, route, crypto.randomUUID().slice(0, 8));
+      if (!next) return fail(id, 'That page could not be added to this test case.');
+      await commit(next);
+      return true;
     },
 
     acceptHeal: async (id, heal) => {
@@ -411,6 +446,7 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
         const run = await db.sessionRuns.get(tc.sessionId);
         if (run) snapshot = snapshotRecording(run.session, run.actions, run.checkpoints);
       }
+      if (snapshot) snapshot = withCopied(snapshot, tc.recording);
       const decided: TestCase = {
         ...tc,
         ...(snapshot ? { recording: snapshot } : {}),

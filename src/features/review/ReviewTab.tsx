@@ -1,11 +1,13 @@
 import { Badge, Button, EmptyState, PAGE_TITLE, type BadgeTone, ThemedSelect } from '@bhramastra/ui';
-import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, ChevronDown, ClipboardList, Copy, CornerUpLeft, GripVertical, Plus, ShieldCheck, Trash2, Users, XCircle } from 'lucide-react';
-import { useEffect, useState, type DragEvent } from 'react';
+import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, ChevronDown, FolderInput, ClipboardList, Copy, CornerUpLeft, GripVertical, Plus, ShieldCheck, Trash2, Users, XCircle } from 'lucide-react';
+import { useEffect, useState, type DragEvent, useMemo } from 'react';
 import { CHECKPOINT_KINDS, CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../../shared/checkpointKinds';
 import { confirmAction, confirmAndDelete, notify } from '../../shared/confirm';
 import { db } from '../../storage/db';
 import { useSessionStore } from '../../store/useSessionStore';
 import { useTestCaseStore } from '../../store/useTestCaseStore';
+import { withCopied } from '../../testcase/transfer';
+import { pageProblems, type PageProblem } from '../../testcase/pages';
 import { useSyncStore } from '../../store/useSyncStore';
 import { canReview, type ShareTarget } from '../../backend/shareTarget';
 import { buildTestCaseMarkdown, buildTestCasePlaywright } from '../../testcase/export';
@@ -44,6 +46,8 @@ function stepState(step: TestCaseStep): { text: string; tone: BadgeTone } {
 
 /** Drag data type for reordering steps, so a drop of anything else (text, files) is ignored. */
 const STEP_DRAG = 'application/x-bhramastra-step';
+/** The test case the dragged step is in, so a drop on another card moves it there. */
+const STEP_DRAG_FROM = 'application/x-bhramastra-step-from';
 
 const stepTool =
   'inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[var(--radius-btn)] text-muted hover:bg-bg hover:text-text disabled:opacity-40 disabled:hover:bg-transparent';
@@ -53,6 +57,7 @@ function StepTools({ tcId, step, index, count }: { tcId: string; step: TestCaseS
   const moveStep = useTestCaseStore((s) => s.moveStep);
   const duplicateStep = useTestCaseStore((s) => s.duplicateStep);
   const deleteStep = useTestCaseStore((s) => s.deleteStep);
+  const [sending, setSending] = useState(false);
   const remove = async () => {
     const yes = await confirmAction({ title: `Delete step ${step.step}?`, description: 'The step is removed from this test case. To keep it but leave it out, use Remove step instead.', confirmLabel: 'Delete step', tone: 'danger' });
     if (yes) await deleteStep(tcId, step.id);
@@ -71,13 +76,56 @@ function StepTools({ tcId, step, index, count }: { tcId: string; step: TestCaseS
       <button type="button" className={`${stepTool} hover:text-danger`} aria-label={`Delete step ${step.step}`} title="Delete" data-testid={`tc-delete-${step.step}`} onClick={() => void remove()}>
         <Trash2 size={15} aria-hidden="true" />
       </button>
+      <button type="button" className={stepTool} aria-label={`Copy or move step ${step.step} to another test case`} title="Copy or move to another test case" aria-expanded={sending} data-testid={`tc-transfer-open-${step.step}`} onClick={() => setSending(!sending)}>
+        <FolderInput size={15} aria-hidden="true" />
+      </button>
+      {sending && <TransferStep tcId={tcId} step={step} onDone={() => setSending(false)} />}
     </div>
   );
 }
 
-function StepRow({ tcId, step, index, count, locked, open, onToggle }: { tcId: string; step: TestCaseStep; index: number; count: number; locked: boolean; open: boolean; onToggle: () => void }) {
+/** Pick another draft and a place in it, then copy or move the step there. */
+function TransferStep({ tcId, step, onDone }: { tcId: string; step: TestCaseStep; onDone: () => void }) {
+  const testCases = useTestCaseStore((s) => s.testCases);
+  const transfer = useTestCaseStore((s) => s.transferStep);
+  const workspaceId = useSyncStore((s) => s.workspaceId);
+  const target = useSyncStore((s) => s.target);
+  const source = testCases.find((t) => t.id === tcId);
+  const recording = useSource(source?.sessionId ?? '', source?.recording);
+  const others = testCases.filter((t) => t.id !== tcId && (!t.workspaceId || t.workspaceId === workspaceId) && !lockedFor(t, t.workspaceId && target?.workspaceId === t.workspaceId ? target : null));
+  const [toId, setToId] = useState(others[0]?.id ?? '');
+  const to = others.find((t) => t.id === toId) ?? others[0];
+  const [at, setAt] = useState('end');
+  if (!to) {
+    return <p className="m-0 w-full text-[12.5px] text-muted" data-testid="tc-transfer-none">There is no other draft test case. Record another journey, or reopen one.</p>;
+  }
+  const positions = [...to.steps.map((s, i) => ({ value: String(i), label: `Before step ${s.step}` })), { value: 'end', label: 'At the end' }];
+  const send = async (mode: 'copy' | 'move') => {
+    const snapshot = recording ? snapshotRecording(recording.session, recording.actions, recording.checkpoints) : null;
+    const index = at === 'end' ? to.steps.length : Number(at);
+    if (await transfer(tcId, step.id, to.id, index, mode, snapshot)) {
+      notify(`${mode === 'copy' ? 'Copied' : 'Moved'} the step to "${to.title || 'Untitled test case'}"`);
+      onDone();
+    }
+  };
+  return (
+    <div className="flex w-full flex-col gap-2 rounded-[var(--radius-btn)] border border-line bg-card p-3" data-testid="tc-transfer">
+      <ThemedSelect id={`tc-transfer-to-${tcId}-${step.id}`} testId="tc-transfer-target" ariaLabel="Test case to send the step to" value={to.id} options={others.map((t) => ({ value: t.id, label: t.title || 'Untitled test case' }))} onChange={(value) => { setToId(value); setAt('end'); }} />
+      <ThemedSelect id={`tc-transfer-at-${tcId}-${step.id}`} testId="tc-transfer-at" ariaLabel="Where to put it" value={at} options={positions} onChange={setAt} />
+      <p className="m-0 text-[11.5px] text-muted">If it lands on another page than it was recorded on, the step says so and offers to open that page.</p>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="primary" data-testid="tc-transfer-copy" onClick={() => void send('copy')}>Copy there</Button>
+        <Button data-testid="tc-transfer-move" onClick={() => void send('move')}>Move there</Button>
+        <Button onClick={onDone}>Cancel</Button>
+      </div>
+    </div>
+  );
+}
+
+function StepRow({ tcId, step, index, count, locked, open, onToggle, page, onOpenPage }: { tcId: string; step: TestCaseStep; index: number; count: number; locked: boolean; open: boolean; onToggle: () => void; page?: PageProblem; onOpenPage: (stepId: string, route: string) => void }) {
   const updateStep = useTestCaseStore((s) => s.updateStep);
   const moveStep = useTestCaseStore((s) => s.moveStep);
+  const transferStep = useTestCaseStore((s) => s.transferStep);
   const [more, setMore] = useState(false);
   const [dropTarget, setDropTarget] = useState(false);
   const state = stepState(step);
@@ -98,7 +146,10 @@ function StepRow({ tcId, step, index, count, locked, open, onToggle }: { tcId: s
         if (!accepts(e)) return;
         e.preventDefault();
         const dragged = e.dataTransfer.getData(STEP_DRAG);
-        if (dragged && dragged !== step.id) void moveStep(tcId, dragged, index);
+        const from = e.dataTransfer.getData(STEP_DRAG_FROM);
+        if (!dragged || dragged === step.id) return;
+        if (from && from !== tcId) void transferStep(from, dragged, tcId, index, 'move');
+        else void moveStep(tcId, dragged, index);
       }}
     >
       <div className="flex items-stretch">
@@ -111,6 +162,7 @@ function StepRow({ tcId, step, index, count, locked, open, onToggle }: { tcId: s
             data-testid={`tc-drag-${step.step}`}
             onDragStart={(e) => {
               e.dataTransfer.setData(STEP_DRAG, step.id);
+              e.dataTransfer.setData(STEP_DRAG_FROM, tcId);
               e.dataTransfer.effectAllowed = 'move';
             }}
             className="flex w-6 shrink-0 cursor-grab items-start justify-center pt-3.5 text-muted hover:text-text active:cursor-grabbing"
@@ -139,6 +191,20 @@ function StepRow({ tcId, step, index, count, locked, open, onToggle }: { tcId: s
           <Badge tone={state.tone} size="small" className="mt-0.5 shrink-0">{state.text}</Badge>
         </button>
       </div>
+
+      {page && !locked && (
+        <div role="note" data-testid={`tc-page-warning-${step.step}`} className="mx-4 mb-3 flex flex-col gap-1.5 rounded-[var(--radius-btn)] border border-warning/40 bg-warning/10 px-3 py-2 text-[12px] leading-snug text-text [overflow-wrap:anywhere]">
+          <span className="flex items-start gap-2">
+            <AlertTriangle size={13} className="mt-0.5 shrink-0 text-warning" aria-hidden="true" />
+            <span>Recorded on <code>{page.recorded}</code>, but the test is on <code>{page.current}</code> here.{page.fixable ? '' : ' That address changes on every run, so add the steps that lead there.'}</span>
+          </span>
+          {page.fixable && (
+            <button type="button" className="min-h-[44px] self-start font-semibold text-accent-text hover:underline" data-testid={`tc-page-fix-${step.step}`} onClick={() => onOpenPage(step.id, page.recorded)}>
+              Open that page first
+            </button>
+          )}
+        </div>
+      )}
 
       {open && (
         <div className="animate-pop flex flex-col gap-3 bg-bg/40 px-4 pb-4 pt-2">
@@ -407,9 +473,11 @@ function useSource(sessionId: string, shared?: TestCase['recording']): Source | 
     });
     return () => { active = false; };
   }, [isCurrent, sessionId]);
-  if (isCurrent && session) return { session, actions, checkpoints };
+  const base = isCurrent && session ? { session, actions, checkpoints } : saved;
+  // Steps copied from another test case live only in the test case's own recording.
+  if (base) return shared ? withCopied(base, shared) : base;
   // A test case from a teammate carries its own (redacted) recording.
-  return saved ?? (shared ? { session: shared.session, actions: shared.actions, checkpoints: shared.checkpoints } : null);
+  return shared ? { session: shared.session, actions: shared.actions, checkpoints: shared.checkpoints } : null;
 }
 
 function AuthorizedExport({ testCase: stored }: { testCase: TestCase }) {
@@ -450,6 +518,14 @@ function TestCaseCard({ testCase, defaultOpen }: { testCase: TestCase; defaultOp
   const shared = useShared(testCase);
   const source = useSource(testCase.sessionId, testCase.recording);
   const blockError = useBlockStore((s) => s.error);
+  const blocks = useBlockStore((s) => s.blocks);
+  const openPageBefore = useTestCaseStore((s) => s.openPageBefore);
+  const pages = useMemo(
+    () => (source && testCase.status === 'draft' ? pageProblems(testCase, { session: source.session, actions: source.actions, checkpoints: source.checkpoints }, blocks) : null),
+    [testCase, source?.session, source?.actions, source?.checkpoints, blocks]
+  );
+  const openPage = (stepId: string, route: string) =>
+    void openPageBefore(testCase.id, stepId, route, source ? snapshotRecording(source.session, source.actions, source.checkpoints) : null);
 
   const locked = lockedFor(testCase, shared);
   const kept = testCase.steps.filter((s) => s.included).length;
@@ -549,7 +625,7 @@ function TestCaseCard({ testCase, defaultOpen }: { testCase: TestCase; defaultOp
                 // Under review the block's steps show opened, so the reviewer sees what actually runs.
                 <BlockStepRow key={step.id} tcId={testCase.id} step={step} locked={locked} defaultOpen={testCase.status === 'submitted'} />
               ) : (
-                <StepRow key={step.id} tcId={testCase.id} step={step} index={index} count={testCase.steps.length} locked={locked} open={openStep === step.id} onToggle={() => setOpenStep(openStep === step.id ? null : step.id)} />
+                <StepRow key={step.id} tcId={testCase.id} step={step} index={index} count={testCase.steps.length} locked={locked} open={openStep === step.id} onToggle={() => setOpenStep(openStep === step.id ? null : step.id)} page={pages?.get(step.id)} onOpenPage={openPage} />
               )
             )}
           </ol>

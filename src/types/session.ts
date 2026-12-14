@@ -135,7 +135,15 @@ export interface ActionWaits {
   loadersHidden?: string[];
 }
 
+/** The page an action ran on and the page it left the browser on, kept when it is copied to another test case. */
+export interface RecordedPage {
+  before: string;
+  after: string;
+}
+
 export interface ActionItem {
+  /** Set on an action copied from another test case (see testcase/transfer.ts). */
+  recordedPage?: RecordedPage;
   id: string;
   sessionId: string;
   step: number;

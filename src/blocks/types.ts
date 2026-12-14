@@ -16,6 +16,8 @@ export interface ReusableBlock {
   updatedAt: number;
   /** The workspace it is shared with; absent for a block that lives on this computer only. */
   workspaceId?: string;
+  /** User id of the workspace member who created it; absent for local-only blocks. */
+  createdBy?: string;
   /** The server's updated_at of the copy last applied here. */
   remoteUpdatedAt?: string;
   /** Recording kept as a file in the workspace bucket and not downloaded yet. */
