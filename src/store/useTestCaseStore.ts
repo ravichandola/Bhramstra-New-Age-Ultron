@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { db } from '../storage/db';
+import { useElementStore } from './useElementStore';
 import { useManualStore } from './useManualStore';
 import { useSuiteStore } from './useSuiteStore';
 import { type AgentStepFacts, enrichTestCase } from '../testcase/agentEnrich';
@@ -106,6 +107,14 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
     }));
     await db.testCases.put(next);
   };
+  /**
+   * Authorized test cases point at the shared element library, with no step for the person: the library saves the
+   * links, and the test cases shown here take them.
+   */
+  const linkElements = async (cases: readonly TestCase[]) => {
+    const linked = new Map((await useElementStore.getState().link(cases)).map((tc) => [tc.id, tc]));
+    if (linked.size) set((state) => ({ testCases: state.testCases.map((t) => linked.get(t.id) ?? t) }));
+  };
   const fail = (id: string, message: string) => {
     set({ error: { id, message } });
     return false;
@@ -135,6 +144,8 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
 
     loadAll: async () => {
       set({ testCases: newestFirst(await db.testCases.toArray()), error: null });
+      // Also links test cases authorized on the server or before the library existed.
+      await linkElements(get().testCases);
       await Promise.all([useSuiteStore.getState().load(), useManualStore.getState().load()]);
       await syncSuites(get().testCases);
     },
@@ -315,14 +326,16 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
         const run = await db.sessionRuns.get(tc.sessionId);
         if (run) snapshot = snapshotRecording(run.session, run.actions, run.checkpoints);
       }
-      await commit({
+      const decided: TestCase = {
         ...tc,
         ...(snapshot ? { recording: snapshot } : {}),
         status: decision === 'sent_back' ? 'draft' : decision,
         reviewer: name,
         decidedAt: Date.now(),
         reviewComment: comment.trim() || undefined,
-      });
+      };
+      await commit(decided);
+      if (decided.status === 'approved') await linkElements([decided]);
       await syncSuites(get().testCases);
       return true;
     },
@@ -350,6 +363,7 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
       set({ testCases: [], error: null });
       useSuiteStore.getState().reset();
       useManualStore.getState().reset();
+      useElementStore.getState().reset();
     },
   };
 });

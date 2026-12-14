@@ -12,7 +12,7 @@ import { db } from '../storage/db';
  * Review status is the exception: only the server changes it, and the review functions return the new row.
  */
 
-export type SyncTable = 'test_cases' | 'suites' | 'manual_suites' | 'manual_runs' | 'regression_runs' | 'scan_reports' | 'environments' | 'page_labels';
+export type SyncTable = 'test_cases' | 'suites' | 'manual_suites' | 'manual_runs' | 'regression_runs' | 'scan_reports' | 'environments' | 'page_labels' | 'shared_elements';
 
 export interface OutboxEntry {
   seq?: number;

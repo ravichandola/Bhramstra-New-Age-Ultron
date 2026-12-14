@@ -1,3 +1,5 @@
+import type { SharedElement } from '../elements/types';
+import type { LocatorStep } from '../locators/types';
 import { redactSensitiveText, redactTypedValue } from '../regression/redact';
 import { applyTestData, applyTestVariables, detectTestData, scrubValues, variableValueRefs, type ValueRef } from '../testdata/plan';
 import type { TestCase, TestCaseRecording, TestCaseStep } from '../testcase/types';
@@ -75,4 +77,17 @@ export function redactRecordingForUpload(recording: TestCaseRecording): TestCase
       actualValue: text(c.actualValue, refs),
     })),
   };
+}
+
+const stepTexts = (step: LocatorStep) => (step.kind === 'role' ? [step.name] : [step.value]);
+const keepsData = (text: string) => redactSensitiveText(text) !== text;
+
+/**
+ * A shared element as it leaves the computer. Its name came from a recorded label, so it passes the report
+ * redaction. Alternative locator candidates that hold personal data (an email in an accessible name) are left out;
+ * the selected one stays, since the test cases that use it already carry it in their recording.
+ */
+export function redactElementForUpload(element: SharedElement): SharedElement {
+  const candidates = element.locator.candidates.filter((c) => c.id === element.locator.selectedId || !c.steps.flatMap(stepTexts).some(keepsData));
+  return { ...element, name: redactSensitiveText(element.name), locator: { ...element.locator, candidates } };
 }

@@ -5,6 +5,8 @@ import { supabaseSyncClient, type WorkspaceRules } from '../backend/syncClient';
 import { testCaseAdapter } from '../backend/testCaseSync';
 import { recordAdapters } from '../backend/recordSync';
 import { settingsAdapters, shareScan } from '../backend/settingsSync';
+import { elementAdapter } from '../backend/elementSync';
+import { useElementStore } from './useElementStore';
 import { isTerminalScanStatus } from '../scan/contracts';
 import { useScanStore } from './useScanStore';
 import { useSessionStore } from './useSessionStore';
@@ -100,6 +102,7 @@ export const useSyncStore = create<SyncState>((set, get) => {
           },
         }),
         ...settingsAdapters(() => useSessionStore.getState().refreshShared()),
+        elementAdapter(() => useElementStore.getState().load()),
         ...extraAdapters.map((make) => make()),
       ];
       const workspaceId = base.workspaceId;
