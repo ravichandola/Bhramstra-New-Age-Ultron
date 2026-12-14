@@ -3,6 +3,7 @@ import { buildPlaywrightSpec, type SpecOptions } from '../services/exportService
 import { CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../shared/checkpointKinds';
 import type { ActionItem, CheckpointItem, RecordingSession } from '../types/session';
 import type { TestCase, TestCaseStep } from './types';
+import { cleanStepWait } from './waits';
 
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
@@ -96,7 +97,8 @@ export function planTestCase(tc: TestCase, actions: ActionItem[], checkpoints: C
   const flags = new Map(steps.filter((s) => s.decision).map((s, i) => [s.id, `branch${i + 1}`]));
   const guardOf = (s: TestCaseStep) => {
     const chain = branchChain(steps, s).map((ref) => ({ flag: flags.get(ref.decisionId)!, is: ref.path === 'then' }));
-    return chain.length ? { branch: chain } : {};
+    const wait = cleanStepWait(s.timeoutSec);
+    return { ...(chain.length ? { branch: chain } : {}), ...(wait ? { timeoutSec: wait } : {}) };
   };
   let lastAt = actions[0] ? actions[0].timestamp - 1 : 0;
 

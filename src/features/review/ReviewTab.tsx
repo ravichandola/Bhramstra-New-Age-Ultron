@@ -1,3 +1,4 @@
+import { cleanStepWait, MAX_STEP_WAIT_SEC } from '../../testcase/waits';
 import { Badge, Button, EmptyState, PAGE_TITLE, type BadgeTone, ThemedSelect } from '@bhramastra/ui';
 import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, ChevronDown, ExternalLink, FolderInput, ClipboardList, Copy, CornerUpLeft, GripVertical, Plus, ShieldCheck, Trash2, Users, XCircle } from 'lucide-react';
 import { useEffect, useState, type DragEvent, useMemo } from 'react';
@@ -282,6 +283,11 @@ function StepRow({ tcId, step, index, count, locked, open, onToggle, page, onOpe
                   Only when it appears
                   <span className="block text-[11.5px] text-muted">For a popup or prompt that shows on some runs only (KYC, survey, offer). The test skips it when it does not show, instead of failing.</span>
                 </span>
+              </label>
+              <label className={label}>
+                Wait up to (seconds)
+                <input type="number" min={1} max={MAX_STEP_WAIT_SEC} className={area} value={step.timeoutSec ?? ''} placeholder="Usual" disabled={fixed} data-testid={`tc-wait-${step.step}`} onChange={(e) => void updateStep(tcId, step.id, { timeoutSec: cleanStepWait(e.target.value) })} />
+                <span className="text-[11.5px] font-normal text-muted">For a slow element, page load or reload, for example 45.</span>
               </label>
               <p className="m-0 line-clamp-4 text-[12px] text-muted [overflow-wrap:anywhere]" title={step.observed}>
                 <span className="font-semibold text-text/80">Seen when recorded: </span>{step.observed}

@@ -1,13 +1,14 @@
 import { Badge, Button, ThemedSelect } from '@bhramastra/ui';
 import { AlertTriangle, Boxes, ChevronRight, X } from 'lucide-react';
 import { useState } from 'react';
-import { blockStepLabel, isBlockStep } from '../../blocks/model';
+import { blockStepLabel, isBlockStep, stepsAsUsed } from '../../blocks/model';
 import type { ReusableBlock } from '../../blocks/types';
 import { CHECKPOINT_KIND_LABELS } from '../../shared/checkpointKinds';
 import { notify } from '../../shared/confirm';
 import { useBlockStore } from '../../store/useBlockStore';
 import { useTestCaseStore } from '../../store/useTestCaseStore';
 import type { TestCase, TestCaseRecording, TestCaseStep } from '../../testcase/types';
+import { cleanStepWait, MAX_STEP_WAIT_SEC } from '../../testcase/waits';
 
 const field =
   'w-full min-w-0 rounded-[var(--radius-btn)] border border-line bg-bg px-3 py-2 text-[13px] text-text outline-none transition-colors placeholder:text-muted focus:border-accent';
@@ -85,7 +86,11 @@ export function BlockStepRow({ tcId, step, locked, defaultOpen }: { tcId: string
       </div>
       <div id={panelId} hidden={!open} className="border-l-2 border-accent/40 bg-bg/40 py-3 pl-6 pr-4">
         <p className="m-0 mb-2 text-[11.5px] text-muted">Runs these steps of the block "{block.name}". Change them in Test repository, Blocks; every test case that uses the block changes with it.</p>
-        <BlockStepList block={block} testId={`tc-block-steps-${step.step}`} />
+        <BlockStepList block={{ ...block, steps: stepsAsUsed(block.steps, step) }} testId={`tc-block-steps-${step.step}`} />
+        <label className="mt-2 flex flex-col gap-1 text-[12px] font-medium text-muted">
+          Wait up to (seconds)
+          <input type="number" min={1} max={MAX_STEP_WAIT_SEC} className={field} value={step.timeoutSec ?? ''} placeholder="Usual" disabled={locked} data-testid={`tc-wait-${step.step}`} onChange={(e) => void applyEdit(tcId, (tc) => ({ ...tc, steps: tc.steps.map((s) => (s.id === step.id ? { ...s, timeoutSec: cleanStepWait(e.target.value), edited: true } : s)) }))} />
+        </label>
       </div>
     </li>
   );

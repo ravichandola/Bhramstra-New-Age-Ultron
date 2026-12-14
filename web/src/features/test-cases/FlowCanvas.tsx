@@ -180,7 +180,10 @@ export function FlowCanvas({ steps, editing, className, mode = 'auto', onLibrary
       <>
         <span className="flex items-center justify-between gap-2">
           {step.decision && <GitBranch size={14} aria-hidden="true" className="shrink-0 text-warning" />}
-          <Badge size="small" tone={step.included === false ? 'danger' : kind.tone}>{step.included === false ? 'Excluded' : kind.text}</Badge>
+          <span className="flex items-center gap-1">
+            {step.timeoutSec ? <Badge size="small" tone="neutral">wait {step.timeoutSec}s</Badge> : null}
+            <Badge size="small" tone={step.included === false ? 'danger' : kind.tone}>{step.included === false ? 'Excluded' : kind.text}</Badge>
+          </span>
         </span>
         <strong className="line-clamp-2 text-[12.5px] leading-snug [overflow-wrap:anywhere]">#{i + 1} · {title}</strong>
       </>

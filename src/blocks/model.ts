@@ -29,6 +29,21 @@ function freshStepId(tc: Pick<TestCase, 'steps'>, blockId: string): string {
   }
 }
 
+/**
+ * The steps of a block as one use of it runs them. A library step is a block of one step, and what people change
+ * on it in their test (words, check, optional) is meant to run. A flow of several steps runs as the flow says.
+ */
+export function stepsAsUsed(steps: readonly TestCaseStep[], use: TestCaseStep): TestCaseStep[] {
+  const [only] = steps;
+  if (!only || steps.length > 1 || !use.blockId?.startsWith('lib-')) return [...steps];
+  const check = { assertion: use.assertion, assertValue: use.assertValue, target: use.target, frameSelector: use.frameSelector };
+  // Library steps added before `ownCheck` carry no check of their own: only what was set on them counts.
+  const own = use.ownCheck
+    ? { action: use.action, expected: use.expected, optional: use.optional, ...check }
+    : { action: use.action, expected: use.expected, ...(use.assertion ? check : {}), ...(use.optional ? { optional: true } : {}) };
+  return [{ ...only, ...own }];
+}
+
 /** The one step that stands for a block in a test case. It is already reviewed: the block's own steps are. */
 export function blockStepFor(block: Pick<ReusableBlock, 'id' | 'name' | 'steps'>, id: string): TestCaseStep {
   const count = block.steps.filter((s) => s.included).length;

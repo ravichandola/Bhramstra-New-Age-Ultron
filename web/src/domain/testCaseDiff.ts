@@ -51,6 +51,10 @@ export function computeRevisionDiff(
     if (`${old.step.branch?.decisionId}:${old.step.branch?.path}` !== `${s.branch?.decisionId}:${s.branch?.path}`) {
       items.push({ key: `side-${id}`, label: `Branch changed on step ${i + 1}`, detail: branchLabel(next.steps, s) || 'Now on the main path', tone: 'accent' });
     }
+    if ((old.step.timeoutSec ?? 0) !== (s.timeoutSec ?? 0)) {
+      const words = (sec?: number) => (sec ? `${sec}s` : 'usual');
+      items.push({ key: `wait-${id}`, label: `Wait time changed on step ${i + 1}`, detail: `${words(old.step.timeoutSec)} → ${words(s.timeoutSec)}`, tone: 'accent' });
+    }
     if (Boolean(old.step.optional) !== Boolean(s.optional)) {
       items.push({ key: `opt-${id}`, label: `Optional state changed on step ${i + 1}`, detail: s.optional ? 'Required → Optional' : 'Optional → Required', tone: 'accent' });
     }

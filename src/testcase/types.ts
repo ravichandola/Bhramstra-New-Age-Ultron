@@ -41,6 +41,10 @@ export interface TestCaseStep {
    * when its element shows up and skips it otherwise, instead of failing.
    */
   optional?: boolean;
+  /** Seconds this step may take when the app is slow (see waits.ts). Absent: the usual timeouts. */
+  timeoutSec?: number;
+  /** A library step: its words and check are used instead of those of the one step in its block. */
+  ownCheck?: boolean;
   /**
    * The step is an If: its check is a condition, evaluated without failing the test, that chooses which steps run
    * next (see branches.ts). It has no `actionId`.
