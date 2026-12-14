@@ -4,6 +4,7 @@ import type { CiToken, TeamMetric, TeamRun, TeamScan } from '../domain/reports';
 import type { DraftContent, ReviewDecision, SharedTestCase, TestCaseSummary, WaitingCase } from '../domain/testCase';
 import type { Me, Person, Settings, Workspace, WorkspaceRole } from '../domain/workspace';
 import type { ProviderId } from '../shared-kernel/providers';
+import type { LibraryCase } from '../domain/stepLibrary';
 import type { ReusableBlock } from '../shared-kernel/testCases';
 
 /**
@@ -52,6 +53,10 @@ export interface TestCaseRepository {
   /** Submitted and not yet decided, oldest first. */
   waitingForReview(workspaceId: string): Promise<WaitingCase[]>;
   blocks(workspaceId: string): Promise<ReusableBlock[]>;
+  /** The approved version of every case that has one, with its recording, for the step library. */
+  library(workspaceId: string): Promise<LibraryCase[]>;
+  /** Shares the block unless it is already there. The id to use, which changes if that one was deleted. */
+  addBlock(workspaceId: string, block: ReusableBlock): Promise<string>;
   saveDraft(workspaceId: string, id: string, patch: DraftContent, expectedRevision: number): Promise<SharedTestCase>;
   /** A new draft revision of an approved case; the approved one stays runnable. */
   startRevision(workspaceId: string, id: string): Promise<SharedTestCase>;

@@ -2,7 +2,7 @@
  * The test case model and rules the web app shares with the extension. This folder is the only place in the
  * web app that imports from outside it: when the extension moves a file, only these re-exports change.
  */
-export { isBlockStep } from '../../../src/blocks/model';
+export { blockStepFor, createBlockFromSteps, isBlockStep } from '../../../src/blocks/model';
 export {
   branchLabel, conditionText, hasBranching, insertStep, moveToPlace, newDecisionStep, toTree, withCondition,
   type BranchNode, type BranchRef, type Condition, type Place,

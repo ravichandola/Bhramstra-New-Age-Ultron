@@ -25,6 +25,8 @@ const api = vi.hoisted(() => ({
   sharedTestCase: vi.fn(),
   workspaceTestCases: vi.fn(),
   workspaceBlocks: vi.fn(),
+  stepLibrary: vi.fn(),
+  addBlock: vi.fn(),
   saveTestCaseDraft: vi.fn(),
   startRevisionFromApproved: vi.fn(),
   submitWebTestCase: vi.fn(),
@@ -56,6 +58,7 @@ const services = {
   },
   testCases: {
     list: api.workspaceTestCases, get: api.sharedTestCase, waitingForReview: api.waitingForReview, blocks: api.workspaceBlocks,
+    library: api.stepLibrary, addBlock: api.addBlock,
     saveDraft: api.saveTestCaseDraft, startRevision: api.startRevisionFromApproved, submit: api.submitWebTestCase,
     review: api.reviewSharedTestCase,
   },
@@ -576,6 +579,76 @@ describe('Admin Console', () => {
     const [first, second] = api.saveTestCaseDraft.mock.calls[0]![2].steps;
     expect([first.id, second.id]).toEqual(['s1', 's2']);
     expect(second.position.y - first.position.y).toBe(40);
+  });
+
+  it('adds a recorded step from the library of approved cases, with its recording as a block', async () => {
+    api.myWorkspaces.mockResolvedValue([{ ...acme, role: 'tester' }]);
+    const step = { expected: 'Form opens', assertion: null, assertValue: '', target: '#in', observed: '', validation: 'passed', included: true, edited: false };
+    api.sharedTestCase.mockResolvedValue({
+      id: 'tc-lib', title: 'Refund', status: 'draft', author: 'Kiran Shah', updatedAt: null, revision: 1,
+      steps: [{ ...step, id: 's1', step: 1, action: 'Open orders' }],
+    });
+    const approved = (id: string) => ({
+      id, title: id, dataSets: [],
+      steps: [{ ...step, id: 'x1', step: 1, action: 'Click "Sign in"', actionId: 'a1' }],
+      recording: {
+        session: { id: 'sess', entryRoute: '/login', startedAt: 0 }, checkpoints: [],
+        actions: [{ id: 'a1', sessionId: 'sess', step: 1, kind: 'click', label: 'Sign in', selector: '#in', timestamp: 1, durationMs: 0, result: '', pageName: 'Login' }],
+      },
+    });
+    api.stepLibrary.mockResolvedValue([approved('one'), approved('two')]);
+    api.addBlock.mockImplementation(async (_ws, block) => block.id);
+    api.saveTestCaseDraft.mockImplementation(async (_ws, _id, patch, rev) => ({
+      id: 'tc-lib', ...patch, status: 'draft', author: 'Kiran Shah', updatedAt: null, revision: rev + 1,
+    }));
+    window.location.hash = '#/case/w1/tc-lib';
+    const user = userEvent.setup();
+    render(<App services={services} />);
+
+    await user.click(await screen.findByTestId('draft-library-btn'));
+    const dialog = await screen.findByTestId('step-library');
+    await waitFor(() => expect(dialog).toHaveTextContent('used in 2 tests'));
+    expect(dialog).toHaveTextContent('Login');
+    await user.click(screen.getByRole('checkbox', { name: /Click "Sign in"/ }));
+    await user.click(screen.getByTestId('library-add'));
+    await waitFor(() => expect(screen.queryByTestId('step-library')).not.toBeInTheDocument());
+
+    const [, block] = api.addBlock.mock.calls[0]!;
+    expect(block.recording.actions.map((a: { id: string }) => a.id)).toEqual(['a1']);
+    await user.click(screen.getByTestId('draft-save-btn'));
+    await waitFor(() => expect(api.saveTestCaseDraft).toHaveBeenCalled());
+    const added = api.saveTestCaseDraft.mock.calls[0]![2].steps[1];
+    expect(added).toMatchObject({ action: 'Click "Sign in"', blockId: block.id });
+  });
+
+  it('adds a saved flow from the library between two steps', async () => {
+    api.myWorkspaces.mockResolvedValue([{ ...acme, role: 'tester' }]);
+    const step = { expected: '', assertion: null, assertValue: '', target: '', observed: '', validation: 'observed', included: true, edited: false };
+    api.sharedTestCase.mockResolvedValue({
+      id: 'tc-flow', title: 'Refund', status: 'draft', author: 'Kiran Shah', updatedAt: null, revision: 1,
+      steps: [{ ...step, id: 's1', step: 1, action: 'Open shop' }, { ...step, id: 's2', step: 2, action: 'Ask for refund' }],
+    });
+    api.stepLibrary.mockResolvedValue([]);
+    api.workspaceBlocks.mockResolvedValue([{ id: 'b-login', name: 'Login', steps: [{ ...step, id: 'x', action: 'Enter email' }], recording: { session: {}, actions: [], checkpoints: [] }, updatedAt: 1 }]);
+    api.saveTestCaseDraft.mockImplementation(async (_ws, _id, patch, rev) => ({
+      id: 'tc-flow', ...patch, status: 'draft', author: 'Kiran Shah', updatedAt: null, revision: rev + 1,
+    }));
+    window.location.hash = '#/case/w1/tc-flow/flow';
+    const user = userEvent.setup();
+    render(<App services={services} />);
+
+    await user.click(await screen.findByTestId('flow-add-before-1'));
+    await user.click(screen.getByTestId('flow-add-lib-before-1'));
+    await user.click(await screen.findByTestId('library-tab-flows'));
+    await user.click(await screen.findByRole('checkbox', { name: /Login/ }));
+    await user.click(screen.getByTestId('library-add'));
+    await waitFor(() => expect(screen.queryByTestId('step-library')).not.toBeInTheDocument());
+    await user.click(screen.getByTestId('draft-save-btn'));
+
+    await waitFor(() => expect(api.saveTestCaseDraft).toHaveBeenCalled());
+    const saved = api.saveTestCaseDraft.mock.calls[0]![2].steps;
+    expect(saved.map((s: { blockId?: string; id: string }) => s.blockId ?? s.id)).toEqual(['s1', 'b-login', 's2']);
+    expect(api.addBlock).not.toHaveBeenCalled();
   });
 
   it('starts a new revision from an approved case and shows revision diff to a reviewer', async () => {

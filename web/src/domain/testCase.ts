@@ -94,6 +94,7 @@ export function manualStep(id: string, position: number): SharedTestCaseStep {
 
 export function stepKind(s: SharedTestCaseStep): { text: string; tone: 'accent' | 'success' | 'warning' } {
   if (s.decision) return { text: 'If / Else', tone: 'warning' };
+  if (s.blockId?.startsWith('lib-')) return { text: 'Recorded step', tone: 'success' };
   if (isBlockStep(s)) return { text: 'Reusable Block', tone: 'accent' };
   if (s.actionId && s.assertion) return { text: 'Recorded + Check', tone: 'success' };
   if (s.actionId) return { text: 'Recorded action', tone: 'success' };

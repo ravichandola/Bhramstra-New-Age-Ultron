@@ -27,6 +27,7 @@
     "db:stop": "supabase stop",
     "db:reset": "supabase db reset",
     "setup:sign-in": "node scripts/setup-sign-in.mjs",
+    "functions:build": "esbuild src/blocks/expand.ts --bundle --format=esm --platform=neutral --outfile=supabase/functions/_shared/expandBlocks.js",
     "admin:dev": "vite --config web/vite.config.ts",
     "admin:build": "vite build --config web/vite.config.ts",
     "admin:preview": "vite preview --config web/vite.config.ts"

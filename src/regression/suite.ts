@@ -1,3 +1,4 @@
+import { isBlockStep } from '../blocks/model';
 import { hasRecording } from '../testcase/recording';
 import type { TestCase } from '../testcase/types';
 import type { ResultStatus, RunSummary, Suite, SuiteItem } from './types';
@@ -24,7 +25,8 @@ export function cleanSuiteName(raw: string): string {
 export function isRunnable(tc: TestCase): boolean {
   // A case with a newer draft in progress still runs its approved revision.
   const approved = resolveApprovedTestCase(tc);
-  return !!approved && hasRecording(approved);
+  // A case put together only from blocks has no recording of its own: the blocks bring it (see expandBlocks).
+  return !!approved && (hasRecording(approved) || approved.steps.some(isBlockStep));
 }
 
 /**

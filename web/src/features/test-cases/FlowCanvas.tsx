@@ -1,5 +1,5 @@
 import { Badge, Button, cx } from '@bhramastra/ui';
-import { GitBranch, ListPlus, Minus, Plus } from 'lucide-react';
+import { GitBranch, Library, ListPlus, Minus, Plus } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { manualStep, stepKind, type SharedTestCaseStep } from '../../domain/testCase';
 import {
@@ -29,7 +29,9 @@ const MARKS: Record<FlowMark['kind'], { text: string; className: string }> = {
  * ctrl + wheel. With `editing`, "+" adds a step or a condition and a node dragged onto a "+" moves there. In
  * `free` mode a node dragged anywhere else stays there (arrow keys move the focused one).
  */
-export function FlowCanvas({ steps, editing, className, mode = 'auto' }: {
+export function FlowCanvas({ steps, editing, className, mode = 'auto', onLibrary }: {
+  /** Offers "From library" in the "+" menu. */
+  onLibrary?: (place: Place) => void;
   steps: SharedTestCaseStep[];
   mode?: FlowMode;
   editing?: StepEditing;
@@ -269,6 +271,11 @@ export function FlowCanvas({ steps, editing, className, mode = 'auto' }: {
                     <Button size="small" data-testid={`flow-add-if-${a.key}`} onClick={() => add(true, a.place)}>
                       <GitBranch size={13} aria-hidden="true" /> If / Else
                     </Button>
+                    {onLibrary && (
+                      <Button size="small" data-testid={`flow-add-lib-${a.key}`} onClick={() => { setMenu(null); onLibrary(a.place); }}>
+                        <Library size={13} aria-hidden="true" /> From library
+                      </Button>
+                    )}
                   </div>
                 )}
               </div>

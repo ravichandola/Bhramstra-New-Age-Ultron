@@ -1,7 +1,7 @@
 import { Badge, Button, Note } from '@bhramastra/ui';
 import { X } from 'lucide-react';
 import { useEffect } from 'react';
-import type { TestCaseRecording } from '../../shared-kernel/testCases';
+import type { Place, TestCaseRecording } from '../../shared-kernel/testCases';
 import { ThemePicker } from '../../shared/ThemePicker';
 import { FlowCanvas } from './FlowCanvas';
 import type { FlowMode } from './flowMode';
@@ -11,8 +11,9 @@ import type { SharedTestCaseStep } from '../../domain/testCase';
 import type { SaveState } from './useTestCaseDraft';
 
 /** The flow on its own full-screen page: the canvas, the selected node's settings, and Save. */
-export function FlowEditor({ title, steps, recording, saveState, saveError, dirty, mode, onMode, onSave, onClose, ...editing }: StepEditing & {
+export function FlowEditor({ title, steps, recording, saveState, saveError, dirty, mode, onMode, onLibrary, onSave, onClose, ...editing }: StepEditing & {
   mode: FlowMode;
+  onLibrary: (place: Place) => void;
   onMode: (mode: FlowMode) => void;
   title: string;
   steps: SharedTestCaseStep[];
@@ -81,7 +82,7 @@ export function FlowEditor({ title, steps, recording, saveState, saveError, dirt
       </header>
       {saveError && (saveState === 'failed' || saveState === 'conflict') && <Note tone="error" live="assertive">{saveError}</Note>}
       <div className="flex min-h-0 flex-1 gap-3 max-[800px]:flex-col">
-        <FlowCanvas steps={steps} mode={mode} editing={editing} className="min-w-0 flex-1" />
+        <FlowCanvas steps={steps} mode={mode} onLibrary={onLibrary} editing={editing} className="min-w-0 flex-1" />
         {selectedStep && (
           <aside aria-label="Step settings" className="relative flex w-[340px] shrink-0 flex-col gap-2 overflow-y-auto max-[800px]:max-h-[45%] max-[800px]:w-full">
             <Button size="small" className="self-end" aria-label="Close step settings" onClick={() => onSelect('')}>

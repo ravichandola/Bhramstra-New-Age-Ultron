@@ -82,6 +82,43 @@ export function supabaseTestCaseRepository(db: ClientProvider): TestCaseReposito
       }));
     },
 
+    async library(workspaceId) {
+      const rows = check(
+        await db()
+          .from('test_cases')
+          .select('id, title, status, steps, data_sets, published_snapshot, recording, recording_path')
+          .eq('workspace_id', workspaceId)
+          .is('deleted_at', null)
+          // Approved now, or approved before and being edited again.
+          .or('status.eq.approved,published_snapshot.not.is.null'),
+      ) as Array<TestCaseRow & { published_snapshot: { steps?: unknown; data_sets?: unknown } | null }>;
+      return Promise.all((rows ?? []).map(async (r) => {
+        const approved = r.status === 'approved' ? null : r.published_snapshot;
+        const tc = toSharedTestCase({ ...r, ...(approved ? { steps: approved.steps, data_sets: approved.data_sets } : {}) });
+        let recording = tc.recording ?? null;
+        if (!recording && r.recording_path) {
+          const { data } = await db().storage.from('workspace').download(r.recording_path);
+          // Without the file the steps are still listed, as written instructions.
+          recording = data ? (JSON.parse(await data.text()) as TestCaseRecording) : null;
+        }
+        return { id: tc.id, title: tc.title, steps: tc.steps, dataSets: tc.dataSets ?? [], recording };
+      }));
+    },
+
+    async addBlock(workspaceId, block) {
+      const existing = check(
+        await db().from('reusable_blocks').select('id, deleted_at').eq('workspace_id', workspaceId).eq('id', block.id).limit(1),
+      ) as Array<{ id: string; deleted_at: string | null }>;
+      if (existing?.[0] && !existing[0].deleted_at) return block.id;
+      const id = existing?.[0] ? `${block.id}-${block.updatedAt.toString(36)}` : block.id;
+      const { error } = await db().from('reusable_blocks').insert({
+        workspace_id: workspaceId, id, name: block.name, steps: block.steps, recording: block.recording, revision: block.updatedAt,
+      });
+      // Someone added the same step a moment ago: theirs is as good.
+      if (error && error.code !== '23505') check({ data: null, error });
+      return id;
+    },
+
     async saveDraft(workspaceId, id, patch, expectedRevision) {
       const row = check(
         await db().rpc('save_test_case_draft', {

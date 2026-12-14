@@ -23,7 +23,7 @@ describe('ci-suites Edge Function', () => {
   it('sends only the hash, and turns recording files into short-lived links', async () => {
     const rpc = vi.fn(async () => RESULT());
     const signedUrl = vi.fn(async (path: string) => `https://signed/${path}`);
-    const res = await handleCiSuites(req(`Bearer ${TOKEN}`), { rpc, signedUrl });
+    const res = await handleCiSuites(req(`Bearer ${TOKEN}`), { rpc, signedUrl, blocks: vi.fn(), file: vi.fn() });
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(rpc).toHaveBeenCalledWith(createHash('sha256').update(TOKEN).digest('hex'));
@@ -36,7 +36,7 @@ describe('ci-suites Edge Function', () => {
   });
 
   it('refuses a missing, malformed, unknown or revoked token in plain words', async () => {
-    const deps = { rpc: vi.fn(async () => null), signedUrl: vi.fn() };
+    const deps = { rpc: vi.fn(async () => null), signedUrl: vi.fn(), blocks: vi.fn(), file: vi.fn() };
     const missing = await handleCiSuites(req(), deps);
     expect(missing.status).toBe(401);
     expect((await missing.json()).error).toMatch(/Send a CI token in the header Authorization: Bearer/);
@@ -49,8 +49,50 @@ describe('ci-suites Edge Function', () => {
   });
 
   it('says to try again when the database cannot be reached', async () => {
-    const res = await handleCiSuites(req(`Bearer ${TOKEN}`), { rpc: async () => { throw new Error('down'); }, signedUrl: vi.fn() });
+    const res = await handleCiSuites(req(`Bearer ${TOKEN}`), { rpc: async () => { throw new Error('down'); }, signedUrl: vi.fn(), blocks: vi.fn(), file: vi.fn() });
     expect(res.status).toBe(503);
     expect((await res.json()).error).toBe('Could not read the suites. Try again in a minute.');
+  });
+
+  const step = { expected: '', assertion: null, assertValue: '', target: '', observed: '', validation: 'passed', included: true, edited: false };
+  const recording = (id: string, label: string) => ({
+    session: { id: 'sess', entryRoute: '/', startedAt: 0 }, checkpoints: [],
+    actions: [{ id, sessionId: 'sess', step: 1, kind: 'click', label, selector: `#${id}`, timestamp: 1, durationMs: 0, result: '' }],
+  });
+  const block = (id: string, actionId: string) => ({
+    id, name: id, steps: [{ ...step, id: `bs-${id}`, step: 1, actionId, action: id }], recording: recording(actionId, id), recording_path: null,
+  });
+  const composed = (tc: object) => ({ workspace: { id: 'w1', name: 'Acme QA' }, suites: [{ id: 's1', testCases: [tc] }] });
+
+  it('gives a CI job plain steps: each block step is replaced by its steps and their recording', async () => {
+    const blocks = vi.fn(async () => [block('login', 'a-in'), block('pay', 'a-pay')]);
+    const res = await handleCiSuites(req(`Bearer ${TOKEN}`), {
+      signedUrl: vi.fn(), blocks,
+      file: vi.fn(async () => recording('a-own', 'Open cart')),
+      rpc: async () => composed({
+        id: 'tc-1', recording: null, recordingPath: 'w1/test-cases/tc-1.json',
+        steps: [
+          { ...step, id: 's-in', blockId: 'login', action: 'Run block "login"' },
+          { ...step, id: 's-own', actionId: 'a-own', action: 'Open cart' },
+          { ...step, id: 's-pay', blockId: 'pay', action: 'Run block "pay"' },
+        ],
+      }),
+    });
+    expect(blocks).toHaveBeenCalledWith('w1', ['login', 'pay']);
+    const [tc] = (await res.json()).suites[0].testCases;
+    expect(tc.steps.map((s: { actionId: string }) => s.actionId)).toEqual(['a-in~s-in', 'a-own', 'a-pay~s-pay']);
+    expect(tc.steps.some((s: { blockId?: string }) => s.blockId)).toBe(false);
+    expect(tc.recording.actions.map((a: { id: string }) => a.id)).toEqual(['a-own', 'a-in~s-in', 'a-pay~s-pay']);
+    expect(tc).not.toHaveProperty('recordingPath');
+    expect(tc).not.toHaveProperty('recordingUrl');
+  });
+
+  it('makes a run fail at a block that was deleted, instead of skipping its steps', async () => {
+    const res = await handleCiSuites(req(`Bearer ${TOKEN}`), {
+      signedUrl: vi.fn(), file: vi.fn(), blocks: async () => [],
+      rpc: async () => composed({ id: 'tc-1', recording: recording('a-own', 'Open cart'), steps: [{ ...step, id: 's-in', blockId: 'gone', action: 'Run block "login"' }] }),
+    });
+    const [tc] = (await res.json()).suites[0].testCases;
+    expect(tc.steps[0].action).toMatch(/Missing block/);
   });
 });

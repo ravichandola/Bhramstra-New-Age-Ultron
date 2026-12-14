@@ -1,5 +1,5 @@
 import { Button } from '@bhramastra/ui';
-import { Pencil, Plus } from 'lucide-react';
+import { Library, Pencil, Plus } from 'lucide-react';
 import { manualStep, type DraftContent } from '../../domain/testCase';
 import { insertStep, type ReusableBlock } from '../../shared-kernel/testCases';
 import { DraftDetailsForm } from './DraftDetailsForm';
@@ -11,13 +11,14 @@ import { StepList } from './StepList';
 export type ViewMode = 'steps' | 'flow';
 
 /** The draft of one test case: its details, then its steps as a list or as a flow with branches. */
-export function DraftEditor({ draft, blocks, flowMode, viewMode, onViewMode: setViewMode, onEditFlow, onChange, ...editing }: StepEditing & {
+export function DraftEditor({ draft, blocks, flowMode, viewMode, onViewMode: setViewMode, onEditFlow, onLibrary, onChange, ...editing }: StepEditing & {
   draft: DraftContent;
   blocks: ReusableBlock[];
   viewMode: ViewMode;
   flowMode: FlowMode;
   onViewMode: (mode: ViewMode) => void;
   onEditFlow: () => void;
+  onLibrary: () => void;
   onChange: (patch: Partial<DraftContent>) => void;
 }) {
 
@@ -62,9 +63,14 @@ export function DraftEditor({ draft, blocks, flowMode, viewMode, onViewMode: set
             <Pencil size={13} aria-hidden="true" /> Edit flow
           </Button>
         ) : (
+          <>
+          <Button size="small" data-testid="draft-library-btn" onClick={onLibrary}>
+            <Library size={14} aria-hidden="true" /> From library
+          </Button>
           <Button size="small" data-testid="draft-add-step-btn" onClick={onAddStep}>
             <Plus size={14} aria-hidden="true" /> Add step
           </Button>
+          </>
         )}
       </div>
 
