@@ -31,6 +31,11 @@ document.querySelector('[data-testid=row]').ondblclick=()=>{d++;document.querySe
 document.querySelector('[data-testid=row]').oncontextmenu=(e)=>{e.preventDefault();document.querySelector('[data-testid=ctx]').textContent='yes'};
 document.querySelector('[data-testid=file]').onchange=(e)=>{document.querySelector('[data-testid=fname]').textContent=e.target.files[0].name};
 </script>`;
+// The same page after a redesign: the button's test id changed, its role and name did not.
+const REDESIGNED = `<!doctype html><title>t</title>
+<button data-testid="add-v2">Add to cart</button>
+<div role="alert" aria-label="Saved" style="display:none">Saved</div>
+<script>document.querySelector('button').onclick=()=>{document.querySelector('[role=alert]').style.display='block'};</script>`;
 const NEXT = `<!doctype html><title>next</title><h1 data-testid="next">Next page</h1>`;
 const POPUP = `<!doctype html><title>popup</title><h1 data-testid="popup">Popup page</h1><button data-testid="popup-btn">Popup button</button>`;
 
@@ -40,7 +45,7 @@ test.beforeAll(async () => {
   server = createServer((req, res) => {
     const path = (req.url ?? '/').split('?')[0];
     res.setHeader('content-type', 'text/html');
-    res.end(path === '/interactions' ? PAGE2 : path === '/next' ? NEXT : path === '/popup' ? POPUP : PAGE);
+    res.end(path === '/interactions' ? PAGE2 : path === '/next' ? NEXT : path === '/popup' ? POPUP : path === '/redesigned' ? REDESIGNED : PAGE);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const addr = server.address();
@@ -247,4 +252,43 @@ test('companion replays local dev origins without an allow-list but refuses publ
   } finally {
     await companion.close();
   }
+});
+
+/** Runs a spec with the JSON reporter, so a test can read the annotations the spec added. */
+async function runForReport(spec: string, name: string) {
+  const dir = join(process.cwd(), '.replay-tmp', name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'exported.spec.ts'), spec);
+  writeFileSync(join(dir, 'playwright.config.ts'), `import { defineConfig } from '@playwright/test'; export default defineConfig({ testDir: '.', timeout: 20000, retries: 0, use: { headless: true } });`);
+  const out = await run('pnpm', ['exec', 'playwright', 'test', '--config', join(dir, 'playwright.config.ts'), '--reporter=json'], {
+    env: { ...process.env, BASE_URL: baseUrl }, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024,
+  }).then((r) => r.stdout, (e: { stdout?: string }) => e.stdout ?? '');
+  const report = JSON.parse(out.slice(out.indexOf('{')));
+  const result = report.suites[0].specs[0].tests[0].results[0];
+  return { status: result.status as string, annotations: (report.suites[0].specs[0].tests[0].annotations ?? []) as { type: string; description?: string }[], error: result.error?.message as string | undefined };
+}
+
+const redesignSession = () => ({ ...session, origin: baseUrl, entryRoute: '/redesigned' });
+const addToCart = (candidates: unknown[]): any => ({
+  id: 'a1', sessionId: 's', step: 1, kind: 'click', label: 'Add to cart', timestamp: 100, selector: '[data-testid="add"]', durationMs: 0, result: 'Clicked',
+  locator: { version: 1, selector: '[data-testid="add"]', selectedId: 'c0', frames: [], documentId: 'd', candidates },
+});
+const byTestId = { id: 'c0', steps: [{ kind: 'testId', value: 'add' }], matchCount: 1, fragile: false, reason: '' };
+const byRole = { id: 'c1', steps: [{ kind: 'role', role: 'button', name: 'Add to cart' }], matchCount: 1, fragile: false, reason: '' };
+
+test('a regression spec heals a changed test id through another recorded locator, and says so', async () => {
+  const saved = checkpoint('c1', 'visible', 200, { locator: plan([{ kind: 'role', role: 'alert', name: 'Saved' }]) });
+  const spec = buildPlaywrightSpec(redesignSession(), [addToCart([byTestId, byRole]), cpAction(2, saved)], [saved], { regression: true });
+  const result = await runForReport(spec, 'heal');
+  expect(result.error).toBeUndefined();
+  expect(result.status).toBe('passed');
+  const heal = result.annotations.find((a) => a.type === 'bhramastra-heal');
+  expect(JSON.parse(heal?.description ?? '{}')).toMatchObject({ actionId: 'a1', candidateId: 'c1' });
+});
+
+test('a regression spec with no working fallback still fails on the changed element', async () => {
+  const spec = buildPlaywrightSpec(redesignSession(), [addToCart([byTestId])], [], { regression: true });
+  const result = await runForReport(spec, 'no-heal');
+  expect(result.status).not.toBe('passed');
+  expect(result.annotations.some((a) => a.type === 'bhramastra-heal')).toBe(false);
 });
