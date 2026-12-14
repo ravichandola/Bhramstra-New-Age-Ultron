@@ -2,7 +2,7 @@ import type { SharedElement } from '../elements/types';
 import type { LocatorStep } from '../locators/types';
 import { redactSensitiveText, redactTypedValue } from '../regression/redact';
 import { applyTestData, applyTestVariables, detectTestData, scrubValues, variableValueRefs, type ValueRef } from '../testdata/plan';
-import type { TestCase, TestCaseRecording, TestCaseStep } from '../testcase/types';
+import type { TestCase, TestCaseRecording, TestCaseStep, TestDataRow } from '../testcase/types';
 
 /**
  * What leaves the computer when a test case is shared. Typed values that look personal or secret become test
@@ -19,9 +19,21 @@ export interface WireTestCase {
   steps: TestCaseStep[];
   author_checked: boolean;
   generated_at: number;
+  /** Data rows, with the same redaction as the step text: a row can hold personal data. */
+  data_sets: TestDataRow[];
 }
 
 const text = (value: string, refs: readonly ValueRef[]) => redactSensitiveText(scrubValues(value, refs));
+
+/** A data row as it leaves the computer: its name, values and expected text pass the step-text redaction. */
+function redactDataRow(row: TestDataRow, refs: readonly ValueRef[]): TestDataRow {
+  return {
+    ...row,
+    name: text(row.name, refs),
+    values: Object.fromEntries(Object.entries(row.values).map(([actionId, value]) => [actionId, text(value, refs)])),
+    ...(row.outcome ? { outcome: { ...row.outcome, value: text(row.outcome.value, refs) } } : {}),
+  };
+}
 
 function valueRefs(recording: TestCaseRecording | undefined): ValueRef[] {
   if (!recording) return [];
@@ -44,6 +56,7 @@ export function redactTestCaseForUpload(tc: TestCase, recording?: TestCaseRecord
     })),
     author_checked: Boolean(tc.authorChecked),
     generated_at: tc.generatedAt,
+    data_sets: (tc.dataSets ?? []).map((row) => redactDataRow(row, refs)),
   };
 }
 

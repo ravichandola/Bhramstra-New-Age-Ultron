@@ -125,6 +125,35 @@ describe('RegressionPanel', () => {
     expect(second.items.map((i) => i.testCase.id)).toEqual(['b']);
   });
 
+  it('runs each data row, groups the row results under their test case, and re-runs only the failed row', async () => {
+    const rows = [{ id: 'r1', name: 'Valid', enabled: true, values: {} }, { id: 'r2', name: 'Invalid', enabled: true, values: {} }, { id: 'r3', name: 'Off', enabled: false, values: {} }];
+    useTestCaseStore.setState({ testCases: [authorized('a', 'Login journey', { dataSets: rows }), authorized('b', 'Checkout journey')] });
+    const tests = [{ index: 0, testCaseId: 'a::r1', title: 'Login journey · Valid' }, { index: 1, testCaseId: 'a::r2', title: 'Login journey · Invalid' }, { index: 2, testCaseId: 'b', title: 'B' }];
+    makeClient([snapshot({
+      tests, phase: 'completed', statuses: { 0: 'passed', 1: 'failed', 2: 'passed' },
+      results: [res('a::r1', 'passed'), res('a::r2', 'failed', { failedStep: 'Step 3: check', error: 'Expected "Invalid PAN"' }), res('b', 'passed')],
+      finished: { outcome: 'completed', durationMs: 5, summary: { total: 3, passed: 2, failed: 1, flaky: 0, skipped: 0 } },
+    })]);
+    render(<RegressionPanel />);
+    expect(await screen.findByTestId('reg-datarow-count-a')).toHaveTextContent('Runs once per data row (2)');
+    fireEvent.click(await screen.findByTestId('reg-run'));
+    await waitFor(() => expect(client.startMock).toHaveBeenCalledTimes(1));
+    const first = (client.startMock.mock.calls[0] as unknown as [{ items: { testCase: { id: string; title: string } }[] }])[0];
+    expect(first.items.map((i) => [i.testCase.id, i.testCase.title])).toEqual([['a::r1', 'Login journey · Valid'], ['a::r2', 'Login journey · Invalid'], ['b', 'Checkout journey']]);
+
+    await waitFor(() => expect(screen.getByTestId('reg-status-a')).toHaveTextContent('Failed'));
+    expect(screen.getByTestId('reg-datarow-a::r1')).toHaveTextContent('Valid');
+    expect(screen.getByTestId('reg-status-a::r1')).toHaveTextContent('Passed');
+    expect(screen.getByTestId('reg-status-a::r2')).toHaveTextContent('Failed');
+    expect(screen.getByTestId('reg-detail-a::r2')).toHaveTextContent('Expected "Invalid PAN"');
+    expect(screen.getByTestId('reg-status-b')).toHaveTextContent('Passed');
+
+    fireEvent.click(await screen.findByTestId('reg-rerun-failed'));
+    await waitFor(() => expect(client.startMock).toHaveBeenCalledTimes(2));
+    const second = (client.startMock.mock.calls[1] as unknown as [{ items: { testCase: { id: string } }[] }])[0];
+    expect(second.items.map((i) => i.testCase.id)).toEqual(['a::r2']);
+  });
+
   it('Stop asks the companion to stop and shows the rest as skipped', async () => {
     makeClient([snapshot({ statuses: { 0: 'running', 1: 'queued' } })]);
     render(<RegressionPanel />);

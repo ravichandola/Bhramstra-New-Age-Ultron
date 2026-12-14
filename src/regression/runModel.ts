@@ -1,4 +1,5 @@
 import { typesOwnPassword } from '../services/exportService';
+import { baseTestCaseId } from '../testcase/dataSets';
 import { asStored, type TestCasePreparer } from '../testcase/prepare';
 import { hasRecording } from '../testcase/recording';
 import type { TestCase } from '../testcase/types';
@@ -10,7 +11,10 @@ export interface RunOptions {
   /** Overrides the suite's base URL for this run only. */
   baseUrl?: string;
   headed?: boolean;
-  /** Run only these test cases (Re-run failed). */
+  /**
+   * Run only these (Re-run failed): ids of stored test cases, which run every row, or of single data rows
+   * (`tc::row`), which run just that row.
+   */
   only?: ReadonlySet<string>;
   /** Typed for this run only; never stored. */
   credentials?: { username: string; password: string };
@@ -27,13 +31,16 @@ export function buildSuiteRequest(
   opts: RunOptions = {}
 ): { ok: true; request: SuiteRunRequest } | { ok: false; error: string } {
   const byId = new Map(testCases.map((t) => [t.id, t]));
+  const only = opts.only;
+  const onlyBase = only ? new Set([...only].map(baseTestCaseId)) : undefined;
   const chosen: TestCase[] = [];
   for (const item of enabledItems(suite)) {
-    if (opts.only && !opts.only.has(item.testCaseId)) continue;
+    if (onlyBase && !onlyBase.has(item.testCaseId)) continue;
     const tc = byId.get(item.testCaseId);
     if (tc && isRunnable(tc)) chosen.push(tc);
   }
-  const items = (opts.prepare ?? asStored)(chosen).map((testCase) => ({ testCase }));
+  const prepared = (opts.prepare ?? asStored)(chosen);
+  const items = (only ? prepared.filter((tc) => only.has(tc.id) || only.has(baseTestCaseId(tc.id))) : prepared).map((testCase) => ({ testCase }));
   if (items.length === 0) {
     return { ok: false, error: opts.only ? 'None of those test cases can run any more.' : 'No authorized test case is ready to run.' };
   }
@@ -82,6 +89,13 @@ export function toRegressionRun(snapshot: RunSnapshot, suiteId: string, now = Da
   };
 }
 
+/** The status a stored test case shows for its rows: anything still running, then the worst result. */
+export function groupStatus<S extends string>(statuses: readonly S[]): S | undefined {
+  const order = ['running', 'queued', 'failed', 'flaky', 'passed', 'skipped'];
+  return [...statuses].sort((a, b) => order.indexOf(a) - order.indexOf(b))[0];
+}
+
+/** Ids of the failed runs: a stored test case, or one data row of it (`tc::row`). */
 export const failedTestCaseIds = (run: Pick<RegressionRun, 'results'> | undefined): string[] =>
   (run?.results ?? []).filter((r) => r.status === 'failed').map((r) => r.testCaseId);
 

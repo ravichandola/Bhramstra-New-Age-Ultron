@@ -1,5 +1,6 @@
+import { CHECKPOINT_KINDS } from '../shared/checkpointKinds';
 import { db } from '../storage/db';
-import type { ReviewDecision, TestCase, TestCaseApproval, TestCaseRecording, TestCaseStep } from '../testcase/types';
+import type { ReviewDecision, TestCase, TestCaseApproval, TestCaseRecording, TestCaseStep, TestDataRow } from '../testcase/types';
 import type { WireTestCase } from './redactForUpload';
 import type { OutboxEntry, Row, SyncClient, TableAdapter } from './sync';
 
@@ -26,6 +27,25 @@ export function recordingPath(workspaceId: string, id: string): string {
 const ms = (iso: unknown): number | undefined => (typeof iso === 'string' ? Date.parse(iso) : undefined);
 const str = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined);
 
+/** The data rows of a server row; anything that is not a row is dropped rather than trusted. */
+export function dataSetsOf(row: Row): TestDataRow[] {
+  const list = Array.isArray(row.data_sets) ? (row.data_sets as unknown[]) : [];
+  return list.flatMap((r) => {
+    if (!r || typeof r !== 'object') return [];
+    const o = r as Record<string, unknown>;
+    if (typeof o.id !== 'string' || !o.id) return [];
+    const values = o.values && typeof o.values === 'object' && !Array.isArray(o.values)
+      ? Object.fromEntries(Object.entries(o.values as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === 'string'))
+      : {};
+    const out = o.outcome as Record<string, unknown> | undefined;
+    const kind = CHECKPOINT_KINDS.find((k) => k === out?.assertion);
+    const outcome = out && typeof out.stepId === 'string' && kind
+      ? { stepId: out.stepId, assertion: kind, value: String(out.value ?? ''), stopAfter: out.stopAfter === true }
+      : undefined;
+    return [{ id: o.id, name: String(o.name ?? ''), enabled: o.enabled !== false, values, ...(outcome ? { outcome } : {}) }];
+  });
+}
+
 function approvalsOf(row: Row): TestCaseApproval[] {
   const list = Array.isArray(row.approvals) ? (row.approvals as Array<Record<string, unknown>>) : [];
   return list.map((a) => ({ userId: String(a.user_id ?? ''), name: String(a.name ?? 'Someone'), at: ms(a.at) ?? 0 }));
@@ -39,12 +59,13 @@ export function mergeRemoteTestCase(local: TestCase | undefined, row: Row): Test
   const round = Number(row.round ?? 0);
   const sameSubmission = !!local && local.authorId === row.author_id && (local.round ?? round) === round && local.steps.length > 0;
   const content = sameSubmission
-    ? { title: local!.title, objective: local!.objective, preconditions: local!.preconditions, steps: local!.steps }
+    ? { title: local!.title, objective: local!.objective, preconditions: local!.preconditions, steps: local!.steps, dataSets: local!.dataSets }
     : {
         title: String(row.title ?? ''),
         objective: String(row.objective ?? ''),
         preconditions: String(row.preconditions ?? ''),
         steps: (Array.isArray(row.steps) ? row.steps : []) as TestCaseStep[],
+        dataSets: dataSetsOf(row),
       };
   const recording = local?.recording ?? ((row.recording as TestCaseRecording | null) || undefined);
   return {

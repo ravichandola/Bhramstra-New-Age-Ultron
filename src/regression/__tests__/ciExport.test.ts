@@ -3,6 +3,7 @@ import { generateTestCase } from '../../testcase/generate';
 import { snapshotRecording } from '../../testcase/recording';
 import type { TestCase } from '../../testcase/types';
 import type { ActionItem, RecordingSession } from '../../types/session';
+import { createPreparer } from '../../features/regression/preparer';
 import { buildCiProject } from '../ciExport';
 import { addItems, newSuite, syncSuiteItems } from '../suite';
 import { crc32Bytes, zipTextFiles } from '../zipStore';
@@ -60,6 +61,35 @@ describe('buildCiProject', () => {
     const out = buildCiProject(s, [approved, noRec]);
     expect(out.skipped).toEqual(['Old one']);
     expect(out.files.filter((f) => f.path.startsWith('tests/'))).toHaveLength(1);
+  });
+});
+
+describe('buildCiProject with data rows', () => {
+  const typed: ActionItem = { ...act, id: 'i', kind: 'input', label: 'Type "ABCDE1234F" in "PAN" field', inputValue: 'ABCDE1234F', selector: '#pan' };
+  const secret: ActionItem = { ...act, id: 'k', kind: 'input', label: 'Type in "API key" field', inputValue: 'TEST_DATA.apiKey', dataRef: 'apiKey', selector: '#key' };
+  const withVars = { ...session, testData: [{ name: 'apiKey', envName: 'TEST_API_KEY', kind: 'secret' as const, secret: true, fieldLabel: 'API key', defaultValue: '' }] };
+  const recorded = generateTestCase(withVars, [typed, secret], []);
+  const rows: TestCase = {
+    ...recorded, id: 'tc9', title: 'Verify PAN', status: 'approved', reviewer: 'Rita', decidedAt: 1,
+    recording: snapshotRecording(withVars, [typed, secret], []),
+    dataSets: [
+      { id: 'r1', name: 'Valid', enabled: true, values: { i: 'AAAAA1111A' } },
+      { id: 'r2', name: 'Invalid', enabled: true, values: { i: 'BAD' } },
+    ],
+  };
+  const suite = syncSuiteItems(addItems(newSuite(), [rows.id]), [rows]);
+  const { files } = buildCiProject(suite, [rows], createPreparer());
+
+  it('writes one spec per row, each with its own values', () => {
+    const specs = files.filter((f) => f.path.startsWith('tests/'));
+    expect(specs.map((f) => f.path)).toEqual(['tests/001-verify-pan-valid.spec.ts', 'tests/002-verify-pan-invalid.spec.ts']);
+    expect(specs[0]!.content).toContain('"AAAAA1111A"');
+    expect(specs[1]!.content).toContain('"BAD"');
+  });
+
+  it('still asks CI for the secrets the rows read from the environment', () => {
+    const workflow = files.find((f) => f.path === '.github/workflows/regression.yml')!.content;
+    expect(workflow).toContain('TEST_API_KEY');
   });
 });
 

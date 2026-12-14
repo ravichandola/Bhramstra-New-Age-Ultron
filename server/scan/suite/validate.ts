@@ -9,6 +9,8 @@ export const MAX_STEPS_PER_TEST = 500;
 export const MAX_ITEMS_PER_RECORDING = 2000;
 const MAX_TEXT = 20_000;
 const ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
+/** A test case, or one data row's run of it (`<test case id>::<row id>`, see src/testcase/dataSets.ts). */
+const TEST_CASE_ID_RE = /^[A-Za-z0-9_-]{1,100}(?:::[A-Za-z0-9_-]{1,100})?$/;
 const ACTION_KINDS = new Set(['click', 'input', 'hover', 'navigation', 'checkpoint']);
 
 type Obj = Record<string, unknown>;
@@ -61,7 +63,7 @@ function validStep(s: unknown): boolean {
 /** Structural check of one authorized test case and its recording. Nothing in it is ever executed. */
 export function validateTestCase(raw: unknown): Validated<TestCase> {
   if (!isObj(raw)) return bad('Test case must be an object.');
-  if (typeof raw.id !== 'string' || !ID_RE.test(raw.id)) return bad('Test case id is missing or invalid.');
+  if (typeof raw.id !== 'string' || !TEST_CASE_ID_RE.test(raw.id)) return bad('Test case id is missing or invalid.');
   if (!isStr(raw.title, 500)) return bad('Test case title is missing.');
   if (raw.status !== 'approved') return bad(`"${String(raw.title).slice(0, 80)}" is not authorized, so it cannot run.`);
   if (!Array.isArray(raw.steps) || raw.steps.length === 0 || raw.steps.length > MAX_STEPS_PER_TEST || !raw.steps.every(validStep)) {

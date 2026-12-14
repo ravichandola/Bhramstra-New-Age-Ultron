@@ -55,6 +55,14 @@ describe('validateTestCase', () => {
     expect(validateTestCase({ ...tc, id: 'a/../b' }).ok).toBe(false);
   });
 
+  it('accepts one data row of a test case, and nothing else after the separator', () => {
+    const tc = authorizedTestCase('a');
+    expect(validateTestCase({ ...tc, id: 'session-1::row-2f1c' }).ok).toBe(true);
+    expect(validateTestCase({ ...tc, id: 'a::b::c' }).ok).toBe(false);
+    expect(validateTestCase({ ...tc, id: 'a::' }).ok).toBe(false);
+    expect(validateTestCase({ ...tc, id: 'a:b' }).ok).toBe(false);
+  });
+
   it('rejects a malformed wait hint', () => {
     const tc = authorizedTestCase('a');
     const action = { ...tc.recording!.actions[0]!, waits: { responses: [{ method: 'GET', path: 5 }] } };

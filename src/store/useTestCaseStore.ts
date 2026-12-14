@@ -4,11 +4,12 @@ import { useElementStore } from './useElementStore';
 import { useManualStore } from './useManualStore';
 import { useSuiteStore } from './useSuiteStore';
 import { type AgentStepFacts, enrichTestCase } from '../testcase/agentEnrich';
+import { type DataRowPatch, MAX_DATA_ROWS, moveDataRow, newDataRow, patchDataRow } from '../testcase/dataSets';
 import { GENERATOR_VERSION, generateTestCase, submitBlocker } from '../testcase/generate';
 import { snapshotRecording } from '../testcase/recording';
 import { acceptHeal } from '../testcase/heal';
 import { deleteStep, duplicateStep, moveStep, renumber } from '../testcase/steps';
-import type { ReviewDecision, TestCase, TestCaseRecording, TestCaseStep } from '../testcase/types';
+import type { ReviewDecision, TestCase, TestCaseRecording, TestCaseStep, TestDataRow } from '../testcase/types';
 import { canReview, enqueueShared, shareTarget, type ShareTarget } from '../backend/shareTarget';
 import { redactRecordingForUpload, redactTestCaseForUpload } from '../backend/redactForUpload';
 import { vitalsForUpload } from '../backend/vitalsForUpload';
@@ -52,6 +53,11 @@ interface TestCaseState {
    * A shared test case keeps its recording on this computer across pulls, so the choice applies here.
    */
   acceptHeal: (id: string, heal: HealedLocator) => Promise<boolean>;
+  /** Data sets: the test runs once per enabled row. Same editing rules as the steps (drafts only). */
+  addDataRows: (id: string, rows?: ReadonlyArray<Pick<TestDataRow, 'name' | 'values'>>) => Promise<void>;
+  updateDataRow: (id: string, rowId: string, patch: DataRowPatch) => Promise<void>;
+  removeDataRow: (id: string, rowId: string) => Promise<void>;
+  moveDataRow: (id: string, rowId: string, delta: -1 | 1) => Promise<void>;
   /** Tick "I checked these against the spec" (author while drafting, engineer while reviewing). */
   setChecked: (id: string, who: 'author' | 'reviewer', value: boolean) => Promise<void>;
   /**
@@ -263,6 +269,33 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
       if (next === tc) return fail(id, 'This step or its locator is no longer in the test case.');
       await commit(next);
       return true;
+    },
+
+    addDataRows: async (id, rows = [{ name: '', values: {} }]) => {
+      const tc = editable(id);
+      if (!tc) return;
+      const current = tc.dataSets ?? [];
+      if (current.length + rows.length > MAX_DATA_ROWS) {
+        fail(id, `A test case can have at most ${MAX_DATA_ROWS} data rows.`);
+        return;
+      }
+      const added = rows.map((r) => ({ ...newDataRow(`row-${crypto.randomUUID()}`, r.name), values: { ...r.values } }));
+      await commit({ ...tc, dataSets: [...current, ...added] });
+    },
+
+    updateDataRow: async (id, rowId, patch) => {
+      const tc = editable(id);
+      if (tc) await commit({ ...tc, dataSets: patchDataRow(tc.dataSets ?? [], rowId, patch) });
+    },
+
+    removeDataRow: async (id, rowId) => {
+      const tc = editable(id);
+      if (tc) await commit({ ...tc, dataSets: (tc.dataSets ?? []).filter((r) => r.id !== rowId) });
+    },
+
+    moveDataRow: async (id, rowId, delta) => {
+      const tc = editable(id);
+      if (tc) await commit({ ...tc, dataSets: moveDataRow(tc.dataSets ?? [], rowId, delta) });
     },
 
     setChecked: async (id, who, value) => {
