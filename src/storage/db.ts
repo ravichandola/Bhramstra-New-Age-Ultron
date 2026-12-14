@@ -7,6 +7,7 @@ import { snapshotRecording } from '../testcase/recording';
 import type { TestCase } from '../testcase/types';
 import type { OutboxEntry, SyncCursor } from '../backend/sync';
 import type { SharedElement } from '../elements/types';
+import type { ReusableBlock } from '../blocks/types';
 
 /** An environment or page label shared by the open workspace (team vocabulary), kept per workspace. */
 export interface SharedSetting {
@@ -39,6 +40,7 @@ class BhramastraDatabase extends Dexie {
   syncCursors!: EntityTable<SyncCursor, 'key'>;
   sharedSettings!: Table<SharedSetting, [string, string, string]>;
   elements!: EntityTable<SharedElement, 'id'>;
+  blocks!: EntityTable<ReusableBlock, 'id'>;
 
   constructor() {
     super('bhramastra_panel_db');
@@ -163,6 +165,10 @@ class BhramastraDatabase extends Dexie {
       sharedSettings: '[workspaceId+kind+id], workspaceId',
       elements: 'id, origin, workspaceId',
     });
+    // Reusable blocks (src/blocks). Only the new table is declared, so it merges with other versions that add tables.
+    this.version(11).stores({
+      blocks: 'id, updatedAt, workspaceId',
+    });
   }
 }
 
@@ -211,7 +217,7 @@ export async function clearScanDatabase(): Promise<void> {
 export async function clearAllDatabases(): Promise<void> {
   await db.transaction(
     'rw',
-    [db.sessions, db.actions, db.checkpoints, db.vitalsEvents, db.sessionRuns, db.scanRuns, db.testCases, db.suites, db.regressionRuns, db.manualSuites, db.manualRuns, db.outbox, db.syncCursors, db.sharedSettings, db.elements],
+    [db.sessions, db.actions, db.checkpoints, db.vitalsEvents, db.sessionRuns, db.scanRuns, db.testCases, db.suites, db.regressionRuns, db.manualSuites, db.manualRuns, db.outbox, db.syncCursors, db.sharedSettings, db.elements, db.blocks],
     async () => {
       await Promise.all([
         db.sessions.clear(),
@@ -229,6 +235,7 @@ export async function clearAllDatabases(): Promise<void> {
         db.syncCursors.clear(),
         db.sharedSettings.clear(),
         db.elements.clear(),
+        db.blocks.clear(),
       ]);
     }
   );

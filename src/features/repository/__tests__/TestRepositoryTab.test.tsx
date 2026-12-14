@@ -44,7 +44,7 @@ describe('Test repository tab', () => {
 
   it('has Manual suite and Automation suite at the top, counts authorized test cases, and points to Review for the rest', () => {
     render(<TestRepositoryTab />);
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Manual suite', 'Automation suite', 'Elements']);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Manual suite', 'Automation suite', 'Elements', 'Blocks']);
     expect(screen.getByTestId('repo-tab-manual')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByTestId('repo-count')).toHaveTextContent('3');
     expect(screen.getByTestId('repo-waiting')).toHaveTextContent('1 test case is waiting for authorization in Review.');

@@ -3,6 +3,7 @@ import { setShareTarget, type SharedChange, type ShareTarget } from '../backend/
 import { createSyncEngine, type SyncClient, type SyncEngine, type SyncStatus, type SyncTable, type TableAdapter } from '../backend/sync';
 import { supabaseSyncClient, type WorkspaceRules } from '../backend/syncClient';
 import { testCaseAdapter } from '../backend/testCaseSync';
+import { blockAdapter } from '../backend/blockSync';
 import { recordAdapters } from '../backend/recordSync';
 import { settingsAdapters, shareScan } from '../backend/settingsSync';
 import { elementAdapter } from '../backend/elementSync';
@@ -15,6 +16,7 @@ import { useManualStore } from './useManualStore';
 import { useSuiteStore } from './useSuiteStore';
 import { notify } from '../shared/confirm';
 import { useTestCaseStore } from './useTestCaseStore';
+import { useBlockStore } from './useBlockStore';
 
 /** How often the panel looks for changes when Realtime is quiet. */
 const POLL_MS = 60_000;
@@ -103,6 +105,16 @@ export const useSyncStore = create<SyncState>((set, get) => {
         }),
         ...settingsAdapters(() => useSessionStore.getState().refreshShared()),
         elementAdapter(() => useElementStore.getState().load()),
+        blockAdapter({
+          afterApply: () => useBlockStore.getState().load(),
+          onRejected: async (_id, _op, message) => {
+            const ws = get().workspaceId;
+            useBlockStore.setState({ error: message });
+            notify(message, 'error');
+            // A refused delete leaves the block on the server: fetch it again.
+            if (engine && ws) await engine.resetCursor(ws, 'reusable_blocks');
+          },
+        }),
         ...extraAdapters.map((make) => make()),
       ];
       const workspaceId = base.workspaceId;
@@ -157,7 +169,7 @@ export const useSyncStore = create<SyncState>((set, get) => {
         if (isTerminalScanStatus(before.status) || !SHARED_SCAN_STATUSES.has(run.status)) return;
         void shareScan(run);
       }));
-      await Promise.all([useTestCaseStore.getState().loadAll(), useSessionStore.getState().refreshShared()]);
+      await Promise.all([useTestCaseStore.getState().loadAll(), useSessionStore.getState().refreshShared(), useBlockStore.getState().load()]);
       await get().syncNow();
     },
 

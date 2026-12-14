@@ -29,6 +29,7 @@ import type {
 import { computeActiveDurationMs } from './timer';
 import { notify } from '../shared/confirm';
 import { useTestCaseStore } from './useTestCaseStore';
+import { useBlockStore } from './useBlockStore';
 import { shareTarget } from '../backend/shareTarget';
 import { shareEnvironment, sharedEnvironments, sharedPages, sharePage } from '../backend/settingsSync';
 
@@ -202,7 +203,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
         activeService.getRunHistory ? activeService.getRunHistory() : Promise.resolve([]),
       ]);
 
-      await useTestCaseStore.getState().loadAll();
+      await Promise.all([useTestCaseStore.getState().loadAll(), useBlockStore.getState().load()]);
       if (snapshot.session) {
         await useTestCaseStore.getState().refreshStale(snapshot.session, snapshot.actions, snapshot.checkpoints);
       }

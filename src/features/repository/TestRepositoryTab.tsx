@@ -4,21 +4,23 @@ import { useState } from 'react';
 import { useSessionStore } from '../../store/useSessionStore';
 import { useTestCaseStore } from '../../store/useTestCaseStore';
 import { AutomationSuitePanel } from './AutomationSuitePanel';
+import { BlocksPanel } from './BlocksPanel';
 import { ElementLibraryPanel } from './ElementLibraryPanel';
 import { ManualSuitePanel } from './ManualSuitePanel';
 
-type Kind = 'manual' | 'automation' | 'elements';
+type Kind = 'manual' | 'automation' | 'elements' | 'blocks';
 
 const SEGMENTS: { id: Kind; label: string }[] = [
   { id: 'manual', label: 'Manual suite' },
   { id: 'automation', label: 'Automation suite' },
   { id: 'elements', label: 'Elements' },
+  { id: 'blocks', label: 'Blocks' },
 ];
 
 /**
  * Test Repository: authorized test cases, grouped into manual suites (run by hand) and automation
- * suites (run with Playwright), and the shared elements they act on. Authorizing stays in Review; only authorized
- * test cases appear here.
+ * suites (run with Playwright), and what test cases share: elements they act on and reusable blocks of steps.
+ * Authorizing stays in Review; only authorized test cases appear here.
  */
 export function TestRepositoryTab() {
   const [kind, setKind] = useState<Kind>('manual');
@@ -35,7 +37,7 @@ export function TestRepositoryTab() {
         <Badge mono title="Authorized test cases" data-testid="repo-count">{authorized}</Badge>
       </header>
 
-      <div role="tablist" aria-label="Repository view" className="grid grid-cols-3 gap-1 rounded-[var(--radius-btn)] border border-line bg-bg p-1">
+      <div role="tablist" aria-label="Repository view" className="grid grid-cols-2 gap-1 rounded-[var(--radius-btn)] border border-line bg-bg p-1">
         {SEGMENTS.map((s) => (
           <button
             key={s.id}
@@ -61,7 +63,7 @@ export function TestRepositoryTab() {
       )}
 
       <div role="tabpanel" id={`repo-panel-${kind}`} aria-labelledby={`repo-tab-${kind}`}>
-        {kind === 'manual' ? <ManualSuitePanel /> : kind === 'automation' ? <AutomationSuitePanel /> : <ElementLibraryPanel />}
+        {kind === 'manual' ? <ManualSuitePanel /> : kind === 'automation' ? <AutomationSuitePanel /> : kind === 'elements' ? <ElementLibraryPanel /> : <BlocksPanel />}
       </div>
     </section>
   );

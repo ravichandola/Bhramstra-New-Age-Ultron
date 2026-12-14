@@ -13,6 +13,11 @@ export interface TestCaseStep {
   id: string;
   /** The recorded action this step came from. Absent for steps added during review. */
   actionId?: string;
+  /**
+   * The step stands for a whole reusable block (src/blocks), referenced, not copied: a change to the block changes
+   * every test case that uses it. Such a step has no `actionId`; `expandBlocks` inlines the block before a run.
+   */
+  blockId?: string;
   step: number;
   /** What the tester did, in plain words. */
   action: string;

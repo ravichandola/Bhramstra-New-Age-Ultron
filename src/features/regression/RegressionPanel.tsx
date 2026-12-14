@@ -22,6 +22,7 @@ import { acceptHeal as acceptHealDefault } from './healAcceptor';
 import { HealReview } from './HealReview';
 import type { HealAcceptor } from '../../testcase/heal';
 import { blockedOriginOf } from '../../regression/protocol';
+import { readyBlocks, useBlockStore } from '../../store/useBlockStore';
 import { useElementStore } from '../../store/useElementStore';
 import { createPreparer } from './preparer';
 
@@ -158,9 +159,10 @@ export function RegressionPanel({ casePicker, acceptHeal = acceptHealDefault }: 
   const fetchRunFile = useRegressionStore((s) => s.fetchRunFile);
   const loadAllowed = useRegressionStore((s) => s.loadAllowed);
   const runId = useRegressionStore((s) => s.runId);
-  // Shared elements and data rows are applied here, for runs and the CI export alike.
+  // Shared elements, blocks and data rows are applied here, for runs and the CI export alike.
   const elements = useElementStore((s) => s.elements);
-  const prepare = useMemo(() => createPreparer({ elements }), [elements]);
+  const allBlocks = useBlockStore((s) => s.blocks);
+  const prepare = useMemo(() => createPreparer({ elements, blocks: readyBlocks(allBlocks) }), [elements, allBlocks]);
 
   const needsLogin = !!suite?.authProfile;
   const typesPassword = !!suite && enabledItems(suite).some((i) => testCases.some((t) => t.id === i.testCaseId && needsStepPassword(t)));

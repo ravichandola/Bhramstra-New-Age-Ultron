@@ -1,6 +1,6 @@
 # Test maintenance: shared elements, reusable blocks, data sets, step editing and self-healing
 
-Status: in progress (branch `feature/test-maintenance-and-ci-secrets`).
+Status: built (branch `feature/test-maintenance-and-ci-secrets`).
 
 ## The problem
 
@@ -25,7 +25,7 @@ table of values. Changing the shared thing once changes every test that points a
 `pipeline(...stages)`. A stored test case goes through the stages before a spec is built:
 
 ```
-stored TestCase ─▶ resolveElements(library) ─▶ expandBlocks(blocks) ─▶ applyDataRows ─▶ buildRegressionSpec
+stored TestCase ─▶ expandBlocks(blocks) ─▶ resolveElements(library) ─▶ applyDataRows ─▶ buildRegressionSpec
 ```
 
 `buildSuiteRequest(…, { prepare })` (companion runs) and `buildCiProject(suite, cases, prepare)` (CI export) take
