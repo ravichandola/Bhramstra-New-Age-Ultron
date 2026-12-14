@@ -15,7 +15,11 @@
     Invoke-WebRequest -UseBasicParsing -Uri "$release/SHA256SUMS" -OutFile (Join-Path $work 'SHA256SUMS')
 
     $line = Get-Content (Join-Path $work 'SHA256SUMS') | Where-Object { $_.EndsWith("  $name") }
-    $actual = (Get-FileHash -Algorithm SHA256 (Join-Path $work $name)).Hash.ToLower()
+    # .NET rather than Get-FileHash, which Windows PowerShell cannot load when started from PowerShell 7.
+    $stream = [IO.File]::OpenRead((Join-Path $work $name))
+    try { $hash = [Security.Cryptography.SHA256]::Create().ComputeHash($stream) }
+    finally { $stream.Dispose() }
+    $actual = [BitConverter]::ToString($hash).Replace('-', '').ToLower()
     if (-not $line -or $line.Split(' ')[0] -ne $actual) { throw 'The download is damaged (checksum mismatch). Run the command again.' }
 
     # tar is part of Windows 10 (1803) and later.
