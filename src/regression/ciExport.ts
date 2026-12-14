@@ -1,5 +1,7 @@
 import type { TestCase } from '../testcase/types';
 import { dataTemplateCsv } from '../services/exportService';
+import { ciEnvPlan, type CiEnvPlan } from './ciEnv';
+import { renderCiSetup, renderWorkflow } from './ciWorkflow';
 import { buildRegressionSpec } from './spec';
 import { enabledItems } from './suite';
 import type { Suite } from './types';
@@ -75,35 +77,8 @@ rmSync(profile, { recursive: true, force: true });
 console.log('Saved auth.json. Run the tests with: AUTH_STATE_PATH=auth.json npx playwright test');
 `;
 
-const WORKFLOW = `name: Regression
-on:
-  workflow_dispatch:
-  schedule:
-    - cron: '0 3 * * *'
-jobs:
-  regression:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm install
-      - run: npx playwright install --with-deps chromium
-      - run: npx playwright test
-        env:
-          BASE_URL: \${{ vars.BASE_URL }}
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: regression-report
-          path: |
-            playwright-report
-            results
-            test-results
-`;
-
-function readme(suite: Suite, names: string[]): string {
+function readme(suite: Suite, names: string[], env: CiEnvPlan): string {
+  const secrets = env.env.filter((e) => e.source === 'secret').map((e) => `\`${e.name}\``);
   return `# ${suite.name}
 
 Exported from Bhramastra. ${names.length} authorized test ${names.length === 1 ? 'case' : 'cases'}, one Playwright spec each.
@@ -118,11 +93,12 @@ ${suite.baseUrl ? `BASE_URL=${suite.baseUrl} ` : ''}npx playwright test
 
 - \`BASE_URL\` points every test at another environment. Without it each test uses the address it was recorded on.
 - Several environments: copy \`environments/example.json\` to \`environments/qa.json\` (any name), set the address and any test data there, and run with \`TEST_ENV=qa\`. Keep passwords out of these files; set them as CI secrets.
-- Tests that type a password read it from \`BH_STEP_PASS\`. Set it as a CI secret.
-- More data: each test has a CSV in \`data/\` with one column per typed field and the recorded values. Add a row to run the test again with other values; leave a cell empty to keep the recorded value. Dates near the recording day and sign-up emails are made fresh on every run automatically, so their cells start empty.
-- For an app behind a login, save a login state once with \`node login.mjs <url>\` (it opens Chrome, you sign in, press Enter) and run with \`AUTH_STATE_PATH=auth.json\`. Do not commit that file. Use this instead of \`playwright codegen\`: Google and Microsoft show a captcha to codegen's blank, inspected, automation-flagged browser, but accept a normal Chrome window. Sign in once yourself; the saved login is reused until it runs out. In CI, store \`auth.json\` as a secret file, or use a test identity provider.
+${secrets.length ? `- Secret values are read from the environment: ${secrets.join(', ')}. Set them in your shell or as CI secrets (see below).\n` : ''}- More data: each test has a CSV in \`data/\` with one column per typed field and the recorded values. Add a row to run the test again with other values; leave a cell empty to keep the recorded value. Dates near the recording day and sign-up emails are made fresh on every run automatically, so their cells start empty.
+- For an app behind a login, save a login state once with \`node login.mjs <url>\` (it opens Chrome, you sign in, press Enter) and run with \`AUTH_STATE_PATH=auth.json\`. Do not commit that file. Use this instead of \`playwright codegen\`: Google and Microsoft show a captcha to codegen's blank, inspected, automation-flagged browser, but accept a normal Chrome window. Sign in once yourself; the saved login is reused until it runs out. ${env.loginState ? 'In GitHub Actions, put the contents of \`auth.json\` in the \`AUTH_STATE\` secret (see below).' : 'To sign in on CI too, set up the login for this suite in Bhramastra and export again: the workflow then restores it from a secret.'}
 - Failures keep a screenshot and a trace. Open a trace with \`npx playwright show-trace <trace.zip>\`. Traces can hold network bodies and storage; share them carefully.
 - Results: \`playwright-report/\` (HTML) and \`results/junit.xml\`.
+
+${renderCiSetup(env)}
 
 ## Tests
 
@@ -141,6 +117,7 @@ export function buildCiProject(suite: Suite, testCases: readonly TestCase[]): { 
   const byId = new Map(testCases.map((t) => [t.id, t]));
   const files: CiFile[] = [];
   const names: string[] = [];
+  const exported: TestCase[] = [];
   const skipped: string[] = [];
   for (const item of enabledItems(suite)) {
     const tc = byId.get(item.testCaseId);
@@ -159,7 +136,9 @@ export function buildCiProject(suite: Suite, testCases: readonly TestCase[]): { 
     // Each typed value is a column, filled with what was recorded. Add rows to run the test with more data.
     if (built.columns?.length) files.push({ path: dataFile, content: dataTemplateCsv(built.columns) });
     names.push(tc.title);
+    exported.push(tc);
   }
+  const env = ciEnvPlan(suite, exported);
   files.push(
     {
       path: 'package.json',
@@ -171,10 +150,10 @@ export function buildCiProject(suite: Suite, testCases: readonly TestCase[]): { 
     },
     { path: 'playwright.config.ts', content: CONFIG },
     { path: 'login.mjs', content: LOGIN_SCRIPT },
-    { path: '.github/workflows/regression.yml', content: WORKFLOW },
+    { path: '.github/workflows/regression.yml', content: renderWorkflow(env) },
     { path: '.gitignore', content: 'node_modules\nplaywright-report\ntest-results\nresults\nauth.json\n' },
     { path: 'environments/example.json', content: `${JSON.stringify({ BASE_URL: suite.baseUrl || 'https://qa.example.com' }, null, 2)}\n` },
-    { path: 'README.md', content: readme(suite, names) }
+    { path: 'README.md', content: readme(suite, names, env) }
   );
   return { files, skipped };
 }
