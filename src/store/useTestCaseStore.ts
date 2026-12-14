@@ -57,6 +57,11 @@ interface TestCaseState {
     recording?: TestCaseRecording | null
   ) => Promise<boolean>;
   reopen: (id: string) => Promise<void>;
+  /**
+   * Apply a pure edit (e.g. from src/blocks) to a draft the person may change, under the same rules as any other
+   * edit. The edit returns the next test case, or `{ error }` to show on the card. True when it was saved.
+   */
+  applyEdit: (id: string, edit: (tc: TestCase) => TestCase | { error: string }) => Promise<boolean>;
   /** Forget everything in memory (the database is cleared separately). */
   reset: () => void;
 }
@@ -344,6 +349,15 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
       if (shared && tc.status === 'submitted') {
         await enqueueShared({ table: 'test_cases', key: id, workspaceId: tc.workspaceId, op: 'withdraw', payload: null });
       }
+    },
+
+    applyEdit: async (id, edit) => {
+      const tc = editable(id);
+      if (!tc) return false;
+      const next = edit(tc);
+      if ('error' in next) return fail(id, next.error);
+      await commit(next);
+      return true;
     },
 
     reset: () => {

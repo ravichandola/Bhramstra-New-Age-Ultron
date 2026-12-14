@@ -10,6 +10,7 @@ import { useReplayStore } from './useReplayStore';
 import { useScanStore } from './useScanStore';
 import { useSessionStore } from './useSessionStore';
 import { useTestCaseStore } from './useTestCaseStore';
+import { useBlockStore } from './useBlockStore';
 
 export interface DataInventory {
   steps: number;
@@ -76,6 +77,7 @@ export async function deleteEverything(): Promise<void> {
   });
   useCleanupStore.getState().reset();
   useTestCaseStore.getState().reset();
+  useBlockStore.getState().reset();
   useRegressionStore.getState().reset();
   useReplayStore.getState().setResult('', null);
   useScanStore.getState().clearError();

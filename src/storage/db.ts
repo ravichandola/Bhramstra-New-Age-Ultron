@@ -6,6 +6,7 @@ import type { RegressionRun, Suite } from '../regression/types';
 import { snapshotRecording } from '../testcase/recording';
 import type { TestCase } from '../testcase/types';
 import type { OutboxEntry, SyncCursor } from '../backend/sync';
+import type { ReusableBlock } from '../blocks/types';
 
 /** An environment or page label shared by the open workspace (team vocabulary), kept per workspace. */
 export interface SharedSetting {
@@ -37,6 +38,7 @@ class BhramastraDatabase extends Dexie {
   outbox!: EntityTable<OutboxEntry, 'seq'>;
   syncCursors!: EntityTable<SyncCursor, 'key'>;
   sharedSettings!: Table<SharedSetting, [string, string, string]>;
+  blocks!: EntityTable<ReusableBlock, 'id'>;
 
   constructor() {
     super('bhramastra_panel_db');
@@ -143,6 +145,10 @@ class BhramastraDatabase extends Dexie {
       syncCursors: 'key',
       sharedSettings: '[workspaceId+kind+id], workspaceId',
     });
+    // Reusable blocks (src/blocks). Only the new table is declared, so it merges with other versions that add tables.
+    this.version(11).stores({
+      blocks: 'id, updatedAt, workspaceId',
+    });
   }
 }
 
@@ -191,7 +197,7 @@ export async function clearScanDatabase(): Promise<void> {
 export async function clearAllDatabases(): Promise<void> {
   await db.transaction(
     'rw',
-    [db.sessions, db.actions, db.checkpoints, db.vitalsEvents, db.sessionRuns, db.scanRuns, db.testCases, db.suites, db.regressionRuns, db.manualSuites, db.manualRuns, db.outbox, db.syncCursors, db.sharedSettings],
+    [db.sessions, db.actions, db.checkpoints, db.vitalsEvents, db.sessionRuns, db.scanRuns, db.testCases, db.suites, db.regressionRuns, db.manualSuites, db.manualRuns, db.outbox, db.syncCursors, db.sharedSettings, db.blocks],
     async () => {
       await Promise.all([
         db.sessions.clear(),
@@ -208,6 +214,7 @@ export async function clearAllDatabases(): Promise<void> {
         db.outbox.clear(),
         db.syncCursors.clear(),
         db.sharedSettings.clear(),
+        db.blocks.clear(),
       ]);
     }
   );
