@@ -1,9 +1,12 @@
+import { useFeedback } from '../../shared/feedback';
 import { Button, Card, Field, Input, Note, Pill } from '@bhramastra/ui';
+import { KeyRound, Plus } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import type { ScreenProps } from '../../application/screen';
 import { useServices } from '../../application/services';
 import { when } from '../../domain/time';
-import { HEAD, LinkButton, PageHead, ROW } from '../../shared/layout';
+import { Drawer } from '../../shared/drawer';
+import { CARD, CARDS, PageHead, ROW } from '../../shared/layout';
 import { message, useLoad } from '../../shared/useLoad';
 
 /** Tokens that let a CI job pull the workspace's suites with their approved test cases. */
@@ -15,6 +18,7 @@ export function CiTokensPage({ workspace }: ScreenProps) {
   const [note, setNote] = useState<{ text: string; error?: boolean }>({ text: '' });
   const [fresh, setFresh] = useState<{ name: string; token: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [adding, setAdding] = useState(false);
 
   const create = async (e: FormEvent) => {
     e.preventDefault();
@@ -33,8 +37,9 @@ export function CiTokensPage({ workspace }: ScreenProps) {
     }
   };
 
+  const { confirm } = useFeedback();
   const revoke = async (id: string, label: string) => {
-    if (!window.confirm(`Revoke ${label}? CI jobs that use it stop working at once.`)) return;
+    if (!(await confirm({ title: `Revoke ${label}?`, text: 'CI jobs that use it stop working at once.', confirm: 'Revoke token', kind: 'danger' }))) return;
     setBusy(true);
     try {
       await ciTokens.revoke(workspace.id, id);
@@ -57,6 +62,14 @@ export function CiTokensPage({ workspace }: ScreenProps) {
     }
   };
 
+  /** The token is shown once, so closing the drawer by accident must not lose it. */
+  const close = async () => {
+    if (fresh && !copied && !(await confirm({ title: 'Close without copying?', text: 'The token is not shown again.', confirm: 'Close anyway' }))) return;
+    setFresh(null);
+    setAdding(false);
+  };
+  const banner = note.text && <Note tone={note.error ? 'error' : 'info'} live="polite" data-testid="ci-note">{note.text}</Note>;
+
   const endpoint = config.ciSuitesUrl ?? 'https://<project-ref>.supabase.co/functions/v1/ci-suites';
 
   return (
@@ -69,46 +82,56 @@ export function CiTokensPage({ workspace }: ScreenProps) {
             and revoke it when the job no longer needs it.
           </>
         }
-      />
+      >
+        <Button variant="primary" onClick={() => { setNote({ text: '' }); setAdding(true); }}>
+          <Plus size={15} aria-hidden="true" />
+          New token
+        </Button>
+      </PageHead>
 
-      <Card as="form" onSubmit={(e) => void create(e)} aria-label="Create a CI token">
-        <div className={ROW}>
-          <Field label="Token name" id="ci-name" className="flex-[3_1_260px]">
-            <Input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder="GitHub Actions nightly" />
-          </Field>
-          <Button type="submit" variant="primary" disabled={busy || !name.trim()}>Create token</Button>
-        </div>
-        <Note tone={note.error ? 'error' : 'info'} live="polite" data-testid="ci-note">{note.text}</Note>
-        {fresh && (
-          <div className="flex flex-col gap-2.5" data-testid="ci-fresh">
-            <Note>Copy the token for {fresh.name} now. It is not shown again; only a fingerprint of it is kept.</Note>
-            <Input readOnly aria-label="New CI token" value={fresh.token} onFocus={(e) => e.currentTarget.select()} className="font-mono" />
-            <pre className="m-0 whitespace-pre-wrap font-mono text-[12.5px] text-muted">{`curl -H "Authorization: Bearer $BHRAMASTRA_CI_TOKEN" ${endpoint}`}</pre>
-            <div className={ROW}>
-              <Button size="small" onClick={() => void copy()}>{copied ? 'Copied' : 'Copy token'}</Button>
-              <LinkButton onClick={() => setFresh(null)}>Done</LinkButton>
-            </div>
-          </div>
-        )}
-      </Card>
-
+      {!adding && banner}
       {tokens.error && <Note tone="error">{tokens.error}</Note>}
       {tokens.data?.length === 0 && (
         <Card as="section"><Note>No CI tokens yet.</Note></Card>
       )}
-      {tokens.data?.map((t) => (
-        <Card as="section" key={t.id} data-testid="ci-row">
-          <div className={HEAD}>
-            <span>
-              <b className="font-semibold">{t.name}</b>
-              <small className="text-[12.5px] text-muted"> · {t.hint}… · created {when(t.createdAt)}{t.createdBy ? ` by ${t.createdBy}` : ''} · last used {t.lastUsedAt ? when(t.lastUsedAt) : 'never'}</small>
+      <div className={CARDS}>
+        {tokens.data?.map((t) => (
+          <section key={t.id} data-testid="ci-row" className={CARD}>
+            <span className="flex w-full items-center justify-between gap-2">
+              <span className="dialog-icon"><KeyRound size={19} aria-hidden="true" /></span>
+              <Pill tone={t.revokedAt ? 'danger' : 'success'}>{t.revokedAt ? `Revoked ${when(t.revokedAt)}` : 'Active'}</Pill>
             </span>
-            {t.revokedAt
-              ? <Pill tone="danger">Revoked {when(t.revokedAt)}</Pill>
-              : <Button size="small" disabled={busy} onClick={() => void revoke(t.id, t.name)}>Revoke</Button>}
-          </div>
-        </Card>
-      ))}
+            <b className="mt-2 max-w-full truncate text-[14.5px]">{t.name}</b>
+            <span className="font-mono text-[12px] text-muted">{t.hint}…</span>
+            <span className="text-[12px] text-muted">Created {when(t.createdAt)}{t.createdBy ? ` by ${t.createdBy}` : ''} · last used {t.lastUsedAt ? when(t.lastUsedAt) : 'never'}</span>
+            {!t.revokedAt && <Button size="small" className="mt-3 w-full" disabled={busy} onClick={() => void revoke(t.id, t.name)}>Revoke</Button>}
+          </section>
+        ))}
+      </div>
+
+      {adding && (
+        <Drawer title="Create a token" lead={workspace.name} onClose={() => void close()}>
+          {fresh ? (
+            <div className="flex flex-col gap-3" data-testid="ci-fresh">
+              <Note>Copy the token for {fresh.name} now. It is not shown again; only a fingerprint of it is kept.</Note>
+              <Input readOnly aria-label="New CI token" value={fresh.token} onFocus={(e) => e.currentTarget.select()} className="font-mono" />
+              <pre className="m-0 whitespace-pre-wrap font-mono text-[12.5px] text-muted [overflow-wrap:anywhere]">{`curl -H "Authorization: Bearer $BHRAMASTRA_CI_TOKEN" ${endpoint}`}</pre>
+              <div className={ROW}>
+                <Button variant="primary" onClick={() => void copy()}>{copied ? 'Copied' : 'Copy token'}</Button>
+                <Button onClick={() => { setFresh(null); setAdding(false); }}>Done</Button>
+              </div>
+            </div>
+          ) : (
+            <form className="flex flex-col gap-4" onSubmit={(e) => void create(e)} aria-label="Create a CI token">
+              <Field label="Token name" id="ci-name">
+                <Input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder="GitHub Actions nightly" />
+              </Field>
+              <Button type="submit" variant="primary" disabled={busy || !name.trim()}>Create token</Button>
+            </form>
+          )}
+          {banner}
+        </Drawer>
+      )}
     </>
   );
 }

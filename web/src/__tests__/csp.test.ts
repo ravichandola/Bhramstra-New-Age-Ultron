@@ -8,7 +8,9 @@ describe('Admin Console Content-Security-Policy', () => {
     expect(csp).toContain("default-src 'none'");
     expect(csp).toContain("script-src 'self'");
     expect(csp).toContain("connect-src 'self' https://abcd.supabase.co wss://abcd.supabase.co");
-    expect(csp).not.toContain('unsafe-inline');
+    // Inline styles only, for the report frames. Never inline scripts.
+    expect(csp).toContain("style-src 'self' 'unsafe-inline';");
+    expect(csp.split('unsafe-inline')).toHaveLength(2);
     expect(csp).not.toContain('unsafe-eval');
   });
 

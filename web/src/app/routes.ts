@@ -5,7 +5,19 @@ import type { PageId } from '../application/screen';
 export function pageFromHash(known: ReadonlyArray<{ id: PageId }>, hash = window.location.hash): PageId {
   const raw = hash.replace(/^#\/?/, '').split('?')[0] ?? '';
   if (raw === 'cases' || raw.startsWith('cases/')) return 'cases';
+  if (raw.startsWith('reports/')) return 'reports';
   return known.find((p) => p.id === raw)?.id ?? 'overview';
+}
+
+/** One run's report: #/reports/<run id>. */
+export function runFromHash(hash = window.location.hash): string | null {
+  const match = hash.replace(/^#\/?/, '').match(/^reports\/([^/?]+)$/);
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]!);
+  } catch {
+    return null;
+  }
 }
 
 /** Workspace case list route: #/cases or #/cases/<workspace id>. */

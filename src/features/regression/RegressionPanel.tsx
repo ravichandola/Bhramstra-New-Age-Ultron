@@ -162,6 +162,8 @@ export function RegressionPanel({ casePicker, acceptHeal = acceptHealDefault }: 
   const headed = useRegressionStore((s) => s.headed);
   const error = useRegressionStore((s) => s.error);
   const setHeaded = useRegressionStore((s) => s.setHeaded);
+  const workers = useRegressionStore((s) => s.workers);
+  const setWorkers = useRegressionStore((s) => s.setWorkers);
   const start = useRegressionStore((s) => s.start);
   const stop = useRegressionStore((s) => s.stop);
   const rerunFailed = useRegressionStore((s) => s.rerunFailed);
@@ -295,6 +297,15 @@ export function RegressionPanel({ casePicker, acceptHeal = acceptHealDefault }: 
           <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 text-[12.5px] text-text">
             <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={headed} disabled={busy} data-testid="reg-headed" onChange={(e) => setHeaded(e.target.checked)} />
             Show browser while the tests run
+          </label>
+          <label className="flex min-h-[44px] items-center gap-2.5 text-[12.5px] text-text">
+            Run tests
+            <select className="min-h-[36px] rounded-[var(--radius-btn)] border border-line bg-bg px-2" value={workers} disabled={busy} data-testid="reg-workers" onChange={(e) => setWorkers(Number(e.target.value))}>
+              <option value={1}>one at a time</option>
+              <option value={2}>2 at a time</option>
+              <option value={4}>4 at a time</option>
+              <option value={8}>8 at a time</option>
+            </select>
           </label>
         </div>
 

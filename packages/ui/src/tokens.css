@@ -96,3 +96,27 @@
   --logo-b: #14205c;
   --logo-bolt: #ffffff;
 }
+
+/* The Admin Console is a wide web app: calmer surfaces and tighter corners than the side panel. */
+[data-app='console'] {
+  --radius-btn: 10px;
+  --radius-card: 16px;
+}
+
+[data-app='console'][data-theme='dark'] {
+  --font-display: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+  --bg: #0b0d11;
+  --card: #12151b;
+  --line: #232833;
+  --text: #eceef4;
+  --muted: #949bad;
+}
+
+[data-app='console'][data-theme='light'] {
+  --font-display: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+  --bg: #f7f8fa;
+  --card: #ffffff;
+  --line: #e4e7ee;
+  --text: #12141b;
+  --muted: #5b6375;
+}

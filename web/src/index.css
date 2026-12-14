@@ -33,3 +33,319 @@
     }
   }
 }
+
+/*
+ * Web density and look for the shared components. The side panel's controls are 44px touch targets with soft
+ * gradients; a desktop console reads better with compact, flat ones. Unlayered, so these win over utilities;
+ * the extension never loads this file.
+ */
+button[class*='min-h-[44px]'],
+input[class*='min-h-[44px]'],
+select[class*='min-h-[44px]'] {
+  min-height: 36px;
+}
+button[class*='min-h-[36px]'],
+input[class*='min-h-[36px]'],
+select[class*='min-h-[36px]'] {
+  min-height: 30px;
+}
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: var(--accent);
+}
+.btn-primary,
+.btn-primary:hover:not(:disabled) {
+  background: var(--accent);
+  box-shadow: none;
+  transform: none;
+}
+.btn-ghost {
+  background-color: var(--card);
+}
+.btn-ghost:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--text) 6%, var(--card));
+  border-color: color-mix(in srgb, var(--text) 18%, var(--line));
+}
+section[data-variant='plain'],
+form[data-variant='plain'] {
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--text) 5%, transparent);
+}
+
+/* ---- Type: a display face for headings, Inter for everything else ---- */
+[data-app='console'] :is(h1, h2, h3, .dialog-panel h2),
+[data-app='console'] [class*='text-[36px]'] {
+  font-family: var(--font-display, var(--font-ui));
+  letter-spacing: -0.02em;
+}
+[data-app='console'] body {
+  font-feature-settings: 'cv11', 'ss01';
+  background-image:
+    radial-gradient(60rem 30rem at 85% -10%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 70%),
+    radial-gradient(40rem 24rem at 20% -12%, color-mix(in srgb, var(--accent) 5%, transparent), transparent 70%);
+  background-attachment: fixed;
+}
+.page-title {
+  background: linear-gradient(100deg, var(--text) 45%, color-mix(in srgb, var(--accent) 75%, var(--text)));
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+}
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--accent-text);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.eyebrow::before {
+  content: '';
+  width: 18px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+/* ---- Depth and motion ---- */
+@keyframes rise {
+  from { opacity: 0; transform: translateY(12px); }
+}
+@keyframes fade {
+  from { opacity: 0; }
+}
+@keyframes pop {
+  from { opacity: 0; transform: translateY(10px) scale(0.94); }
+}
+@keyframes slide-in {
+  from { opacity: 0; transform: translateX(32px); }
+}
+
+/* Each block of a page comes in one after the other. */
+.stagger > * {
+  animation: rise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+.stagger > :nth-child(2) { animation-delay: 0.05s; }
+.stagger > :nth-child(3) { animation-delay: 0.1s; }
+.stagger > :nth-child(4) { animation-delay: 0.15s; }
+.stagger > :nth-child(5) { animation-delay: 0.2s; }
+.stagger > :nth-child(n + 6) { animation-delay: 0.25s; }
+
+[data-app='console'] :is(button, a, input, select, textarea, tr > td) {
+  transition: background-color 0.18s, border-color 0.18s, color 0.18s, box-shadow 0.18s, transform 0.18s, opacity 0.18s;
+}
+[data-app='console'] button:active:not(:disabled) {
+  transform: scale(0.96);
+}
+[data-app='console'] :is(input, select, textarea):focus {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+  border-color: var(--accent);
+}
+[data-app='console'] .btn-primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 38%, transparent);
+}
+[data-app='console'] .theme-surface {
+  transition: border-color 0.2s, box-shadow 0.2s, transform 0.2s;
+}
+[data-app='console'] .theme-surface:hover {
+  border-color: color-mix(in srgb, var(--accent) 22%, var(--line));
+}
+[data-app='console'] [class*='grid'] > .theme-surface[data-testid]:hover,
+[data-app='console'] a.theme-surface:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 28px color-mix(in srgb, black 18%, transparent);
+}
+[data-app='console'] tbody tr:hover > * {
+  background-color: color-mix(in srgb, var(--text) 3%, transparent);
+}
+[data-app='console'] nav[aria-label='Pages'] a:hover {
+  transform: translateX(3px);
+}
+[data-app='console'] nav[aria-label='Pages'] a[aria-current='page'] {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+p[data-tone='error'],
+p[data-tone='success'] {
+  animation: rise 0.3s backwards;
+}
+
+/* ---- Confirm dialog and toasts ---- */
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: color-mix(in srgb, black 55%, transparent);
+  backdrop-filter: blur(6px);
+  animation: fade 0.18s;
+}
+.dialog-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  width: min(420px, 100%);
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--card);
+  box-shadow: 0 30px 80px color-mix(in srgb, black 45%, transparent);
+  animation: pop 0.26s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+.dialog-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  color: var(--accent-text);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.dialog-icon[data-kind='danger'] {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+.toast-stack {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: min(360px, calc(100vw - 40px));
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--success);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 500;
+  box-shadow: 0 14px 34px color-mix(in srgb, black 30%, transparent);
+  animation: slide-in 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.toast > svg { color: var(--success); flex: none; }
+.toast[data-tone='error'] { border-left-color: var(--danger); }
+.toast[data-tone='error'] > svg { color: var(--danger); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+@media (forced-colors: active) {
+  .page-title { color: CanvasText; background: none; }
+}
+
+/* ---- Side drawer, under the confirm dialog ---- */
+@keyframes drawer-in {
+  from { transform: translateX(100%); }
+}
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  justify-content: flex-end;
+  background: color-mix(in srgb, black 45%, transparent);
+  backdrop-filter: blur(3px);
+  animation: fade 0.2s;
+}
+.drawer-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(440px, 100%);
+  height: 100%;
+  border-left: 1px solid var(--line);
+  background: var(--card);
+  box-shadow: -24px 0 70px color-mix(in srgb, black 35%, transparent);
+  animation: drawer-in 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.drawer-panel[data-wide] {
+  width: min(720px, 100%);
+}
+.drawer-panel:focus {
+  outline: none;
+}
+
+/*
+ * ---- Dropdowns ----
+ * Every <select> draws its own list in the theme instead of the operating system's popup. The element stays a
+ * native select, so keyboard and screen readers work as before. Browsers without `base-select` keep the old popup.
+ */
+@supports (appearance: base-select) {
+  select {
+    appearance: base-select;
+    align-items: center;
+    white-space: nowrap;
+    overflow: hidden;
+    /* The closed control follows the chosen text; a floor keeps a filter row from jumping when it changes. */
+    min-width: 9.5rem;
+  }
+  select::picker-icon {
+    display: none;
+  }
+  select::picker(select) {
+    appearance: base-select;
+    min-width: anchor-size(width);
+    max-height: min(320px, 60vh);
+    overflow-y: auto;
+    margin-block: 6px;
+    padding: 6px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--card);
+    color: var(--text);
+    box-shadow: 0 18px 44px color-mix(in srgb, black 35%, transparent);
+    opacity: 0;
+    transform: translateY(-6px);
+    transition: opacity 0.16s, transform 0.16s, overlay 0.16s allow-discrete, display 0.16s allow-discrete;
+  }
+  select:open::picker(select) {
+    opacity: 1;
+    transform: none;
+  }
+  @starting-style {
+    select:open::picker(select) {
+      opacity: 0;
+      transform: translateY(-6px);
+    }
+  }
+  select option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 34px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  select option::checkmark {
+    order: 1;
+    margin-left: auto;
+    color: var(--accent-text);
+  }
+  select option:hover,
+  select option:focus-visible {
+    background: color-mix(in srgb, var(--text) 7%, transparent);
+    outline: none;
+  }
+  select option:checked {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    color: var(--accent-text);
+    font-weight: 600;
+  }
+}

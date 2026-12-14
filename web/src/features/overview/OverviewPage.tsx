@@ -41,7 +41,7 @@ export function OverviewPage({ workspace, reloadWorkspaces, go }: ScreenProps) {
           href="#/runs"
           valueTestId="runs-count"
           value={runs.error ? '–' : runs.data?.length ?? '–'}
-          label={runs.data && runs.data.length >= 50 ? 'Latest regression runs' : 'Regression runs'}
+          label={runs.data && runs.data.length >= 50 ? 'Latest test runs' : 'Test runs'}
         />
       </div>
 

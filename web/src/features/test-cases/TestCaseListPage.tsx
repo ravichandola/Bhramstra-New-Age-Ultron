@@ -5,7 +5,8 @@ import { useServices } from '../../application/services';
 import { matchingSteps } from '../../domain/stepSearch';
 import type { TestCaseSummary } from '../../domain/testCase';
 import { when } from '../../domain/time';
-import { LineItem, PageHead, ROW } from '../../shared/layout';
+import { CARD, CARDS, PageHead, ROW } from '../../shared/layout';
+import { ListChecks } from 'lucide-react';
 import { useLoad } from '../../shared/useLoad';
 
 const STATUS_LABEL: Record<TestCaseSummary['status'], { text: string; tone: BadgeTone }> = {
@@ -41,7 +42,7 @@ export function TestCaseListPage({ workspace }: ScreenProps) {
         lead={`Shared drafts, review items and approved cases in ${workspace.name}.`}
       />
 
-      <Card as="section" aria-label="Filter test cases">
+      <section aria-label="Filter test cases">
         <div className={ROW}>
           <Field label="Search by title or step" id="tc-search" className="min-w-[220px] flex-1">
             <Input
@@ -67,7 +68,7 @@ export function TestCaseListPage({ workspace }: ScreenProps) {
             </Select>
           </Field>
         </div>
-      </Card>
+      </section>
 
       {list.error && <Note tone="error" live="assertive">{list.error}</Note>}
       {!list.error && !list.data && <p className="m-0 text-muted" data-testid="cases-loading">Loading test cases…</p>}
@@ -81,42 +82,39 @@ export function TestCaseListPage({ workspace }: ScreenProps) {
       )}
 
       {list.data && list.data.length > 0 && (
-        <Card as="section" data-testid="cases-list">
+        <section data-testid="cases-list">
           {filtered.length === 0 ? (
             <Note data-testid="cases-no-match">No test cases match your search or status filter.</Note>
           ) : (
-            filtered.map((c) => {
-              const badge = STATUS_LABEL[c.status];
-              return (
-                <LineItem
-                  key={c.id}
-                  data-testid={`case-row-${c.id}`}
-                  title={
+            <div className={CARDS}>
+              {filtered.map((c) => {
+                const badge = STATUS_LABEL[c.status];
+                return (
+                  <article key={c.id} data-testid={`case-row-${c.id}`} className={CARD}>
+                    <span className="flex w-full items-center justify-between gap-2">
+                      <span className="dialog-icon"><ListChecks size={19} aria-hidden="true" /></span>
+                      <Badge tone={badge.tone}>{badge.text}</Badge>
+                    </span>
+                    {/* The link stretches over the card, so any part of it opens the test case. */}
                     <a
                       href={`#/case/${encodeURIComponent(workspace.id)}/${encodeURIComponent(c.id)}`}
-                      className="text-text no-underline hover:text-accent-text hover:underline"
+                      className="mt-2 text-[14.5px] font-bold text-text no-underline after:absolute after:inset-0 after:rounded-[var(--radius-card)]"
                     >
                       {c.title}
                     </a>
-                  }
-                  detail={
-                    <>
-                      {`${c.stepCount} ${c.stepCount === 1 ? 'step' : 'steps'} · by ${c.author} · updated ${when(c.updatedAt)}`}
-                      {c.matches.slice(0, 3).map((m) => (
-                        <span key={m.number} className="mt-1 block text-text [overflow-wrap:anywhere]" data-testid="case-step-match">
-                          Step {m.number}: {m.text}
-                        </span>
-                      ))}
-                      {c.matches.length > 3 && <span className="mt-1 block">+ {c.matches.length - 3} more matching steps</span>}
-                    </>
-                  }
-                >
-                  <Badge tone={badge.tone}>{badge.text}</Badge>
-                </LineItem>
-              );
-            })
+                    <span className="text-[12px] text-muted">{`${c.stepCount} ${c.stepCount === 1 ? 'step' : 'steps'} · by ${c.author} · updated ${when(c.updatedAt)}`}</span>
+                    {c.matches.slice(0, 3).map((m) => (
+                      <span key={m.number} className="block text-[12.5px] [overflow-wrap:anywhere]" data-testid="case-step-match">
+                        Step {m.number}: {m.text}
+                      </span>
+                    ))}
+                    {c.matches.length > 3 && <span className="text-[12px] text-muted">+ {c.matches.length - 3} more matching steps</span>}
+                  </article>
+                );
+              })}
+            </div>
           )}
-        </Card>
+        </section>
       )}
     </>
   );

@@ -1,3 +1,4 @@
+import { useFeedback } from '../../shared/feedback';
 import { Badge, Button, Card, Field, Input, Note, Select } from '@bhramastra/ui';
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Copy, Trash2 } from 'lucide-react';
 import { useState, type DragEvent } from 'react';
@@ -17,6 +18,7 @@ export function StepList({ draft, blocks, onOpenFlow, selectedStep, onSelect, on
 }) {
   const [expandedBlocks, setExpandedBlocks] = useState<Record<string, boolean>>({});
   const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const { confirm } = useFeedback();
 
   const onDropStep = (e: DragEvent, targetIndex: number) => {
     e.preventDefault();
@@ -95,7 +97,10 @@ export function StepList({ draft, blocks, onOpenFlow, selectedStep, onSelect, on
                     size="small"
                     aria-label={`Remove step ${i + 1}`}
                     data-testid={`step-remove-${i}`}
-                    onClick={() => onChangeSteps((steps) => deleteStep(steps, sid))}
+                    onClick={() => void (async () => {
+                      const yes = await confirm({ title: `Remove step ${i + 1}?`, text: 'It goes from this test case when you save.', confirm: 'Remove step', kind: 'danger' });
+                      if (yes) onChangeSteps((steps) => deleteStep(steps, sid));
+                    })()}
                   >
                     <Trash2 size={13} aria-hidden="true" />
                   </Button>

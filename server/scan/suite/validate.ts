@@ -1,4 +1,4 @@
-import type { SuiteAuth, SuiteRunRequest } from '../../../src/regression/protocol.ts';
+import { MAX_WORKERS, type SuiteAuth, type SuiteRunRequest } from '../../../src/regression/protocol.ts';
 import { normalizeBaseUrl } from '../../../src/regression/suite.ts';
 import { CHECKPOINT_KINDS } from '../../../src/shared/checkpointKinds.ts';
 import type { TestCase } from '../../../src/testcase/types.ts';
@@ -131,6 +131,9 @@ export function validateSuiteRunRequest(raw: unknown): Validated<SuiteRunRequest
     baseUrl = parsed.value || undefined;
   }
   if (raw.headed !== undefined && typeof raw.headed !== 'boolean') return bad('headed must be true or false.');
+  if (raw.workers !== undefined && (!Number.isInteger(raw.workers) || (raw.workers as number) < 1 || (raw.workers as number) > MAX_WORKERS)) {
+    return bad(`workers must be a whole number from 1 to ${MAX_WORKERS}.`);
+  }
   if (raw.suiteName !== undefined && (typeof raw.suiteName !== 'string' || raw.suiteName.length > 100)) return bad('suiteName is too long.');
   const auth = validateAuth(raw.auth);
   if (!auth.ok) return auth;
@@ -154,6 +157,7 @@ export function validateSuiteRunRequest(raw: unknown): Validated<SuiteRunRequest
       ...(typeof raw.suiteName === 'string' && raw.suiteName.trim() ? { suiteName: raw.suiteName.trim() } : {}),
       ...(baseUrl ? { baseUrl } : {}),
       ...(raw.headed ? { headed: true } : {}),
+      ...(typeof raw.workers === 'number' && raw.workers > 1 ? { workers: raw.workers } : {}),
       ...(auth.value ? { auth: auth.value } : {}),
       ...(typeof raw.stepPassword === 'string' ? { stepPassword: raw.stepPassword } : {}),
       items,

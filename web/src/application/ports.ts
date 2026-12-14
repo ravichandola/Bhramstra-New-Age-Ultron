@@ -2,7 +2,9 @@ import type { IssueTracker } from '../shared-kernel/issues';
 import type { LogEntry } from '../domain/activity';
 import type { ConnectorSettings, JiraAppInfo, JiraIssueLink, JiraIssueTypeOption, JiraProjectOption, McpTokenInfo } from '../domain/connectors';
 import type { EmailResult, PendingInvite } from '../domain/invites';
-import type { CiToken, TeamMetric, TeamRun, TeamScan } from '../domain/reports';
+import type { RunQueueView } from '../domain/runRequests';
+import type { SharedSuite, SuiteCandidate } from '../domain/suite';
+import type { CiToken, RunReport, TeamMetric, TeamRun, TeamScan } from '../domain/reports';
 import type { DraftContent, ReviewDecision, SharedTestCase, TestCaseSummary, WaitingCase } from '../domain/testCase';
 import type { Me, Person, Settings, Workspace, WorkspaceRole } from '../domain/workspace';
 import type { ProviderId } from '../shared-kernel/providers';
@@ -68,12 +70,33 @@ export interface TestCaseRepository {
 
 export interface ReportRepository {
   runs(workspaceId: string, limit?: number): Promise<TeamRun[]>;
+  /** Null when the run was removed (for example by the retention rules). */
+  runReport(workspaceId: string, runId: string): Promise<RunReport | null>;
   scans(workspaceId: string, limit?: number): Promise<TeamScan[]>;
   teamMetrics(workspaceId: string, days?: number): Promise<TeamMetric[]>;
   /** A link to a private file that works for five minutes. */
   fileLink(path: string): Promise<string>;
   /** The text of a stored file (a scan's HTML report). */
   fileText(path: string): Promise<string>;
+}
+
+/** The workspace's automation suites. The side panel picks up every change. */
+export interface SuiteRepository {
+  list(workspaceId: string): Promise<SharedSuite[]>;
+  candidates(workspaceId: string): Promise<SuiteCandidate[]>;
+  create(workspaceId: string, suite: Omit<SharedSuite, 'updatedAt'>): Promise<void>;
+  /** Refused when the suite changed since `updatedAt`. */
+  save(workspaceId: string, suite: SharedSuite): Promise<void>;
+  remove(workspaceId: string, id: string): Promise<void>;
+}
+
+/** Asking for a suite to be run. The extension of the person who asked runs it. */
+export interface RunRequestRepository {
+  /** The signed-in person's requests, and whether their extension is listening. */
+  queue(workspaceId: string): Promise<RunQueueView>;
+  /** `testCaseIds` null runs the whole suite; `workers` is how many tests go at the same time. */
+  request(workspaceId: string, suiteId: string, testCaseIds: string[] | null, workers: number): Promise<void>;
+  cancel(workspaceId: string, id: string): Promise<void>;
 }
 
 export interface CiTokenRepository {
@@ -117,6 +140,8 @@ export interface Services {
   members: MemberRepository;
   testCases: TestCaseRepository;
   reports: ReportRepository;
+  suites: SuiteRepository;
+  runRequests: RunRequestRepository;
   ciTokens: CiTokenRepository;
   connectors: ConnectorRepository;
   issues: IssueTracker;

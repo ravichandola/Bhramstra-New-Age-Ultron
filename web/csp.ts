@@ -1,5 +1,6 @@
 /**
- * The Admin Console's Content-Security-Policy. Scripts, styles and fonts come only from the site itself; the
+ * The Admin Console's Content-Security-Policy. Scripts and fonts come only from the site itself. Styles may also
+ * be inline, because reports are shown in sandboxed frames that inherit this policy and carry their own styles. The
  * only server it talks to is the Supabase project (https for data and auth, wss for live updates). Pictures
  * may come from any https address, because sign-in providers host profile pictures on their own domains.
  */
@@ -10,7 +11,7 @@ export function contentSecurityPolicy(supabaseUrl: string | undefined): string {
   return [
     "default-src 'none'",
     "script-src 'self'",
-    "style-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: https:",
     "font-src 'self' data:",
     `connect-src ${connect.join(' ')}`,

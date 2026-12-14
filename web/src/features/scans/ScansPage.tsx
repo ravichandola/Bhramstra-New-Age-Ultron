@@ -1,9 +1,11 @@
-import { Card, Note, Pill } from '@bhramastra/ui';
+import { Button, Card, Note, Pill } from '@bhramastra/ui';
+import { ScanLine } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { ScreenProps } from '../../application/screen';
 import { useServices } from '../../application/services';
 import { when } from '../../domain/time';
-import { HEAD, LinkButton, PageHead } from '../../shared/layout';
+import { Drawer } from '../../shared/drawer';
+import { CARD, CARDS, Loading, PageHead } from '../../shared/layout';
 import { message, useLoad } from '../../shared/useLoad';
 
 const STATUS: Record<string, string> = { completed: 'Finished', partial: 'Partly finished' };
@@ -14,21 +16,22 @@ export function ScansPage({ workspace }: ScreenProps) {
   const scans = useLoad(() => reports.scans(workspace.id, 100), [workspace.id]);
   const team = useLoad(() => members.list(workspace.id), [workspace.id]);
   const names = useMemo(() => new Map((team.data ?? []).map((p) => [p.userId, p.name])), [team.data]);
-  const [open, setOpen] = useState<{ id: string; html: string } | null>(null);
+  const [open, setOpen] = useState<{ id: string; html: string | null } | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
   const show = async (id: string, path: string) => {
     setNote(null);
-    if (open?.id === id) {
-      setOpen(null);
-      return;
-    }
+    // The drawer opens at once; the report fills it when it arrives.
+    setOpen({ id, html: null });
     try {
-      setOpen({ id, html: await reports.fileText(path) });
+      const html = await reports.fileText(path);
+      setOpen((now) => (now?.id === id ? { id, html } : now));
     } catch (err) {
+      setOpen(null);
       setNote(message(err));
     }
   };
+  const shown = scans.data?.find((s) => s.id === open?.id);
 
   return (
     <>
@@ -41,33 +44,37 @@ export function ScansPage({ workspace }: ScreenProps) {
       {scans.data?.length === 0 && (
         <Card as="section"><Note>No scans yet. A scan run while this workspace is open in the extension appears here when it finishes.</Note></Card>
       )}
-      {scans.data?.map((scan) => (
-        <Card as="section" key={scan.id} data-testid="scan-row">
-          <div className={HEAD}>
-            <span>
-              <b className="font-semibold">{scan.origin || scan.target}</b>
-              <small className="text-[12.5px] text-muted"> · {scan.mode === 'deep' ? 'Deep scan' : 'Quick scan'} · {when(scan.finishedAt)} · {scan.sharedBy ? names.get(scan.sharedBy) ?? 'Former member' : 'Unknown'}</small>
+      <div className={CARDS}>
+        {scans.data?.map((scan) => (
+          <section key={scan.id} data-testid="scan-row" className={CARD}>
+            <span className="flex w-full items-center justify-between gap-2">
+              <span className="dialog-icon"><ScanLine size={19} aria-hidden="true" /></span>
+              <Pill tone={scan.failedChecks || scan.issues ? 'danger' : 'success'}>
+                {STATUS[scan.status] ?? scan.status} · {scan.issues} {scan.issues === 1 ? 'issue' : 'issues'}
+              </Pill>
             </span>
-            <Pill tone={scan.failedChecks || scan.issues ? 'danger' : 'success'}>
-              {STATUS[scan.status] ?? scan.status} · {scan.issues} {scan.issues === 1 ? 'issue' : 'issues'}
-            </Pill>
-          </div>
-          {scan.htmlPath && (
-            <LinkButton className="self-start" aria-expanded={open?.id === scan.id} onClick={() => void show(scan.id, scan.htmlPath!)}>
-              {open?.id === scan.id ? 'Hide report' : 'Open report'}
-            </LinkButton>
-          )}
-          {open?.id === scan.id && (
+            <b className="mt-2 max-w-full truncate text-[14px]">{scan.origin || scan.target}</b>
+            <span className="text-[12px] text-muted">{scan.mode === 'deep' ? 'Deep scan' : 'Quick scan'} · {when(scan.finishedAt)} · {scan.sharedBy ? names.get(scan.sharedBy) ?? 'Former member' : 'Unknown'}</span>
+            {scan.htmlPath && (
+              <Button size="small" className="mt-3 w-full" onPointerEnter={() => void reports.fileText(scan.htmlPath!)?.catch(() => {})} onClick={() => void show(scan.id, scan.htmlPath!)}>Open report</Button>
+            )}
+          </section>
+        ))}
+      </div>
+
+      {open && shown && (
+        <Drawer wide title={shown.origin || shown.target} lead={`${shown.mode === 'deep' ? 'Deep scan' : 'Quick scan'} · ${when(shown.finishedAt)}`} onClose={() => setOpen(null)}>
+          {open.html === null ? <Loading>Opening the report…</Loading> : (
             <iframe
-              title={`Scan report for ${scan.origin}`}
+              title={`Scan report for ${shown.origin}`}
               data-testid="scan-report"
               sandbox=""
               srcDoc={open.html}
-              className="h-[600px] w-full rounded-lg border border-line"
+              className="min-h-0 w-full flex-1 rounded-lg border border-line"
             />
           )}
-        </Card>
-      ))}
+        </Drawer>
+      )}
     </>
   );
 }

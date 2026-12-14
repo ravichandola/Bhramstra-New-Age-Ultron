@@ -19,6 +19,7 @@ const api = vi.hoisted(() => ({
   activity: vi.fn(),
   waitingForReview: vi.fn(),
   regressionRuns: vi.fn(),
+  runReport: vi.fn(),
   fileLink: vi.fn(),
   scanReports: vi.fn(),
   fileText: vi.fn(),
@@ -35,6 +36,14 @@ const api = vi.hoisted(() => ({
   ciTokens: vi.fn(),
   createCiToken: vi.fn(),
   revokeCiToken: vi.fn(),
+  suites: vi.fn(),
+  candidates: vi.fn(),
+  createSuite: vi.fn(),
+  saveSuite: vi.fn(),
+  removeSuite: vi.fn(),
+  runQueue: vi.fn(),
+  requestRun: vi.fn(),
+  cancelRun: vi.fn(),
 }));
 const session = { id: 'u1', email: 'ravi@acme.in', name: 'Ravi Chandola' };
 const auth = vi.hoisted(() => ({ session: null as unknown, signOut: vi.fn() }));
@@ -62,7 +71,9 @@ const services = {
     saveDraft: api.saveTestCaseDraft, startRevision: api.startRevisionFromApproved, submit: api.submitWebTestCase,
     review: api.reviewSharedTestCase,
   },
-  reports: { runs: api.regressionRuns, scans: api.scanReports, teamMetrics: api.teamMetrics, fileLink: api.fileLink, fileText: api.fileText },
+  reports: { runs: api.regressionRuns, runReport: api.runReport, scans: api.scanReports, teamMetrics: api.teamMetrics, fileLink: api.fileLink, fileText: api.fileText },
+  suites: { list: api.suites, candidates: api.candidates, create: api.createSuite, save: api.saveSuite, remove: api.removeSuite },
+  runRequests: { queue: api.runQueue, request: api.requestRun, cancel: api.cancelRun },
   ciTokens: { list: api.ciTokens, create: api.createCiToken, revoke: api.revokeCiToken },
   issues: { status: vi.fn().mockRejectedValue(new Error('Jira is not set up')) },
 } as unknown as Services;
@@ -81,6 +92,11 @@ const rules = {
   sign_in_methods: ['google', 'microsoft', 'github', 'email'], allowed_domains: [], workspace_creators: 'admins',
   approvals_required: 1, allow_self_approval: false, attach_recording: true, keep_run_days: 90, keep_recording_days: 365, keep_log_days: 365,
 };
+
+const suiteOf = (...ids: string[]) => ({
+  id: 's1', name: 'Checkout', baseUrl: '', createdAt: 1, updatedAt: 'v1',
+  items: ids.map((testCaseId, order) => ({ testCaseId, order, mode: 'isolated', enabled: true })),
+});
 
 function invited(id: string, email: string, role = 'tester') {
   return { id, email, role, createdAt: '2026-12-10T00:00:00Z', expiresAt: '2099-12-17T00:00:00Z' };
@@ -104,6 +120,13 @@ beforeEach(() => {
   api.ciTokens.mockResolvedValue([]);
   api.workspaceTestCases.mockResolvedValue([]);
   api.workspaceBlocks.mockResolvedValue([]);
+  api.suites.mockResolvedValue([]);
+  api.candidates.mockResolvedValue([]);
+  api.createSuite.mockResolvedValue(undefined);
+  api.saveSuite.mockResolvedValue(undefined);
+  api.runQueue.mockResolvedValue({ runnerSeenSecondsAgo: null, requests: [] });
+  api.requestRun.mockResolvedValue(undefined);
+  api.cancelRun.mockResolvedValue(undefined);
 });
 
 describe('Admin Console', () => {
@@ -114,10 +137,97 @@ describe('Admin Console', () => {
     expect(screen.getByRole('button', { name: /Continue with Microsoft/ })).toBeInTheDocument();
   });
 
-  it('turns away someone who is only a tester', async () => {
+  it('opens a tester on the test cases, with the team pages and not the management ones', async () => {
     api.myWorkspaces.mockResolvedValue([{ ...acme, role: 'tester' }]);
     render(<App services={services} />);
+    expect(await screen.findByRole('link', { name: 'Test cases' })).toHaveAttribute('aria-current', 'page');
+    for (const name of ['Test suites', 'Test runs', 'Reports', 'Scans', 'Team metrics', 'Connectors']) {
+      expect(screen.getByRole('link', { name })).toBeInTheDocument();
+    }
+    for (const name of ['Overview', 'Access and permissions', 'CI tokens', 'Activity log']) {
+      expect(screen.queryByRole('link', { name })).not.toBeInTheDocument();
+    }
+  });
+
+  it('keeps management pages from a tester who types their address', async () => {
+    api.myWorkspaces.mockResolvedValue([{ ...acme, role: 'tester' }]);
+    window.location.hash = '#/members';
+    render(<App services={services} />);
     expect(await screen.findByText(/You are a tester in Acme QA/)).toBeInTheDocument();
+  });
+
+  it('lets a tester prepare a suite: add, order, switch off and save', async () => {
+    api.myWorkspaces.mockResolvedValue([{ ...acme, role: 'tester' }]);
+    api.suites.mockResolvedValue([suiteOf('tc-1')]);
+    api.candidates.mockResolvedValue([
+      { id: 'tc-1', title: 'Pay by card', runnable: true },
+      { id: 'tc-2', title: 'Refund', runnable: true },
+      { id: 'tc-3', title: 'Draft flow', runnable: false },
+    ]);
+    window.location.hash = '#/suites';
+    const user = userEvent.setup();
+    render(<App services={services} />);
+
+    expect(await screen.findByTestId('suite-card')).toHaveTextContent('1 of 1 test cases on');
+    await user.click(screen.getByTestId('suite-card'));
+    expect(screen.queryByRole('checkbox', { name: 'Draft flow' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox', { name: 'Refund' }));
+    await user.click(screen.getByRole('button', { name: 'Add 1 to suite' }));
+    await user.click(screen.getByRole('button', { name: 'Move Refund up' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Pay by card' }));
+    // What the server gives back after a save: the same suite, one version later.
+    api.suites.mockResolvedValue([{ ...suiteOf('tc-2', 'tc-1'), updatedAt: 'v2' }]);
+    await user.click(screen.getByRole('button', { name: 'Save suite' }));
+    expect(await screen.findByText('Suite saved.')).toBeInTheDocument();
+    expect(api.saveSuite).toHaveBeenCalledWith('w1', expect.objectContaining({
+      id: 's1',
+      updatedAt: 'v1',
+      items: [
+        { testCaseId: 'tc-2', order: 0, mode: 'isolated', enabled: true },
+        { testCaseId: 'tc-1', order: 1, mode: 'isolated', enabled: false },
+      ],
+    }));
+
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    await user.click(screen.getByRole('button', { name: 'New suite' }));
+    await user.type(screen.getByLabelText('New suite name'), 'Smoke');
+    await user.click(screen.getByRole('button', { name: 'Create suite' }));
+    expect(api.createSuite).toHaveBeenCalledWith('w1', expect.objectContaining({ name: 'Smoke', items: [] }));
+  });
+
+  it('lets a tester choose the tests and how many run in parallel, and stop the run', async () => {
+    api.myWorkspaces.mockResolvedValue([{ ...acme, role: 'tester' }]);
+    api.suites.mockResolvedValue([suiteOf('tc-1', 'tc-2', 'tc-3')]);
+    api.workspaceTestCases.mockResolvedValue([{ id: 'tc-1', title: 'Pay by card', status: 'approved' }, { id: 'tc-2', title: 'Refund', status: 'approved' }, { id: 'tc-3', title: 'Cancel', status: 'approved' }]);
+    window.location.hash = '#/runs';
+    const user = userEvent.setup();
+    render(<App services={services} />);
+
+    expect(await screen.findByTestId('suite-row')).toHaveTextContent('3 test cases');
+    expect(screen.getByText('Side panel not open')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Run Checkout' }));
+    await user.click(screen.getByRole('radio', { name: /Parallel/ }));
+    await user.clear(screen.getByLabelText('How many at a time'));
+    await user.type(screen.getByLabelText('How many at a time'), '3');
+    await user.click(screen.getByRole('button', { name: 'Start 3 tests, 3 at a time' }));
+    expect(api.requestRun).toHaveBeenLastCalledWith('w1', 's1', null, 3);
+
+    api.runQueue.mockResolvedValue({
+      runnerSeenSecondsAgo: 2,
+      requests: [{ id: 'q1', suiteId: 's1', suiteName: 'Checkout', workers: 1, testCaseIds: ['tc-2'], status: 'running', cancelRequested: false, done: 0, total: 1, message: null, createdAt: new Date().toISOString() }],
+    });
+    await user.click(screen.getByRole('button', { name: 'Run Checkout' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Pay by card' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Start 1 test' }));
+    expect(api.requestRun).toHaveBeenLastCalledWith('w1', 's1', ['tc-2'], 1);
+
+    expect(await screen.findByTestId('run-request')).toHaveTextContent('Checkout: Refund');
+    expect(screen.getByText('Your side panel is connected')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Run Checkout' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Stop' }));
+    await user.click(screen.getByRole('button', { name: 'Stop run' }));
+    expect(api.cancelRun).toHaveBeenCalledWith('w1', 'q1');
   });
 
   it('opens the workspace overview for the owner', async () => {
@@ -138,25 +248,61 @@ describe('Admin Console', () => {
     expect(api.waitingForReview).toHaveBeenCalledWith('w1');
   });
 
-  it('lists shared regression runs and opens a failure screenshot through a short-lived link', async () => {
+  const teamRun = { id: 'r1', suite: 'Checkout', startedAt: new Date().toISOString(), durationMs: 4200, outcome: 'completed', passed: 1, failed: 1, flaky: 0, total: 2, ranBy: 'u2', failures: [] };
+
+  it('keeps every run in the history, with a link to its report', async () => {
     window.location.hash = '#/runs';
-    api.regressionRuns.mockResolvedValue([
-      { id: 'r1', suite: 'Checkout', startedAt: new Date().toISOString(), outcome: 'completed', passed: 1, failed: 1, flaky: 0, total: 2, ranBy: 'u2',
-        failures: [{ title: 'Refund', error: 'Button missing', screenshots: ['w1/runs/r1/0-shot.png'] }] },
-    ]);
+    api.regressionRuns.mockResolvedValue([teamRun, { ...teamRun, id: 'r2', suite: 'Login', failed: 0, passed: 2 }]);
+    const user = userEvent.setup();
+    render(<App services={services} />);
+    await user.click(await screen.findByRole('tab', { name: 'History' }));
+    const rows = await screen.findAllByTestId('run-row');
+    expect(rows[0]).toHaveTextContent('1 of 2 passed, 1 failed');
+    await waitFor(() => expect(rows[0]).toHaveTextContent('Kiran Shah'));
+    expect(screen.getByRole('link', { name: /Report for Checkout/ })).toHaveAttribute('href', '#/reports/r1');
+    await user.selectOptions(screen.getByLabelText('Result'), 'passed');
+    expect(screen.getAllByTestId('run-row')).toHaveLength(1);
+    expect(screen.getByTestId('run-row')).toHaveTextContent('Login');
+  });
+
+  it('shows the report of a run and opens a failure screenshot through a short-lived link', async () => {
+    window.location.hash = '#/reports/r1';
+    api.regressionRuns.mockResolvedValue([teamRun]);
+    api.runReport.mockResolvedValue({
+      suiteName: 'Checkout',
+      ranBy: 'u2',
+      run: {
+        id: 'r1', suiteId: 's1', startedAt: Date.now(), durationMs: 4200, baseUrl: 'https://shop.test', outcome: 'completed',
+        summary: { total: 2, passed: 1, failed: 1, flaky: 0, skipped: 0 },
+        results: [
+          { testCaseId: 'tc-1', title: 'Pay by card', status: 'passed', attempts: 1, durationMs: 900, artifacts: [] },
+          {
+            testCaseId: 'tc-2', title: 'Refund', status: 'failed', attempts: 2, durationMs: 3000, failedStep: 'Click Refund', error: 'Button missing',
+            steps: [{ title: 'Click Refund', status: 'failed', action: 'Click the Refund button' }],
+            artifacts: [{ kind: 'screenshot', path: 'shot.png', attempt: 0, remotePath: 'w1/runs/r1/0-shot.png' }],
+          },
+        ],
+      },
+    });
     api.fileLink.mockResolvedValue('https://signed.example/shot.png');
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     const user = userEvent.setup();
     render(<App services={services} />);
-    const row = await screen.findByTestId('run-row');
-    expect(row).toHaveTextContent('Checkout');
-    expect(row).toHaveTextContent('1 of 2 passed, 1 failed');
-    await waitFor(() => expect(row).toHaveTextContent('Kiran Shah'));
-    await user.click(screen.getByRole('button', { name: 'Show 1 failure' }));
-    expect(screen.getByTestId('run-failure')).toHaveTextContent('Refund');
+
+    expect(await screen.findByRole('heading', { name: 'Checkout: 1 of 2 tests failed' })).toBeInTheDocument();
+    // The report document comes first; nothing in it can run.
+    const document = screen.getByTestId('run-document');
+    expect(document).toHaveAttribute('sandbox', '');
+    expect(document.getAttribute('srcdoc')).toContain('1 of 2 tests failed');
+    await user.click(screen.getByRole('tab', { name: 'Test details' }));
+    const tests = screen.getAllByTestId('report-test');
+    expect(tests[0]).toHaveTextContent('Refund');
+    expect(tests[0]).toHaveTextContent('Button missing');
+    expect(tests[0]).toHaveTextContent('Click the Refund button');
+    expect(screen.getByRole('button', { name: 'Download report' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Open screenshot' }));
     await waitFor(() => expect(open).toHaveBeenCalledWith('https://signed.example/shot.png', '_blank', 'noopener'));
-    expect(api.fileLink).toHaveBeenCalledWith('w1/runs/r1/0-shot.png');
+    expect(api.runReport).toHaveBeenCalledWith('w1', 'r1');
   });
 
   it('lists shared scans and opens the report in a frame where nothing can run', async () => {
@@ -230,10 +376,10 @@ describe('Admin Console', () => {
     const listed = { id: 't1', name: 'Nightly', hint: token.slice(0, 10), createdBy: 'Ravi Chandola', createdAt: new Date().toISOString(), lastUsedAt: null, revokedAt: null };
     api.ciTokens.mockResolvedValueOnce([]).mockResolvedValueOnce([listed]).mockResolvedValue([{ ...listed, revokedAt: new Date().toISOString() }]);
     api.revokeCiToken.mockResolvedValue(undefined);
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     const user = userEvent.setup();
     render(<App services={services} />);
-    await user.type(await screen.findByLabelText('Token name'), 'Nightly');
+    await user.click(await screen.findByRole('button', { name: 'New token' }));
+    await user.type(screen.getByLabelText('Token name'), 'Nightly');
     await user.click(screen.getByRole('button', { name: 'Create token' }));
     expect(await screen.findByLabelText('New CI token')).toHaveValue(token);
     expect(screen.getByTestId('ci-fresh')).toHaveTextContent('curl -H "Authorization: Bearer $BHRAMASTRA_CI_TOKEN" https://ref.supabase.co/functions/v1/ci-suites');
@@ -244,6 +390,11 @@ describe('Admin Console', () => {
     await user.click(screen.getByRole('button', { name: 'Done' }));
     expect(screen.queryByLabelText('New CI token')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Revoke' }));
+    // Nothing happens until the person says so; Cancel leaves the token alone.
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(api.revokeCiToken).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Revoke' }));
+    await user.click(screen.getByRole('button', { name: 'Revoke token' }));
     expect(api.revokeCiToken).toHaveBeenCalledWith('w1', 't1');
     expect(await screen.findByText(/^Revoked/)).toBeInTheDocument();
     expect(screen.getByTestId('ci-note')).toHaveTextContent('Nightly revoked.');
@@ -254,7 +405,8 @@ describe('Admin Console', () => {
     api.createCiToken.mockRejectedValue(new Error('This workspace has 20 CI tokens. Revoke one you no longer use first.'));
     const user = userEvent.setup();
     render(<App services={services} />);
-    await user.type(await screen.findByLabelText('Token name'), 'One more');
+    await user.click(await screen.findByRole('button', { name: 'New token' }));
+    await user.type(screen.getByLabelText('Token name'), 'One more');
     await user.click(screen.getByRole('button', { name: 'Create token' }));
     expect(await screen.findByText('This workspace has 20 CI tokens. Revoke one you no longer use first.')).toBeInTheDocument();
   });
@@ -267,14 +419,16 @@ describe('Admin Console', () => {
     render(<App services={services} />);
     expect(await screen.findAllByTestId('member-row')).toHaveLength(2);
 
+    await user.click(screen.getByRole('button', { name: 'Invite people' }));
     await user.type(screen.getByLabelText('Email addresses'), 'neha@acme.in, arjun@acme.in');
-    await user.selectOptions(screen.getByLabelText('Role'), 'reviewer');
+    await user.click(screen.getByRole('radio', { name: /^Reviewer/ }));
     await user.click(screen.getByRole('button', { name: 'Send invite' }));
     await waitFor(() => expect(api.invite).toHaveBeenCalledWith('w1', ['neha@acme.in', 'arjun@acme.in'], 'reviewer'));
     await waitFor(() => expect(api.emailInvites).toHaveBeenCalledWith('w1', ['i1', 'i2']));
     expect(await screen.findByTestId('members-note')).toHaveTextContent('Invite emailed to neha@acme.in, arjun@acme.in.');
     expect(screen.queryByRole('button', { name: 'Copy invite message' })).not.toBeInTheDocument();
 
+    await user.click(screen.getByRole('button', { name: 'Invite people' }));
     await user.type(screen.getByLabelText('Email addresses'), 'sam@else.com');
     await user.click(screen.getByRole('button', { name: 'Send invite' }));
     expect(await screen.findByText(/outside the allowed domains/)).toBeInTheDocument();
@@ -288,6 +442,7 @@ describe('Admin Console', () => {
     render(<App services={services} />);
     await screen.findAllByTestId('member-row');
 
+    await user.click(screen.getByRole('button', { name: 'Invite people' }));
     await user.type(screen.getByLabelText('Email addresses'), 'neha@acme.in');
     await user.click(screen.getByRole('button', { name: 'Send invite' }));
     expect(await screen.findByTestId('members-note')).toHaveTextContent('Invite saved for neha@acme.in. Invite emails are not set up, so copy the message below');
@@ -311,11 +466,13 @@ describe('Admin Console', () => {
     const user = userEvent.setup();
     render(<App services={services} />);
 
-    await user.click(await screen.findByRole('button', { name: 'Resend email to kiran@else.in' }));
+    await user.click(await screen.findByRole('button', { name: 'Manage invite to kiran@else.in' }));
+    await user.click(screen.getByRole('button', { name: 'Resend email to kiran@else.in' }));
     expect(api.emailInvites).toHaveBeenCalledWith('w1', ['i7']);
     expect(await screen.findByTestId('members-note')).toHaveTextContent('Invite saved for kiran@else.in, but the email was not sent. The email service refused');
     expect(screen.getByLabelText('Invite message')).toBeInTheDocument();
 
+    await user.click(screen.getByRole('button', { name: 'Manage invite to kiran@else.in' }));
     await user.click(screen.getByRole('button', { name: 'Resend email to kiran@else.in' }));
     await waitFor(() => expect(screen.getByTestId('members-note')).toHaveTextContent('Invite emailed to kiran@else.in.'));
     expect(screen.queryByLabelText('Invite message')).not.toBeInTheDocument();
@@ -327,9 +484,11 @@ describe('Admin Console', () => {
     api.emailInvites.mockResolvedValue({ status: 'off', message: 'Invite emails are not set up yet.' });
     const user = userEvent.setup();
     render(<App services={services} />);
-    await user.click(await screen.findByRole('button', { name: 'Resend email to kiran@acme.in' }));
+    await user.click(await screen.findByRole('button', { name: 'Manage invite to kiran@acme.in' }));
+    await user.click(screen.getByRole('button', { name: 'Resend email to kiran@acme.in' }));
     await user.click(screen.getByRole('button', { name: 'Hide message' }));
-    await user.click(await screen.findByRole('button', { name: 'Copy message' }));
+    await user.click(screen.getByRole('button', { name: 'Manage invite to kiran@acme.in' }));
+    await user.click(screen.getByRole('button', { name: 'Copy message' }));
     expect((screen.getByLabelText('Invite message') as HTMLTextAreaElement).value).toContain('(kiran@acme.in)');
     expect(api.emailInvites).toHaveBeenCalledTimes(1);
   });
@@ -340,10 +499,19 @@ describe('Admin Console', () => {
     const user = userEvent.setup();
     render(<App services={services} />);
     await screen.findAllByTestId('member-row');
-    expect(screen.queryByLabelText('Role for Ravi Chandola')).not.toBeInTheDocument();
-    await act(async () => {
-      await user.selectOptions(screen.getByLabelText('Role for Kiran Shah'), 'reviewer');
-    });
+    await user.click(screen.getByRole('button', { name: 'Manage Ravi Chandola' }));
+    expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
+    expect(screen.getByText(/You cannot change your own role/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+
+    await user.click(screen.getByRole('button', { name: 'Manage Kiran Shah' }));
+    const save = screen.getByRole('button', { name: 'Save access' });
+    expect(save).toBeDisabled();
+    await user.click(screen.getByRole('radio', { name: /Reviewer/ }));
+    // The list of what they can do follows the choice before anything is saved.
+    expect(screen.getByRole('list', { name: 'Access of Reviewer' })).toBeInTheDocument();
+    expect(api.setRole).not.toHaveBeenCalled();
+    await user.click(save);
     expect(api.setRole).toHaveBeenCalledWith('w1', 'u2', 'reviewer');
   });
 
@@ -392,7 +560,7 @@ describe('Admin Console', () => {
     render(<App services={services} />);
     expect(await screen.findByTestId('case-row-tc-1')).toBeInTheDocument();
     expect(screen.getByTestId('case-row-tc-2')).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Members and invites' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Access and permissions' })).not.toBeInTheDocument();
 
     await user.type(screen.getByTestId('cases-search'), 'Checkout');
     expect(screen.getByTestId('case-row-tc-1')).toBeInTheDocument();

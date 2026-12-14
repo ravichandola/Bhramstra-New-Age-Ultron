@@ -35,7 +35,7 @@ describe('buildRunHtml', () => {
   it('shows totals, the verdict and the coverage meter', () => {
     expect(html).toContain('1 of 3 tests failed');
     expect(html).toMatch(/data-testid="coverage-kpi"><div class="n">57%/);
-    expect(html).toContain('Regression report');
+    expect(html).toContain('Test run report');
   });
   it('embeds the failing screenshot with its step, error and evidence', () => {
     expect(html).toContain('src="data:image/jpeg;base64,QUJD"');

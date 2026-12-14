@@ -6,7 +6,8 @@ import { ServicesProvider } from '../application/services';
 import { isAdmin } from '../domain/workspace';
 import { SignInPage } from '../features/auth/SignInPage';
 import { TestCaseDetailPage } from '../features/test-cases/TestCaseDetailPage';
-import { Centered } from '../shared/layout';
+import { FeedbackProvider } from '../shared/feedback';
+import { Centered, PageSection } from '../shared/layout';
 import { NoWorkspace } from './NoWorkspace';
 import { PAGES } from './pages';
 import { Sidebar } from './Sidebar';
@@ -19,7 +20,9 @@ const WS_KEY = 'bhramastra-admin:workspace';
 export function App({ services }: { services: Services }) {
   return (
     <ServicesProvider services={services}>
-      <Console />
+      <FeedbackProvider>
+        <Console />
+      </FeedbackProvider>
     </ServicesProvider>
   );
 }
@@ -28,15 +31,17 @@ export function App({ services }: { services: Services }) {
 function Console() {
   const me = useSession();
   const { workspaces, error, reload } = useWorkspaces(me?.id);
-  const { page, openCase, openCases, go } = useRoute();
+  const { page, openCase, openCases, openRun, go } = useRoute();
   const [activeId, setActiveId] = useState<string | null>(() => localStorage.getItem(WS_KEY));
 
   if (me === undefined) return <Centered className="text-muted">Loading…</Centered>;
   if (!me) return <SignInPage />;
   if (!workspaces) return <Centered className="text-muted">Loading your workspaces…</Centered>;
 
-  const wantsCasesArea = Boolean(openCase || openCases || page === 'cases' || page === 'connectors');
-  const eligible = wantsCasesArea ? workspaces : workspaces.filter((w) => isAdmin(w.role));
+  // Where someone who manages nothing lands: the overview is for admins, so they get the test cases.
+  const landing = page === 'overview' && !openCase && !workspaces.some((w) => isAdmin(w.role));
+  const current = PAGES.find((p) => p.id === (landing ? 'cases' : page))!;
+  const eligible = current.adminOnly && !openCase && !openCases ? workspaces.filter((w) => isAdmin(w.role)) : workspaces;
   const requestedWorkspaceId = openCase?.workspaceId ?? openCases?.workspaceId;
   const workspace =
     eligible.find((w) => w.id === (requestedWorkspaceId ?? activeId)) ??
@@ -44,6 +49,7 @@ function Console() {
     eligible[0];
 
   if (!workspace) return <NoWorkspace workspaces={workspaces} me={me} error={error} onOpenCases={() => go('cases')} />;
+
 
   const pick = (id: string) => {
     localStorage.setItem(WS_KEY, id);
@@ -53,16 +59,14 @@ function Console() {
     }
   };
   const visiblePages = PAGES.filter((p) => !p.adminOnly || isAdmin(workspace.role));
-  const props: ScreenProps = { workspace, me, reloadWorkspaces: reload, go };
-  const current = PAGES.find((p) => p.id === page)!;
+  const props: ScreenProps = { workspace, me, reloadWorkspaces: reload, go, ...(openRun ? { runId: openRun } : {}) };
 
   return (
-    <div className="flex min-h-screen flex-wrap">
-      <Sidebar workspace={workspace} workspaces={eligible} onPick={pick} pages={visiblePages} current={openCase ? null : page} me={me} />
-      <main
-        className="flex min-w-0 max-w-[1200px] flex-[999_1_560px] flex-col gap-6 px-10 pt-8 pb-12 max-[760px]:px-4 max-[760px]:pt-6 max-[760px]:pb-10"
-        key={workspace.id}
-      >
+    <div className="flex min-h-screen max-[860px]:flex-col">
+      <Sidebar workspace={workspace} workspaces={eligible} onPick={pick} pages={visiblePages} current={openCase ? null : current.id} me={me} />
+      <main className="min-w-0 flex-1" key={workspace.id}>
+        <PageSection.Provider value={openCase ? 'Testing' : current.group ?? 'Workspace'}>
+        <div className="stagger mx-auto flex max-w-[1180px] flex-col gap-5 px-8 pt-8 pb-12 max-[860px]:px-4 max-[860px]:pt-5">
         {openCase ? (
           openCase.workspaceId === workspace.id
             ? <TestCaseDetailPage key={openCase.id} {...props} id={openCase.id} flow={openCase.flow} />
@@ -74,6 +78,8 @@ function Console() {
         ) : (
           <current.Screen {...props} />
         )}
+        </div>
+        </PageSection.Provider>
       </main>
     </div>
   );

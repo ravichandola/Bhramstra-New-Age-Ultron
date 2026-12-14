@@ -22,25 +22,30 @@ test('owner signs in to the Admin Console, invites, changes a role, revokes an i
   await expect(page.locator('#ws-pick')).toContainText('Console E2E');
 
   // Members: invite through the form, change the member's role, revoke the invite.
-  await page.getByRole('link', { name: 'Members and invites' }).click();
+  await page.getByRole('link', { name: 'Access and permissions' }).click();
   await expect(page.getByTestId('member-row')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Invite people' }).click();
   await page.getByLabel('Email addresses').fill(outsider);
-  await page.getByLabel('Role', { exact: true }).selectOption('reviewer');
+  await page.getByRole('radiogroup', { name: 'Role for the invite' }).getByText('Reviewer', { exact: true }).click();
   await page.getByRole('button', { name: 'Send invite' }).click();
   // The invite is saved either way. Local Supabase runs no Edge Functions, so in CI the email step
   // fails and the note says "Invite saved for …"; with emails set up it says "Invite sent to …".
   const escaped = outsider.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   await expect(page.getByTestId('members-note')).toContainText(new RegExp(`Invite (sent to|saved for) ${escaped}`));
-  const pendingRow = page.getByRole('row').filter({ hasText: outsider });
-  await expect(pendingRow).toBeVisible();
+  const pending = page.getByRole('button', { name: `Manage invite to ${outsider}` });
+  await expect(pending).toBeVisible();
 
-  await page.getByLabel(`Role for ${member.name}`).selectOption('reviewer');
+  await page.getByRole('button', { name: `Manage ${member.name}` }).click();
+  await page.getByRole('radiogroup', { name: `Role for ${member.name}` }).getByText('Reviewer', { exact: true }).click();
+  await page.getByRole('button', { name: 'Save access' }).click();
   await expect(page.getByTestId('members-note')).toHaveText(`${member.name} is now Reviewer.`);
-  await expect(page.getByLabel(`Role for ${member.name}`)).toHaveValue('reviewer');
+  await expect(page.getByRole('button', { name: `Manage ${member.name}` })).toContainText('Reviewer');
 
-  await pendingRow.getByRole('button', { name: 'Revoke' }).click();
+  await pending.click();
+  await page.getByRole('button', { name: 'Revoke', exact: true }).click();
+  await page.getByRole('button', { name: 'Revoke invite' }).click();
   await expect(page.getByTestId('members-note')).toHaveText(`Invite to ${outsider} revoked.`);
-  await expect(page.getByRole('row').filter({ hasText: outsider })).toHaveCount(0);
+  await expect(pending).toHaveCount(0);
 
   // Rules: switch on self-approval and save.
   await page.getByRole('link', { name: 'Sign-in and review rules' }).click();
