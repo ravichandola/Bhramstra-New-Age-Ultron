@@ -1,5 +1,5 @@
 import { Badge, Button, Note } from '@bhramastra/ui';
-import { X } from 'lucide-react';
+import { Library, X } from 'lucide-react';
 import { useEffect } from 'react';
 import type { Place, TestCaseRecording } from '../../shared-kernel/testCases';
 import { ThemePicker } from '../../shared/ThemePicker';
@@ -42,9 +42,12 @@ export function FlowEditor({ title, steps, recording, saveState, saveError, dirt
           <p className="m-0 text-[12px] text-muted">
             {mode === 'free'
               ? 'Drag a box anywhere (or use the arrow keys). Drop it on a + to change the order.'
-              : 'Press + to add a step or If / Else. Click a box to edit it, or drag it onto a + to change the order.'}
+              : 'Press + to add a step, If / Else or a library step. Click a box to edit it, or drag it onto a + to change the order.'}
           </p>
         </div>
+        <Button size="small" data-testid="flow-library-btn" title="Add steps or flows at the end. To add in the middle, press a + there." onClick={() => onLibrary({ ref: null })}>
+          <Library size={14} aria-hidden="true" /> From library
+        </Button>
         <div role="group" aria-label="Arrangement" className="inline-flex gap-1 rounded-[var(--radius-btn)] border border-line bg-card p-1">
           {([['auto', 'Auto layout'], ['free', 'Free drag']] as const).map(([value, label]) => (
             <button

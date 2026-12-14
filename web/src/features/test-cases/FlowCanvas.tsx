@@ -29,7 +29,12 @@ const MARKS: Record<FlowMark['kind'], { text: string; className: string }> = {
  * ctrl + wheel. With `editing`, "+" adds a step or a condition and a node dragged onto a "+" moves there. In
  * `free` mode a node dragged anywhere else stays there (arrow keys move the focused one).
  */
-export function FlowCanvas({ steps, editing, className, mode = 'auto', onLibrary }: {
+export function FlowCanvas({ steps, editing, className, mode = 'auto', onLibrary, onInspect, inspectedId, fill }: {
+  /** Read-only views: a click on a box shows its details. */
+  onInspect?: (stepId: string) => void;
+  inspectedId?: string | null;
+  /** Take the parent's whole height. */
+  fill?: boolean;
   /** Offers "From library" in the "+" menu. */
   onLibrary?: (place: Place) => void;
   steps: SharedTestCaseStep[];
@@ -181,9 +186,26 @@ export function FlowCanvas({ steps, editing, className, mode = 'auto', onLibrary
       </>
     );
     // In auto mode the layout does not follow the pointer, so the box alone does.
-    const offset = !free && drag?.id === step.id ? { transform: `translate(${drag.dx}px, ${drag.dy}px)` } : {};
+    const offset = !free && drag && drag.id === step.id ? { transform: `translate(${drag.dx}px, ${drag.dy}px)` } : {};
     const at = { left: x, top: y, width: NODE_W, height: NODE_H, ...offset };
-    if (!editing) return <div key={step.id} data-node data-testid={`flow-node-${i}`} title={title} style={at} className={classes}>{body}</div>;
+    if (!editing) {
+      if (!onInspect) return <div key={step.id} data-node data-testid={`flow-node-${i}`} title={title} style={at} className={classes}>{body}</div>;
+      return (
+        <button
+          key={step.id}
+          type="button"
+          data-node
+          data-testid={`flow-node-${i}`}
+          title={title}
+          aria-pressed={inspectedId === step.id}
+          style={at}
+          className={cx(classes, 'cursor-pointer text-text hover:border-accent/70', inspectedId === step.id && 'border-accent ring-4 ring-accent/25')}
+          onClick={() => onInspect(step.id)}
+        >
+          {body}
+        </button>
+      );
+    }
     return (
       <div
         key={step.id}
@@ -222,7 +244,7 @@ export function FlowCanvas({ steps, editing, className, mode = 'auto', onLibrary
         ref={scroller}
         className={cx(
           'flex overflow-auto rounded-[var(--radius-card)] border border-line bg-bg active:cursor-grabbing',
-          editing ? 'h-full cursor-grab' : 'max-h-[70vh] cursor-grab',
+          editing || fill ? 'h-full cursor-grab' : 'max-h-[70vh] cursor-grab',
         )}
         style={{ backgroundImage: 'radial-gradient(var(--line) 1px, transparent 1px)', backgroundSize: '22px 22px' }}
         onPointerDown={onPointerDown}
