@@ -42,7 +42,7 @@ export function TestRepositoryTab() {
             aria-selected={kind === s.id}
             aria-controls={`repo-panel-${s.id}`}
             data-testid={`repo-tab-${s.id}`}
-            className={`min-h-[38px] rounded-[calc(var(--radius-btn)-2px)] px-3 text-[13px] font-semibold transition-colors ${kind === s.id ? 'bg-accent/15 text-accent-text' : 'text-muted hover:text-text'}`}
+            className={`min-h-[44px] rounded-[calc(var(--radius-btn)-2px)] px-3 text-[13px] font-semibold transition-colors ${kind === s.id ? 'bg-accent/15 text-accent-text' : 'text-muted hover:text-text'}`}
             onClick={() => setKind(s.id)}
           >
             {s.label}

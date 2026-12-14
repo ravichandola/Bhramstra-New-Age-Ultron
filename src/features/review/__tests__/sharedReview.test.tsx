@@ -44,6 +44,18 @@ beforeEach(() => {
 });
 
 describe('Review with a workspace', () => {
+  it('starts a long case with its steps folded so the authorization stays reachable', async () => {
+    const first = shared().steps[0]!;
+    const steps = Array.from({ length: 50 }, (_, i) => ({ ...first, id: `step-${i}`, step: i + 1 }));
+    await show([shared({ steps })]);
+    expect(screen.getByTestId('tc-steps-toggle')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByTestId('tc-steps')).not.toBeVisible();
+    expect(screen.getByTestId('tc-approve')).toBeVisible();
+    fireEvent.click(screen.getByTestId('tc-steps-toggle'));
+    expect(screen.getByTestId('tc-steps')).toBeVisible();
+    expect(screen.getAllByTestId(/tc-step-/)).toHaveLength(50);
+  });
+
   it('shows the real author and lets a reviewer authorize, send back or reject without typing a name', async () => {
     await show([shared()]);
     expect(screen.getByText(/Submitted by/)).toHaveTextContent('Submitted by Asha Rao to Acme QA.');

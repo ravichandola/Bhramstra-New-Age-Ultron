@@ -248,7 +248,7 @@ export function ScanConfigForm({
               data-testid="refresh-active-tab-btn"
               aria-busy={tabSync.status === 'busy' && tabSync.action === 'refresh'}
               onClick={() => void runTabSync('refresh')}
-              className="theme-surface inline-flex min-h-[32px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-btn)] border border-line bg-bg px-2.5 text-[11.5px] font-medium text-muted hover:border-accent hover:text-text disabled:cursor-not-allowed disabled:opacity-60"
+              className="theme-surface inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-btn)] border border-line bg-bg px-2.5 text-[11.5px] font-medium text-muted hover:border-accent hover:text-text disabled:cursor-not-allowed disabled:opacity-60"
             >
               {tabSync.status === 'busy' && tabSync.action === 'refresh' ? (
                 <Loader2 size={12} aria-hidden="true" className="animate-spin" />
@@ -293,7 +293,7 @@ export function ScanConfigForm({
               aria-busy={tabSync.status === 'busy' && tabSync.action === 'sync'}
               title="Fill the address with the page open in your active browser tab"
               onClick={() => void runTabSync('sync')}
-              className="theme-surface inline-flex min-h-[32px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-btn)] border border-line bg-bg px-2.5 text-[11.5px] font-medium text-muted hover:border-accent hover:text-text disabled:cursor-not-allowed disabled:opacity-60"
+              className="theme-surface inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-btn)] border border-line bg-bg px-2.5 text-[11.5px] font-medium text-muted hover:border-accent hover:text-text disabled:cursor-not-allowed disabled:opacity-60"
             >
               {tabSync.status === 'busy' && tabSync.action === 'sync' ? (
                 <Loader2 size={12} aria-hidden="true" className="animate-spin" />
@@ -624,7 +624,7 @@ export function ScanConfigForm({
                 aria-controls="companion-settings-panel"
                 data-testid="companion-settings-toggle"
                 onClick={() => setShowCompanionSettings((v) => !v)}
-                className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-[var(--radius-btn)] px-2 text-[11.5px] font-medium text-accent-text hover:bg-card"
+                className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-[var(--radius-btn)] px-2 text-[11.5px] font-medium text-accent-text hover:bg-card"
               >
                 <Settings2 size={13} aria-hidden="true" />
                 <span>Settings</span>

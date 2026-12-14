@@ -1,19 +1,25 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { CheckpointComposer } from '../CheckpointComposer';
 
+const choose = async (user: ReturnType<typeof userEvent.setup>, kind: string) => {
+  await user.click(screen.getByTestId('cp-kind-select'));
+  await user.click(screen.getByTestId(`cp-kind-select-option-${kind}`));
+};
+
 describe('CheckpointComposer kinds', () => {
   it('offers all six types', () => {
     render(<CheckpointComposer onSubmitted={() => {}} />);
-    const options = Array.from(screen.getByTestId('cp-kind-select').querySelectorAll('option')).map((o) => o.value);
+    fireEvent.click(screen.getByTestId('cp-kind-select'));
+    const options = screen.getAllByRole('option').map((o) => o.dataset.testid?.replace('cp-kind-select-option-', ''));
     expect(options).toEqual(['visible', 'hidden', 'enabled', 'text_equals', 'text_contains', 'url_matches']);
   });
 
   it('asks for a value only where one is compared; picking stays available for every type (URL prefill)', async () => {
     const user = userEvent.setup();
     render(<CheckpointComposer onSubmitted={() => {}} />);
-    const pick = (kind: string) => user.selectOptions(screen.getByTestId('cp-kind-select'), kind);
+    const pick = (kind: string) => choose(user, kind);
 
     for (const kind of ['visible', 'hidden', 'enabled']) {
       await pick(kind);
@@ -34,9 +40,9 @@ describe('CheckpointComposer kinds', () => {
     const user = userEvent.setup();
     render(<CheckpointComposer onSubmitted={() => {}} />);
     expect(screen.queryByTestId('cp-require-exists')).toBeNull();
-    await user.selectOptions(screen.getByTestId('cp-kind-select'), 'hidden');
+    await choose(user, 'hidden');
     expect(screen.getByTestId('cp-require-exists')).toBeChecked();
-    await user.selectOptions(screen.getByTestId('cp-kind-select'), 'enabled');
+    await choose(user, 'enabled');
     expect(screen.queryByTestId('cp-require-exists')).toBeNull();
   });
 });

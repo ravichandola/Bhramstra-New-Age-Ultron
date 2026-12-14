@@ -1,4 +1,4 @@
-import { Badge, Button, EmptyState, PAGE_TITLE, type BadgeTone } from '@bhramastra/ui';
+import { Badge, Button, EmptyState, PAGE_TITLE, type BadgeTone, ThemedSelect } from '@bhramastra/ui';
 import { AlertTriangle, Check, CheckCircle2, ChevronDown, ClipboardList, CornerUpLeft, Plus, ShieldCheck, Trash2, Users, XCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { CHECKPOINT_KINDS, CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../../shared/checkpointKinds';
@@ -95,15 +95,18 @@ function StepRow({ tcId, step, locked, open, onToggle }: { tcId: string; step: T
           {(more || locked) && (
             <div className="flex flex-col gap-3 rounded-[var(--radius-btn)] border border-line bg-card p-3">
               <div className="flex flex-col gap-3">
-                <label className={label}>
+                <div className={label}>
                   Automated check
-                  <select className={field} value={step.assertion ?? ''} disabled={disabled} data-testid={`tc-check-${step.step}`} onChange={(e) => void updateStep(tcId, step.id, { assertion: (e.target.value || null) as CheckpointKind | null })}>
-                    <option value="">None (manual)</option>
-                    {CHECKPOINT_KINDS.map((k) => (
-                      <option key={k} value={k}>{CHECKPOINT_KIND_LABELS[k]}</option>
-                    ))}
-                  </select>
-                </label>
+                  <ThemedSelect
+                    id={`tc-check-${tcId}-${step.id}`}
+                    testId={`tc-check-${step.step}`}
+                    ariaLabel="Automated check"
+                    value={step.assertion ?? ''}
+                    disabled={disabled}
+                    options={[{ value: '', label: 'None (manual)' }, ...CHECKPOINT_KINDS.map((k) => ({ value: k, label: CHECKPOINT_KIND_LABELS[k] }))]}
+                    onChange={(value) => void updateStep(tcId, step.id, { assertion: (value || null) as CheckpointKind | null })}
+                  />
+                </div>
                 {step.assertion && kindNeedsValue(step.assertion) && (
                   <label className={label}>
                     Data
@@ -358,6 +361,7 @@ function TestCaseCard({ testCase, defaultOpen }: { testCase: TestCase; defaultOp
   const actions = useSessionStore((s) => s.actions);
   const checkpoints = useSessionStore((s) => s.checkpoints);
   const [open, setOpen] = useState(defaultOpen);
+  const [stepsOpen, setStepsOpen] = useState(testCase.steps.length <= 8);
   const [openStep, setOpenStep] = useState<string | null>(null);
   const shared = useShared(testCase);
 
@@ -416,15 +420,25 @@ function TestCaseCard({ testCase, defaultOpen }: { testCase: TestCase; defaultOp
             </label>
           </div>
 
-          <div className="flex items-center justify-between border-t border-line bg-bg/40 px-4 py-2">
-            <h3 className="m-0 text-[12px] font-semibold text-muted">Steps</h3>
+          <div className="flex items-center justify-between gap-2 border-t border-line bg-bg/40 px-4 py-2">
+            <button
+              type="button"
+              aria-expanded={stepsOpen}
+              aria-controls={`tc-steps-${testCase.id}`}
+              data-testid="tc-steps-toggle"
+              onClick={() => setStepsOpen((value) => !value)}
+              className="inline-flex min-h-[44px] min-w-0 items-center gap-1 text-left text-[12.5px] font-semibold text-accent-text"
+            >
+              <ChevronDown size={15} aria-hidden="true" className={`shrink-0 transition-transform ${stepsOpen ? '' : '-rotate-90'}`} />
+              {stepsOpen ? 'Hide' : 'Show'} {testCase.steps.length} steps{toVerify > 0 ? ` · ${toVerify} to verify` : ''}
+            </button>
             {!locked && (
-              <button type="button" className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-accent-text hover:underline" data-testid="tc-add-step" onClick={() => void addStep(testCase.id)}>
+              <button type="button" className="inline-flex min-h-[44px] shrink-0 items-center gap-1 px-2 text-[12.5px] font-semibold text-accent-text hover:underline" data-testid="tc-add-step" onClick={() => { setStepsOpen(true); void addStep(testCase.id); }}>
                 <Plus size={13} aria-hidden="true" /> Add
               </button>
             )}
           </div>
-          <ol className="m-0 list-none p-0" data-testid="tc-steps">
+          <ol id={`tc-steps-${testCase.id}`} hidden={!stepsOpen} className="m-0 list-none p-0" data-testid="tc-steps">
             {testCase.steps.map((step) => (
               <StepRow key={step.id} tcId={testCase.id} step={step} locked={locked} open={openStep === step.id} onToggle={() => setOpenStep(openStep === step.id ? null : step.id)} />
             ))}

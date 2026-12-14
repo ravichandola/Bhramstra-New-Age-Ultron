@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { BarChart3, CircleDot, ClipboardCheck, Download, Library, ScanLine } from 'lucide-react';
+import { BarChart3, CircleDot, ClipboardCheck, Download, Library, Loader2, ScanLine } from 'lucide-react';
 import { PanelHeader } from '../../features/header/PanelHeader';
 import { ConfirmHost } from '../../features/feedback/ConfirmHost';
 import { BottomNav } from '../../features/header/BottomNav';
@@ -17,6 +17,9 @@ import { signInEnabled, useAuthStore } from '../../store/useAuthStore';
 import { useWorkspaceStore } from '../../store/useWorkspaceStore';
 import { useSyncStore } from '../../store/useSyncStore';
 import { backendConfigured } from '../../backend/supabase';
+import { useScanStore } from '../../store/useScanStore';
+import { useAgentStore } from '../../store/useAgentStore';
+import { AgentApprovalPrompt } from '../../features/agent/AgentApprovalPrompt';
 
 const NAV_BASE = [
   { id: 'overview', label: 'Record', icon: CircleDot },
@@ -33,6 +36,9 @@ export function App() {
   const actionCount = useSessionStore((state) => state.actions.length);
   const sessionStatus = useSessionStore((state) => state.session?.status);
   const error = useSessionStore((state) => state.error);
+  const scanError = useScanStore((state) => state.error);
+  const agentError = useAgentStore((state) => state.error);
+  const scanView = useAgentStore((state) => state.view);
   const hydrate = useSessionStore((state) => state.hydrate);
   const tickTimer = useSessionStore((state) => state.tickTimer);
   const cleanupSubscription = useSessionStore(
@@ -103,12 +109,23 @@ export function App() {
     live: item.id === 'overview' && sessionStatus === 'recording',
     badge: item.id === 'overview' ? actionCount : undefined,
   }));
+  const visibleError = error ?? (activeTab === 'scan' ? (scanView === 'ai' ? agentError : scanError) : null);
+  const dismissVisibleError = () => {
+    if (error) useSessionStore.setState({ error: null });
+    else if (scanView === 'ai') useAgentStore.setState({ error: null });
+    else useScanStore.setState({ error: null });
+  };
 
   // Sign-in is asked for only when this build has a provider set up; otherwise the panel opens as before.
   if (signInEnabled() && (authStatus === 'loading' || authStatus === 'signedOut')) {
     return (
       <div className="theme-surface h-full w-full overflow-clip bg-bg text-text">
-        {authStatus === 'signedOut' && <LoginScreen />}
+        {authStatus === 'signedOut' ? <LoginScreen /> : (
+          <div role="status" className="flex h-full flex-col items-center justify-center gap-3 text-[13px] text-muted">
+            <Loader2 size={24} className="animate-spin text-accent-text" aria-hidden="true" />
+            Checking your account…
+          </div>
+        )}
       </div>
     );
   }
@@ -121,24 +138,25 @@ export function App() {
       <PanelHeader />
 
       {/* Outside the scrolling area: a problem is visible wherever the page is scrolled to, and it can be dismissed. */}
-      {error && (
+      {visibleError && (
         <div
           role="alert"
           data-testid="panel-error"
           className="flex shrink-0 items-start gap-2 border-b border-danger/40 bg-danger/10 px-4 py-2.5 text-[12.5px] text-danger"
         >
-          <span className="min-w-0 flex-1">{error}</span>
+          <span className="min-w-0 flex-1">{visibleError}</span>
           <button
             type="button"
             aria-label="Dismiss"
             data-testid="panel-error-dismiss"
-            onClick={() => useSessionStore.setState({ error: null })}
+            onClick={dismissVisibleError}
             className="shrink-0 rounded px-1 text-[16px] leading-none text-danger hover:bg-danger/15"
           >
             ×
           </button>
         </div>
       )}
+      <AgentApprovalPrompt />
       {stageOfTab(activeTab, sessionStatus, actionCount) && <JourneyBar stage={stageOfTab(activeTab, sessionStatus, actionCount)!} recorded={actionCount > 0} onSelect={setActiveTab} />}
 
       <main

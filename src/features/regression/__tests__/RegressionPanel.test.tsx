@@ -2,6 +2,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RunSnapshot } from '../../../regression/protocol';
 import type { RegressionResult } from '../../../regression/types';
+import { formatInputStep } from '../../../content/stepFormatter';
+import { buildSuiteRequest } from '../../../regression/runModel';
 import { RegressionError, type RegressionClient } from '../../../services/regressionService';
 import { clearAllDatabases, db } from '../../../storage/db';
 import { configureRegression, useRegressionStore } from '../../../store/useRegressionStore';
@@ -56,6 +58,8 @@ async function setup() {
   await useSuiteStore.getState().sync(useTestCaseStore.getState().testCases);
 }
 
+const passwordField = () => Object.assign(document.createElement('input'), { type: 'password', placeholder: 'Password' });
+
 describe('RegressionPanel', () => {
   beforeEach(async () => {
     await setup();
@@ -88,7 +92,7 @@ describe('RegressionPanel', () => {
     render(<RegressionPanel />);
     fireEvent.click(await screen.findByTestId('reg-run'));
 
-    expect(client.startMock).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(client.startMock).toHaveBeenCalledTimes(1));
     const sent = (client.startMock.mock.calls[0] as unknown as [{ items: { testCase: { id: string } }[]; headed?: boolean }])[0];
     expect(sent.items.map((i) => i.testCase.id)).toEqual(['a', 'b']);
     expect(sent.headed).toBeUndefined();
@@ -145,14 +149,16 @@ describe('RegressionPanel', () => {
     expect(sent).toMatchObject({ baseUrl: 'https://staging.example.com', headed: true });
   });
 
-  it('rejects a bad address with a message and keeps the old one', async () => {
+  it('rejects a bad address without discarding the input or running', async () => {
     makeClient([]);
     render(<RegressionPanel />);
     const input = await screen.findByTestId('reg-base-url');
     fireEvent.change(input, { target: { value: 'not a url' } });
     fireEvent.blur(input);
     expect(await screen.findByTestId('reg-base-url-error')).toBeInTheDocument();
-    await waitFor(() => expect(input).toHaveValue(''));
+    expect(input).toHaveValue('not a url');
+    expect(screen.getByTestId('reg-run')).toBeDisabled();
+    expect(useSuiteStore.getState().suite?.baseUrl).toBe('');
   });
 
   it('says clearly when the companion is not running', async () => {
@@ -190,7 +196,7 @@ describe('RegressionPanel', () => {
     fireEvent.click(screen.getByTestId('reg-allow-confirm-yes'));
     await waitFor(() => expect(client.allowOrigin).toHaveBeenCalledWith('https://www.saucedemo.com'));
     await waitFor(() => expect(screen.queryByTestId('reg-error')).not.toBeInTheDocument());
-    expect(screen.getByTestId('reg-allowed-https://www.saucedemo.com')).toHaveTextContent('https://www.saucedemo.com');
+    expect(screen.getByTestId('reg-allowed-https://www.saucedemo.com')).toHaveTextContent('www.saucedemo.com');
   });
 
   it('does nothing when the confirmation is cancelled', async () => {
@@ -235,7 +241,46 @@ describe('RegressionPanel', () => {
     await act(async () => {});
   });
 
+  it('shows reorder and remove only while the list is being edited', async () => {
+    makeClient([]);
+    render(<RegressionPanel />);
+    await screen.findByTestId('reg-row-a');
+    expect(screen.queryByTestId('reg-remove-a')).toBeNull();
+    fireEvent.click(screen.getByTestId('reg-edit-list'));
+    fireEvent.click(screen.getByTestId('reg-remove-a'));
+    await waitFor(() => expect(screen.queryByTestId('reg-row-a')).toBeNull());
+  });
+
+  it('runs with the saved browser login and a password for the recorded steps', () => {
+    const suite = { ...useSuiteStore.getState().suite!, authProfile: 'staging' };
+    const typing = authorized('a', 'Login journey', { recording: snapshotRecording(session, [{ ...formatInputStep(passwordField(), 'typed', true, 'PARAM_1'), id: 'a', sessionId: 's', step: 1, kind: 'input', selector: 'input', timestamp: 1 } as unknown as ActionItem], []) });
+    const built = buildSuiteRequest(suite, [typing, authorized('b', 'Checkout journey')], { credentials: { username: '', password: 'step-secret' } });
+    expect(built).toMatchObject({ ok: true, request: { stepPassword: 'step-secret' } });
+  });
+
   describe('login', () => {
+    it('requires a complete credential pair and a valid sign-in path', async () => {
+      makeClient([]);
+      render(<RegressionPanel />);
+      fireEvent.click(await screen.findByTestId('reg-login-toggle'));
+      expect(screen.getByTestId('reg-run')).toBeDisabled();
+      expect(screen.getByTestId('reg-run-blocker')).toHaveTextContent('Enter the username and password');
+      fireEvent.click(screen.getByTestId('reg-enter-credentials'));
+      fireEvent.change(screen.getByTestId('reg-login-user'), { target: { value: 'alice' } });
+      expect(screen.queryByTestId('reg-credentials-error')).toBeNull();
+      fireEvent.blur(screen.getByTestId('reg-login-pass'));
+      expect(screen.getByTestId('reg-credentials-error')).toHaveTextContent('Enter the password');
+      expect(screen.getByTestId('reg-run')).toBeDisabled();
+      fireEvent.change(screen.getByTestId('reg-login-pass'), { target: { value: 'secret' } });
+      expect(screen.getByTestId('reg-run')).toBeEnabled();
+      fireEvent.click(screen.getByTestId('reg-login-settings-toggle'));
+      fireEvent.change(screen.getByTestId('reg-login-path'), { target: { value: 'login page' } });
+      expect(screen.getByTestId('reg-login-path-error')).toHaveTextContent('Start with /');
+      expect(screen.getByTestId('reg-run')).toBeDisabled();
+      expect(client.startMock).not.toHaveBeenCalled();
+      expect(useSuiteStore.getState().suite?.login?.loginPath).not.toBe('login page');
+    });
+
     it('names the saved login after the suite address and shows whether one exists', async () => {
       makeClient([]);
       (client.authStatus as ReturnType<typeof vi.fn>).mockResolvedValue({ exists: true, savedAt: 1_700_000_000_000 });
@@ -250,6 +295,7 @@ describe('RegressionPanel', () => {
       makeClient([]);
       render(<RegressionPanel />);
       fireEvent.click(await screen.findByTestId('reg-login-toggle'));
+      fireEvent.click(await screen.findByTestId('reg-mode-browser'));
       fireEvent.click(await screen.findByTestId('reg-login-once'));
       await waitFor(() => expect(client.loginStart).toHaveBeenCalledWith({ baseUrl: 'http://127.0.0.1:9', loginPath: '/', profile: '127.0.0.1_9' }));
       fireEvent.click(await screen.findByTestId('reg-login-done'));
@@ -259,8 +305,10 @@ describe('RegressionPanel', () => {
 
     it('a run that ended on an expired or blocked login says so and offers Log in again, then re-run', async () => {
       makeClient([snapshot({ phase: 'error', statuses: { 0: 'skipped', 1: 'skipped' }, results: [res('a', 'skipped'), res('b', 'skipped')], finished: { outcome: 'error', durationMs: 5, errorMessage: 'Sign-in failed. SESSION_EXPIRED: the saved login no longer works and no username and password were given.', summary: { total: 2, passed: 0, failed: 0, flaky: 0, skipped: 2 } } })]);
+      (client.authStatus as ReturnType<typeof vi.fn>).mockResolvedValue({ exists: true });
       render(<RegressionPanel />);
       fireEvent.click(await screen.findByTestId('reg-login-toggle'));
+      await waitFor(() => expect(screen.getByTestId('reg-run')).toBeEnabled());
       fireEvent.click(screen.getByTestId('reg-run'));
       const alert = await screen.findByTestId('reg-error');
       expect(alert).toHaveTextContent('the saved login no longer works');
@@ -275,6 +323,7 @@ describe('RegressionPanel', () => {
       makeClient([snapshot({ phase: 'completed', statuses: { 0: 'passed', 1: 'passed' }, results: [res('a', 'passed'), res('b', 'passed')], finished: { outcome: 'completed', durationMs: 5, summary: { total: 2, passed: 2, failed: 0, flaky: 0, skipped: 0 } } })]);
       render(<RegressionPanel />);
       fireEvent.click(await screen.findByTestId('reg-login-toggle'));
+      fireEvent.click(screen.getByTestId('reg-enter-credentials'));
       fireEvent.change(await screen.findByTestId('reg-login-user'), { target: { value: 'alice' } });
       fireEvent.change(screen.getByTestId('reg-login-pass'), { target: { value: 'S3cret!pw' } });
       expect(screen.getByTestId('reg-login-pass')).toHaveAttribute('type', 'password');

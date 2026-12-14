@@ -1,5 +1,5 @@
 import { Button } from '@bhramastra/ui';
-import { ShieldAlert, X } from 'lucide-react';
+import { ChevronDown, ShieldAlert, X } from 'lucide-react';
 import { useState } from 'react';
 import { blockedOriginOf } from '../../regression/protocol';
 import { useRegressionStore } from '../../store/useRegressionStore';
@@ -60,25 +60,27 @@ export function AllowedOriginsList() {
   if (allowed.length === 0) return null;
 
   return (
-    <div className="flex flex-col gap-1.5 rounded-[var(--radius-btn)] border border-line bg-bg/40 p-3" data-testid="reg-allowed">
-      <h3 className="m-0 flex items-center gap-1.5 text-[12px] font-semibold text-muted">
-        <ShieldAlert size={13} aria-hidden="true" /> Public addresses the companion may test
-      </h3>
-      <ul className="m-0 flex list-none flex-col gap-1 p-0">
+    <details className="group px-3" data-testid="reg-allowed">
+      <summary className="flex min-h-[44px] cursor-pointer list-none items-center gap-2.5 text-[12.5px] text-text">
+        <ShieldAlert size={15} aria-hidden="true" className="shrink-0 text-muted" />
+        <span className="min-w-0 flex-1">Allowed public addresses ({allowed.length})</span>
+        <ChevronDown size={15} aria-hidden="true" className="shrink-0 text-muted -rotate-90 group-open:rotate-0" />
+      </summary>
+      <ul className="m-0 flex list-none flex-col p-0 pb-2">
         {allowed.map((entry) => (
-          <li key={entry.origin} className="flex items-center justify-between gap-2 text-[12.5px] text-text" data-testid={`reg-allowed-${entry.origin}`}>
-            <span className="min-w-0 truncate">{entry.origin}</span>
+          <li key={entry.origin} className="flex min-h-[36px] items-center justify-between gap-2 text-[12px] text-text" data-testid={`reg-allowed-${entry.origin}`}>
+            <span className="min-w-0 truncate" title={entry.origin}>{entry.origin.replace(/^https:\/\//, '')}</span>
             {entry.source === 'saved' ? (
-              <button type="button" className="inline-flex items-center gap-1 text-[12px] text-muted hover:text-danger disabled:opacity-50" aria-label={`Stop allowing ${entry.origin}`} disabled={busy} onClick={() => void removeAllowed(entry.origin)}>
-                <X size={13} aria-hidden="true" /> Remove
+              <button type="button" className="inline-flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-btn)] text-muted hover:bg-danger/10 hover:text-danger disabled:opacity-50" aria-label={`Stop allowing ${entry.origin}`} title="Remove" disabled={busy} onClick={() => void removeAllowed(entry.origin)}>
+                <X size={14} aria-hidden="true" />
               </button>
             ) : (
-              <span className="text-[11.5px] text-muted">set at install</span>
+              <span className="shrink-0 text-[11px] text-muted">set at install</span>
             )}
           </li>
         ))}
       </ul>
-      {failure && <span data-testid="reg-allowed-error" className="text-[12px] text-danger">{failure}</span>}
-    </div>
+      {failure && <span data-testid="reg-allowed-error" className="block pb-2 text-[12px] text-danger">{failure}</span>}
+    </details>
   );
 }

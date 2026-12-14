@@ -40,6 +40,14 @@ export function buildSuiteRequest(
   }
   const base = normalizeBaseUrl(opts.baseUrl ?? suite.baseUrl);
   if (!base.ok) return base;
+  // A password alone is fine when recorded steps type it and the saved login does the signing in.
+  const username = opts.credentials?.username.trim();
+  if (suite.authProfile && ((username && !password) || (!username && password && !typing))) {
+    return { ok: false, error: 'Enter both username and password, or clear both to use the saved login.' };
+  }
+  if (suite.authProfile && suite.login?.loginPath && !/^\/[^\s\u0000-\u001f]{0,299}$/.test(suite.login.loginPath)) {
+    return { ok: false, error: 'The sign-in page must start with / and contain no spaces.' };
+  }
   return {
     ok: true,
     request: {
@@ -47,7 +55,7 @@ export function buildSuiteRequest(
       suiteName: suite.name,
       ...(base.value ? { baseUrl: base.value } : {}),
       ...(opts.headed ? { headed: true } : {}),
-      ...(suite.authProfile ? { auth: { profile: suite.authProfile, ...(suite.login ?? {}), ...(opts.credentials?.username && opts.credentials.password ? { credentials: opts.credentials } : {}) } } : {}),
+      ...(suite.authProfile ? { auth: { profile: suite.authProfile, ...(suite.login ?? {}), ...(opts.credentials?.username.trim() && opts.credentials.password ? { credentials: opts.credentials } : {}) } } : {}),
       ...(typing ? { stepPassword: password } : {}),
       items,
     },

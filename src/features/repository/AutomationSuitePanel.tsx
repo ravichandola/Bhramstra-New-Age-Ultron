@@ -59,12 +59,7 @@ export function AutomationSuitePanel() {
         }}
         onDelete={removeSuite}
       />
-      {suite && (
-        <>
-          <CasePicker kind="automation" candidates={candidates} disabled={busy} onAdd={addCases} />
-          <RegressionPanel />
-        </>
-      )}
+      {suite && <RegressionPanel casePicker={<CasePicker kind="automation" scopeKey={suite.id} candidates={candidates} disabled={busy} onAdd={addCases} />} />}
     </section>
   );
 }

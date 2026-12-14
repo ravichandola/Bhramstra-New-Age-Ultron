@@ -1,22 +1,22 @@
 import { Badge, Button, type BadgeTone } from '@bhramastra/ui';
-import { AlertTriangle, Download, ArrowDown, ArrowUp, KeyRound, Loader2, Play, RotateCcw, ShieldCheck, Square, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, Download, KeyRound, Loader2, Play, RotateCcw, Square } from 'lucide-react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { buildCiProject } from '../../regression/ciExport';
 import { base64ToBlob, REPORT_DOWNLOADS } from '../../regression/files';
 import { zipTextFiles } from '../../regression/zipStore';
 import { primaryScreenshot } from '../../regression/report';
 import { needsStepPassword } from '../../regression/runModel';
-import { enabledItems, isRunnable } from '../../regression/suite';
+import { enabledItems, isRunnable, normalizeBaseUrl } from '../../regression/suite';
 import { downloadFile } from '../../services/exportService';
 import type { ResultStatus } from '../../regression/types';
 import { type RowStatus, useRegressionStore } from '../../store/useRegressionStore';
 import { useSuiteStore } from '../../store/useSuiteStore';
 import { useTestCaseStore } from '../../store/useTestCaseStore';
+import { CaseListHeader, RowActions } from '../repository/caseList';
+import { actionBar, field, listCard, progressBar } from '../repository/ui';
 import { AllowedOriginsList, BlockedOriginNotice } from './AllowedOrigins';
+import { LoginSection, type LoginMode } from './LoginSection';
 import { blockedOriginOf } from '../../regression/protocol';
-
-const field =
-  'w-full min-w-0 rounded-[var(--radius-btn)] border border-line bg-bg px-3 py-2 text-[13px] text-text outline-none transition-colors placeholder:text-muted focus:border-accent disabled:opacity-70';
 
 const STATUS_TEXT: Record<RowStatus | 'idle', { text: string; tone: BadgeTone }> = {
   idle: { text: 'Ready', tone: 'accent' },
@@ -78,10 +78,10 @@ function describeError(message: string, code?: string): string {
 }
 
 /**
- * Regression section of the Review tab: the suite (authorized test cases), one Run suite button, live
- * status per test, Stop, Re-run failed, the address to test and whether to show the browser.
+ * The run of an automation suite: what to test against, how to sign in, the cases, and one Run button
+ * that stays at the bottom of the panel with the progress, the problems and what is stopping a run.
  */
-export function RegressionPanel() {
+export function RegressionPanel({ casePicker }: { casePicker?: ReactNode } = {}) {
   const testCases = useTestCaseStore((s) => s.testCases);
   const suite = useSuiteStore((s) => s.suite);
   const runs = useSuiteStore((s) => s.runs);
@@ -91,6 +91,7 @@ export function RegressionPanel() {
   const move = useSuiteStore((s) => s.move);
   const removeCase = useSuiteStore((s) => s.removeCase);
   const sync = useSuiteStore((s) => s.sync);
+  const setLogin = useSuiteStore((s) => s.setLogin);
 
   const phase = useRegressionStore((s) => s.phase);
   const statuses = useRegressionStore((s) => s.statuses);
@@ -103,25 +104,31 @@ export function RegressionPanel() {
   const rerunFailed = useRegressionStore((s) => s.rerunFailed);
   const credentials = useRegressionStore((s) => s.credentials);
   const savedLogin = useRegressionStore((s) => s.savedLogin);
-  const loginPhase = useRegressionStore((s) => s.loginPhase);
   const setCredentials = useRegressionStore((s) => s.setCredentials);
-  const setNeedsLogin = useRegressionStore((s) => s.setNeedsLogin);
-  const refreshLogin = useRegressionStore((s) => s.refreshLogin);
   const startLogin = useRegressionStore((s) => s.startLogin);
-  const finishLogin = useRegressionStore((s) => s.finishLogin);
-  const forgetLogin = useRegressionStore((s) => s.forgetLogin);
+  const refreshLogin = useRegressionStore((s) => s.refreshLogin);
   const fetchRunFile = useRegressionStore((s) => s.fetchRunFile);
   const loadAllowed = useRegressionStore((s) => s.loadAllowed);
   const runId = useRegressionStore((s) => s.runId);
-  const setLogin = useSuiteStore((s) => s.setLogin);
+
   const needsLogin = !!suite?.authProfile;
   const typesPassword = !!suite && enabledItems(suite).some((i) => testCases.some((t) => t.id === i.testCaseId && needsStepPassword(t)));
 
   const [address, setAddress] = useState('');
+  const [addressTouched, setAddressTouched] = useState(false);
+  const [loginPath, setLoginPath] = useState('');
+  const [pickedMode, setPickedMode] = useState<LoginMode | null>(null);
+  const [editing, setEditing] = useState(false);
   useEffect(() => {
     void sync(testCases);
   }, [testCases, sync]);
-  useEffect(() => setAddress(suite?.baseUrl ?? ''), [suite?.baseUrl]);
+  useEffect(() => setAddress(suite?.baseUrl ?? ''), [suite?.id, suite?.baseUrl]);
+  useEffect(() => setLoginPath(suite?.login?.loginPath ?? ''), [suite?.id, suite?.login?.loginPath]);
+  useEffect(() => {
+    setPickedMode(null);
+    setEditing(false);
+    setAddressTouched(false);
+  }, [suite?.id]);
   useEffect(() => {
     void loadAllowed();
   }, [loadAllowed]);
@@ -131,16 +138,6 @@ export function RegressionPanel() {
 
   const byId = useMemo(() => new Map(testCases.map((t) => [t.id, t])), [testCases]);
   const items = useMemo(() => (suite ? [...suite.items].sort((a, b) => a.order - b.order) : []), [suite]);
-  const runnable = suite ? enabledItems(suite).length : 0;
-  const unrunnable = testCases.filter((t) => t.status === 'approved' && !isRunnable(t)).length;
-  const busy = phase === 'starting' || phase === 'running' || phase === 'stopping';
-  const exportCi = () => {
-    if (!suite) return;
-    const { files } = buildCiProject(suite, testCases);
-    downloadFile('regression-ci-project.zip', zipTextFiles(files), 'application/zip');
-  };
-  const lastRun = runs.find((r) => r.suiteId === suite?.id);
-  const failedBefore = lastRun?.results.some((r) => r.status === 'failed') ?? false;
   const summary = useMemo(() => {
     const done = Object.values(results);
     if (done.length === 0) return null;
@@ -150,165 +147,179 @@ export function RegressionPanel() {
 
   if (!suite) return null;
 
+  const runnable = enabledItems(suite).length;
+  const unrunnable = testCases.filter((t) => t.status === 'approved' && !isRunnable(t)).length;
+  const busy = phase === 'starting' || phase === 'running' || phase === 'stopping';
+  const completed = Object.values(statuses).filter((s) => s !== 'queued' && s !== 'running').length;
+  const mode: LoginMode = pickedMode ?? (savedLogin?.exists ? 'browser' : 'password');
+  const addressCheck = normalizeBaseUrl(address);
+  const addressError = addressCheck.ok ? null : addressCheck.error;
+  const shownAddressError = (addressTouched && addressError) || suiteError;
+  const loginPathError = needsLogin && loginPath && !/^\/[^\s\u0000-\u001f]{0,299}$/.test(loginPath) ? 'Start with / and remove spaces or line breaks.' : null;
+  const hasUsername = Boolean(credentials.username.trim());
+  const hasPassword = Boolean(credentials.password);
+  const typingCredentials = needsLogin && mode === 'password';
+  const credentialError = typingCredentials && hasUsername !== hasPassword ? 'Enter both username and password.' : null;
+  const noLogin = needsLogin && !savedLogin?.exists && !hasUsername && (mode === 'browser' || !hasPassword);
+  const runBlockReason = addressError
+    ?? loginPathError
+    ?? credentialError
+    ?? (noLogin ? (mode === 'password' ? 'Enter the username and password to sign in with.' : 'Sign in once in the browser window before running.') : null)
+    ?? (typesPassword && !hasPassword ? 'Enter the password used by the recorded steps.' : null);
+  const canRun = !busy && runnable > 0 && !runBlockReason;
+  const lastRun = runs.find((r) => r.suiteId === suite.id);
+  const failedBefore = lastRun?.results.some((r) => r.status === 'failed') ?? false;
+
+  const saveLoginPath = async () => {
+    const current = useSuiteStore.getState().suite;
+    if (current && !loginPathError && loginPath !== (current.login?.loginPath ?? '')) await setLogin({ ...current.login, loginPath: loginPath || undefined });
+  };
+  const runSuite = async (failedOnly = false) => {
+    if (!canRun) return;
+    if (addressCheck.ok && addressCheck.value !== suite.baseUrl && !(await setBaseUrl(address))) return;
+    await saveLoginPath();
+    if (failedOnly) await rerunFailed();
+    else await start();
+  };
+  const beginLogin = async () => {
+    if (addressError || loginPathError) return;
+    await saveLoginPath();
+    await startLogin();
+  };
+  const changeMode = (next: LoginMode) => {
+    // The saved browser login is used only when no username and password go with the run.
+    if (next === 'browser') setCredentials({ username: '', password: '' });
+    setPickedMode(next);
+  };
+  const exportCi = () => {
+    const { files } = buildCiProject(suite, testCases);
+    downloadFile('regression-ci-project.zip', zipTextFiles(files), 'application/zip');
+  };
+
   return (
-    <section aria-label="Regression suite" data-testid="reg-section" className="surface flex flex-col gap-3 p-4">
-      <header className="flex items-center justify-between">
-        <h2 className="m-0 flex items-center gap-2 text-[14px] font-bold text-text">
-          <ShieldCheck size={16} className="text-accent-text" aria-hidden="true" /> {suite.name}
-        </h2>
-        <Badge mono>{items.length}</Badge>
-      </header>
+    <section aria-label="Regression suite" data-testid="reg-section" className="flex flex-col gap-3">
+      <div className={`${listCard} flex flex-col divide-y divide-line`} data-testid="reg-settings">
+        <h3 className="m-0 flex min-h-[44px] items-center px-3 text-[12.5px] font-semibold text-text">Run settings</h3>
 
-      {error && (
-        <div role="alert" data-testid="reg-error" className="rounded-[var(--radius-btn)] border border-danger/40 bg-danger/10 px-3 py-2 text-[12.5px] text-danger">
-          {error.code === 'origin_not_allowed' && blockedOriginOf(error.message) ? (
-            <BlockedOriginNotice message={error.message} />
-          ) : isLoginProblem(error.message) ? (
-            <>
-              <p className="m-0">{loginProblemText(error.message)}</p>
-              <ReloginButton testId="reg-relogin" />
-            </>
-          ) : (
-            describeError(error.message, error.code)
-          )}
+        <div className="flex flex-col gap-1 px-3 pt-3">
+          <label className="flex flex-col gap-1 text-[12px] font-medium text-muted">
+            Address to test
+            <input
+              type="url"
+              className={`${field} min-h-[44px]`}
+              value={address}
+              title={address}
+              placeholder="Each test's recorded address"
+              data-testid="reg-base-url"
+              disabled={busy}
+              onChange={(e) => setAddress(e.target.value)}
+              onBlur={() => {
+                setAddressTouched(true);
+                if (addressCheck.ok) void setBaseUrl(address);
+              }}
+              aria-invalid={Boolean(shownAddressError)}
+              aria-describedby={shownAddressError ? 'reg-base-url-error' : undefined}
+            />
+          </label>
+          {shownAddressError && <span id="reg-base-url-error" data-testid="reg-base-url-error" className="text-[11.5px] text-danger">{shownAddressError}</span>}
+          <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 text-[12.5px] text-text">
+            <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={headed} disabled={busy} data-testid="reg-headed" onChange={(e) => setHeaded(e.target.checked)} />
+            Show browser while the tests run
+          </label>
         </div>
-      )}
-      <AllowedOriginsList />
 
-      <label className="flex flex-col gap-1 text-[12px] font-medium text-muted">
-        Address to test
-        <input
-          className={field}
-          value={address}
-          placeholder="Empty: each test uses the address it was recorded on"
-          data-testid="reg-base-url"
-          disabled={busy}
-          onChange={(e) => setAddress(e.target.value)}
-          onBlur={() => void setBaseUrl(address).then((ok) => { if (!ok) setAddress(suite.baseUrl); })}
+        <LoginSection
+          key={suite.id}
+          busy={busy}
+          mode={mode}
+          onModeChange={changeMode}
+          loginPath={loginPath}
+          loginPathError={loginPathError}
+          onLoginPathChange={setLoginPath}
+          onLoginPathSave={() => void saveLoginPath()}
+          onBrowserLogin={() => void beginLogin()}
+          browserLoginBlocked={Boolean(addressError || loginPathError)}
+          typesPassword={typesPassword}
         />
-        {suiteError && <span data-testid="reg-base-url-error" className="text-[11.5px] text-danger">{suiteError}</span>}
-      </label>
 
-      <label className="flex cursor-pointer items-center gap-2.5 text-[12.5px] text-text">
-        <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={headed} disabled={busy} data-testid="reg-headed" onChange={(e) => setHeaded(e.target.checked)} />
-        Show browser while the tests run
-      </label>
-
-      <div className="flex flex-col gap-2.5 rounded-[var(--radius-btn)] border border-line bg-bg/40 p-3" data-testid="reg-login">
-        <label className="flex cursor-pointer items-center gap-2.5 text-[12.5px] text-text">
-          <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={needsLogin} disabled={busy} data-testid="reg-login-toggle" onChange={(e) => void setNeedsLogin(e.target.checked)} />
-          <KeyRound size={13} aria-hidden="true" /> This app needs a login
-        </label>
-        {needsLogin && (
-          <>
-            <p data-testid="reg-login-status" className="m-0 text-[12px] text-muted">
-              {savedLogin?.exists ? `Saved login found${savedLogin.savedAt ? ` (${new Date(savedLogin.savedAt).toLocaleString()})` : ''}. It is checked before every run.` : 'No saved login yet. Log in once, or enter a username and password below for the next run.'}
-            </p>
-            <div className="grid grid-cols-2 gap-2.5">
-              <label className="flex flex-col gap-1 text-[12px] font-medium text-muted">
-                Sign-in page
-                <input className={field} value={suite.login?.loginPath ?? ''} placeholder="/login" data-testid="reg-login-path" disabled={busy} onChange={(e) => void setLogin({ ...suite.login, loginPath: e.target.value || undefined })} />
-              </label>
-              <label className="flex flex-col gap-1 text-[12px] font-medium text-muted">
-                Sign-in type
-                <select className={field} value={suite.login?.provider ?? 'form'} data-testid="reg-login-provider" disabled={busy} onChange={(e) => void setLogin({ ...suite.login, provider: e.target.value as 'form' })}>
-                  <option value="form">Username and password</option>
-                  <option value="github">GitHub</option>
-                  <option value="microsoft">Microsoft</option>
-                  <option value="google">Google</option>
-                </select>
-              </label>
-              <input className={field} placeholder="Username (this run only)" aria-label="Username" autoComplete="off" value={credentials.username} data-testid="reg-login-user" disabled={busy} onChange={(e) => setCredentials({ username: e.target.value })} />
-              <input className={field} type="password" placeholder="Password (this run only)" aria-label="Password" autoComplete="new-password" value={credentials.password} data-testid="reg-login-pass" disabled={busy} onChange={(e) => setCredentials({ password: e.target.value })} />
-            </div>
-            <p className="m-0 text-[11.5px] text-muted">{typesPassword ? 'The password also fills the recorded password steps. ' : ''}The password is kept in memory for this panel only. It is never stored or written to a file. For two-step verification, use Log in once.</p>
-            {loginPhase === 'waiting' || loginPhase === 'saving' ? (
-              <Button variant="primary" block data-testid="reg-login-done" disabled={loginPhase === 'saving'} onClick={() => void finishLogin()}>
-                {loginPhase === 'saving' ? 'Saving...' : "Done, I'm signed in"}
-              </Button>
-            ) : (
-              <Button block data-testid="reg-login-once" disabled={busy || loginPhase === 'opening'} onClick={() => void startLogin()}>
-                <KeyRound size={14} aria-hidden="true" /> {loginPhase === 'opening' ? 'Opening...' : 'Log in once'}
-              </Button>
-            )}
-            {savedLogin?.exists && (
-              <button type="button" className="self-start text-[12px] text-muted underline hover:text-text" data-testid="reg-login-forget" onClick={() => void forgetLogin()}>Forget the saved login</button>
-            )}
-          </>
+        {typesPassword && !(needsLogin && mode === 'password') && (
+          <div className="px-3 py-3">
+            <label className="flex flex-col gap-1 text-[12px] font-medium text-muted">
+              Password for recorded steps
+              <input className={`${field} min-h-[44px]`} type="password" autoComplete="new-password" placeholder="Not saved, used for this run" value={credentials.password} data-testid="reg-step-pass" disabled={busy} onChange={(e) => setCredentials({ password: e.target.value })} />
+            </label>
+          </div>
         )}
+
+        <AllowedOriginsList />
       </div>
 
-      {typesPassword && !needsLogin && (
-        <label className="flex flex-col gap-1 text-[12px] font-medium text-muted">
-          Password typed by the recorded steps (this run only)
-          <input className={field} type="password" autoComplete="new-password" value={credentials.password} data-testid="reg-step-pass" disabled={busy} onChange={(e) => setCredentials({ password: e.target.value })} />
-          <span className="text-[11.5px] font-normal">Recordings never store passwords. It is kept in memory for this panel only.</span>
-        </label>
-      )}
-
-      {items.length === 0 && (
-        <p data-testid="reg-empty" className="m-0 rounded-[var(--radius-btn)] border border-dashed border-line px-3 py-4 text-center text-[12.5px] text-muted">
-          This suite has no test cases yet. Add authorized test cases above to run them.
-        </p>
-      )}
-
-      <ul className="m-0 flex list-none flex-col p-0" data-testid="reg-rows">
-        {items.map((item, index) => {
-          const tc = byId.get(item.testCaseId);
-          const live = statuses[item.testCaseId];
-          const result = results[item.testCaseId];
-          const status: RowStatus | 'idle' = live ?? 'idle';
-          const st = STATUS_TEXT[status];
-          return (
-            <li key={item.testCaseId} data-testid={`reg-row-${item.testCaseId}`} className={`border-b border-line py-2.5 last:border-b-0 ${item.enabled ? '' : 'opacity-50'}`}>
-              <div className="flex items-center gap-2.5">
-                <input
-                  type="checkbox"
-                  className="size-4 shrink-0 accent-[var(--accent)]"
-                  checked={item.enabled}
-                  disabled={busy}
-                  aria-label={`Include ${tc?.title ?? 'test case'}`}
-                  data-testid={`reg-include-${item.testCaseId}`}
-                  onChange={(e) => void patchItem(item.testCaseId, { enabled: e.target.checked })}
-                />
-                <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-text" title={tc?.title}>{tc?.title ?? 'Removed test case'}</span>
-                {status === 'running' && <Loader2 size={14} className="animate-spin text-warning" aria-hidden="true" />}
-                <Badge data-testid={`reg-status-${item.testCaseId}`} tone={st.tone} size="small" className="shrink-0">{st.text}</Badge>
-                <span className="flex shrink-0 flex-col">
-                  <button type="button" className="text-muted hover:text-text disabled:opacity-30" disabled={busy || index === 0} aria-label="Move up" onClick={() => void move(item.testCaseId, -1)}><ArrowUp size={12} aria-hidden="true" /></button>
-                  <button type="button" className="text-muted hover:text-text disabled:opacity-30" disabled={busy || index === items.length - 1} aria-label="Move down" onClick={() => void move(item.testCaseId, 1)}><ArrowDown size={12} aria-hidden="true" /></button>
-                </span>
-                <button type="button" className="shrink-0 text-muted hover:text-danger disabled:opacity-30" disabled={busy} aria-label={`Remove ${tc?.title ?? 'test case'} from the suite`} data-testid={`reg-remove-${item.testCaseId}`} onClick={() => void removeCase(item.testCaseId)}>
-                  <X size={14} aria-hidden="true" />
-                </button>
-              </div>
-              {result && (result.status === 'failed' || result.status === 'flaky') && (
-                <div data-testid={`reg-detail-${item.testCaseId}`} className="mt-1.5 ml-[26px] flex flex-col gap-1 text-[12px] text-muted">
-                  {result.failedStep && <span className="font-semibold text-text/80">{result.failedStep}</span>}
-                  {result.error && <span className="line-clamp-4 [overflow-wrap:anywhere]" title={result.error}>{loginProblemText(result.error)}</span>}
-                  {isLoginProblem(result.error) && <ReloginButton testId={`reg-relogin-${item.testCaseId}`} />}
-                  <span>{result.attempts} {result.attempts === 1 ? 'attempt' : 'attempts'} · {formatMs(result.durationMs)}</span>
-                  {primaryScreenshot(result) && <FailureShot testCaseId={item.testCaseId} path={primaryScreenshot(result)!.path} />}
+      <div className={listCard} data-testid="reg-cases-section">
+        <CaseListHeader count={items.length} editing={editing} disabled={busy} onToggle={() => setEditing((v) => !v)} testId="reg-edit-list" />
+        {casePicker && <div className="p-2 pb-0 [&:last-child]:pb-2">{casePicker}</div>}
+        {items.length === 0 && (
+          <p data-testid="reg-empty" className="m-0 px-3 py-4 text-center text-[12.5px] text-muted">
+            This suite has no test cases yet. Add authorized test cases to run them.
+          </p>
+        )}
+        <ul className="m-0 flex list-none flex-col p-0" data-testid="reg-rows">
+          {items.map((item, index) => {
+            const title = byId.get(item.testCaseId)?.title ?? 'Removed test case';
+            const result = results[item.testCaseId];
+            const status: RowStatus | 'idle' = statuses[item.testCaseId] ?? 'idle';
+            const st = STATUS_TEXT[status];
+            return (
+              <li key={item.testCaseId} data-testid={`reg-row-${item.testCaseId}`} className="border-b border-line last:border-b-0">
+                <div className="flex min-h-[52px] items-center gap-2 pl-3 pr-1">
+                  <label className={`flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 self-stretch py-1.5 ${item.enabled ? '' : 'opacity-50'}`}>
+                    <input
+                      type="checkbox"
+                      className="size-4 shrink-0 accent-[var(--accent)]"
+                      checked={item.enabled}
+                      disabled={busy}
+                      aria-label={`Include ${title}`}
+                      data-testid={`reg-include-${item.testCaseId}`}
+                      onChange={(e) => void patchItem(item.testCaseId, { enabled: e.target.checked })}
+                    />
+                    <span className="line-clamp-2 min-w-0 text-[13px] font-medium text-text [overflow-wrap:anywhere]" title={title}>{title}</span>
+                  </label>
+                  {editing && !busy ? (
+                    <RowActions title={title} first={index === 0} last={index === items.length - 1} onMove={(delta) => void move(item.testCaseId, delta)} onRemove={() => void removeCase(item.testCaseId)} removeTestId={`reg-remove-${item.testCaseId}`} />
+                  ) : (
+                    // "Ready" on every row says nothing; a badge appears once there is something to report.
+                    status !== 'idle' && (
+                      <span className="mr-2 flex shrink-0 items-center gap-1.5">
+                        {status === 'running' && <Loader2 size={14} className="animate-spin text-warning" aria-hidden="true" />}
+                        <Badge data-testid={`reg-status-${item.testCaseId}`} tone={st.tone} size="small">{st.text}</Badge>
+                      </span>
+                    )
+                  )}
                 </div>
-              )}
-              {result && result.status !== 'failed' && result.status !== 'flaky' && result.coverage && (
-                <p className="m-0 ml-[26px] mt-0.5 text-[11.5px] text-muted" data-testid={`reg-coverage-${item.testCaseId}`}>
-                  {result.coverage.asserted} of {result.coverage.steps} steps have a check
-                </p>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-
-      {unrunnable > 0 && (
-        <p data-testid="reg-unrunnable" className="m-0 flex items-start gap-2 text-[12px] leading-snug text-muted">
-          <AlertTriangle size={13} className="mt-0.5 shrink-0 text-accent-text" aria-hidden="true" />
-          {unrunnable} authorized {unrunnable === 1 ? 'test case has' : 'test cases have'} no stored recording (authorized before suites existed), so {unrunnable === 1 ? 'it' : 'they'} cannot run. Record the journey again and authorize it.
-        </p>
-      )}
-
-      {summary && <p data-testid="reg-summary" className="m-0 text-[12.5px] font-semibold text-text">{summary}</p>}
+                {result && (result.status === 'failed' || result.status === 'flaky') && (
+                  <div data-testid={`reg-detail-${item.testCaseId}`} className="flex flex-col gap-1 px-3 pb-3 pl-[38px] text-[12px] text-muted">
+                    {result.failedStep && <span className="font-semibold text-text/80">{result.failedStep}</span>}
+                    {result.error && <span className="line-clamp-4 [overflow-wrap:anywhere]" title={result.error}>{loginProblemText(result.error)}</span>}
+                    {isLoginProblem(result.error) && <ReloginButton testId={`reg-relogin-${item.testCaseId}`} />}
+                    <span>{result.attempts} {result.attempts === 1 ? 'attempt' : 'attempts'} · {formatMs(result.durationMs)}</span>
+                    {primaryScreenshot(result) && <FailureShot testCaseId={item.testCaseId} path={primaryScreenshot(result)!.path} />}
+                  </div>
+                )}
+                {result && result.status !== 'failed' && result.status !== 'flaky' && result.coverage && (
+                  <p className="m-0 pb-2 pl-[38px] text-[11.5px] text-muted" data-testid={`reg-coverage-${item.testCaseId}`}>
+                    {result.coverage.asserted} of {result.coverage.steps} steps have a check
+                  </p>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        {unrunnable > 0 && (
+          <p data-testid="reg-unrunnable" className="m-0 flex items-start gap-2 border-t border-line px-3 py-2 text-[12px] leading-snug text-muted">
+            <AlertTriangle size={13} className="mt-0.5 shrink-0 text-accent-text" aria-hidden="true" />
+            {unrunnable} authorized {unrunnable === 1 ? 'test case has' : 'test cases have'} no stored recording, so {unrunnable === 1 ? 'it' : 'they'} cannot run. Record the journey again and authorize it.
+          </p>
+        )}
+      </div>
 
       {phase === 'done' && runId && summary && (
         <div className="flex flex-col gap-1.5" data-testid="reg-downloads">
@@ -319,7 +330,7 @@ export function RegressionPanel() {
                 key={d.file}
                 type="button"
                 data-testid={`reg-download-${d.file}`}
-                className="inline-flex items-center gap-1.5 rounded-[var(--radius-btn)] border border-line bg-bg px-3 py-1.5 text-[12px] font-semibold text-text hover:border-accent"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-btn)] border border-line bg-bg px-3 text-[12px] font-semibold text-text hover:border-accent"
                 onClick={() => void fetchRunFile(d.file).then((file) => file && downloadFile(d.name, base64ToBlob(file.base64, file.contentType), file.contentType))}
               >
                 <Download size={12} aria-hidden="true" /> {d.label}
@@ -331,27 +342,56 @@ export function RegressionPanel() {
       )}
 
       {runnable > 0 && !busy && (
-        <button type="button" className="self-start text-[12px] text-muted underline hover:text-text" data-testid="reg-export-ci" onClick={exportCi}>
+        <button type="button" className="min-h-[44px] self-start text-[12px] text-muted underline hover:text-text" data-testid="reg-export-ci" onClick={exportCi}>
           Download as a CI project (Playwright + GitHub workflow)
         </button>
       )}
 
-      <div className="grid gap-2.5">
-        {phase === 'running' || phase === 'stopping' ? (
-          <Button block data-testid="reg-stop" disabled={phase === 'stopping'} onClick={() => void stop()}>
-            <Square size={14} aria-hidden="true" /> {phase === 'stopping' ? 'Stopping...' : 'Stop'}
-          </Button>
-        ) : (
-          <Button variant="primary" block data-testid="reg-run" disabled={busy || runnable === 0} onClick={() => void start()}>
-            {phase === 'starting' ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Play size={15} aria-hidden="true" />}
-            Run suite ({runnable})
-          </Button>
+      <div className={actionBar} data-testid="reg-run-actions">
+        {error && (
+          <div role="alert" data-testid="reg-error" className="max-h-[35vh] overflow-y-auto rounded-[var(--radius-btn)] border border-danger/40 bg-danger/10 px-3 py-2 text-[12.5px] text-danger [overflow-wrap:anywhere]">
+            {error.code === 'origin_not_allowed' && blockedOriginOf(error.message) ? (
+              <BlockedOriginNotice message={error.message} />
+            ) : isLoginProblem(error.message) ? (
+              <>
+                <p className="m-0">{loginProblemText(error.message)}</p>
+                <ReloginButton testId="reg-relogin" />
+              </>
+            ) : (
+              describeError(error.message, error.code)
+            )}
+          </div>
         )}
-        {!busy && failedBefore && (
-          <Button block data-testid="reg-rerun-failed" onClick={() => void rerunFailed()}>
-            <RotateCcw size={14} aria-hidden="true" /> Re-run failed
-          </Button>
+        {summary && <p data-testid="reg-summary" role="status" className="m-0 text-[12.5px] font-semibold text-text">{summary}</p>}
+        {busy && (
+          <div className="flex items-center gap-2">
+            <p className="m-0 shrink-0 text-[12px] text-muted" role="status" data-testid="reg-progress">{completed} of {Object.keys(statuses).length || runnable} finished</p>
+            <progress className={progressBar} max={Object.keys(statuses).length || runnable} value={completed} aria-label="Run progress" />
+          </div>
         )}
+        {runBlockReason && runnable > 0 && !busy && (
+          <p id="reg-run-blocker" role="status" data-testid="reg-run-blocker" className="m-0 flex items-start gap-1.5 text-[12px] text-warning">
+            <AlertTriangle size={14} className="mt-px shrink-0" aria-hidden="true" />
+            {runBlockReason}
+          </p>
+        )}
+        <div className="flex gap-2">
+          {phase === 'running' || phase === 'stopping' ? (
+            <Button variant="danger" block data-testid="reg-stop" disabled={phase === 'stopping'} onClick={() => void stop()}>
+              <Square size={14} aria-hidden="true" /> {phase === 'stopping' ? 'Stopping…' : 'Stop run'}
+            </Button>
+          ) : (
+            <Button variant="primary" block data-testid="reg-run" disabled={!canRun} aria-describedby={runBlockReason ? 'reg-run-blocker' : undefined} onClick={() => void runSuite()}>
+              {phase === 'starting' ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Play size={15} aria-hidden="true" />}
+              Run suite ({runnable})
+            </Button>
+          )}
+          {!busy && failedBefore && (
+            <Button className="shrink-0" data-testid="reg-rerun-failed" disabled={!canRun} onClick={() => void runSuite(true)}>
+              <RotateCcw size={14} aria-hidden="true" /> Re-run failed
+            </Button>
+          )}
+        </div>
       </div>
     </section>
   );

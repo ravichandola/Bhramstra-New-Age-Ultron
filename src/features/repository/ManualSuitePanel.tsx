@@ -1,14 +1,15 @@
 import { Badge, Button } from '@bhramastra/ui';
-import { ArrowDown, ArrowUp, CheckCircle2, Play, X } from 'lucide-react';
-import { useMemo } from 'react';
+import { CheckCircle2, Play } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { isManualEligible, summarizeRun, verdict } from '../../manual/model';
 import type { ManualRun, ManualStatus } from '../../manual/types';
 import { confirmAction } from '../../shared/confirm';
 import { inProgressRun, useManualStore } from '../../store/useManualStore';
 import { useTestCaseStore } from '../../store/useTestCaseStore';
+import { CaseListHeader, RowActions } from './caseList';
 import { CasePicker } from './CasePicker';
 import { SuitePicker } from './SuitePicker';
-import { field } from './ui';
+import { actionBar, field, listCard, progressBar } from './ui';
 
 const STATUS_BUTTONS: { status: Exclude<ManualStatus, 'pending'>; label: string; tone: string }[] = [
   { status: 'passed', label: 'Pass', tone: 'border-success/50 bg-success/15 text-success' },
@@ -33,85 +34,108 @@ function countsText(run: Pick<ManualRun, 'results'>): string {
     .join(', ');
 }
 
-/** The test cases of one run, each with Pass, Fail, Blocked or Skip and an optional note. */
-function RunTracker({ run }: { run: ManualRun }) {
-  const testCases = useTestCaseStore((s) => s.testCases);
+/** One test case of a run: its steps, the four results and, once marked, a note. */
+function RunCase({ result: r }: { result: ManualRun['results'][number] }) {
+  const testCase = useTestCaseStore((s) => s.testCases.find((t) => t.id === r.testCaseId));
   const mark = useManualStore((s) => s.mark);
   const note = useManualStore((s) => s.note);
-  const finish = useManualStore((s) => s.finish);
-  const discard = useManualStore((s) => s.discard);
-  const byId = useMemo(() => new Map(testCases.map((t) => [t.id, t])), [testCases]);
-  const done = run.results.filter((r) => r.status !== 'pending').length;
+  const [text, setText] = useState(r.note ?? '');
+  const steps = testCase?.steps.filter((s) => s.included) ?? [];
+  const needsReason = (r.status === 'failed' || r.status === 'blocked') && !text.trim();
 
   return (
-    <div className="flex flex-col gap-3" data-testid="manual-run">
-      <p className="m-0 text-[12.5px] font-semibold text-text" data-testid="manual-run-progress">
-        {done} of {run.results.length} done{run.tester ? ` · ${run.tester}` : ''}
-      </p>
+    <li className={`${listCard} min-w-0 p-3`} data-testid={`manual-case-${r.testCaseId}`}>
+      <p className="m-0 text-[13px] font-medium text-text [overflow-wrap:anywhere]">{r.title}</p>
+      {testCase && (
+        <details>
+          <summary className="flex min-h-[36px] cursor-pointer items-center text-[12px] text-muted">Steps ({steps.length})</summary>
+          <ol className="m-0 mb-2 flex list-decimal flex-col gap-1.5 pl-5 text-[12.5px] text-text [overflow-wrap:anywhere]">
+            {steps.map((s) => (
+              <li key={s.id}>
+                {s.action}
+                {s.expected && <span className="block text-[11.5px] text-muted">Expected: {s.expected}</span>}
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
+      <div className="grid grid-cols-4 gap-1.5" role="group" aria-label={`Result for ${r.title}`}>
+        {STATUS_BUTTONS.map((b) => (
+          <button
+            key={b.status}
+            type="button"
+            aria-pressed={r.status === b.status}
+            data-testid={`manual-mark-${r.testCaseId}-${b.status}`}
+            className={`min-h-[44px] min-w-0 rounded-[var(--radius-btn)] border px-1 text-[12.5px] font-semibold ${r.status === b.status ? b.tone : 'border-line bg-bg text-text hover:border-accent'}`}
+            onClick={() => void mark(r.testCaseId, b.status)}
+          >
+            {b.label}
+          </button>
+        ))}
+      </div>
+      {r.status !== 'pending' && (
+        <>
+          <textarea
+            className={`${field} field-sizing-content mt-2 min-h-[44px] resize-none`}
+            aria-label={`Note for ${r.title}`}
+            aria-describedby={needsReason ? `manual-reason-${r.testCaseId}` : undefined}
+            data-testid={`manual-note-${r.testCaseId}`}
+            placeholder={r.status === 'failed' ? 'What went wrong?' : r.status === 'blocked' ? 'What is blocking it?' : 'Note (optional)'}
+            value={text}
+            maxLength={1000}
+            onChange={(e) => setText(e.target.value)}
+            onBlur={() => {
+              if (text !== (r.note ?? '')) void note(r.testCaseId, text);
+            }}
+          />
+          {needsReason && (
+            <p id={`manual-reason-${r.testCaseId}`} data-testid={`manual-reason-${r.testCaseId}`} className="m-0 mt-1 text-[11.5px] text-warning">
+              Add a note so someone else can reproduce this.
+            </p>
+          )}
+        </>
+      )}
+    </li>
+  );
+}
+
+/** A run in progress: how far it is, each test case, and Finish kept in reach. */
+function RunTracker({ run }: { run: ManualRun }) {
+  const finish = useManualStore((s) => s.finish);
+  const discard = useManualStore((s) => s.discard);
+  const total = run.results.length;
+  const done = run.results.filter((r) => r.status !== 'pending').length;
+  const finishRun = async () => {
+    const left = total - done;
+    if (left > 0 && !(await confirmAction({ title: 'Finish with test cases not run?', description: `${left} of ${total} ${left === 1 ? 'has' : 'have'} no result. The run is saved as incomplete unless something failed.`, confirmLabel: 'Finish anyway' }))) return;
+    await finish();
+  };
+
+  return (
+    <div className="flex flex-col gap-2.5" data-testid="manual-run">
       <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
-        {run.results.map((r) => {
-          const tc = byId.get(r.testCaseId);
-          return (
-            <li key={r.testCaseId} className="rounded-[var(--radius-btn)] border border-line bg-bg/40 p-3" data-testid={`manual-case-${r.testCaseId}`}>
-              <p className="m-0 mb-2 text-[13px] font-medium text-text">{r.title}</p>
-              {tc && (
-                <details className="mb-2">
-                  <summary className="cursor-pointer text-[12px] text-muted">Steps ({tc.steps.filter((s) => s.included).length})</summary>
-                  <ol className="m-0 mt-1.5 flex list-decimal flex-col gap-1.5 pl-5 text-[12.5px] text-text">
-                    {tc.steps.filter((s) => s.included).map((s) => (
-                      <li key={s.id}>
-                        {s.action}
-                        {s.expected && <span className="block text-[11.5px] text-muted">Expected: {s.expected}</span>}
-                      </li>
-                    ))}
-                  </ol>
-                </details>
-              )}
-              <div className="flex flex-wrap gap-1.5" role="group" aria-label={`Result for ${r.title}`}>
-                {STATUS_BUTTONS.map((b) => (
-                  <button
-                    key={b.status}
-                    type="button"
-                    aria-pressed={r.status === b.status}
-                    data-testid={`manual-mark-${r.testCaseId}-${b.status}`}
-                    className={`inline-flex min-h-[34px] items-center rounded-[var(--radius-btn)] border px-3 text-[12.5px] font-semibold ${r.status === b.status ? b.tone : 'border-line bg-bg text-text hover:border-accent'}`}
-                    onClick={() => void mark(r.testCaseId, b.status)}
-                  >
-                    {b.label}
-                  </button>
-                ))}
-              </div>
-              {r.status !== 'pending' && (
-                <textarea
-                  className={`${field} field-sizing-content mt-2 min-h-[40px] resize-none`}
-                  aria-label={`Note for ${r.title}`}
-                  data-testid={`manual-note-${r.testCaseId}`}
-                  placeholder={r.status === 'failed' ? 'What went wrong?' : 'Note (optional)'}
-                  defaultValue={r.note ?? ''}
-                  maxLength={1000}
-                  onBlur={(e) => {
-                    if (e.target.value !== (r.note ?? '')) void note(r.testCaseId, e.target.value);
-                  }}
-                />
-              )}
-            </li>
-          );
-        })}
+        {run.results.map((r) => <RunCase key={`${run.id}-${r.testCaseId}`} result={r} />)}
       </ul>
-      <div className="grid gap-2">
-        <Button variant="primary" block data-testid="manual-finish" onClick={() => void finish()}>
+      <button
+        type="button"
+        className="min-h-[44px] self-center px-3 text-[12px] text-muted underline hover:text-danger"
+        data-testid="manual-discard"
+        onClick={() =>
+          void confirmAction({ title: 'Discard this run?', description: 'The results you marked so far are removed. The suite is not touched.', confirmLabel: 'Discard run', tone: 'danger' }).then((yes) => { if (yes) return discard(); })
+        }
+      >
+        Discard this run
+      </button>
+      <div className={actionBar}>
+        <div className="flex items-center gap-2">
+          <p className="m-0 shrink-0 text-[12px] font-semibold text-text" role="status" data-testid="manual-run-progress">
+            {done} of {total} done{run.tester ? ` · ${run.tester}` : ''}
+          </p>
+          <progress className={progressBar} max={total} value={done} aria-label="Run progress" />
+        </div>
+        <Button variant="primary" block data-testid="manual-finish" onClick={() => void finishRun()}>
           <CheckCircle2 size={15} aria-hidden="true" /> Finish run
         </Button>
-        <button
-          type="button"
-          className="self-start text-[12px] text-muted underline hover:text-danger"
-          data-testid="manual-discard"
-          onClick={() =>
-            void confirmAction({ title: 'Discard this run?', description: 'The results you marked so far are removed. The suite is not touched.', confirmLabel: 'Discard run', tone: 'danger' }).then((yes) => { if (yes) return discard(); })
-          }
-        >
-          Discard this run
-        </button>
       </div>
     </div>
   );
@@ -169,6 +193,8 @@ export function ManualSuitePanel() {
   );
   const finished = runs.filter((r) => r.suiteId === suite?.id && r.finishedAt !== undefined);
   const locked = !!current;
+  const [editing, setEditing] = useState(false);
+  useEffect(() => setEditing(false), [suite?.id]);
 
   return (
     <section aria-label="Manual suite" data-testid="manual-section" className="flex flex-col gap-3">
@@ -191,39 +217,48 @@ export function ManualSuitePanel() {
         </p>
       ) : (
         <>
-          <CasePicker kind="manual" candidates={candidates} disabled={locked} onAdd={addCases} />
-
-          {members.length === 0 ? (
-            <p data-testid="manual-no-cases" className="m-0 rounded-[var(--radius-btn)] border border-dashed border-line px-3 py-4 text-center text-[12.5px] text-muted">
-              This suite has no test cases yet. Add authorized test cases above.
-            </p>
-          ) : (
-            <ul className="m-0 flex list-none flex-col p-0" data-testid="manual-cases">
-              {members.map((tc, index) => (
-                <li key={tc.id} className="flex items-center gap-2.5 border-b border-line py-2.5 last:border-b-0" data-testid={`manual-member-${tc.id}`}>
-                  <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-text" title={tc.title}>{tc.title}</span>
-                  <span className="shrink-0 text-[11.5px] text-muted">{tc.steps.filter((s) => s.included).length} steps</span>
-                  <span className="flex shrink-0 flex-col">
-                    <button type="button" className="text-muted hover:text-text disabled:opacity-30" disabled={locked || index === 0} aria-label="Move up" onClick={() => void move(tc.id, -1)}><ArrowUp size={12} aria-hidden="true" /></button>
-                    <button type="button" className="text-muted hover:text-text disabled:opacity-30" disabled={locked || index === members.length - 1} aria-label="Move down" onClick={() => void move(tc.id, 1)}><ArrowDown size={12} aria-hidden="true" /></button>
-                  </span>
-                  <button type="button" className="shrink-0 text-muted hover:text-danger disabled:opacity-30" disabled={locked} aria-label={`Remove ${tc.title} from the suite`} data-testid={`manual-remove-${tc.id}`} onClick={() => void removeCase(tc.id)}>
-                    <X size={14} aria-hidden="true" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-
           {current ? (
             <RunTracker run={current} />
           ) : (
-            <div className="flex flex-col gap-2">
+            <>
+              <CasePicker kind="manual" scopeKey={suite.id} candidates={candidates} disabled={locked} onAdd={addCases} />
+
+              {members.length === 0 ? (
+                <p data-testid="manual-no-cases" className="m-0 rounded-[var(--radius-btn)] border border-dashed border-line px-3 py-4 text-center text-[12.5px] text-muted">
+                  This suite has no test cases yet. Add authorized test cases above.
+                </p>
+              ) : (
+                <div className={listCard}>
+                  <CaseListHeader count={members.length} editing={editing} onToggle={() => setEditing((v) => !v)} testId="manual-edit-list" />
+                  <ol className="m-0 flex list-none flex-col p-0" data-testid="manual-cases">
+                    {members.map((tc, index) => (
+                      <li key={tc.id} className="flex min-h-[52px] items-center gap-2.5 border-b border-line py-1.5 pl-3 pr-1 last:border-b-0" data-testid={`manual-member-${tc.id}`}>
+                        <span className="w-4 shrink-0 text-right text-[11.5px] tabular-nums text-muted" aria-hidden="true">{index + 1}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="line-clamp-2 text-[13px] font-medium text-text [overflow-wrap:anywhere]" title={tc.title}>{tc.title}</span>
+                          <span className="block text-[11.5px] text-muted">{tc.steps.filter((s) => s.included).length} steps</span>
+                        </span>
+                        {editing && (
+                          <RowActions title={tc.title} first={index === 0} last={index === members.length - 1} onMove={(delta) => void move(tc.id, delta)} onRemove={() => void removeCase(tc.id)} removeTestId={`manual-remove-${tc.id}`} />
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              )}
+            </>
+          )}
+
+          <RunHistory runs={finished} />
+
+          {!current && (
+            <div className={actionBar}>
               <input
-                className={field}
+                className={`${field} min-h-[44px]`}
                 aria-label="Tester name"
                 data-testid="manual-tester"
                 placeholder="Tester name (optional)"
+                maxLength={60}
                 value={tester}
                 onChange={(e) => setTester(e.target.value)}
               />
@@ -232,8 +267,6 @@ export function ManualSuitePanel() {
               </Button>
             </div>
           )}
-
-          <RunHistory runs={finished} />
         </>
       )}
     </section>

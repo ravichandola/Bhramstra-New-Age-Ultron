@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../../entrypoints/sidepanel/App';
 import { clearSessionDatabase } from '../../storage/db';
 import { useSessionStore } from '../../store/useSessionStore';
+import { useAgentStore } from '../../store/useAgentStore';
 import type { ActionItem } from '../../types/session';
 
 describe('Bhramastra Side Panel UI', () => {
@@ -25,6 +26,7 @@ describe('Bhramastra Side Panel UI', () => {
       isBusy: false,
       error: null,
     });
+    useAgentStore.setState({ approval: null, view: 'audit' });
   });
 
   it('requires environment selection before starting and shows empty states across tabs', async () => {
@@ -102,6 +104,8 @@ describe('Bhramastra Side Panel UI', () => {
     render(<App />);
     await waitFor(() => expect(useSessionStore.getState().hydrated).toBe(true));
     await act(() => useSessionStore.getState().loadDemoSession());
+    expect(screen.getByTestId('journey-record').closest('li')).toHaveAttribute('aria-current', 'step');
+    expect(screen.getByTestId('tab-overview')).toHaveAttribute('aria-selected', 'true');
     const ids: Record<string, string> = { steps: 'section-steps', checkpoints: 'checkpoints-collapsible', gaps: 'capture-gaps-collapsible' };
     const open = (id: string) => screen.getByTestId(ids[id]!).getAttribute('aria-expanded') === 'true';
 
@@ -140,6 +144,21 @@ describe('Bhramastra Side Panel UI', () => {
     expect(screen.queryByTestId('panel-error')).not.toBeInTheDocument();
   });
 
+  it('keeps an AI approval visible across tabs and focuses the safe choice', async () => {
+    useAgentStore.setState({
+      approval: { elementId: 7, name: 'Delete account', reason: 'This removes data', url: 'https://app.test' },
+      decideApproval: () => useAgentStore.setState({ approval: null }),
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    expect(screen.getByTestId('agent-approval').closest('main')).toBeNull();
+    expect(screen.getByTestId('agent-approve-skip')).toHaveFocus();
+    await user.click(screen.getByTestId('tab-repository'));
+    expect(screen.getByTestId('agent-approval')).toBeVisible();
+    await user.click(screen.getByTestId('agent-approve-skip'));
+    expect(screen.queryByTestId('agent-approval')).not.toBeInTheDocument();
+  });
+
   it('supports filtering, sorting, row expansion, and >200 item virtualization in Actions tab', async () => {
     const user = userEvent.setup();
     render(<App />);
@@ -172,7 +191,8 @@ describe('Bhramastra Side Panel UI', () => {
     expect(screen.getByTestId('virtualized-actions-list')).toBeInTheDocument();
 
     // Filter down to inputs (102 items -> non-virtualized list, expandable)
-    await user.selectOptions(screen.getByTestId('actions-filter'), 'input');
+    await user.click(screen.getByTestId('actions-filter'));
+    await user.click(screen.getByTestId('actions-filter-option-input'));
     expect(screen.getByTestId('actions-list')).toBeInTheDocument();
 
     await user.click(screen.getByTestId('actions-sort'));

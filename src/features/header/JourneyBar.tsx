@@ -14,7 +14,7 @@ const STAGES: ReadonlyArray<{ id: JourneyStage; label: string; tab: TabId }> = [
 export function stageOfTab(tab: TabId, sessionStatus?: string, actionCount = 0): JourneyStage | null {
   switch (tab) {
     case 'overview':
-      return sessionStatus === 'recording' || sessionStatus === 'paused' ? 'record' : sessionStatus === 'stopped' && actionCount > 0 ? 'review' : 'setup';
+      return sessionStatus === 'recording' || sessionStatus === 'paused' || (sessionStatus === 'stopped' && actionCount > 0) ? 'record' : 'setup';
     case 'review': return 'review';
     case 'export': return 'export';
     default: return null;
@@ -38,7 +38,7 @@ export function JourneyBar({ stage, recorded, onSelect }: { stage: JourneyStage;
               type="button"
               data-testid={`journey-${s.id}`}
               onClick={() => onSelect(s.tab)}
-              className={`flex min-h-[28px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full px-2 text-[11.5px] font-semibold transition-colors ${
+              className={`flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1 rounded-full px-1 text-[11.5px] font-semibold transition-colors ${
                 active ? 'bg-accent/15 text-accent-text' : done ? 'text-success hover:bg-card' : 'text-muted hover:bg-card hover:text-text'
               }`}
             >

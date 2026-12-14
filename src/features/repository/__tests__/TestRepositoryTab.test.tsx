@@ -63,7 +63,7 @@ describe('Test repository tab', () => {
       fireEvent.change(screen.getByTestId('manual-suite-name'), { target: { value: 'Smoke pack' } });
       fireEvent.click(screen.getByTestId('manual-suite-save'));
       expect(await screen.findByTestId('manual-no-cases')).toBeInTheDocument();
-      expect(screen.getByTestId('manual-suite-select')).toHaveDisplayValue('Smoke pack (0)');
+      expect(screen.getByTestId('manual-suite-select')).toHaveTextContent('Smoke pack (0)');
 
       // The draft is not offered; the authorized ones, including the one without a recording, are.
       fireEvent.click(screen.getByText(/Add test cases/));
@@ -73,9 +73,10 @@ describe('Test repository tab', () => {
       fireEvent.click(screen.getByTestId('manual-add-selected'));
       expect(await screen.findByTestId('manual-member-a')).toHaveTextContent('Login journey');
       expect(screen.getByTestId('manual-member-old')).toBeInTheDocument();
-      expect(screen.getByTestId('manual-suite-select')).toHaveDisplayValue('Smoke pack (2)');
+      expect(screen.getByTestId('manual-suite-select')).toHaveTextContent('Smoke pack (2)');
       expect(screen.queryByTestId('manual-pick-a')).not.toBeInTheDocument();
 
+      fireEvent.click(screen.getByTestId('manual-edit-list'));
       fireEvent.click(screen.getByTestId('manual-remove-old'));
       await waitFor(() => expect(screen.queryByTestId('manual-member-old')).not.toBeInTheDocument());
     });
@@ -89,7 +90,8 @@ describe('Test repository tab', () => {
       expect(await screen.findByTestId('manual-run-progress')).toHaveTextContent('0 of 2 done · Rita');
       expect(screen.getByTestId('manual-case-a')).toHaveTextContent('Steps (');
       // While a run is open the suite cannot be reshaped.
-      expect(screen.getByTestId('manual-remove-a')).toBeDisabled();
+      expect(screen.queryByTestId('manual-cases')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('manual-add')).not.toBeInTheDocument();
 
       fireEvent.click(screen.getByTestId('manual-mark-a-passed'));
       fireEvent.click(screen.getByTestId('manual-mark-b-failed'));
@@ -128,6 +130,29 @@ describe('Test repository tab', () => {
       expect(useTestCaseStore.getState().testCases).toHaveLength(4);
     });
 
+    it('asks before finishing a run with test cases not run, and asks why something failed', async () => {
+      await useManualStore.getState().create('Smoke');
+      await useManualStore.getState().addCases(['a', 'b']);
+      render(<TestRepositoryTab />);
+      fireEvent.click(screen.getByTestId('manual-start'));
+      fireEvent.click(await screen.findByTestId('manual-mark-a-failed'));
+      expect(await screen.findByTestId('manual-reason-a')).toHaveTextContent('Add a note');
+      fireEvent.click(screen.getByTestId('manual-finish'));
+      await waitFor(() => expect(useFeedbackStore.getState().request?.title).toContain('not run'));
+      useFeedbackStore.getState().request!.resolve(false);
+      expect(screen.getByTestId('manual-run')).toBeInTheDocument();
+    });
+
+    it('refuses a second suite with the same name', async () => {
+      await useManualStore.getState().create('Smoke');
+      render(<TestRepositoryTab />);
+      fireEvent.click(screen.getByTestId('manual-suite-new'));
+      fireEvent.change(screen.getByTestId('manual-suite-name'), { target: { value: '  smoke ' } });
+      fireEvent.click(screen.getByTestId('manual-suite-save'));
+      expect(screen.getByTestId('manual-suite-error')).toHaveTextContent('already exists');
+      expect(useManualStore.getState().suites).toHaveLength(1);
+    });
+
     it('asks for a name when the field is empty', async () => {
       render(<TestRepositoryTab />);
       fireEvent.click(screen.getByTestId('manual-suite-new'));
@@ -157,6 +182,7 @@ describe('Test repository tab', () => {
       fireEvent.click(screen.getByTestId('automation-add-selected'));
       expect(await screen.findByTestId('reg-row-a')).toBeInTheDocument();
       expect(screen.getByTestId('reg-run')).toHaveTextContent('Run suite (2)');
+      fireEvent.click(screen.getByTestId('reg-edit-list'));
       fireEvent.click(screen.getByTestId('reg-remove-b'));
       await waitFor(() => expect(screen.getByTestId('reg-run')).toHaveTextContent('Run suite (1)'));
     });
@@ -170,11 +196,12 @@ describe('Test repository tab', () => {
       fireEvent.change(screen.getByTestId('automation-suite-name'), { target: { value: 'Payments' } });
       fireEvent.click(screen.getByTestId('automation-suite-save'));
       expect(await screen.findByTestId('reg-empty')).toBeInTheDocument();
-      expect(screen.getByTestId('automation-suite-select')).toHaveDisplayValue('Payments (0)');
+      expect(screen.getByTestId('automation-suite-select')).toHaveTextContent('Payments (0)');
 
-      fireEvent.change(screen.getByTestId('automation-suite-select'), { target: { value: useSuiteStore.getState().suites[0]!.id } });
+      fireEvent.click(screen.getByTestId('automation-suite-select'));
+      fireEvent.click(screen.getByTestId(`automation-suite-select-option-${useSuiteStore.getState().suites[0]!.id}`));
       expect(await screen.findByTestId('reg-row-a')).toBeInTheDocument();
-      expect(screen.getByTestId('automation-suite-select')).toHaveDisplayValue(`${firstName} (1)`);
+      expect(screen.getByTestId('automation-suite-select')).toHaveTextContent(`${firstName} (1)`);
     });
   });
 });

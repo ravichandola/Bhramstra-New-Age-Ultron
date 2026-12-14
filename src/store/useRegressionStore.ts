@@ -269,7 +269,8 @@ export const useRegressionStore = create<RegressionState>((set, get) => {
     },
 
     rerunFailed: async () => {
-      const last = useSuiteStore.getState().runs[0];
+      const { suite, runs } = useSuiteStore.getState();
+      const last = runs.find((run) => run.suiteId === suite?.id);
       const ids = new Set(failedTestCaseIds(last));
       if (ids.size === 0) {
         set({ error: { message: 'No failed tests in the last run.' } });

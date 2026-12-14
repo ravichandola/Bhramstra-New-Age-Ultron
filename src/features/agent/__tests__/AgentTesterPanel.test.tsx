@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useAgentStore } from '../../../store/useAgentStore';
 import { AgentTesterPanel } from '../AgentTesterPanel';
+import { AgentApprovalPrompt } from '../AgentApprovalPrompt';
 
 const baseState = { phase: 'idle' as const, steps: [], bugs: [], pages: [], approval: null, result: null, recordedActions: 0, error: null, keyConfig: null, level: 'experienced' as const, targetUrl: '', sso: null, testWindow: null, cleanBrowser: true, diagnostics: null };
 
@@ -52,8 +53,9 @@ describe('AgentTesterPanel', () => {
     let decision = '';
     useAgentStore.setState({ phase: 'running', approval: { elementId: 4, name: 'Delete account', reason: 'looks destructive', url: 'https://x.test' }, decideApproval: (d) => { decision = d; } });
     const user = userEvent.setup();
-    render(<AgentTesterPanel />);
+    render(<><AgentApprovalPrompt /><AgentTesterPanel /></>);
     expect(screen.getByTestId('agent-approval')).toHaveTextContent('Delete account');
+    expect(screen.getByTestId('agent-approve-skip')).toHaveFocus();
     await user.click(screen.getByTestId('agent-approve-skip'));
     expect(decision).toBe('skip');
   });

@@ -1,4 +1,4 @@
-import { EmptyState } from '@bhramastra/ui';
+import { EmptyState, ThemedSelect } from '@bhramastra/ui';
 import { ArrowUpDown, MousePointerClick, Trash2 } from 'lucide-react';
 import { confirmAndDelete } from '../../shared/confirm';
 import { useMemo, useState } from 'react';
@@ -71,23 +71,23 @@ export function StepsPanel() {
       </div>
 
       <div className="flex items-center gap-2">
-        <label htmlFor="action-filter-select" className="sr-only">
-          Filter actions by type
-        </label>
-        <select
-          id="action-filter-select"
-          data-testid="actions-filter"
-          value={filterKind}
-          onChange={(e) => setFilterKind(e.target.value as FilterKind)}
-          className="min-h-[44px] flex-1 rounded-[var(--radius-btn)] border border-line bg-card px-3 text-[13px] text-text"
-        >
-          <option value="all">All types</option>
-          <option value="click">Clicks</option>
-          <option value="input">Inputs</option>
-          <option value="hover">Hovers</option>
-          <option value="navigation">Navigations</option>
-          <option value="checkpoint">Checkpoints</option>
-        </select>
+        <div className="min-w-0 flex-1">
+          <ThemedSelect
+            id="action-filter-select"
+            testId="actions-filter"
+            ariaLabel="Filter actions by type"
+            value={filterKind}
+            options={[
+              { value: 'all', label: 'All types' },
+              { value: 'click', label: 'Clicks' },
+              { value: 'input', label: 'Inputs' },
+              { value: 'hover', label: 'Hovers' },
+              { value: 'navigation', label: 'Navigations' },
+              { value: 'checkpoint', label: 'Checkpoints' },
+            ]}
+            onChange={(value) => setFilterKind(value as FilterKind)}
+          />
+        </div>
 
         <button
           type="button"

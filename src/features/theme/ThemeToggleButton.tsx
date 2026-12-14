@@ -29,10 +29,10 @@ export function ThemeToggleButton() {
       data-testid="theme-toggle"
       aria-label={`Theme: ${meta.label}. Switch to ${meta.nextLabel}`}
       title={`Switch to ${meta.nextLabel}`}
-      className="theme-surface inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-btn)] border border-line bg-card px-2.5 text-[11.5px] font-medium text-text hover:border-accent"
+      className="theme-surface inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--radius-btn)] border border-line bg-card px-2.5 text-[11.5px] font-medium text-text hover:border-accent max-[360px]:px-0"
     >
       <ThemeIcon mode={theme} />
-      <span>{meta.label}</span>
+      <span className="max-[360px]:hidden">{meta.label}</span>
     </button>
   );
 }
