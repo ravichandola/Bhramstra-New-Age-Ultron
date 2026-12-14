@@ -109,6 +109,50 @@ describe('block store', () => {
     expect(queued[1]).toMatchObject({ table: 'reusable_blocks', key: id, op: 'tombstone' });
   });
 
+  it('lets a tester edit their own unapproved block, not a teammate block or one in an approved test', async () => {
+    const queued: SharedChange[] = [];
+    const tester = (userId: string, role: 'tester' | 'reviewer' = 'tester') => ({
+      workspaceId: 'w1',
+      workspaceName: 'Acme',
+      userId,
+      userName: userId,
+      role,
+      allowSelfApproval: false,
+      approvalsRequired: 1,
+      attachRecording: true,
+    });
+    setShareTarget(tester('u1'), async (entry) => {
+      queued.push(entry);
+    });
+    const tc = useTestCaseStore.getState().testCases.find((t) => t.id === 'a')!;
+    const id = (await useBlockStore.getState().saveAsBlock('a', [tc.steps[0]!.id], 'Email'))!;
+    expect((await db.blocks.get(id))?.createdBy).toBe('u1');
+
+    // Another tester cannot rename or delete u1's block.
+    setShareTarget(tester('u2'), async (entry) => {
+      queued.push(entry);
+    });
+    expect(await useBlockStore.getState().rename(id, 'Hacked')).toBe(false);
+    expect(useBlockStore.getState().error).toMatch(/Only the person who made this block/);
+    expect(await useBlockStore.getState().remove(id, [])).toBe(false);
+
+    // A reviewer can rename u1's block.
+    setShareTarget(tester('u2', 'reviewer'), async (entry) => {
+      queued.push(entry);
+    });
+    expect(await useBlockStore.getState().rename(id, 'Email step')).toBe(true);
+
+    // Once an approved test case uses the block, even u1 (tester) cannot change it.
+    await useTestCaseStore.setState((s) => ({
+      testCases: s.testCases.map((t) => (t.id === 'a' ? { ...t, status: 'approved' as const } : t)),
+    }));
+    setShareTarget(tester('u1'), async (entry) => {
+      queued.push(entry);
+    });
+    expect(await useBlockStore.getState().rename(id, 'Changed')).toBe(false);
+    expect(useBlockStore.getState().error).toMatch(/Authorized test cases run this block/);
+  });
+
   it('helpers: ready blocks and the used-in sentence', () => {
     expect(usedInSentence([{ title: 'Checkout' }])).toBe('Used in 1 test case: Checkout.');
     expect(usedInSentence([])).toBe('Used in 0 test cases.');

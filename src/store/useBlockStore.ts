@@ -51,6 +51,9 @@ export function readyBlocks(blocks: readonly ReusableBlock[]): ReusableBlock[] {
 function refusal(block: ReusableBlock): string | null {
   const target = shareTarget();
   if (!target || block.workspaceId !== target.workspaceId || canReview(target.role)) return null;
+  if (block.createdBy && block.createdBy !== target.userId) {
+    return 'Only the person who made this block, or a reviewer, admin or owner, can change it.';
+  }
   const authorized = useTestCaseStore.getState().testCases.some((t) => t.status === 'approved' && t.steps.some((s) => s.blockId === block.id));
   return authorized ? 'Authorized test cases run this block. Only a reviewer, admin or owner can change it.' : null;
 }
@@ -106,7 +109,8 @@ export const useBlockStore = create<BlockState>((set, get) => {
       // The edit rules (locked, someone else's) come first; a bad selection is shown on the card the same way.
       if ('error' in result) return (await useTestCaseStore.getState().applyEdit(testCaseId, () => result), surface());
       // The block is stored before the test case points at it, so the step never shows as a missing block.
-      const block = await keep(result.block);
+      const target = shareTarget();
+      const block = await keep({ ...result.block, ...(target ? { createdBy: target.userId } : {}) });
       if (!(await useTestCaseStore.getState().applyEdit(testCaseId, () => result.testCase))) {
         await repository.remove(id);
         set((state) => ({ blocks: state.blocks.filter((b) => b.id !== id) }));
@@ -157,6 +161,8 @@ export const useBlockStore = create<BlockState>((set, get) => {
     remove: async (id, testCases) => {
       const block = find(id);
       if (!block) return false;
+      const refused = refusal(block);
+      if (refused) return fail(refused);
       const users = blockUsage([block], testCases).get(id) ?? [];
       if (users.length > 0) return fail(`"${block.name}" cannot be deleted. ${usedInSentence(users)} Remove it from them first.`);
       await repository.remove(id);

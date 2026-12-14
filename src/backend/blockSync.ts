@@ -54,6 +54,7 @@ export function mergeRemoteBlock(local: ReusableBlock | undefined, row: Row): Re
     recording: recording ?? local?.recording ?? emptyRecording(String(row.id)),
     updatedAt: revision || ms(row.updated_at) || 0,
     workspaceId: String(row.workspace_id),
+    ...(str(row.created_by) ? { createdBy: str(row.created_by) } : local?.createdBy ? { createdBy: local.createdBy } : {}),
     ...(str(row.updated_at) ? { remoteUpdatedAt: str(row.updated_at) } : {}),
     ...(!recording && str(row.recording_path) ? { recordingPath: str(row.recording_path) } : {}),
   };
@@ -84,7 +85,8 @@ export async function shareBlocksFor(blockIds: readonly string[], workspaceId: s
     if (!block) return 'A block this test case uses is not on this computer. Remove it or add the block again.';
     if (block.workspaceId && block.workspaceId !== workspaceId) return `The block "${block.name}" belongs to another workspace.`;
     if (block.workspaceId) continue; // Already shared; its own edits are queued when they happen.
-    const tagged = { ...block, workspaceId };
+    const author = block.createdBy ?? shareTarget()?.userId;
+    const tagged = { ...block, workspaceId, ...(author ? { createdBy: author } : {}) };
     await db.blocks.put(tagged);
     await shareBlock(tagged);
   }
