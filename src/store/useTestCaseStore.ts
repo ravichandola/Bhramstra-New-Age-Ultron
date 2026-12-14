@@ -7,6 +7,7 @@ import { useSuiteStore } from './useSuiteStore';
 import { type AgentStepFacts, enrichTestCase } from '../testcase/agentEnrich';
 import { type DataRowPatch, MAX_DATA_ROWS, moveDataRow, newDataRow, patchDataRow, rowsDependingOn } from '../testcase/dataSets';
 import { GENERATOR_VERSION, generateTestCase, submitBlocker } from '../testcase/generate';
+import { planSave, type SavePlan } from '../apiImport/savePlan';
 import { snapshotRecording } from '../testcase/recording';
 import { acceptHeal } from '../testcase/heal';
 import { activeSteps } from '../testcase/branches';
@@ -42,6 +43,8 @@ interface TestCaseState {
   /** Rewrite a fresh draft's steps in the AI tester's own words. Does not mark them as edited by a person. */
   applyAgentRun: (id: string, steps: readonly AgentStepFacts[], meta: { goal?: string; summary?: string }) => Promise<void>;
   remove: (id: string) => Promise<void>;
+  /** Save cases imported from an API file. Only adds: a case already saved is left as it is. */
+  addImported: (cases: readonly TestCase[]) => Promise<SavePlan>;
   /** Drop the draft of a recording that was discarded. */
   discardDraftFor: (sessionId: string) => Promise<void>;
   updateMeta: (id: string, patch: Partial<Pick<TestCase, 'title' | 'objective' | 'preconditions'>>) => Promise<void>;
@@ -216,6 +219,20 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
     applyAgentRun: async (id, steps, meta) => {
       const tc = find(id);
       if (tc && tc.status === 'draft') await commit(enrichTestCase(tc, steps, meta), true);
+    },
+
+    addImported: async (cases) => {
+      const plan = await db.transaction('rw', db.testCases, async () => {
+        const saved = await db.testCases.bulkGet(cases.map((c) => c.id));
+        const next = planSave(cases, saved.filter((c): c is TestCase => !!c));
+        await db.testCases.bulkAdd(next.add);
+        return next;
+      });
+      if (plan.add.length) {
+        const added = new Set(plan.add.map((t) => t.id));
+        set((state) => ({ testCases: newestFirst([...state.testCases.filter((t) => !added.has(t.id)), ...plan.add]), error: null }));
+      }
+      return plan;
     },
 
     remove: async (id) => {

@@ -1,4 +1,5 @@
 import Dexie, { type EntityTable, type Table } from 'dexie';
+import type { ApiRun, ApiSuite } from '../apiRun/types';
 import type { ScanRun } from '../scan/contracts';
 import { sanitizeScanRun } from '../scan/redact';
 import type { ManualRun, ManualSuite } from '../manual/types';
@@ -41,6 +42,8 @@ class BhramastraDatabase extends Dexie {
   sharedSettings!: Table<SharedSetting, [string, string, string]>;
   elements!: EntityTable<SharedElement, 'id'>;
   blocks!: EntityTable<ReusableBlock, 'id'>;
+  apiSuites!: EntityTable<ApiSuite, 'id'>;
+  apiRuns!: EntityTable<ApiRun, 'id'>;
 
   constructor() {
     super('bhramastra_panel_db');
@@ -169,6 +172,11 @@ class BhramastraDatabase extends Dexie {
     this.version(11).stores({
       blocks: 'id, updatedAt, workspaceId',
     });
+    // Automated API suites and their runs (src/apiRun). New tables only.
+    this.version(12).stores({
+      apiSuites: 'id, createdAt',
+      apiRuns: 'id, suiteId, startedAt',
+    });
   }
 }
 
@@ -217,7 +225,7 @@ export async function clearScanDatabase(): Promise<void> {
 export async function clearAllDatabases(): Promise<void> {
   await db.transaction(
     'rw',
-    [db.sessions, db.actions, db.checkpoints, db.vitalsEvents, db.sessionRuns, db.scanRuns, db.testCases, db.suites, db.regressionRuns, db.manualSuites, db.manualRuns, db.outbox, db.syncCursors, db.sharedSettings, db.elements, db.blocks],
+    [db.sessions, db.actions, db.checkpoints, db.vitalsEvents, db.sessionRuns, db.scanRuns, db.testCases, db.suites, db.regressionRuns, db.manualSuites, db.manualRuns, db.outbox, db.syncCursors, db.sharedSettings, db.elements, db.blocks, db.apiSuites, db.apiRuns],
     async () => {
       await Promise.all([
         db.sessions.clear(),
@@ -236,6 +244,8 @@ export async function clearAllDatabases(): Promise<void> {
         db.sharedSettings.clear(),
         db.elements.clear(),
         db.blocks.clear(),
+        db.apiSuites.clear(),
+        db.apiRuns.clear(),
       ]);
     }
   );

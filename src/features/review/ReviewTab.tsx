@@ -1,6 +1,6 @@
 import { StepWaitSelect } from './StepWaitSelect';
 import { Badge, Button, EmptyState, PAGE_TITLE, type BadgeTone, ThemedSelect } from '@bhramastra/ui';
-import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, ChevronDown, ExternalLink, FolderInput, ClipboardList, Copy, CornerUpLeft, GripVertical, Plus, ShieldCheck, Trash2, Users, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, ChevronDown, ExternalLink, FolderInput, ClipboardList, FileUp, ListChecks, Copy, CornerUpLeft, GripVertical, Plus, ShieldCheck, Trash2, Users, XCircle } from 'lucide-react';
 import { useEffect, useState, type DragEvent, useMemo } from 'react';
 import { adminConsoleUrl, openAdminConsole, sharedCaseLink } from '../../backend/adminConsole';
 import { CHECKPOINT_KINDS, CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../../shared/checkpointKinds';
@@ -15,6 +15,9 @@ import { useSyncStore } from '../../store/useSyncStore';
 import { canReview, type ShareTarget } from '../../backend/shareTarget';
 import { buildTestCaseMarkdown, buildTestCasePlaywright } from '../../testcase/export';
 import { stepsNeedingAttention } from '../../testcase/generate';
+import { isApiCase } from '../../apiImport/toTestCase';
+import { ApiImportPanel } from '../apiImport/ApiImportPanel';
+import { BulkReviewPanel } from './BulkReviewPanel';
 import { snapshotRecording } from '../../testcase/recording';
 import type { TestCase, TestCaseStatus, TestCaseStep } from '../../testcase/types';
 import type { ActionItem, CheckpointItem, CheckpointKind, RecordingSession } from '../../types/session';
@@ -649,7 +652,9 @@ function TestCaseCard({ testCase, defaultOpen }: { testCase: TestCase; defaultOp
             {!locked && (
               <p data-testid="tc-snapshot-warning" className="m-0 flex items-start gap-2 text-[12px] leading-snug text-muted">
                 <AlertTriangle size={13} className="mt-0.5 shrink-0 text-accent-text" aria-hidden="true" />
-                Expected results copy what the app did while recording. A bug seen then is written as "expected". Check each against the requirement.
+                {isApiCase(testCase)
+                  ? 'Expected results come from the imported API file. Fill in what is marked Needs review and check each against the requirement.'
+                  : 'Expected results copy what the app did while recording. A bug seen then is written as "expected". Check each against the requirement.'}
               </p>
             )}
             <Decision testCase={testCase} />
@@ -772,29 +777,51 @@ export function ReviewTab() {
   const workspaceId = useSyncStore((s) => s.workspaceId);
   // Switching workspace swaps which shared test cases are shown; local ones always show.
   const testCases = allTestCases.filter((t) => !t.workspaceId || t.workspaceId === workspaceId);
+  const [importing, setImporting] = useState(false);
+  const [bulk, setBulk] = useState(false);
   // Review is where a test case waits to be authorized. Once authorized it moves to the Test repository.
   const pending = testCases.filter((t) => t.status !== 'approved');
   const authorized = testCases.length - pending.length;
 
+  if (importing) return <ApiImportPanel onClose={() => setImporting(false)} />;
+  if (bulk) return <BulkReviewPanel testCases={testCases} onClose={() => setBulk(false)} />;
+
+  const importButton = (
+    <Button size="small" data-testid="api-import-open" onClick={() => setImporting(true)}>
+      <FileUp size={13} aria-hidden="true" /> Import API
+    </Button>
+  );
+
   if (testCases.length === 0) {
     return (
-      <EmptyState
-        testId="tc-empty"
-        icon={ClipboardList}
-        title="No test cases yet"
-        hint="Record a journey and press Stop. Its test case appears here for you to review."
-        action={{ label: 'Go to Record', onClick: () => setActiveTab('overview') }}
-      />
+      <>
+        <EmptyState
+          testId="tc-empty"
+          icon={ClipboardList}
+          title="No test cases yet"
+          hint="Record a journey and press Stop, or import a Postman or OpenAPI file."
+          action={{ label: 'Go to Record', onClick: () => setActiveTab('overview') }}
+        />
+        {importButton}
+      </>
     );
   }
 
   return (
     <section aria-label="Test cases" data-testid="tc-section" className="flex flex-col gap-3">
-      <header className="flex items-center justify-between px-1">
+      <header className="flex flex-wrap items-center justify-between gap-2 px-1">
         <h1 className={`${PAGE_TITLE} flex items-center gap-2`}>
           <ClipboardList size={17} className="text-accent-text" aria-hidden="true" /> Test cases
         </h1>
-        <Badge mono>{pending.length}</Badge>
+        <div className="flex items-center gap-2">
+          {importButton}
+          {pending.some((t) => t.status === 'draft' || t.status === 'submitted') && (
+            <Button size="small" data-testid="bulk-open" onClick={() => setBulk(true)}>
+              <ListChecks size={13} aria-hidden="true" /> Bulk authorize
+            </Button>
+          )}
+          <Badge mono>{pending.length}</Badge>
+        </div>
       </header>
       <SyncNote />
       {pending.length === 0 && (

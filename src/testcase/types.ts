@@ -77,6 +77,8 @@ export interface TestCase {
   steps: TestCaseStep[];
   status: TestCaseStatus;
   generatedAt: number;
+  /** For a case imported from an API file: what the file said when it was imported (see src/apiImport). */
+  sourceFingerprint?: string;
   /** Which version of the generator wrote the steps, so an untouched draft can be refreshed after improvements. */
   generatorVersion?: number;
   /** A person moved, copied or deleted steps, so the draft is no longer the generator's and is never rebuilt. */

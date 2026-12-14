@@ -5,16 +5,19 @@ import { casesListLink, openAdminConsole } from '../../backend/adminConsole';
 import { useSessionStore } from '../../store/useSessionStore';
 import { useSyncStore } from '../../store/useSyncStore';
 import { useTestCaseStore } from '../../store/useTestCaseStore';
+import { ApiSuitePanel } from '../apiSuite/ApiSuitePanel';
+import { takeSuiteToOpen } from '../apiSuite/openSuite';
 import { AutomationSuitePanel } from './AutomationSuitePanel';
 import { BlocksPanel } from './BlocksPanel';
 import { ElementLibraryPanel } from './ElementLibraryPanel';
 import { ManualSuitePanel } from './ManualSuitePanel';
 
-type Kind = 'manual' | 'automation' | 'elements' | 'blocks';
+type Kind = 'manual' | 'automation' | 'api' | 'elements' | 'blocks';
 
 const SEGMENTS: { id: Kind; label: string }[] = [
   { id: 'manual', label: 'Manual suite' },
   { id: 'automation', label: 'Automation suite' },
+  { id: 'api', label: 'API suites' },
   { id: 'elements', label: 'Elements' },
   { id: 'blocks', label: 'Blocks' },
 ];
@@ -25,7 +28,9 @@ const SEGMENTS: { id: Kind; label: string }[] = [
  * Authorizing stays in Review; only authorized test cases appear here.
  */
 export function TestRepositoryTab() {
-  const [kind, setKind] = useState<Kind>('manual');
+  // Arriving from an import lands on the suite it made.
+  const [apiSuite] = useState(() => takeSuiteToOpen());
+  const [kind, setKind] = useState<Kind>(apiSuite ? 'api' : 'manual');
   const authorized = useTestCaseStore((s) => s.testCases.filter((t) => t.status === 'approved').length);
   const waiting = useTestCaseStore((s) => s.testCases.filter((t) => t.status !== 'approved').length);
   const setActiveTab = useSessionStore((s) => s.setActiveTab);
@@ -52,7 +57,7 @@ export function TestRepositoryTab() {
         </div>
       </header>
 
-      <div role="tablist" aria-label="Repository view" className="grid grid-cols-2 gap-1 rounded-[var(--radius-btn)] border border-line bg-bg p-1">
+      <div role="tablist" aria-label="Repository view" className="grid grid-cols-2 gap-1 [&>button:last-child:nth-child(odd)]:col-span-2 rounded-[var(--radius-btn)] border border-line bg-bg p-1">
         {SEGMENTS.map((s) => (
           <button
             key={s.id}
@@ -78,7 +83,7 @@ export function TestRepositoryTab() {
       )}
 
       <div role="tabpanel" id={`repo-panel-${kind}`} aria-labelledby={`repo-tab-${kind}`}>
-        {kind === 'manual' ? <ManualSuitePanel /> : kind === 'automation' ? <AutomationSuitePanel /> : kind === 'elements' ? <ElementLibraryPanel /> : <BlocksPanel />}
+        {kind === 'api' ? <ApiSuitePanel initialId={apiSuite} /> : kind === 'manual' ? <ManualSuitePanel /> : kind === 'automation' ? <AutomationSuitePanel /> : kind === 'elements' ? <ElementLibraryPanel /> : <BlocksPanel />}
       </div>
     </section>
   );

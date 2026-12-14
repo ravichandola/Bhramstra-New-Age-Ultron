@@ -42,3 +42,9 @@ We do not sell data, use it for advertising or credit decisions, or let people r
 ## Contact
 
 Open an issue at <https://github.com/ravichandola/Bhramstra-New-Age-Ultron/issues>.
+
+## API suites
+
+When you run an imported API suite, the extension sends requests to the addresses you set (the API and its
+sign-in address) with the credentials you type. Credentials stay in the browser's memory until Chrome closes.
+Suites and results are stored on this computer and are not sent to the Bhramastra backend.

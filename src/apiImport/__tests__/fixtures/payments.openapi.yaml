@@ -1,0 +1,57 @@
+openapi: 3.0.3
+info:
+  title: Payments
+  version: "1.0"
+servers:
+  - url: https://api.example.com/v1
+security:
+  - bearerAuth: []
+paths:
+  /payments:
+    post:
+      operationId: createPayment
+      tags: [payments]
+      summary: Create a payment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewPayment"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payment"
+  /payments/{paymentId}:
+    get:
+      operationId: getPayment
+      parameters:
+        - { name: paymentId, in: path, required: true, schema: { type: string } }
+        - { name: expand, in: query, required: true, schema: { type: string, enum: [none, all] } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "./other.yaml#/Payment"
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer }
+  schemas:
+    NewPayment:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount: { type: integer, minimum: 1 }
+        currency: { type: string, enum: [INR, USD] }
+        apiKey: { type: string, example: sk_live_abcdefghijklmnop1234 }
+    Payment:
+      type: object
+      required: [id, amount]
+      properties:
+        id: { type: string }
+        amount: { type: integer }

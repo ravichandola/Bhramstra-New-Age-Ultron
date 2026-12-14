@@ -1,0 +1,38 @@
+{
+  "info": { "name": "Shop", "_postman_id": "1111-2222", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json" },
+  "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9.c2lnbmF0dXJlMTIz" }] },
+  "item": [
+    {
+      "name": "Orders",
+      "item": [
+        {
+          "name": "Admin",
+          "item": [
+            {
+              "name": "Get order",
+              "request": {
+                "method": "GET",
+                "header": [{ "key": "Authorization", "value": "Bearer live-secret-value-123456" }],
+                "url": { "raw": "{{host}}/orders/:orderId?verbose=true&api_key=abc123secret", "path": ["orders", ":orderId"], "query": [{ "key": "verbose", "value": "true" }, { "key": "api_key", "value": "abc123secret" }] }
+              },
+              "event": [{ "listen": "test", "script": { "exec": ["pm.test(\"ok\", function () {", "  pm.response.to.have.status(200);", "  pm.environment.set(\"x\", 1);", "});"] } }],
+              "response": [
+                { "name": "Found", "code": 200, "header": [{ "key": "Content-Type", "value": "application/json; charset=utf-8" }] },
+                { "name": "Missing", "code": 404 }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Create order",
+          "request": { "method": "POST", "url": "{{host}}/orders", "body": { "mode": "raw", "raw": "{ \"qty\": {{qty}}, \"password\": \"hunter2\" }" } }
+        },
+        {
+          "name": "Create order (bulk)",
+          "request": { "method": "POST", "url": "{{host}}/orders", "body": { "mode": "raw", "raw": "{ \"qty\": 50 }" } }
+        },
+        { "name": "Empty entry" }
+      ]
+    }
+  ]
+}
