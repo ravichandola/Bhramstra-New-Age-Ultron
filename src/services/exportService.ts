@@ -454,6 +454,12 @@ export interface SpecOptions {
   dataDriven?: { file?: string };
 }
 
+/** The expression for a typed value: exact when a data row gave it, else with relative dates and unique values worked out. */
+function typedExpression(action: Pick<ActionItem, 'inputValue' | 'exactValue'>, data: DynamicData | undefined): string {
+  const value = action.inputValue ?? '';
+  return action.exactValue ? JSON.stringify(value) : valueExpression(value, data);
+}
+
 /** A typed value a data file can replace: its column name and the recorded value. */
 export interface DataColumn {
   actionId: string;
@@ -485,7 +491,7 @@ export function dataColumns(
     used.add(column);
     const dynamic = variable
       ? variable.secret || signup.variables.has(variable.name)
-      : valueExpression(action.inputValue, probe) !== JSON.stringify(action.inputValue);
+      : typedExpression(action, probe) !== JSON.stringify(action.inputValue);
     out.push({ actionId: action.id, column, recorded: dynamic ? '' : variable ? variable.defaultValue : action.inputValue });
   }
   return out;
@@ -1076,11 +1082,11 @@ export function buildPlaywrightSpec(
         runtimeInputs.push(`${name}: path(s) of the file(s) to upload, comma-separated (recorded: ${(action.inputValue ?? '').replace(/\s+/g, ' ')})`);
         lines.push(`    await ${loc}.setInputFiles((process.env.${name} ?? '').split(',').filter(Boolean));`);
       } else if (action.elementType === 'dropdown' && action.inputValue) {
-        lines.push(`    await selectRecorded(${loc}, ${fromRow(action, valueExpression(action.inputValue, data))});`);
+        lines.push(`    await selectRecorded(${loc}, ${fromRow(action, typedExpression(action, data))});`);
       } else if (action.dataRef) {
         lines.push(`    await ${loc}.fill(${fromRow(action, `TEST_DATA.${action.dataRef}`)});`);
       } else if (action.inputValue) {
-        lines.push(`    await ${loc}.fill(${fromRow(action, valueExpression(action.inputValue, data))});`);
+        lines.push(`    await ${loc}.fill(${fromRow(action, typedExpression(action, data))});`);
       } else {
         inputCounter += 1;
         runtimeInputs.push(`PARAM_${inputCounter}: value for "${action.label.replace(/\s+/g, ' ')}"`);
@@ -1126,7 +1132,7 @@ export function buildPlaywrightSpec(
       // Text checks that show a typed value follow the data row too ("Welcome <name>").
       const variable = action.dataRef ? session.testData?.find((v) => v.name === action.dataRef) : undefined;
       const shown = variable ? variable.defaultValue : action.inputValue;
-      const expr = variable ? `TEST_DATA.${variable.name}` : valueExpression(action.inputValue, data);
+      const expr = variable ? `TEST_DATA.${variable.name}` : typedExpression(action, data);
       if (shown && shown.length >= 3 && !variable?.secret) data.captured?.set(shown, fromRow(action, expr));
     }
     lines.push(...captureLines(captures.get(action.id) ?? [], '    '));

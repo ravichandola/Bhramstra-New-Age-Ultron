@@ -155,6 +155,11 @@ export interface ActionItem {
   sourceTabId?: number;
   sourceFrameId?: number;
   inputValue?: string;
+  /**
+   * Typed exactly as given: a data row's value. The exporter never turns it into a relative date, a unique
+   * sign-up value or a value read from the page, so the row's value is the one the app gets.
+   */
+  exactValue?: boolean;
   durationMs: number;
   result: string;
   verified?: boolean;

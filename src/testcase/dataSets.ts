@@ -1,0 +1,280 @@
+import { dataColumns } from '../services/exportService';
+import { CHECKPOINT_KIND_LABELS } from '../shared/checkpointKinds';
+import type { ActionItem } from '../types/session';
+import { planTestCase } from './export';
+import type { TestCaseTransform } from './prepare';
+import type { TestCase, TestCaseRecording, TestCaseStep, TestDataOutcome, TestDataRow } from './types';
+
+/**
+ * Data sets: one recorded journey, run once per row of values. A row replaces typed values (keyed by the input
+ * step's action id) and, for a negative path, the expectation of one step and where the journey ends.
+ * Pure: no storage, no UI.
+ */
+
+/** Joins a stored test case id and a row id into the id of one row's run. */
+export const ROW_ID_SEPARATOR = '::';
+
+/** A typed value a row can replace. */
+export interface DataSetColumn {
+  actionId: string;
+  /** Header name, from the field's label ("PAN", "Annual income"). */
+  column: string;
+  /** What was typed while recording; empty when the spec makes it up (relative dates, unique sign-up values) or it is secret. */
+  recorded: string;
+  /** Secret test data: never stored in a row, always read from the environment at run time. */
+  secret: boolean;
+  editable: boolean;
+}
+
+/** The stored test case a run belongs to: `tc::row` -> `tc`, anything else unchanged. */
+export function baseTestCaseId(id: string): string {
+  const at = id.indexOf(ROW_ID_SEPARATOR);
+  return at === -1 ? id : id.slice(0, at);
+}
+
+/** The row of a run id, or undefined for a test case run as stored. */
+export function rowIdOf(id: string): string | undefined {
+  const at = id.indexOf(ROW_ID_SEPARATOR);
+  return at === -1 ? undefined : id.slice(at + ROW_ID_SEPARATOR.length);
+}
+
+export const rowRunId = (testCaseId: string, rowId: string): string => `${testCaseId}${ROW_ID_SEPARATOR}${rowId}`;
+
+/** Items (results, statuses) grouped under the stored test case they belong to, in their original order. */
+export function groupByTestCase<T extends { testCaseId: string }>(items: readonly T[]): Map<string, T[]> {
+  const out = new Map<string, T[]>();
+  for (const item of items) {
+    const key = baseTestCaseId(item.testCaseId);
+    out.set(key, [...(out.get(key) ?? []), item]);
+  }
+  return out;
+}
+
+/** The entries of a record keyed by run id that are rows of one stored test case. */
+export function rowEntries<T>(byRunId: Readonly<Record<string, T>>, testCaseId: string): Array<[runId: string, value: T]> {
+  return Object.entries(byRunId).filter(([id]) => id !== testCaseId && baseTestCaseId(id) === testCaseId);
+}
+
+/**
+ * The columns a row can fill: one per typed value of the replayed steps, as the data-driven export names them.
+ * Read from the given recording (a draft has none stored yet), else the stored one.
+ */
+export function dataSetColumns(tc: TestCase, recording: TestCaseRecording | undefined = tc.recording): DataSetColumn[] {
+  if (!recording) return [];
+  const { session, actions, checkpoints } = recording;
+  const { outActions } = planTestCase(tc, actions, checkpoints);
+  const byId = new Map(outActions.map((a) => [a.id, a]));
+  return dataColumns(session, outActions).map((c) => {
+    const ref = byId.get(c.actionId)?.dataRef;
+    const secret = !!ref && !!session.testData?.find((v) => v.name === ref)?.secret;
+    return { ...c, secret, editable: !secret };
+  });
+}
+
+/** The display name of a row: its own, or its position. */
+export const rowName = (row: Pick<TestDataRow, 'name'>, index: number): string => row.name.trim() || `Row ${index + 1}`;
+
+/** Run titles stay within the 500 characters a test case title may have; the row's name is never cut. */
+const MAX_TITLE = 500;
+function rowTitle(title: string, name: string): string {
+  const row = name.slice(0, 100);
+  return `${title.slice(0, MAX_TITLE - row.length - 3)} · ${row}`;
+}
+
+/** A typed value from the row: written as given, never turned into a test-data variable, date or unique value. */
+function withRowValue(action: ActionItem, value: string): ActionItem {
+  const { dataRef: _dataRef, ...rest } = action;
+  return { ...rest, inputValue: value, exactValue: true };
+}
+
+/** The step the row's outcome checks, with that expectation instead of its own. */
+function withOutcome(step: TestCaseStep, outcome: TestDataOutcome): TestCaseStep {
+  const label = CHECKPOINT_KIND_LABELS[outcome.assertion];
+  // Text a negative path shows ("Invalid PAN") can appear anywhere, not in the element the step acted on.
+  const anywhere = outcome.assertion === 'text_contains';
+  const { frameSelector: _frame, ...rest } = step;
+  return {
+    ...(anywhere ? rest : step),
+    assertion: outcome.assertion,
+    assertValue: outcome.value,
+    expected: outcome.value ? `${label}: ${outcome.value}` : label,
+    ...(anywhere ? { target: 'body', fragile: false } : {}),
+    included: true,
+    edited: true,
+  };
+}
+
+/** Steps with the outcome applied: its step checks the row's expectation and, with stopAfter, is the last one. */
+function stepsFor(steps: readonly TestCaseStep[], outcome: TestDataOutcome | undefined): TestCaseStep[] {
+  const at = outcome ? steps.findIndex((s) => s.id === outcome.stepId) : -1;
+  if (!outcome || at === -1) return [...steps];
+  return steps.map((s, i) => (i === at ? withOutcome(s, outcome) : outcome.stopAfter && i > at ? { ...s, included: false } : s));
+}
+
+/** One row's run: its id, title, typed values and outcome. Values for unknown or secret columns are ignored. */
+export function applyRow(tc: TestCase, row: TestDataRow, index: number, columns = dataSetColumns(tc)): TestCase {
+  const editable = new Set(columns.filter((c) => c.editable).map((c) => c.actionId));
+  const value = (id: string) => (editable.has(id) && row.values[id] ? row.values[id] : undefined);
+  const { dataSets: _rows, ...rest } = tc;
+  return {
+    ...rest,
+    id: rowRunId(tc.id, row.id),
+    title: rowTitle(tc.title, rowName(row, index)),
+    steps: stepsFor(tc.steps, row.outcome),
+    ...(tc.recording
+      ? {
+          recording: {
+            ...tc.recording,
+            actions: tc.recording.actions.map((a) => {
+              const v = value(a.id);
+              return v === undefined ? a : withRowValue(a, v);
+            }),
+          },
+        }
+      : {}),
+  };
+}
+
+/**
+ * The preparer stage: one test case per enabled row. Without rows (or with every row switched off) the test case
+ * runs as stored.
+ */
+export const applyDataRows: TestCaseTransform = (tc) => {
+  const rows = (tc.dataSets ?? []).map((row, index) => ({ row, index })).filter(({ row }) => row.enabled);
+  if (rows.length === 0) return tc;
+  const columns = dataSetColumns(tc);
+  return rows.map(({ row, index }) => applyRow(tc, row, index, columns));
+};
+
+// ---------------------------------------------------------------------------------------------------------
+// Editing rows (pure; the store persists the result)
+// ---------------------------------------------------------------------------------------------------------
+
+export const MAX_DATA_ROWS = 200;
+
+export function newDataRow(id: string, name = ''): TestDataRow {
+  return { id, name, enabled: true, values: {} };
+}
+
+export type DataRowPatch = Partial<Pick<TestDataRow, 'name' | 'enabled' | 'values' | 'outcome'>>;
+
+export function patchDataRow(rows: readonly TestDataRow[], rowId: string, patch: DataRowPatch): TestDataRow[] {
+  return rows.map((r) => {
+    if (r.id !== rowId) return r;
+    const next = { ...r, ...patch };
+    if ('outcome' in patch && !patch.outcome) delete next.outcome;
+    return next;
+  });
+}
+
+export function moveDataRow(rows: readonly TestDataRow[], rowId: string, delta: -1 | 1): TestDataRow[] {
+  const from = rows.findIndex((r) => r.id === rowId);
+  const to = from + delta;
+  if (from < 0 || to < 0 || to >= rows.length) return [...rows];
+  const next = [...rows];
+  [next[from], next[to]] = [next[to]!, next[from]!];
+  return next;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Pasting from a spreadsheet
+// ---------------------------------------------------------------------------------------------------------
+
+export interface ParsedDataTable {
+  rows: Array<Pick<TestDataRow, 'name' | 'values'>>;
+  /** What was left out and why, for people. Parsing never throws. */
+  problems: string[];
+}
+
+/** Headers that name the row rather than a field. */
+const ROW_NAME_HEADER = /^(row|row name|name of (the )?row|data ?set|scenario|case|test case)$/i;
+
+/** Cells of delimited text: quotes may hold the delimiter, line breaks and doubled quotes. */
+export function splitDelimited(text: string, delimiter: ',' | '\t'): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let quoted = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]!;
+    if (quoted) {
+      if (ch === '"' && text[i + 1] === '"') {
+        cell += '"';
+        i += 1;
+      } else if (ch === '"') quoted = false;
+      else cell += ch;
+    } else if (ch === '"' && cell === '') quoted = true;
+    else if (ch === delimiter) {
+      row.push(cell);
+      cell = '';
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i += 1;
+      rows.push([...row, cell]);
+      row = [];
+      cell = '';
+    } else cell += ch;
+  }
+  if (cell !== '' || row.length > 0) rows.push([...row, cell]);
+  return rows.filter((r) => r.some((c) => c.trim() !== ''));
+}
+
+const normalize = (header: string) => header.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/**
+ * Rows from text copied out of a spreadsheet (tab-separated) or a CSV file. The first line names the columns:
+ * field names as the table shows them, plus an optional "Row" (or "Scenario") column for the row's name.
+ * Unknown and secret columns, extra cells and rows past the limit are reported and left out.
+ */
+export function parseDataTable(text: string, columns: readonly DataSetColumn[]): ParsedDataTable {
+  const clean = text.replace(/^﻿/, '');
+  const firstLine = clean.split(/\r?\n/).find((l) => l.trim()) ?? '';
+  const lines = splitDelimited(clean, firstLine.includes('\t') ? '\t' : ',');
+  const [header, ...body] = lines;
+  if (!header) return { rows: [], problems: ['Nothing to paste. Copy the table with its header row.'] };
+
+  const problems: string[] = [];
+  const byName = new Map(columns.map((c) => [normalize(c.column), c]));
+  const used = new Set<string>();
+  let nameAt = -1;
+  const targets = header.map((cell, i) => {
+    const key = normalize(cell);
+    const column = byName.get(key);
+    if (column && !used.has(column.actionId)) {
+      used.add(column.actionId);
+      if (column.editable) return column.actionId;
+      problems.push(`"${column.column}" is secret, so it is read from the environment. Its cells were left out.`);
+      return null;
+    }
+    if (!column && nameAt === -1 && ROW_NAME_HEADER.test(key)) {
+      nameAt = i;
+      return null;
+    }
+    if (key) problems.push(`"${cell.trim()}" is not a typed field of this test case. That column was left out.`);
+    return null;
+  });
+  if (!targets.some(Boolean)) {
+    const names = columns.filter((c) => c.editable).map((c) => c.column);
+    // Nothing matched: the first line is most likely data, so naming its cells as columns would only confuse.
+    return {
+      rows: [],
+      problems: [
+        names.length
+          ? `The first row must name the columns: ${names.join(', ')}.`
+          : 'This test case types no values that a row can change.',
+      ],
+    };
+  }
+
+  if (body.length > MAX_DATA_ROWS) problems.push(`Only the first ${MAX_DATA_ROWS} rows were kept.`);
+  const rows = body.slice(0, MAX_DATA_ROWS).map((cells, r) => {
+    if (cells.length > header.length) problems.push(`Row ${r + 1} has more cells than the header; the extra ones were left out.`);
+    const values: Record<string, string> = {};
+    targets.forEach((actionId, i) => {
+      const value = cells[i];
+      if (actionId && value !== undefined && value !== '') values[actionId] = value;
+    });
+    return { name: nameAt >= 0 ? (cells[nameAt] ?? '').trim() : '', values };
+  });
+  if (rows.length === 0) problems.push('The table has a header but no rows.');
+  return { rows, problems };
+}

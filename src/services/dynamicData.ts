@@ -79,7 +79,7 @@ export function signupValues(
   let route = session.entryRoute;
   for (const [i, action] of steps.entries()) {
     if (action.kind === 'navigation') route = routeOf(action) ?? route;
-    if (action.kind !== 'input' || !action.inputValue || ['file', 'dropdown', 'checkbox', 'password'].includes(action.elementType ?? '')) continue;
+    if (action.kind !== 'input' || !action.inputValue || action.exactValue || ['file', 'dropdown', 'checkbox', 'password'].includes(action.elementType ?? '')) continue;
     const field = fieldNameOf(action.label);
     const variable = action.dataRef ? session.testData?.find((v) => v.name === action.dataRef) : undefined;
     if (variable?.secret) continue;
@@ -146,7 +146,7 @@ export function findCaptures(steps: readonly ActionItem[]): Map<string, Capture[
   const names = new Set<string>();
   for (const [i, action] of steps.entries()) {
     const value = action.inputValue?.trim();
-    if (action.kind !== 'input' || action.dataRef || !value || value.length < 4 || value.length > 64 || !/\d/.test(value) || /\s/.test(value) || done.has(value)) continue;
+    if (action.kind !== 'input' || action.dataRef || action.exactValue || !value || value.length < 4 || value.length > 64 || !/\d/.test(value) || /\s/.test(value) || done.has(value)) continue;
     if (['file', 'dropdown', 'checkbox', 'password'].includes(action.elementType ?? '')) continue;
     if (findRelativeDates(value, 1).length || /^\d{4}-\d{2}-\d{2}/.test(value)) continue;
     const typedBefore = steps.slice(0, i).some((a) => a.kind === 'input' && a.inputValue?.includes(value));

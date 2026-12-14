@@ -89,6 +89,28 @@ export interface TestCase {
   remoteUpdatedAt?: string;
   /** Recording kept as a file in the workspace bucket and not downloaded yet. */
   recordingPath?: string;
+  /** One journey, many values: the test runs once per enabled row (see dataSets.ts). */
+  dataSets?: TestDataRow[];
+}
+
+/** One run of a test case with other typed values, and for a negative path, another expectation. */
+export interface TestDataRow {
+  id: string;
+  /** "Invalid PAN". */
+  name: string;
+  enabled: boolean;
+  /** Keyed by the actionId of the input step; a missing or empty value keeps the recorded one. */
+  values: Record<string, string>;
+  /** Negative paths: the expectation that replaces the step's own, and where the row ends. */
+  outcome?: TestDataOutcome;
+}
+
+export interface TestDataOutcome {
+  stepId: string;
+  assertion: CheckpointKind;
+  value: string;
+  /** The steps after this one do not apply to the row (the journey ends at the error). */
+  stopAfter: boolean;
 }
 
 /** What a reviewer can do with a submitted test case. Sending back returns it to its author as a draft. */
