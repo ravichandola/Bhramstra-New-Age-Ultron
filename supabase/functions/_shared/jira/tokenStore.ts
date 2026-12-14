@@ -1,3 +1,4 @@
+import type { AtlassianApp } from './app.ts';
 import { decryptToken, encryptToken } from './crypto.ts';
 import { JiraApiError } from './client.ts';
 
@@ -17,8 +18,7 @@ export interface StoredJiraConnection {
 
 export interface TokenStoreDeps {
   tokenKey: string;
-  clientId: string;
-  clientSecret: string;
+  appFor(workspaceId: string): Promise<AtlassianApp>;
   getConnection(workspaceId: string): Promise<StoredJiraConnection | null>;
   saveTokens(
     workspaceId: string,
@@ -73,13 +73,14 @@ export class JiraTokenStore {
   private async refresh(conn: StoredJiraConnection): Promise<ValidJiraAuth> {
     const fetchFn = this.deps.fetchImpl ?? fetch;
     const refreshToken = await decryptToken(conn.refresh_token_enc, this.deps.tokenKey);
+    const app = await this.deps.appFor(conn.workspace_id);
     const res = await fetchFn('https://auth.atlassian.com/oauth/token', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         grant_type: 'refresh_token',
-        client_id: this.deps.clientId,
-        client_secret: this.deps.clientSecret,
+        client_id: app.clientId,
+        client_secret: app.clientSecret,
         refresh_token: refreshToken,
       }),
     });

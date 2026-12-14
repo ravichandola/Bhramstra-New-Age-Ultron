@@ -1,11 +1,11 @@
+import type { AtlassianApp } from './app.ts';
 import { encryptToken, sha256Hex } from './crypto.ts';
 import { JiraApiError } from './client.ts';
 
 export const ATLASSIAN_SCOPES = 'read:jira-work write:jira-work read:jira-user offline_access';
 
 export interface OAuthDeps {
-  clientId: string;
-  clientSecret: string;
+  appFor(workspaceId: string): Promise<AtlassianApp>;
   callbackUrl: string;
   adminConsoleUrl: string;
   tokenKey: string;
@@ -32,11 +32,12 @@ export interface OAuthDeps {
 export async function startJiraConnect(deps: OAuthDeps, workspaceId: string, userId: string): Promise<string> {
   const bytes = crypto.getRandomValues(new Uint8Array(24));
   const rawState = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  const app = await deps.appFor(workspaceId);
   await deps.createState(workspaceId, userId, await sha256Hex(rawState));
 
   const url = new URL('https://auth.atlassian.com/authorize');
   url.searchParams.set('audience', 'api.atlassian.com');
-  url.searchParams.set('client_id', deps.clientId);
+  url.searchParams.set('client_id', app.clientId);
   url.searchParams.set('scope', ATLASSIAN_SCOPES);
   url.searchParams.set('redirect_uri', deps.callbackUrl);
   url.searchParams.set('state', rawState);
@@ -65,13 +66,14 @@ export async function finishJiraConnect(deps: OAuthDeps, userId: string, code: s
   await deps.assertAdmin(consumed.workspace_id, userId);
 
   const fetchFn = deps.fetchImpl ?? fetch;
+  const app = await deps.appFor(consumed.workspace_id);
   const tokenRes = await fetchFn('https://auth.atlassian.com/oauth/token', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
       grant_type: 'authorization_code',
-      client_id: deps.clientId,
-      client_secret: deps.clientSecret,
+      client_id: app.clientId,
+      client_secret: app.clientSecret,
       code,
       redirect_uri: deps.callbackUrl,
     }),

@@ -68,14 +68,13 @@ curl -H "Authorization: Bearer $BHRAMASTRA_CI_TOKEN" https://<project-ref>.supab
 Done once by the person who runs the server; customers set up nothing. See [the design](./connectors-design.md#13-setup-and-deployment).
 
 ```sh
-supabase secrets set ATLASSIAN_CLIENT_ID=... ATLASSIAN_CLIENT_SECRET=... \
-  CONNECTOR_TOKEN_KEY=<a long random string> ADMIN_CONSOLE_URL=https://<your console>
+supabase secrets set CONNECTOR_TOKEN_KEY=<a long random string> ADMIN_CONSOLE_URL=https://<your console>
 supabase functions deploy jira
 supabase functions deploy jira-callback --no-verify-jwt
 supabase functions deploy mcp --no-verify-jwt
 ```
 
-The Atlassian app's callback URL is `https://<project-ref>.supabase.co/functions/v1/jira-callback`. Without the Atlassian secrets the console says Jira is not set up; MCP needs none of them.
+An owner or admin then enters their Atlassian app's Client ID and Secret on the Connectors page, which lists the steps and the callback URL. To offer one shared app instead, so customers enter nothing, also set `ATLASSIAN_CLIENT_ID` and `ATLASSIAN_CLIENT_SECRET`. MCP needs none of this.
 
 ## Put it online
 

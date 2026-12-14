@@ -188,7 +188,7 @@ export function IssuePanel(props: IssuePanelProps) {
                 </label>
               )}
               {!!report.steps?.length && (
-                <ol className="m-0 max-h-32 overflow-y-auto pl-5 text-muted">{report.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
+                <ol className="m-0 max-h-32 list-decimal overflow-y-auto pl-5 text-muted">{report.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
               )}
               {report.error && <pre className="m-0 max-h-32 overflow-auto whitespace-pre-wrap text-[11px] text-muted">{report.error}</pre>}
               {preview.attachScreenshot && screenshotPath && (

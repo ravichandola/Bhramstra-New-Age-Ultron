@@ -36,6 +36,18 @@ describe('connector settings', () => {
   });
 });
 
+describe('what the Edge Functions read directly', () => {
+  it('is open to the service role', async () => {
+    await t.db.pg.query('set role service_role');
+    try {
+      await expect(t.db.pg.query('select role from public.workspace_members')).resolves.toBeDefined();
+      await expect(t.db.pg.query('select issue_key from public.jira_issue_links')).resolves.toBeDefined();
+    } finally {
+      await t.db.pg.query('reset role');
+    }
+  });
+});
+
 describe('MCP tokens', () => {
   it('can be created before any setting was saved, and work once an admin turns MCP on', async () => {
     const { token } = await newToken(t.asha);
@@ -88,6 +100,17 @@ describe('Jira storage', () => {
     sql('select * from public.jira_reserve_request($1, $2, $3, $4, $5, $6, $7)', [t.ws, requestId, 'fp', 'Summary', 'bug_report', t.asha.id, 'Asha']);
   const connect = (cloud: string) =>
     sql('select public.jira_save_connection($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now())', [t.ws, t.ravi.id, 'connected', cloud, 'https://a.atlassian.net', 'A', null, '[]', 'x', 'y']);
+
+  it('keeps one Atlassian app per workspace, and disconnects when it changes', async () => {
+    const saveApp = (clientId: string) => sql('select public.jira_save_app($1, $2, $3, $4)', [t.ws, t.ravi.id, clientId, 'enc']);
+    await saveApp('app-1');
+    await connect('cloud-1');
+    await saveApp('app-1');
+    expect(await sql('select * from public.jira_get_connection($1)', [t.ws])).toHaveLength(1);
+    await saveApp('app-2');
+    expect(await sql('select * from public.jira_get_connection($1)', [t.ws])).toHaveLength(0);
+    await expect(t.db.as(t.ravi, 'select * from public.jira_get_app($1)', [t.ws])).rejects.toThrow(/permission denied/);
+  });
 
   it('uses an OAuth state once', async () => {
     await sql('select public.jira_create_oauth_state($1, $2, $3)', [t.ws, t.ravi.id, 'h']);

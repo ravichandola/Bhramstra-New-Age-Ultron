@@ -1,6 +1,7 @@
 import type { ConnectorRepository } from '../../application/ports';
 import type {
   ConnectorSettings,
+  JiraAppInfo,
   JiraIssueLink,
   JiraIssueTypeOption,
   JiraProjectOption,
@@ -20,6 +21,14 @@ export function supabaseConnectorRepository(db: ClientProvider): ConnectorReposi
 
     async saveSettings(workspaceId, patch) {
       return check(await db().rpc('save_connector_settings', { p_workspace: workspaceId, p_patch: patch })) as ConnectorSettings;
+    },
+
+    async jiraApp(workspaceId) {
+      return invokeJira<JiraAppInfo>({ action: 'app', workspaceId });
+    },
+
+    async saveJiraApp(workspaceId, clientId, clientSecret) {
+      await invokeJira({ action: 'save_app', workspaceId, clientId, clientSecret });
     },
 
     async startJiraConnect(workspaceId) {
