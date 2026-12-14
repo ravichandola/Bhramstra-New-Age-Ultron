@@ -1,3 +1,4 @@
+import { asStored, type TestCasePreparer } from '../testcase/prepare';
 import type { TestCase } from '../testcase/types';
 import { dataTemplateCsv } from '../services/exportService';
 import { ciEnvPlan, type CiEnvPlan } from './ciEnv';
@@ -113,15 +114,21 @@ Passwords and logins are never part of this project.
  * machine. The specs are the same ones the companion runs. Runs unmodified with \`npx playwright test\`.
  * Nothing secret goes in: no login state, no typed credentials.
  */
-export function buildCiProject(suite: Suite, testCases: readonly TestCase[]): { files: CiFile[]; skipped: string[] } {
+export function buildCiProject(
+  suite: Suite,
+  testCases: readonly TestCase[],
+  prepare: TestCasePreparer = asStored
+): { files: CiFile[]; skipped: string[] } {
   const byId = new Map(testCases.map((t) => [t.id, t]));
   const files: CiFile[] = [];
   const names: string[] = [];
   const exported: TestCase[] = [];
   const skipped: string[] = [];
-  for (const item of enabledItems(suite)) {
-    const tc = byId.get(item.testCaseId);
-    if (!tc) continue;
+  const chosen = enabledItems(suite).flatMap((item) => {
+    const stored = byId.get(item.testCaseId);
+    return stored ? [stored] : [];
+  });
+  for (const tc of prepare(chosen)) {
     const n = String(names.length + 1).padStart(3, '0');
     const dataFile = `data/${n}-${slug(tc.title)}.csv`;
     const built = tc.status === 'approved' ? buildRegressionSpec(tc, { dataDriven: { file: dataFile } }) : null;

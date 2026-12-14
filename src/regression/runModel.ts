@@ -1,4 +1,5 @@
 import { typesOwnPassword } from '../services/exportService';
+import { asStored, type TestCasePreparer } from '../testcase/prepare';
 import { hasRecording } from '../testcase/recording';
 import type { TestCase } from '../testcase/types';
 import type { RunSnapshot, SuiteRunRequest } from './protocol';
@@ -13,6 +14,8 @@ export interface RunOptions {
   only?: ReadonlySet<string>;
   /** Typed for this run only; never stored. */
   credentials?: { username: string; password: string };
+  /** Turns the chosen test cases into what is replayed (shared elements, blocks, data rows). Default: as stored. */
+  prepare?: TestCasePreparer;
 }
 
 export const needsStepPassword = (tc: TestCase): boolean => hasRecording(tc) && typesOwnPassword(tc.recording.actions);
@@ -24,12 +27,13 @@ export function buildSuiteRequest(
   opts: RunOptions = {}
 ): { ok: true; request: SuiteRunRequest } | { ok: false; error: string } {
   const byId = new Map(testCases.map((t) => [t.id, t]));
-  const items: { testCase: TestCase }[] = [];
+  const chosen: TestCase[] = [];
   for (const item of enabledItems(suite)) {
     if (opts.only && !opts.only.has(item.testCaseId)) continue;
     const tc = byId.get(item.testCaseId);
-    if (tc && isRunnable(tc)) items.push({ testCase: tc });
+    if (tc && isRunnable(tc)) chosen.push(tc);
   }
+  const items = (opts.prepare ?? asStored)(chosen).map((testCase) => ({ testCase }));
   if (items.length === 0) {
     return { ok: false, error: opts.only ? 'None of those test cases can run any more.' : 'No authorized test case is ready to run.' };
   }
