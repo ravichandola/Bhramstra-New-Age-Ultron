@@ -312,6 +312,7 @@ export function RegressionPanel({ casePicker }: { casePicker?: ReactNode } = {})
             const result = results[item.testCaseId];
             // A test case with data rows runs once per row: its badge sums them up and each row is listed below it.
             const rowRuns = rowEntries(statuses, item.testCaseId);
+            const dataRows = byId.get(item.testCaseId)?.dataSets?.filter((r) => r.enabled).length ?? 0;
             const status: RowStatus | 'idle' = statuses[item.testCaseId] ?? groupStatus(rowRuns.map(([, s]) => s)) ?? 'idle';
             const st = STATUS_TEXT[status];
             return (
@@ -327,7 +328,10 @@ export function RegressionPanel({ casePicker }: { casePicker?: ReactNode } = {})
                       data-testid={`reg-include-${item.testCaseId}`}
                       onChange={(e) => void patchItem(item.testCaseId, { enabled: e.target.checked })}
                     />
-                    <span className="line-clamp-2 min-w-0 text-[13px] font-medium text-text [overflow-wrap:anywhere]" title={title}>{title}</span>
+                    <span className="flex min-w-0 flex-col">
+                      <span className="line-clamp-2 min-w-0 text-[13px] font-medium text-text [overflow-wrap:anywhere]" title={title}>{title}</span>
+                      {dataRows > 0 && <span className="text-[11.5px] text-muted" data-testid={`reg-datarow-count-${item.testCaseId}`}>Runs once per data row ({dataRows})</span>}
+                    </span>
                   </label>
                   {editing && !busy ? (
                     <RowActions title={title} first={index === 0} last={index === items.length - 1} onMove={(delta) => void move(item.testCaseId, delta)} onRemove={() => void removeCase(item.testCaseId)} removeTestId={`reg-remove-${item.testCaseId}`} />

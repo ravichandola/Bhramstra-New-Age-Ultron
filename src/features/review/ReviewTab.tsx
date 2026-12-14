@@ -14,6 +14,7 @@ import { snapshotRecording } from '../../testcase/recording';
 import type { TestCase, TestCaseStatus, TestCaseStep } from '../../testcase/types';
 import type { ActionItem, CheckpointItem, CheckpointKind, RecordingSession } from '../../types/session';
 import { ReportDownload } from '../export/ReportDownload';
+import { DataSetsSection } from './DataSetsSection';
 import { lowCoverage, testCaseCoverage } from '../../regression/coverage';
 
 const field =
@@ -364,6 +365,7 @@ function TestCaseCard({ testCase, defaultOpen }: { testCase: TestCase; defaultOp
   const [stepsOpen, setStepsOpen] = useState(testCase.steps.length <= 8);
   const [openStep, setOpenStep] = useState<string | null>(null);
   const shared = useShared(testCase);
+  const source = useSource(testCase.sessionId, testCase.recording);
 
   const locked = lockedFor(testCase, shared);
   const kept = testCase.steps.filter((s) => s.included).length;
@@ -443,6 +445,8 @@ function TestCaseCard({ testCase, defaultOpen }: { testCase: TestCase; defaultOp
               <StepRow key={step.id} tcId={testCase.id} step={step} locked={locked} open={openStep === step.id} onToggle={() => setOpenStep(openStep === step.id ? null : step.id)} />
             ))}
           </ol>
+
+          <DataSetsSection testCase={testCase} locked={locked} recording={source ?? undefined} />
 
           <div className="flex flex-col gap-3 border-t border-line px-4 py-4">
             {!locked && (
