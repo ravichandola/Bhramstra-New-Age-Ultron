@@ -177,9 +177,11 @@ describe('resolveElements', () => {
     const moved = updateElementLocator(library[0]!, 'candidate-1', 200)!;
     const prepare = pipeline(resolveElements([moved]));
     const after = prepare(linked).map((tc) => buildRegressionSpec(tc)!.spec);
+    // The element's chosen locator is tried first; the old one stays only as a self-healing fallback.
+    const primary = (spec: string) => spec.split('\n')[spec.split('\n').findIndex((l) => l.includes('await healTarget(')) + 1] ?? '';
     for (const spec of after) {
-      expect(spec).toContain('getByRole("button", { name: "Sign in", exact: true })');
-      expect(spec).not.toContain('getByTestId("login")');
+      expect(primary(spec)).toContain('getByRole("button", { name: "Sign in", exact: true })');
+      expect(primary(spec)).not.toContain('getByTestId("login")');
     }
     // The stored test cases are not changed.
     expect(actionsOf(linked[0]!)[0]!.locator!.selectedId).toBe('candidate-0');

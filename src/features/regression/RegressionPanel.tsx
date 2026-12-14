@@ -16,7 +16,7 @@ import { CaseListHeader, RowActions } from '../repository/caseList';
 import { actionBar, field, listCard, progressBar } from '../repository/ui';
 import { AllowedOriginsList, BlockedOriginNotice } from './AllowedOrigins';
 import { LoginSection, type LoginMode } from './LoginSection';
-import { acceptHealInTestCase } from './healAcceptor';
+import { acceptHeal as acceptHealDefault } from './healAcceptor';
 import { HealReview } from './HealReview';
 import type { HealAcceptor } from '../../testcase/heal';
 import { blockedOriginOf } from '../../regression/protocol';
@@ -84,7 +84,7 @@ function describeError(message: string, code?: string): string {
  * The run of an automation suite: what to test against, how to sign in, the cases, and one Run button
  * that stays at the bottom of the panel with the progress, the problems and what is stopping a run.
  */
-export function RegressionPanel({ casePicker, acceptHeal = acceptHealInTestCase }: { casePicker?: ReactNode; acceptHeal?: HealAcceptor } = {}) {
+export function RegressionPanel({ casePicker, acceptHeal = acceptHealDefault }: { casePicker?: ReactNode; acceptHeal?: HealAcceptor } = {}) {
   const testCases = useTestCaseStore((s) => s.testCases);
   const suite = useSuiteStore((s) => s.suite);
   const runs = useSuiteStore((s) => s.runs);
