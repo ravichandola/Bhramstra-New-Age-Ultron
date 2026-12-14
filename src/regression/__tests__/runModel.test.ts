@@ -4,7 +4,8 @@ import { snapshotRecording } from '../../testcase/recording';
 import type { TestCase } from '../../testcase/types';
 import type { ActionItem, RecordingSession } from '../../types/session';
 import type { RunSnapshot } from '../protocol';
-import { buildSuiteRequest, diffRuns, failedTestCaseIds, toRegressionRun } from '../runModel';
+import { createPreparer } from '../../features/regression/preparer';
+import { buildSuiteRequest, diffRuns, failedTestCaseIds, groupStatus, needsStepPassword, toRegressionRun } from '../runModel';
 import { addItems, newSuite, patchItem, syncSuiteItems } from '../suite';
 import type { RegressionResult } from '../types';
 
@@ -29,6 +30,40 @@ describe('buildSuiteRequest', () => {
     const r = buildSuiteRequest(suite, cases, { baseUrl: 'http://localhost:3000', only: new Set(['b']) });
     expect(r.ok && r.request.baseUrl).toBe('http://localhost:3000');
     expect(r.ok && r.request.items.map((i) => i.testCase.id)).toEqual(['b']);
+  });
+
+  it('runs every enabled data row through the preparer, and re-runs only the failed rows', () => {
+    const rows = [{ id: 'r1', name: 'One', enabled: true, values: {} }, { id: 'r2', name: 'Two', enabled: true, values: {} }];
+    const withRows = [tc('a', { dataSets: rows }), tc('b')];
+    const rowSuite = syncSuiteItems(addItems(newSuite(1), ['a', 'b']), withRows);
+    const prepare = createPreparer();
+    const ids = (r: ReturnType<typeof buildSuiteRequest>) => (r.ok ? r.request.items.map((i) => i.testCase.id) : r.error);
+    expect(ids(buildSuiteRequest(rowSuite, withRows, { prepare }))).toEqual(['a::r1', 'a::r2', 'b']);
+    // Re-run failed passes the ids of the failed runs: a failed row runs alone, a failed plain test case as before.
+    const failed = new Set(failedTestCaseIds({ results: [res('a::r1', 'passed'), res('a::r2', 'failed'), res('b', 'failed')] }));
+    expect(ids(buildSuiteRequest(rowSuite, withRows, { prepare, only: failed }))).toEqual(['a::r2', 'b']);
+    // A stored test case id still runs all of its rows.
+    expect(ids(buildSuiteRequest(rowSuite, withRows, { prepare, only: new Set(['a']) }))).toEqual(['a::r1', 'a::r2']);
+    // A row that was removed since has nothing left to run.
+    expect(buildSuiteRequest(rowSuite, withRows, { prepare, only: new Set(['a::gone']) })).toMatchObject({ ok: false });
+  });
+
+  it('still asks for the step password when a data row runs a test that types one', () => {
+    const password = { ...action, id: 'p', kind: 'input', label: 'Type in "Password" field', elementType: 'password', inputValue: '' } as ActionItem;
+    const typing = tc('a', { recording: snapshotRecording(session, [password], []), dataSets: [{ id: 'r1', name: '', enabled: true, values: {} }] });
+    const s = syncSuiteItems(addItems(newSuite(1), ['a']), [typing]);
+    const r = buildSuiteRequest(s, [typing], { prepare: createPreparer() });
+    expect(r).toMatchObject({ ok: false, error: expect.stringContaining('types a password') });
+    const withPass = buildSuiteRequest(s, [typing], { prepare: createPreparer(), credentials: { username: '', password: 'pw' } });
+    expect(withPass.ok && withPass.request.stepPassword).toBe('pw');
+    expect(withPass.ok && needsStepPassword(withPass.request.items[0]!.testCase)).toBe(true);
+  });
+
+  it('sums up the rows of a test case: running first, then the worst result', () => {
+    expect(groupStatus(['passed', 'failed', 'flaky'])).toBe('failed');
+    expect(groupStatus(['passed', 'running', 'failed'])).toBe('running');
+    expect(groupStatus(['passed', 'flaky'])).toBe('flaky');
+    expect(groupStatus([])).toBeUndefined();
   });
 
   it('reports a bad address and an empty suite', () => {

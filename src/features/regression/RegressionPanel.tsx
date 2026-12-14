@@ -5,10 +5,12 @@ import { buildCiProject } from '../../regression/ciExport';
 import { base64ToBlob, REPORT_DOWNLOADS } from '../../regression/files';
 import { zipTextFiles } from '../../regression/zipStore';
 import { primaryScreenshot } from '../../regression/report';
-import { needsStepPassword } from '../../regression/runModel';
+import { groupStatus, needsStepPassword } from '../../regression/runModel';
 import { enabledItems, isRunnable, normalizeBaseUrl } from '../../regression/suite';
 import { downloadFile } from '../../services/exportService';
-import type { ResultStatus } from '../../regression/types';
+import type { RegressionResult, ResultStatus } from '../../regression/types';
+import { rowEntries, rowIdOf, rowName } from '../../testcase/dataSets';
+import type { TestCase } from '../../testcase/types';
 import { type RowStatus, useRegressionStore } from '../../store/useRegressionStore';
 import { useSuiteStore } from '../../store/useSuiteStore';
 import { useTestCaseStore } from '../../store/useTestCaseStore';
@@ -17,6 +19,7 @@ import { actionBar, field, listCard, progressBar } from '../repository/ui';
 import { AllowedOriginsList, BlockedOriginNotice } from './AllowedOrigins';
 import { LoginSection, type LoginMode } from './LoginSection';
 import { blockedOriginOf } from '../../regression/protocol';
+import { createPreparer } from './preparer';
 
 const STATUS_TEXT: Record<RowStatus | 'idle', { text: string; tone: BadgeTone }> = {
   idle: { text: 'Ready', tone: 'accent' },
@@ -67,6 +70,45 @@ function ReloginButton({ testId }: { testId: string }) {
 
 const formatMs = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
 
+/** Why a run failed (or passed only on a retry), or how much of it was checked. `id` is the run's id. */
+function ResultDetail({ id, result, indent }: { id: string; result: RegressionResult; indent: string }) {
+  if (result.status === 'failed' || result.status === 'flaky') {
+    return (
+      <div data-testid={`reg-detail-${id}`} className={`flex flex-col gap-1 px-3 pb-3 ${indent} text-[12px] text-muted`}>
+        {result.failedStep && <span className="font-semibold text-text/80">{result.failedStep}</span>}
+        {result.error && <span className="line-clamp-4 [overflow-wrap:anywhere]" title={result.error}>{loginProblemText(result.error)}</span>}
+        {isLoginProblem(result.error) && <ReloginButton testId={`reg-relogin-${id}`} />}
+        <span>{result.attempts} {result.attempts === 1 ? 'attempt' : 'attempts'} · {formatMs(result.durationMs)}</span>
+        {primaryScreenshot(result) && <FailureShot testCaseId={id} path={primaryScreenshot(result)!.path} />}
+      </div>
+    );
+  }
+  if (!result.coverage) return null;
+  return (
+    <p className={`m-0 pb-2 ${indent} text-[11.5px] text-muted`} data-testid={`reg-coverage-${id}`}>
+      {result.coverage.asserted} of {result.coverage.steps} steps have a check
+    </p>
+  );
+}
+
+/** One data row's run, listed under its test case. */
+function DataRowResult({ runId, testCase, status, result }: { runId: string; testCase: TestCase | undefined; status: RowStatus; result: RegressionResult | undefined }) {
+  const rowId = rowIdOf(runId);
+  const index = testCase?.dataSets?.findIndex((r) => r.id === rowId) ?? -1;
+  const name = index >= 0 ? rowName(testCase!.dataSets![index]!, index) : (result?.title ?? 'Removed data row');
+  const st = STATUS_TEXT[status];
+  return (
+    <li data-testid={`reg-datarow-${runId}`} className="border-t border-line/60">
+      <div className="flex min-h-[40px] items-center gap-2 pl-[38px] pr-3">
+        <span className="min-w-0 flex-1 truncate text-[12.5px] text-text" title={name}>{name}</span>
+        {status === 'running' && <Loader2 size={13} className="animate-spin text-warning" aria-hidden="true" />}
+        <Badge data-testid={`reg-status-${runId}`} tone={st.tone} size="small">{st.text}</Badge>
+      </div>
+      {result && <ResultDetail id={runId} result={result} indent="pl-[50px]" />}
+    </li>
+  );
+}
+
 function describeError(message: string, code?: string): string {
   if (code === 'origin_not_allowed') {
     return `${message} Local addresses are allowed by default. For a staging or public address, install the companion again with: pnpm run companion:install-host -- <extension-id> --allow-origin <that address>, or restart it with BHRAMASTRA_ALLOWED_ORIGIN set to that address.`;
@@ -110,6 +152,8 @@ export function RegressionPanel({ casePicker }: { casePicker?: ReactNode } = {})
   const fetchRunFile = useRegressionStore((s) => s.fetchRunFile);
   const loadAllowed = useRegressionStore((s) => s.loadAllowed);
   const runId = useRegressionStore((s) => s.runId);
+  // Data rows (and later shared elements and blocks) are applied here, for runs and the CI export alike.
+  const prepare = useMemo(() => createPreparer(), []);
 
   const needsLogin = !!suite?.authProfile;
   const typesPassword = !!suite && enabledItems(suite).some((i) => testCases.some((t) => t.id === i.testCaseId && needsStepPassword(t)));
@@ -178,8 +222,8 @@ export function RegressionPanel({ casePicker }: { casePicker?: ReactNode } = {})
     if (!canRun) return;
     if (addressCheck.ok && addressCheck.value !== suite.baseUrl && !(await setBaseUrl(address))) return;
     await saveLoginPath();
-    if (failedOnly) await rerunFailed();
-    else await start();
+    if (failedOnly) await rerunFailed({ prepare });
+    else await start({ prepare });
   };
   const beginLogin = async () => {
     if (addressError || loginPathError) return;
@@ -192,7 +236,7 @@ export function RegressionPanel({ casePicker }: { casePicker?: ReactNode } = {})
     setPickedMode(next);
   };
   const exportCi = () => {
-    const { files } = buildCiProject(suite, testCases);
+    const { files } = buildCiProject(suite, testCases, prepare);
     downloadFile('regression-ci-project.zip', zipTextFiles(files), 'application/zip');
   };
 
@@ -266,7 +310,9 @@ export function RegressionPanel({ casePicker }: { casePicker?: ReactNode } = {})
           {items.map((item, index) => {
             const title = byId.get(item.testCaseId)?.title ?? 'Removed test case';
             const result = results[item.testCaseId];
-            const status: RowStatus | 'idle' = statuses[item.testCaseId] ?? 'idle';
+            // A test case with data rows runs once per row: its badge sums them up and each row is listed below it.
+            const rowRuns = rowEntries(statuses, item.testCaseId);
+            const status: RowStatus | 'idle' = statuses[item.testCaseId] ?? groupStatus(rowRuns.map(([, s]) => s)) ?? 'idle';
             const st = STATUS_TEXT[status];
             return (
               <li key={item.testCaseId} data-testid={`reg-row-${item.testCaseId}`} className="border-b border-line last:border-b-0">
@@ -295,19 +341,13 @@ export function RegressionPanel({ casePicker }: { casePicker?: ReactNode } = {})
                     )
                   )}
                 </div>
-                {result && (result.status === 'failed' || result.status === 'flaky') && (
-                  <div data-testid={`reg-detail-${item.testCaseId}`} className="flex flex-col gap-1 px-3 pb-3 pl-[38px] text-[12px] text-muted">
-                    {result.failedStep && <span className="font-semibold text-text/80">{result.failedStep}</span>}
-                    {result.error && <span className="line-clamp-4 [overflow-wrap:anywhere]" title={result.error}>{loginProblemText(result.error)}</span>}
-                    {isLoginProblem(result.error) && <ReloginButton testId={`reg-relogin-${item.testCaseId}`} />}
-                    <span>{result.attempts} {result.attempts === 1 ? 'attempt' : 'attempts'} · {formatMs(result.durationMs)}</span>
-                    {primaryScreenshot(result) && <FailureShot testCaseId={item.testCaseId} path={primaryScreenshot(result)!.path} />}
-                  </div>
-                )}
-                {result && result.status !== 'failed' && result.status !== 'flaky' && result.coverage && (
-                  <p className="m-0 pb-2 pl-[38px] text-[11.5px] text-muted" data-testid={`reg-coverage-${item.testCaseId}`}>
-                    {result.coverage.asserted} of {result.coverage.steps} steps have a check
-                  </p>
+                {result && <ResultDetail id={item.testCaseId} result={result} indent="pl-[38px]" />}
+                {rowRuns.length > 0 && (
+                  <ul className="m-0 list-none p-0" aria-label={`Data rows of ${title}`} data-testid={`reg-datarows-${item.testCaseId}`}>
+                    {rowRuns.map(([id, rowStatus]) => (
+                      <DataRowResult key={id} runId={id} testCase={byId.get(item.testCaseId)} status={rowStatus} result={results[id]} />
+                    ))}
+                  </ul>
                 )}
               </li>
             );

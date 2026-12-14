@@ -4,6 +4,7 @@ import { profileForOrigin, suiteOrigin } from '../regression/auth';
 import { buildSuiteRequest, failedTestCaseIds, toRegressionRun } from '../regression/runModel';
 import type { RegressionResult, ResultStatus } from '../regression/types';
 import type { AllowedOriginEntry } from '../scan/messages';
+import type { TestCasePreparer } from '../testcase/prepare';
 import { chromeRegressionClient, RegressionError, type RegressionClient } from '../services/regressionService';
 import { useSuiteStore } from './useSuiteStore';
 import { useTestCaseStore } from './useTestCaseStore';
@@ -49,9 +50,13 @@ interface RegressionState {
   /** Fetch a report, the bundle or an artifact of the current run from the companion. */
   fetchRunFile: (file: 'report.html' | 'report.json' | 'report.xml' | 'bundle.zip' | 'artifact', path?: string) => Promise<{ base64: string; contentType: string } | null>;
   setHeaded: (headed: boolean) => void;
-  /** Run the suite (or only `only` when re-running failed tests). */
-  start: (opts?: { only?: ReadonlySet<string> }) => Promise<void>;
-  rerunFailed: () => Promise<void>;
+  /**
+   * Run the suite (or only `only` when re-running failed tests). `prepare` turns stored test cases into what is
+   * replayed (data rows, ...); the panel passes it so the store knows nothing about the stages.
+   */
+  start: (opts?: { only?: ReadonlySet<string>; prepare?: TestCasePreparer }) => Promise<void>;
+  /** Runs again only what failed last time: a failed data row runs alone, not its whole test case. */
+  rerunFailed: (opts?: { prepare?: TestCasePreparer }) => Promise<void>;
   stop: () => Promise<void>;
   reset: () => void;
 }
@@ -251,7 +256,7 @@ export const useRegressionStore = create<RegressionState>((set, get) => {
         set({ error: { message: 'The suite is still loading.' } });
         return;
       }
-      const built = buildSuiteRequest(suite, useTestCaseStore.getState().testCases, { headed, only: opts?.only, credentials: get().credentials });
+      const built = buildSuiteRequest(suite, useTestCaseStore.getState().testCases, { headed, only: opts?.only, prepare: opts?.prepare, credentials: get().credentials });
       if (!built.ok) {
         set({ error: { message: built.error } });
         return;
@@ -268,7 +273,7 @@ export const useRegressionStore = create<RegressionState>((set, get) => {
       }
     },
 
-    rerunFailed: async () => {
+    rerunFailed: async (opts) => {
       const { suite, runs } = useSuiteStore.getState();
       const last = runs.find((run) => run.suiteId === suite?.id);
       const ids = new Set(failedTestCaseIds(last));
@@ -276,7 +281,7 @@ export const useRegressionStore = create<RegressionState>((set, get) => {
         set({ error: { message: 'No failed tests in the last run.' } });
         return;
       }
-      await get().start({ only: ids });
+      await get().start({ only: ids, prepare: opts?.prepare });
     },
 
     stop: async () => {
