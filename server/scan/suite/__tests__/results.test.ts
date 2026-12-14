@@ -204,3 +204,33 @@ describe('steps joined with the spec plan', () => {
   });
 });
 
+
+describe('healed locators', () => {
+  const heal = (o: Record<string, unknown>) => ({ type: 'bhramastra-heal', description: JSON.stringify(o) });
+
+  it('carries the heals of a passing attempt into the result, one per action', () => {
+    const r = aggregateAttempts(entry, [attempt({ annotations: [
+      heal({ actionId: 'a1', candidateId: 'c2', selector: 'page.getByTestId("save")' }),
+      heal({ actionId: 'a1', candidateId: 'c3', selector: 'x' }),
+      { type: 'coverage', description: '1/2' },
+    ] })], runDir);
+    expect(r.healed).toEqual([{ actionId: 'a1', candidateId: 'c2', selector: 'page.getByTestId("save")' }]);
+  });
+
+  it('ignores malformed heal annotations', () => {
+    const r = aggregateAttempts(entry, [attempt({ annotations: [
+      { type: 'bhramastra-heal', description: 'not json' },
+      { type: 'bhramastra-heal', description: '[1,2]' },
+      heal({ actionId: 5, candidateId: 'c2', selector: 's' }),
+      heal({ actionId: 'a1', candidateId: '', selector: 's' }),
+      heal({ actionId: 'a'.repeat(500), candidateId: 'c', selector: 's' }),
+      { type: 'bhramastra-heal' },
+    ] })], runDir);
+    expect(r.healed).toBeUndefined();
+  });
+
+  it('reports no heal for a failed test', () => {
+    const r = aggregateAttempts(entry, [attempt({ status: 'failed', annotations: [heal({ actionId: 'a1', candidateId: 'c2', selector: 's' })] })], runDir);
+    expect(r.healed).toBeUndefined();
+  });
+});
