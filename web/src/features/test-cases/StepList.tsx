@@ -9,9 +9,10 @@ import {
 import type { StepEditing } from './stepEditing';
 
 /** The steps as editable cards: reorder by dragging or with the arrows, copy, remove, and set the check. */
-export function StepList({ draft, blocks, selectedStep, onSelect, onChangeSteps, onChangeStep }: StepEditing & {
+export function StepList({ draft, blocks, onOpenFlow, selectedStep, onSelect, onChangeSteps, onChangeStep }: StepEditing & {
   draft: DraftContent;
   blocks: ReusableBlock[];
+  onOpenFlow: () => void;
 }) {
   const [expandedBlocks, setExpandedBlocks] = useState<Record<string, boolean>>({});
   const [dragIndex, setDragIndex] = useState<number | null>(null);
@@ -124,7 +125,9 @@ export function StepList({ draft, blocks, selectedStep, onSelect, onChangeSteps,
               {s.decision ? (
                 <div className="flex flex-col gap-2">
                   <p className="m-0 text-[13px]">{s.action}</p>
-                  <Note>Change the condition and its two sides in the Flow view.</Note>
+                  <Button size="small" className="self-start" onClick={() => { onSelect(sid); onOpenFlow(); }}>
+                    Edit condition and Yes / No paths
+                  </Button>
                   <label className="flex items-center gap-1.5 text-[12.5px] text-text">
                     <input
                       type="checkbox"

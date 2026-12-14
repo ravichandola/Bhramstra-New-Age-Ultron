@@ -4,7 +4,7 @@
  */
 export { isBlockStep } from '../../../src/blocks/model';
 export {
-  branchLabel, insertStep, moveToPlace, newDecisionStep, toTree, withCondition,
+  branchLabel, conditionText, hasBranching, insertStep, moveToPlace, newDecisionStep, toTree, withCondition,
   type BranchNode, type BranchRef, type Condition, type Place,
 } from '../../../src/testcase/branches';
 export type { ReusableBlock } from '../../../src/blocks/types';

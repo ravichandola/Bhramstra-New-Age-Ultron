@@ -3,7 +3,13 @@ import type { DraftContent } from '../../domain/testCase';
 
 export function DraftDetailsForm({ draft, onChange: updateField }: { draft: DraftContent; onChange: (patch: Partial<DraftContent>) => void }) {
   return (
-    <Card as="section" className="flex flex-col gap-3">
+    <Card as="section">
+      <details id="draft-details">
+        <summary className="cursor-pointer text-[13px] font-semibold">
+          Test details
+          <span className="ml-2 font-normal text-muted">{draft.objective || 'Title, objective and preconditions'}</span>
+        </summary>
+        <div className="mt-3 flex flex-col gap-3">
       <Field label="Title" id="draft-title">
         <Input
           id="draft-title"
@@ -30,6 +36,8 @@ export function DraftDetailsForm({ draft, onChange: updateField }: { draft: Draf
           onChange={(e) => updateField({ preconditions: e.target.value })}
         />
       </Field>
+        </div>
+      </details>
     </Card>
   );
 }

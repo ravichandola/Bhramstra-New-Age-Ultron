@@ -125,7 +125,7 @@ export function useTestCaseDraft(workspaceId: string, id: string) {
   };
 
   return {
-    loading: !tc.data, loadError: tc.error, loaded, draft, saveState, saveError,
+    loading: !tc.data, loadError: tc.error, loaded, draft, dirty, saveState, saveError,
     change, changeSteps, changeStep, save, submitForReview, startRevision, review, reloadLatest,
   };
 }

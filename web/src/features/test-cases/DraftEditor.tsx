@@ -1,23 +1,23 @@
 import { Button } from '@bhramastra/ui';
-import { Plus } from 'lucide-react';
-import { useState } from 'react';
+import { Pencil, Plus } from 'lucide-react';
 import { manualStep, type DraftContent } from '../../domain/testCase';
-import { insertStep, type ReusableBlock, type TestCaseRecording } from '../../shared-kernel/testCases';
+import { insertStep, type ReusableBlock } from '../../shared-kernel/testCases';
 import { DraftDetailsForm } from './DraftDetailsForm';
-import { BranchCanvas } from './BranchCanvas';
+import { FlowCanvas } from './FlowCanvas';
 import type { StepEditing } from './stepEditing';
 import { StepList } from './StepList';
 
-type ViewMode = 'steps' | 'flow';
+export type ViewMode = 'steps' | 'flow';
 
 /** The draft of one test case: its details, then its steps as a list or as a flow with branches. */
-export function DraftEditor({ draft, blocks, recording, onChange, ...editing }: StepEditing & {
+export function DraftEditor({ draft, blocks, viewMode, onViewMode: setViewMode, onEditFlow, onChange, ...editing }: StepEditing & {
   draft: DraftContent;
   blocks: ReusableBlock[];
-  recording: TestCaseRecording | null;
+  viewMode: ViewMode;
+  onViewMode: (mode: ViewMode) => void;
+  onEditFlow: () => void;
   onChange: (patch: Partial<DraftContent>) => void;
 }) {
-  const [viewMode, setViewMode] = useState<ViewMode>('steps');
 
   const onAddStep = () => {
     const newId = `tcs-web-${crypto.randomUUID().slice(0, 8)}`;
@@ -52,14 +52,23 @@ export function DraftEditor({ draft, blocks, recording, onChange, ...editing }: 
             Flow
           </button>
         </div>
-        <Button size="small" data-testid="draft-add-step-btn" onClick={onAddStep}>
-          <Plus size={14} aria-hidden="true" /> Add step
-        </Button>
+        <p className="m-0 mr-auto text-[12.5px] text-muted">
+          {viewMode === 'flow' ? 'Preview of your test. Open the editor to change it.' : 'Edit steps in order. Use Flow for If / Else.'}
+        </p>
+        {viewMode === 'flow' ? (
+          <Button variant="primary" size="small" data-testid="edit-flow-btn" onClick={onEditFlow}>
+            <Pencil size={13} aria-hidden="true" /> Edit flow
+          </Button>
+        ) : (
+          <Button size="small" data-testid="draft-add-step-btn" onClick={onAddStep}>
+            <Plus size={14} aria-hidden="true" /> Add step
+          </Button>
+        )}
       </div>
 
       {viewMode === 'steps'
-        ? <StepList draft={draft} blocks={blocks} {...editing} />
-        : <BranchCanvas draft={draft} recording={recording} {...editing} />}
+        ? <StepList draft={draft} blocks={blocks} onOpenFlow={onEditFlow} {...editing} />
+        : <FlowCanvas steps={draft.steps} />}
     </div>
   );
 }

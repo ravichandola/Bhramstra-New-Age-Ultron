@@ -1,6 +1,6 @@
 import type { PageId } from '../application/screen';
 
-/** The address bar is the only router: #/<page>, #/cases/<workspace id>, #/case/<workspace id>/<test case id>. */
+/** The address bar is the only router: #/<page>, #/cases/<workspace id>, #/case/<workspace id>/<test case id>[/flow]. */
 
 export function pageFromHash(known: ReadonlyArray<{ id: PageId }>, hash = window.location.hash): PageId {
   const raw = hash.replace(/^#\/?/, '');
@@ -22,11 +22,11 @@ export function casesFromHash(hash = window.location.hash): { workspaceId?: stri
 }
 
 /** A shared test case opened from a link in an exported bug report or the web editor. */
-export function caseFromHash(hash = window.location.hash): { workspaceId: string; id: string } | null {
-  const match = hash.replace(/^#\/?/, '').match(/^case\/([^/]+)\/(.+)$/);
+export function caseFromHash(hash = window.location.hash): { workspaceId: string; id: string; flow?: true } | null {
+  const match = hash.replace(/^#\/?/, '').match(/^case\/([^/]+)\/(.+?)(\/flow)?$/);
   if (!match) return null;
   try {
-    return { workspaceId: decodeURIComponent(match[1]!), id: decodeURIComponent(match[2]!) };
+    return { workspaceId: decodeURIComponent(match[1]!), id: decodeURIComponent(match[2]!), ...(match[3] ? { flow: true as const } : {}) };
   } catch {
     return null;
   }

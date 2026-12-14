@@ -485,6 +485,8 @@ describe('Admin Console', () => {
   render(<App services={services} />);
 
   await user.click(await screen.findByTestId('view-tab-flow'));
+  await user.click(screen.getByTestId('edit-flow-btn'));
+  await user.click(await screen.findByTestId('flow-add-main'));
   await user.click(screen.getByTestId('flow-add-if-main'));
   await user.type(screen.getByTestId('flow-condition-value'), 'Welcome back');
   // The recorded step moves to the No side.
@@ -498,6 +500,9 @@ describe('Admin Console', () => {
   const [decision, moved] = savedPatch.steps;
   expect(decision).toMatchObject({ decision: true, assertValue: 'Welcome back' });
   expect(moved).toMatchObject({ id: 's1', actionId: 'a1', branch: { decisionId: decision.id, path: 'else' } });
+  // Saving goes back to the case page, which shows the saved flow.
+  expect(await screen.findByTestId('edit-flow-btn')).toBeInTheDocument();
+  expect(window.location.hash).toBe('#/case/w1/tc-if');
 });
 
   it('reorders and copies steps across Steps and Flow views while preserving actionId', async () => {
@@ -536,7 +541,8 @@ describe('Admin Console', () => {
     expect(screen.getByTestId('flow-node-1')).toHaveTextContent('#2 · Open cart');
 
     // Select node #1 and edit action text in Flow inspector: actionId is preserved
-    await user.click(screen.getByTestId('flow-node-0'));
+    await user.click(screen.getByTestId('edit-flow-btn'));
+    await user.click(await screen.findByTestId('flow-node-0'));
     const flowAction = screen.getByTestId('flow-step-action-input');
     await user.clear(flowAction);
     await user.type(flowAction, 'Submit payment');

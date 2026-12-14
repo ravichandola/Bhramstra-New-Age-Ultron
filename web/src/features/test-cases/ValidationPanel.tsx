@@ -6,7 +6,11 @@ import type { ValidationIssue, ValidationSummary } from '../../shared-kernel/tes
 export function ValidationPanel({ validation, onFocusIssue: focusIssue }: { validation: ValidationSummary; onFocusIssue: (issue: ValidationIssue) => void }) {
   return (
     <Card as="section" data-testid="validation-panel" className="flex flex-col gap-2">
-      <h3 className={H3}>Checks before review &amp; automation</h3>
+      <h3 className={H3}>
+        {validation.blockers.length > 0
+          ? `Fix ${validation.blockers.length} ${validation.blockers.length === 1 ? 'thing' : 'things'} before review`
+          : 'Ready for review'}
+      </h3>
       {validation.blockers.length > 0 && (
         <div data-testid="validation-blockers" className="flex flex-col gap-1">
           <strong className="text-[12.5px] text-danger">Review blockers ({validation.blockers.length})</strong>
@@ -23,8 +27,9 @@ export function ValidationPanel({ validation, onFocusIssue: focusIssue }: { vali
         </div>
       )}
       {validation.readiness.length > 0 && (
-        <div data-testid="validation-readiness" className="flex flex-col gap-1">
-          <strong className="text-[12.5px] text-muted">Automation readiness ({validation.readiness.length} — manual-only cases can still be reviewed)</strong>
+        <details data-testid="validation-readiness">
+          <summary className="cursor-pointer text-[12.5px] font-semibold text-muted">Optional for automation ({validation.readiness.length}) — manual-only cases can still be reviewed</summary>
+          <div className="mt-1 flex flex-col items-start gap-1">
           {validation.readiness.map((issue) => (
             <button
               key={issue.id}
@@ -35,7 +40,8 @@ export function ValidationPanel({ validation, onFocusIssue: focusIssue }: { vali
               {issue.message}
             </button>
           ))}
-        </div>
+          </div>
+        </details>
       )}
       {validation.warnings.length > 0 && (
         <div data-testid="validation-warnings" className="flex flex-col gap-1">
