@@ -1,6 +1,7 @@
 import { Badge, Button, EmptyState, PAGE_TITLE, type BadgeTone, ThemedSelect } from '@bhramastra/ui';
-import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, ChevronDown, FolderInput, ClipboardList, Copy, CornerUpLeft, GripVertical, Plus, ShieldCheck, Trash2, Users, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, ChevronDown, ExternalLink, FolderInput, ClipboardList, Copy, CornerUpLeft, GripVertical, Plus, ShieldCheck, Trash2, Users, XCircle } from 'lucide-react';
 import { useEffect, useState, type DragEvent, useMemo } from 'react';
+import { adminConsoleUrl, openAdminConsole, sharedCaseLink } from '../../backend/adminConsole';
 import { CHECKPOINT_KINDS, CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../../shared/checkpointKinds';
 import { confirmAction, confirmAndDelete, notify } from '../../shared/confirm';
 import { db } from '../../storage/db';
@@ -508,6 +509,10 @@ function TestCaseCard({ testCase, defaultOpen }: { testCase: TestCase; defaultOp
   const updateMeta = useTestCaseStore((s) => s.updateMeta);
   const regenerate = useTestCaseStore((s) => s.regenerate);
   const remove = useTestCaseStore((s) => s.remove);
+  const shareDraft = useTestCaseStore((s) => s.shareDraft);
+  const reloadShared = useTestCaseStore((s) => s.reloadShared);
+  const target = useSyncStore((s) => s.target);
+  const [sharing, setSharing] = useState(false);
   const session = useSessionStore((s) => s.session);
   const actions = useSessionStore((s) => s.actions);
   const checkpoints = useSessionStore((s) => s.checkpoints);
@@ -641,7 +646,76 @@ function TestCaseCard({ testCase, defaultOpen }: { testCase: TestCase; defaultOp
             )}
             <Decision testCase={testCase} />
             {testCase.status === 'approved' && <AuthorizedExport testCase={testCase} />}
-            <div className="flex items-center gap-4 text-[12px] text-muted">
+            <div className="flex flex-wrap items-center gap-3 text-[12px] text-muted">
+              {testCase.workspaceId && (() => {
+                const url = sharedCaseLink(testCase.workspaceId, testCase.id);
+                return url ? (
+                  <button
+                    type="button"
+                    data-testid="tc-open-web-editor"
+                    className="inline-flex items-center gap-1 text-accent-text underline hover:text-text"
+                    onClick={() => openAdminConsole(url)}
+                  >
+                    <ExternalLink size={12} aria-hidden="true" /> Open in web editor
+                  </button>
+                ) : null;
+              })()}
+              {!testCase.workspaceId && testCase.status === 'draft' && target && adminConsoleUrl() && (
+                <button
+                  type="button"
+                  data-testid="tc-share-draft-open"
+                  disabled={sharing}
+                  className="inline-flex items-center gap-1 text-accent-text underline hover:text-text disabled:opacity-50"
+                  onClick={() => {
+                    setSharing(true);
+                    const snap = source ? snapshotRecording(source.session, source.actions, source.checkpoints) : null;
+                    void shareDraft(testCase.id, snap).then((ok) => {
+                      setSharing(false);
+                      if (ok) {
+                        const url = sharedCaseLink(target.workspaceId, testCase.id);
+                        if (url) openAdminConsole(url);
+                      }
+                    });
+                  }}
+                >
+                  <ExternalLink size={12} aria-hidden="true" /> {sharing ? 'Sharing…' : 'Share draft and open'}
+                </button>
+              )}
+              {testCase.workspaceId && testCase.status === 'draft' && testCase.dirtyLocal && (
+                <>
+                  <button
+                    type="button"
+                    data-testid="tc-save-draft"
+                    disabled={sharing}
+                    className="text-accent-text underline hover:text-text disabled:opacity-50"
+                    onClick={() => {
+                      setSharing(true);
+                      const snap = source ? snapshotRecording(source.session, source.actions, source.checkpoints) : null;
+                      void shareDraft(testCase.id, snap).then((ok) => {
+                        setSharing(false);
+                        if (ok) notify('Draft saved to the workspace');
+                      });
+                    }}
+                  >
+                    {sharing ? 'Saving…' : 'Save to workspace'}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="tc-discard-edits"
+                    className="underline hover:text-danger"
+                    onClick={() => {
+                      void confirmAction({
+                        title: 'Discard your edits?',
+                        description: 'The workspace version replaces what you changed on this computer.',
+                        confirmLabel: 'Discard edits',
+                        tone: 'danger',
+                      }).then((ok) => (ok ? reloadShared(testCase.id) : false));
+                    }}
+                  >
+                    Discard my edits
+                  </button>
+                </>
+              )}
               {!locked && isCurrent && (
                 <button type="button" onClick={() => void onRegenerate()} data-testid="tc-regenerate" className="underline hover:text-text">Rebuild from recording</button>
               )}

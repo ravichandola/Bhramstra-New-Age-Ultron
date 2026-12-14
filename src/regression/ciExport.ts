@@ -1,4 +1,5 @@
 import { asStored, type TestCasePreparer } from '../testcase/prepare';
+import { resolveApprovedTestCase } from '../testcase/published';
 import type { TestCase } from '../testcase/types';
 import { dataTemplateCsv } from '../services/exportService';
 import { ciEnvPlan, type CiEnvPlan } from './ciEnv';
@@ -126,7 +127,7 @@ export function buildCiProject(
   const skipped: string[] = [];
   const chosen = enabledItems(suite).flatMap((item) => {
     const stored = byId.get(item.testCaseId);
-    return stored ? [stored] : [];
+    return stored ? [resolveApprovedTestCase(stored) ?? stored] : [];
   });
   for (const tc of prepare(chosen)) {
     const n = String(names.length + 1).padStart(3, '0');

@@ -81,7 +81,7 @@ describe('scan, compare and the baseline', () => {
     return root;
   }
 
-  it('scans .ts, .tsx and .css under src and admin/src, skipping tests and generated files', () => {
+  it('scans .ts, .tsx and .css under src and web/src, skipping tests and generated files', () => {
     tree({
       'src/a.tsx': 'const a = "#fff";',
       'src/b.css': 'a { color: #000; }',
@@ -89,11 +89,11 @@ describe('scan, compare and the baseline', () => {
       'src/a.test.tsx': 'const a = "#fff";',
       'src/__tests__/x.ts': 'const a = "#fff";',
       'src/types.d.ts': 'type A = "#fff";',
-      'admin/src/d.ts': 'const d = "rgb(1, 2, 3)";',
+      'web/src/d.ts': 'const d = "rgb(1, 2, 3)";',
       'packages/ui/src/tokens.css': ':root { --bg: #000; }',
     });
-    expect(listFiles(root)).toEqual(['admin/src/d.ts', 'src/a.tsx', 'src/b.css']);
-    expect(scan(root, {}).counts).toEqual({ 'admin/src/d.ts': 1, 'src/a.tsx': 1, 'src/b.css': 1 });
+    expect(listFiles(root)).toEqual(['src/a.tsx', 'src/b.css', 'web/src/d.ts']);
+    expect(scan(root, {}).counts).toEqual({ 'web/src/d.ts': 1, 'src/a.tsx': 1, 'src/b.css': 1 });
   });
 
   it('skips exempt files', () => {

@@ -1,0 +1,21 @@
+import type { AppConfig, Services } from '../../application/ports';
+import { appConfig } from '../config';
+import { supabaseAuthGateway } from './authGateway';
+import { supabaseCiTokenRepository } from './ciTokenRepository';
+import { browserClient, type ClientProvider } from './client';
+import { supabaseMemberRepository } from './memberRepository';
+import { supabaseReportRepository } from './reportRepository';
+import { supabaseTestCaseRepository } from './testCaseRepository';
+import { supabaseWorkspaceRepository } from './workspaceRepository';
+
+export function createSupabaseServices(db: ClientProvider = browserClient, config: AppConfig = appConfig): Services {
+  return {
+    config,
+    auth: supabaseAuthGateway(db),
+    workspaces: supabaseWorkspaceRepository(db),
+    members: supabaseMemberRepository(db),
+    testCases: supabaseTestCaseRepository(db),
+    reports: supabaseReportRepository(db),
+    ciTokens: supabaseCiTokenRepository(db),
+  };
+}

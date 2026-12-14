@@ -6,6 +6,10 @@
 export interface StepDetail {
   /** The test.step title in the spec, e.g. `Step 3: Enter the email`. The join key. */
   title: string;
+  /** Stable step identity from TestCaseStep.id (and Block-expanded step id when applicable). */
+  stepId?: string;
+  /** Data set row id when running a data-driven variant. */
+  dataRowId?: string;
   /** action: something done in the page. check: an assertion. safety: the end-of-test safety net. */
   type: 'action' | 'check' | 'safety';
   /** What is done, in plain words. */
@@ -28,6 +32,8 @@ const oneLine = (text: string, max: number) => text.replace(/\s+/g, ' ').trim().
 /** Clamp a detail written by the spec generator (before it goes into the spec). */
 export function clampDetail(detail: StepDetail): StepDetail {
   const out: StepDetail = { title: oneLine(detail.title, LIMITS.title), type: detail.type, action: oneLine(detail.action, LIMITS.action) };
+  if (detail.stepId) out.stepId = oneLine(detail.stepId, 120);
+  if (detail.dataRowId) out.dataRowId = oneLine(detail.dataRowId, 120);
   if (detail.data) out.data = oneLine(detail.data, LIMITS.data);
   if (detail.expected) out.expected = oneLine(detail.expected, LIMITS.expected);
   if (detail.verify) out.verify = oneLine(detail.verify, LIMITS.verify);
@@ -48,6 +54,8 @@ export function parseStepDetails(description: string | undefined): StepDetail[] 
       const type = o.type === 'check' || o.type === 'safety' ? o.type : 'action';
       out.push(clampDetail({
         title: o.title,
+        ...(typeof o.stepId === 'string' ? { stepId: o.stepId } : {}),
+        ...(typeof o.dataRowId === 'string' ? { dataRowId: o.dataRowId } : {}),
         type,
         action: o.action,
         ...(typeof o.data === 'string' ? { data: o.data } : {}),

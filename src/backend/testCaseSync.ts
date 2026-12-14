@@ -10,6 +10,9 @@ export const INLINE_RECORDING_LIMIT = 256 * 1024;
 export interface SubmitPayload {
   testCase: WireTestCase;
   recording: TestCaseRecording | null;
+  expectedRevision?: number;
+  /** Set when an approved snapshot may still point at the case's recording file, so a new file is written beside it. */
+  recordingVersion?: string;
 }
 
 export interface ReviewPayload {
@@ -20,8 +23,8 @@ export interface ReviewPayload {
 const SERVER_DECISION: Record<ReviewDecision, string> = { approved: 'approve', rejected: 'reject', sent_back: 'send_back' };
 
 /** A file name the bucket accepts, whatever characters the id has. */
-export function recordingPath(workspaceId: string, id: string): string {
-  return `${workspaceId}/test-cases/${id.replace(/[^A-Za-z0-9._-]/g, '_')}.json`;
+export function recordingPath(workspaceId: string, id: string, version?: string): string {
+  return `${workspaceId}/test-cases/${id.replace(/[^A-Za-z0-9._-]/g, '_')}${version ? `.${version}` : ''}.json`;
 }
 
 const ms = (iso: unknown): number | undefined => (typeof iso === 'string' ? Date.parse(iso) : undefined);
@@ -56,23 +59,58 @@ function approvalsOf(row: Row): TestCaseApproval[] {
   return list.map((a) => ({ userId: String(a.user_id ?? ''), name: String(a.name ?? 'Someone'), at: ms(a.at) ?? 0 }));
 }
 
+/** The approved snapshot of a server row, in the local field names. */
+function snapshotOf(value: unknown): TestCase['publishedSnapshot'] {
+  if (!value || typeof value !== 'object') return undefined;
+  const s = value as Row;
+  return {
+    revision: Number(s.revision ?? 1),
+    title: String(s.title ?? ''),
+    objective: String(s.objective ?? ''),
+    preconditions: String(s.preconditions ?? ''),
+    steps: (Array.isArray(s.steps) ? s.steps : []) as TestCaseStep[],
+    dataSets: dataSetsOf(s),
+    recording: (s.recording as TestCaseRecording | null) || undefined,
+    recordingPath: str(s.recording_path),
+  };
+}
+
 /**
  * The local copy after a server row arrives. Review fields always come from the server. The text comes from the
- * server too, except on the computer that submitted this round: there the unredacted local text is kept.
+ * server too, except where this computer holds the same text unredacted, or edits it has not sent yet.
  */
 export function mergeRemoteTestCase(local: TestCase | undefined, row: Row): TestCase {
   const round = Number(row.round ?? 0);
-  const sameSubmission = !!local && local.authorId === row.author_id && (local.round ?? round) === round && local.steps.length > 0;
-  const content = sameSubmission
-    ? { title: local!.title, objective: local!.objective, preconditions: local!.preconditions, steps: local!.steps, dataSets: local!.dataSets }
+  // Unsent edits keep the revision they were made on, so saving them over a teammate's save is refused.
+  const dirty = Boolean(local?.dirtyLocal) && row.status !== 'submitted' && row.status !== 'approved';
+  const revision = !dirty && typeof row.revision === 'number' ? row.revision : local?.revision;
+  // A draft can be edited on the web, and every such save raises the revision. Sending it back raises it once too.
+  const unchanged = typeof row.revision !== 'number'
+    || row.status !== 'draft'
+    || row.revision === local?.revision
+    || (local?.status === 'submitted' && row.revision === (local.revision ?? 0) + 1);
+  const keepLocal = dirty || (
+    !!local && local.authorId === row.author_id && (local.round ?? round) === round && local.steps.length > 0 && unchanged
+  );
+  const content = keepLocal
+    ? {
+        title: local!.title,
+        objective: local!.objective,
+        preconditions: local!.preconditions,
+        steps: local!.steps,
+        dataSets: local!.dataSets,
+        authorChecked: local!.authorChecked,
+      }
     : {
         title: String(row.title ?? ''),
         objective: String(row.objective ?? ''),
         preconditions: String(row.preconditions ?? ''),
         steps: (Array.isArray(row.steps) ? row.steps : []) as TestCaseStep[],
         dataSets: dataSetsOf(row),
+        authorChecked: Boolean(row.author_checked),
       };
   const recording = local?.recording ?? ((row.recording as TestCaseRecording | null) || undefined);
+  const publishedSnapshot = 'published_snapshot' in row ? snapshotOf(row.published_snapshot) : local?.publishedSnapshot;
   return {
     ...(local ?? {}),
     id: String(row.id),
@@ -80,7 +118,6 @@ export function mergeRemoteTestCase(local: TestCase | undefined, row: Row): Test
     generatedAt: local?.generatedAt ?? ms(row.generated_at) ?? ms(row.submitted_at) ?? Date.now(),
     ...content,
     status: row.status as TestCase['status'],
-    authorChecked: Boolean(row.author_checked),
     submittedBy: str(row.author_name),
     submittedAt: ms(row.submitted_at),
     reviewer: str(row.reviewer_name),
@@ -90,6 +127,9 @@ export function mergeRemoteTestCase(local: TestCase | undefined, row: Row): Test
     approvals: approvalsOf(row),
     approvalsNeeded: Number(row.approvals_needed ?? 1),
     round,
+    revision,
+    publishedSnapshot,
+    dirtyLocal: dirty || undefined,
     workspaceId: String(row.workspace_id),
     authorId: str(row.author_id),
     remoteUpdatedAt: str(row.updated_at),
@@ -129,14 +169,36 @@ export function testCaseAdapter(hooks: TestCaseSyncHooks): TableAdapter {
       const ws = entry.workspaceId;
       switch (entry.op) {
         case 'submit': {
-          const { testCase, recording } = entry.payload as SubmitPayload;
+          const { testCase, recording, recordingVersion } = entry.payload as SubmitPayload;
           const json = recording ? JSON.stringify(recording) : null;
           if (json && json.length > INLINE_RECORDING_LIMIT) {
-            const path = recordingPath(ws, testCase.id);
+            const path = recordingPath(ws, testCase.id, recordingVersion);
             await client.upload(path, new Blob([json], { type: 'application/json' }), 'application/json');
             return single(client, 'submit_test_case', { p_workspace: ws, p_case: testCase, p_recording: null, p_recording_path: path });
           }
           return single(client, 'submit_test_case', { p_workspace: ws, p_case: testCase, p_recording: recording, p_recording_path: null });
+        }
+        case 'share_draft': {
+          const { testCase, recording, expectedRevision } = entry.payload as SubmitPayload;
+          const json = recording ? JSON.stringify(recording) : null;
+          if (json && json.length > INLINE_RECORDING_LIMIT) {
+            const path = recordingPath(ws, testCase.id);
+            await client.upload(path, new Blob([json], { type: 'application/json' }), 'application/json');
+            return single(client, 'share_test_case_draft', {
+              p_workspace: ws,
+              p_case: testCase,
+              p_recording: null,
+              p_recording_path: path,
+              p_expected_revision: expectedRevision ?? null,
+            });
+          }
+          return single(client, 'share_test_case_draft', {
+            p_workspace: ws,
+            p_case: testCase,
+            p_recording: recording,
+            p_recording_path: null,
+            p_expected_revision: expectedRevision ?? null,
+          });
         }
         case 'review': {
           const { decision, comment } = entry.payload as ReviewPayload;
@@ -185,11 +247,14 @@ export function testCaseAdapter(hooks: TestCaseSyncHooks): TableAdapter {
       // Web Vitals only feed the team metrics; when the test case itself was refused, that error is the one to show.
       if (entry.op === 'vitals') return;
       const tc = await db.testCases.get(entry.key);
-      if (tc && entry.op === 'submit' && tc.status === 'submitted' && !tc.round) {
+      if (entry.op === 'submit' && tc && tc.status === 'submitted' && !tc.round) {
         // Never reached the workspace: it is a local draft again.
         await db.testCases.put({ ...tc, status: 'draft', workspaceId: undefined, authorId: undefined, submittedBy: undefined, submittedAt: undefined });
       } else if (tc && entry.op === 'submit') {
-        await db.testCases.put({ ...tc, status: 'draft' });
+        // A shared draft keeps its edits: without the mark, the next pull would replace them with the server's text.
+        await db.testCases.put({ ...tc, status: 'draft', ...(tc.revision ? { dirtyLocal: true } : {}) });
+      } else if (tc && entry.op === 'share_draft' && !tc.round && !tc.revision) {
+        await db.testCases.put({ ...tc, workspaceId: undefined, authorId: undefined });
       } else if (tc && entry.op === 'review') {
         await db.testCases.put({ ...tc, pendingDecision: undefined });
       } else if (tc && entry.op === 'withdraw') {

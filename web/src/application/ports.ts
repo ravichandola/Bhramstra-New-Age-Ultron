@@ -1,0 +1,98 @@
+import type { LogEntry } from '../domain/activity';
+import type { EmailResult, PendingInvite } from '../domain/invites';
+import type { CiToken, TeamMetric, TeamRun, TeamScan } from '../domain/reports';
+import type { DraftContent, ReviewDecision, SharedTestCase, TestCaseSummary, WaitingCase } from '../domain/testCase';
+import type { Me, Person, Settings, Workspace, WorkspaceRole } from '../domain/workspace';
+import type { ProviderId } from '../shared-kernel/providers';
+import type { ReusableBlock } from '../shared-kernel/testCases';
+
+/**
+ * What the screens need from the outside world. Screens depend on these interfaces only; the Supabase
+ * implementation is chosen once, in main.tsx. Every rule is enforced by the database; these only ask it.
+ */
+
+export interface AuthGateway {
+  currentUser(): Promise<Me | null>;
+  /** Returns how to stop listening. */
+  onChange(listener: (user: Me | null) => void): () => void;
+  signOut(): Promise<void>;
+  /** False when the provider's sign-in could not start. */
+  signInWithProvider(provider: ProviderId): Promise<boolean>;
+  /** A sentence for the person when it failed, else null. */
+  signInWithPassword(email: string, password: string): Promise<string | null>;
+}
+
+export interface WorkspaceRepository {
+  mine(): Promise<Workspace[]>;
+  rename(workspaceId: string, name: string): Promise<void>;
+  remove(workspaceId: string, confirmName: string): Promise<void>;
+  settings(workspaceId: string): Promise<Settings>;
+  saveSettings(workspaceId: string, patch: Partial<Settings>): Promise<Settings>;
+  activity(workspaceId: string, limit?: number): Promise<LogEntry[]>;
+}
+
+export interface MemberRepository {
+  list(workspaceId: string): Promise<Person[]>;
+  pendingInvites(workspaceId: string): Promise<PendingInvite[]>;
+  /** Creates or renews the invites; returns the ones made (people who are already members are skipped). */
+  invite(workspaceId: string, emails: string[], role: WorkspaceRole): Promise<PendingInvite[]>;
+  /** Never throws: the invites are already saved. */
+  emailInvites(workspaceId: string, inviteIds: string[]): Promise<EmailResult>;
+  revokeInvite(id: string): Promise<void>;
+  setRole(workspaceId: string, userId: string, role: WorkspaceRole): Promise<void>;
+  remove(workspaceId: string, userId: string): Promise<void>;
+  transferOwnership(workspaceId: string, userId: string): Promise<void>;
+}
+
+export interface TestCaseRepository {
+  /** All non-deleted test cases, newest first. */
+  list(workspaceId: string): Promise<TestCaseSummary[]>;
+  /** Null when it was deleted or never shared here. */
+  get(workspaceId: string, id: string): Promise<SharedTestCase | null>;
+  /** Submitted and not yet decided, oldest first. */
+  waitingForReview(workspaceId: string): Promise<WaitingCase[]>;
+  blocks(workspaceId: string): Promise<ReusableBlock[]>;
+  saveDraft(workspaceId: string, id: string, patch: DraftContent, expectedRevision: number): Promise<SharedTestCase>;
+  /** A new draft revision of an approved case; the approved one stays runnable. */
+  startRevision(workspaceId: string, id: string): Promise<SharedTestCase>;
+  submit(workspaceId: string, id: string, expectedRevision: number): Promise<SharedTestCase>;
+  review(workspaceId: string, id: string, decision: ReviewDecision, comment: string | null, expectedRevision: number): Promise<SharedTestCase>;
+}
+
+export interface ReportRepository {
+  runs(workspaceId: string, limit?: number): Promise<TeamRun[]>;
+  scans(workspaceId: string, limit?: number): Promise<TeamScan[]>;
+  teamMetrics(workspaceId: string, days?: number): Promise<TeamMetric[]>;
+  /** A link to a private file that works for five minutes. */
+  fileLink(path: string): Promise<string>;
+  /** The text of a stored file (a scan's HTML report). */
+  fileText(path: string): Promise<string>;
+}
+
+export interface CiTokenRepository {
+  list(workspaceId: string): Promise<CiToken[]>;
+  /** The token is returned once; only its hash is kept. */
+  create(workspaceId: string, name: string): Promise<{ id: string; token: string }>;
+  revoke(workspaceId: string, id: string): Promise<void>;
+}
+
+/** How this deployment was built. */
+export interface AppConfig {
+  /** False when the Supabase address or key is missing. */
+  configured: boolean;
+  region: string | null;
+  /** Optional link to install the extension, used in the invite message. */
+  extensionUrl: string | null;
+  /** Where the ci-suites Edge Function answers. */
+  ciSuitesUrl: string | null;
+}
+
+export interface Services {
+  config: AppConfig;
+  auth: AuthGateway;
+  workspaces: WorkspaceRepository;
+  members: MemberRepository;
+  testCases: TestCaseRepository;
+  reports: ReportRepository;
+  ciTokens: CiTokenRepository;
+}

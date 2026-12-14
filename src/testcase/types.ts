@@ -94,6 +94,21 @@ export interface TestCase {
   pendingDecision?: ReviewDecision;
   /** The server's updated_at of the copy last applied here. */
   remoteUpdatedAt?: string;
+  /** Optimistic concurrency revision token on the server. */
+  revision?: number;
+  /** The currently approved/runnable snapshot while a new draft revision is being edited or reviewed. */
+  publishedSnapshot?: {
+    revision: number;
+    title: string;
+    objective?: string;
+    preconditions?: string;
+    steps: TestCaseStep[];
+    dataSets?: TestDataRow[];
+    recording?: TestCaseRecording;
+    recordingPath?: string;
+  };
+  /** True when the user edited this draft locally and those edits have not been pushed to the server yet. */
+  dirtyLocal?: boolean;
   /** Recording kept as a file in the workspace bucket and not downloaded yet. */
   recordingPath?: string;
   /** One journey, many values: the test runs once per enabled row (see dataSets.ts). */

@@ -13,6 +13,7 @@ Bhramastra records manual web testing sessions in a Chrome side panel. The exten
 | Change the side panel’s theme or styling | [Theme and design tokens](./theming-and-design-tokens.md) |
 | Run a Quick or Deep audit and interpret its results | [Exploratory Scan guide](./exploratory-scan-implementation.md) |
 | Run all authorized test cases and read the report | [Regression suite plan](./regression-suite-plan.md) |
+| Plan the web editor and extension handoff for test cases | [Test Case Management epic](./test-case-management-epic.md) |
 | Understand why a recorded test fails on the next run, and what the export does about it | [Automation failure scenarios](./automation-failure-scenarios.md) |
 | Set up sign-in for the extension | [Sign-in](./sign-in.md) |
 | Run the unit and backend end-to-end tests, or read what CI runs | [Testing](./testing.md) |
