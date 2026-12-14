@@ -4,6 +4,9 @@ export interface RunFailure {
   title: string;
   error: string | null;
   screenshots: string[];
+  testCaseId: string;
+  failedStep: string | null;
+  steps: Array<{ title: string }>;
 }
 
 export interface TeamRun {

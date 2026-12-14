@@ -1,6 +1,7 @@
 import type { EntityTable } from 'dexie';
 import type { ManualRun, ManualSuite } from '../manual/types';
 import { redactResult, redactSensitiveText } from '../regression/redact';
+import { runScreenshotPath } from '../regression/screenshotPath';
 import type { RegressionResult, RegressionRun, Suite } from '../regression/types';
 import { db } from '../storage/db';
 import { enqueueShared, shareTarget } from './shareTarget';
@@ -162,8 +163,7 @@ async function uploadScreenshots(client: SyncClient, entry: OutboxEntry, run: Re
         artifacts.push(a);
         continue;
       }
-      const name = a.path.split('/').pop()!.replace(/[^A-Za-z0-9._-]/g, '_');
-      const remotePath = `${entry.workspaceId}/runs/${run.id.replace(/[^A-Za-z0-9._-]/g, '_')}/${a.attempt}-${name}`;
+      const remotePath = runScreenshotPath(entry.workspaceId, run.id, a);
       await client.upload(remotePath, blob, blob.type || 'image/png');
       artifacts.push({ ...a, remotePath });
     }

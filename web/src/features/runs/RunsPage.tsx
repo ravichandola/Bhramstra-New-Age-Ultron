@@ -3,6 +3,8 @@ import { useMemo, useState } from 'react';
 import type { ScreenProps } from '../../application/screen';
 import { useServices } from '../../application/services';
 import type { TeamRun } from '../../domain/reports';
+import { isAdmin } from '../../domain/workspace';
+import { IssuePanel, runIssuePayload } from '../../shared-kernel/issues';
 import { when } from '../../domain/time';
 import { HEAD, LineItem, LinkButton, PageHead } from '../../shared/layout';
 import { message, useLoad } from '../../shared/useLoad';
@@ -11,7 +13,7 @@ const OUTCOME: Record<TeamRun['outcome'], string> = { completed: 'Completed', st
 
 /** Regression runs the team shared from the extension, newest first. Failure screenshots open through short-lived links. */
 export function RunsPage({ workspace }: ScreenProps) {
-  const { reports, members } = useServices();
+  const { reports, members, issues } = useServices();
   const runs = useLoad(() => reports.runs(workspace.id, 100), [workspace.id]);
   const team = useLoad(() => members.list(workspace.id), [workspace.id]);
   const names = useMemo(() => new Map((team.data ?? []).map((p) => [p.userId, p.name])), [team.data]);
@@ -55,13 +57,27 @@ export function RunsPage({ workspace }: ScreenProps) {
             </LinkButton>
           )}
           {open === run.id && run.failures.map((f, i) => (
-            <LineItem key={i} data-testid="run-failure" quiet title={f.title} detail={f.error || undefined}>
-              {f.screenshots.map((path, n) => (
-                <LinkButton key={path} onClick={() => void show(path)}>
-                  {f.screenshots.length > 1 ? `Screenshot ${n + 1}` : 'Open screenshot'}
-                </LinkButton>
-              ))}
-            </LineItem>
+            <div key={i} className="flex flex-col gap-1">
+              <LineItem data-testid="run-failure" quiet title={f.title} detail={f.error || undefined}>
+                {f.screenshots.map((path, n) => (
+                  <LinkButton key={path} onClick={() => void show(path)}>
+                    {f.screenshots.length > 1 ? `Screenshot ${n + 1}` : 'Open screenshot'}
+                  </LinkButton>
+                ))}
+              </LineItem>
+              <IssuePanel
+                tracker={issues}
+                workspaceId={workspace.id}
+                source="regression_run"
+                failure={{ kind: 'testCase', testCaseId: f.testCaseId, failedStep: f.failedStep ?? '', error: f.error ?? '' }}
+                report={runIssuePayload({ title: f.title, failedStep: f.failedStep ?? undefined, error: f.error ?? undefined, steps: f.steps })}
+                screenshotPath={f.screenshots[0] ?? null}
+                screenshotUrl={(path) => reports.fileLink(path)}
+                isAdmin={isAdmin(workspace.role)}
+                offline={!navigator.onLine}
+                onConnect={() => window.location.assign('#/connectors')}
+              />
+            </div>
           ))}
         </Card>
       ))}

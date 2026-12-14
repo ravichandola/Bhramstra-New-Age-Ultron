@@ -1,6 +1,8 @@
 /* Tailwind with its reset, then the shared Bhramastra theme, as in the extension (src/styles/global.css). */
 @import 'tailwindcss';
 @import '@bhramastra/ui/theme.css';
+/* Shared with the extension, so Tailwind must read its class names too. */
+@source '../../src/features/issues';
 
 @layer base {
   body {

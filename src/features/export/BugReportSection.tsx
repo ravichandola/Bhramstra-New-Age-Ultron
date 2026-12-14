@@ -2,6 +2,7 @@ import { ThemedSelect } from '@bhramastra/ui';
 import { useMemo, useState } from 'react';
 import { AI_USABLE } from '../../ai/types';
 import { collectFailures } from '../../bugreport/failures';
+import { bugIssuePayload } from '../../bugreport/issuePayload';
 import { buildBugFacts, buildBugReport, bugReportMarkdown, type BugContext } from '../../bugreport/report';
 import { selectReplayFor, useReplayStore } from '../../store/useReplayStore';
 import { useAiStore } from '../../store/useAiStore';
@@ -9,6 +10,7 @@ import { useTestCaseStore } from '../../store/useTestCaseStore';
 import { sharedCaseLink } from '../../backend/adminConsole';
 import { applyTestData, variableValueRefs, type DetectedVariable } from '../../testdata/plan';
 import type { ActionItem, CheckpointItem, RecordingSession } from '../../types/session';
+import { IssueAction } from '../issues/IssueAction';
 import { AiActionButton } from './AiActionButton';
 import { ReportDownload } from './ReportDownload';
 import { useAiAvailability } from './useAiAvailability';
@@ -95,6 +97,18 @@ export function BugReportSection({ session, actions, checkpoints, variables }: {
           )}
         </>
       )}
+      <IssueAction
+        source="bug_report"
+        failure={{
+          kind: 'session',
+          origin: session.origin,
+          path: session.entryRoute,
+          // The rule-written wording, so an AI rewrite does not make this look like another failure.
+          expectationOrStep: buildBugFacts(ctx).expectation,
+          error: buildBugFacts(ctx).actual,
+        }}
+        report={bugIssuePayload(report)}
+      />
       <ReportDownload
         key={failure.id}
         filenameBase={`bhramastra-bug-${session.id.slice(0, 8)}`}

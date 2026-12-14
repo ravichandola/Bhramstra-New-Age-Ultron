@@ -24,6 +24,11 @@ Workspace owners and admins control how long runs, recordings and activity logs 
 
 The "experienced" tester sends what it sees on the tested page, and your instructions, to the provider of the key you added (Anthropic, OpenAI or Google), under that provider's terms. The key stays in your browser. Typed usernames and passwords are not sent; the model sees placeholders. The "junior" tester uses Chrome's on-device model.
 
+## Connectors a workspace admin turns on
+
+- **Jira.** When someone presses Create Jira issue and sends the preview, the report (title, expected and actual result, steps, environment, error text, their name, and the failure screenshot if the admin allows it) goes to the workspace's Atlassian site. The Atlassian tokens stay on our server, encrypted.
+- **AI tools (MCP).** Off until an admin turns it on. A member can then create a personal token, and the AI tool holding it reads the workspace's test cases, suites, runs, scan reports and, if allowed, failure screenshots. What the tool reads goes to that AI tool's provider, under its terms.
+
 ## Other connections
 
 - Signing in opens your chosen provider (Google, Microsoft, GitHub).

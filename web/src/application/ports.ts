@@ -1,4 +1,6 @@
+import type { IssueTracker } from '../shared-kernel/issues';
 import type { LogEntry } from '../domain/activity';
+import type { ConnectorSettings, JiraIssueLink, JiraIssueTypeOption, JiraProjectOption, McpTokenInfo } from '../domain/connectors';
 import type { EmailResult, PendingInvite } from '../domain/invites';
 import type { CiToken, TeamMetric, TeamRun, TeamScan } from '../domain/reports';
 import type { DraftContent, ReviewDecision, SharedTestCase, TestCaseSummary, WaitingCase } from '../domain/testCase';
@@ -81,6 +83,20 @@ export interface CiTokenRepository {
   revoke(workspaceId: string, id: string): Promise<void>;
 }
 
+export interface ConnectorRepository {
+  settings(workspaceId: string): Promise<ConnectorSettings>;
+  saveSettings(workspaceId: string, patch: Partial<ConnectorSettings>): Promise<ConnectorSettings>;
+  startJiraConnect(workspaceId: string): Promise<string>;
+  finishJiraConnect(code: string, state: string): Promise<void>;
+  chooseJiraSite(workspaceId: string, cloudId: string): Promise<void>;
+  disconnectJira(workspaceId: string): Promise<void>;
+  jiraMetadata(workspaceId: string, projectKey?: string): Promise<{ projects: JiraProjectOption[]; issueTypes: JiraIssueTypeOption[] }>;
+  recentJiraIssues(workspaceId: string): Promise<JiraIssueLink[]>;
+  listMcpTokens(workspaceId: string): Promise<McpTokenInfo[]>;
+  createMcpToken(workspaceId: string, name: string): Promise<{ id: string; token: string; hint: string; expiresAt: string }>;
+  revokeMcpToken(workspaceId: string, id: string): Promise<void>;
+}
+
 /** How this deployment was built. */
 export interface AppConfig {
   /** False when the Supabase address or key is missing. */
@@ -100,4 +116,6 @@ export interface Services {
   testCases: TestCaseRepository;
   reports: ReportRepository;
   ciTokens: CiTokenRepository;
+  connectors: ConnectorRepository;
+  issues: IssueTracker;
 }

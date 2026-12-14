@@ -177,3 +177,10 @@ Test case drafts and revisions (`20261216090000` to `20261216110000`):
 - `edit_approved_test_case`, `submit_web_test_case` and a `published_snapshot` that keeps the approved version runnable while a new one is reviewed.
 - `ci_suites` serves that snapshot. See [Test cases](./test-cases.md).
 - A `tcm_enabled` workspace switch and `record_tcm_event` counters that no client uses yet.
+
+Connectors (`supabase/migrations/20261217090000_connectors.sql`) adds:
+
+- `connector_settings` and `jira_issue_links` (members read them), and in the private schema the Jira connection (tokens encrypted by the function, AES-GCM), OAuth states, MCP tokens (hash only) and MCP calls.
+- Removing a member revokes their MCP tokens. Call history and issue links follow `keep_log_days`.
+- The `jira`, `jira-callback` and `mcp` Edge Functions. Setup is in the [Admin Console guide](admin-console.md#connectors-optional), the design in [connectors-design.md](connectors-design.md).
+

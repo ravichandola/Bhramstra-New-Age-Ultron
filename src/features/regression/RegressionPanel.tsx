@@ -5,6 +5,9 @@ import { buildCiProject } from '../../regression/ciExport';
 import { base64ToBlob, REPORT_DOWNLOADS } from '../../regression/files';
 import { zipTextFiles } from '../../regression/zipStore';
 import { primaryScreenshot } from '../../regression/report';
+import { runScreenshotPath } from '../../regression/screenshotPath';
+import { runIssuePayload } from '../../bugreport/issuePayload';
+import { IssueAction } from '../issues/IssueAction';
 import { groupStatus, needsStepPassword } from '../../regression/runModel';
 import { enabledItems, isRunnable, normalizeBaseUrl } from '../../regression/suite';
 import { downloadFile } from '../../services/exportService';
@@ -78,6 +81,8 @@ const formatMs = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixe
 
 /** Why a run failed (or passed only on a retry), or how much of it was checked. `id` is the run's id. */
 function ResultDetail({ id, result, indent }: { id: string; result: RegressionResult; indent: string }) {
+  const runId = useRegressionStore((s) => s.runId);
+  const shot = primaryScreenshot(result);
   if (result.status === 'failed' || result.status === 'flaky') {
     return (
       <div data-testid={`reg-detail-${id}`} className={`flex flex-col gap-1 px-3 pb-3 ${indent} text-[12px] text-muted`}>
@@ -85,7 +90,15 @@ function ResultDetail({ id, result, indent }: { id: string; result: RegressionRe
         {result.error && <span className="line-clamp-4 [overflow-wrap:anywhere]" title={result.error}>{loginProblemText(result.error)}</span>}
         {isLoginProblem(result.error) && <ReloginButton testId={`reg-relogin-${id}`} />}
         <span>{result.attempts} {result.attempts === 1 ? 'attempt' : 'attempts'} · {formatMs(result.durationMs)}</span>
-        {primaryScreenshot(result) && <FailureShot testCaseId={id} path={primaryScreenshot(result)!.path} />}
+        {shot && <FailureShot testCaseId={id} path={shot.path} />}
+        {result.status === 'failed' && !isLoginProblem(result.error) && (
+          <IssueAction
+            source="regression_run"
+            failure={{ kind: 'testCase', testCaseId: result.testCaseId, failedStep: result.failedStep ?? '', error: result.error ?? '' }}
+            report={runIssuePayload(result)}
+            screenshotPath={(workspaceId) => (runId && shot ? runScreenshotPath(workspaceId, runId, shot) : null)}
+          />
+        )}
       </div>
     );
   }
