@@ -26,7 +26,7 @@ test('owner signs in to the Admin Console, invites, changes a role, revokes an i
   await expect(page.getByTestId('member-row')).toHaveCount(2);
   await page.getByRole('button', { name: 'Invite people' }).click();
   await page.getByLabel('Email addresses').fill(outsider);
-  await page.getByRole('radio', { name: /^Reviewer/ }).check({ force: true });
+  await page.getByRole('radiogroup', { name: 'Role for the invite' }).getByText('Reviewer', { exact: true }).click();
   await page.getByRole('button', { name: 'Send invite' }).click();
   // The invite is saved either way. Local Supabase runs no Edge Functions, so in CI the email step
   // fails and the note says "Invite saved for …"; with emails set up it says "Invite sent to …".
@@ -36,7 +36,7 @@ test('owner signs in to the Admin Console, invites, changes a role, revokes an i
   await expect(pending).toBeVisible();
 
   await page.getByRole('button', { name: `Manage ${member.name}` }).click();
-  await page.getByRole('radio', { name: /Reviewer/ }).check({ force: true });
+  await page.getByRole('radiogroup', { name: `Role for ${member.name}` }).getByText('Reviewer', { exact: true }).click();
   await page.getByRole('button', { name: 'Save access' }).click();
   await expect(page.getByTestId('members-note')).toHaveText(`${member.name} is now Reviewer.`);
   await expect(page.getByRole('button', { name: `Manage ${member.name}` })).toContainText('Reviewer');
