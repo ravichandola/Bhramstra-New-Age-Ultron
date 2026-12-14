@@ -183,6 +183,10 @@ export interface ActionItem {
   pageOrigin?: string;
   /** What that provider page is for. */
   pageFlow?: 'sign-in' | 'payment';
+  /** Seconds this step may take (set by the export layer from the reviewed test case). */
+  timeoutSec?: number;
+  /** Set when a test is planned: wait this long before the step, whatever the page shows. */
+  pauseSec?: number;
   /** Replay only when its element shows up (set by the export layer from the reviewed test case). */
   optional?: boolean;
   /** An If condition: the spec stores whether it holds in this variable instead of failing (set by the export layer). */

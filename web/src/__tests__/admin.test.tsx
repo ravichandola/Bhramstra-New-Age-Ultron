@@ -567,6 +567,12 @@ describe('Admin Console', () => {
     // Select node #1 and edit action text in Flow inspector: actionId is preserved
     await user.click(screen.getByTestId('edit-flow-btn'));
     await user.click(await screen.findByTestId('flow-node-0'));
+    // The stopwatch above the box: a first choice is a pause, always waited out.
+    await user.click(screen.getByTestId('flow-wait-0'));
+    await user.click(screen.getByTestId('flow-wait-0-60'));
+    expect(screen.getByTestId('flow-step-wait')).toHaveValue('60');
+    expect(screen.getByTestId('flow-step-wait-kind')).toHaveValue('pause');
+    expect(screen.getByTestId('flow-wait-0')).toHaveTextContent('60s');
     const flowAction = screen.getByTestId('flow-step-action-input');
     await user.clear(flowAction);
     await user.type(flowAction, 'Submit payment');
@@ -574,7 +580,7 @@ describe('Admin Console', () => {
 
     await waitFor(() => expect(api.saveTestCaseDraft).toHaveBeenCalled());
     const [, , savedPatch] = api.saveTestCaseDraft.mock.calls[0]!;
-    expect(savedPatch.steps[0]).toMatchObject({ id: 's2', action: 'Submit payment', actionId: 'a2' });
+    expect(savedPatch.steps[0]).toMatchObject({ id: 's2', action: 'Submit payment', actionId: 'a2', timeoutSec: 60, waitFixed: true });
   });
 
   it('keeps a box where it was moved in Free drag mode, and leaves the order alone', async () => {

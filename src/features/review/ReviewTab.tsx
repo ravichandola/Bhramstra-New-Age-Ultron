@@ -1,3 +1,4 @@
+import { StepWaitSelect } from './StepWaitSelect';
 import { Badge, Button, EmptyState, PAGE_TITLE, type BadgeTone, ThemedSelect } from '@bhramastra/ui';
 import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, ChevronDown, ExternalLink, FolderInput, ClipboardList, Copy, CornerUpLeft, GripVertical, Plus, ShieldCheck, Trash2, Users, XCircle } from 'lucide-react';
 import { useEffect, useState, type DragEvent, useMemo } from 'react';
@@ -283,6 +284,7 @@ function StepRow({ tcId, step, index, count, locked, open, onToggle, page, onOpe
                   <span className="block text-[11.5px] text-muted">For a popup or prompt that shows on some runs only (KYC, survey, offer). The test skips it when it does not show, instead of failing.</span>
                 </span>
               </label>
+              <StepWaitSelect step={step} disabled={fixed} onChange={(wait) => void updateStep(tcId, step.id, wait)} />
               <p className="m-0 line-clamp-4 text-[12px] text-muted [overflow-wrap:anywhere]" title={step.observed}>
                 <span className="font-semibold text-text/80">Seen when recorded: </span>{step.observed}
               </p>

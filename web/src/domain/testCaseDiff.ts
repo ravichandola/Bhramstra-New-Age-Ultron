@@ -1,4 +1,4 @@
-import { branchLabel } from '../shared-kernel/testCases';
+import { branchLabel, waitText } from '../shared-kernel/testCases';
 import type { PublishedSnapshot, SharedTestCase, SharedTestCaseStep } from './testCase';
 
 export interface DiffItem {
@@ -50,6 +50,9 @@ export function computeRevisionDiff(
     }
     if (`${old.step.branch?.decisionId}:${old.step.branch?.path}` !== `${s.branch?.decisionId}:${s.branch?.path}`) {
       items.push({ key: `side-${id}`, label: `Branch changed on step ${i + 1}`, detail: branchLabel(next.steps, s) || 'Now on the main path', tone: 'accent' });
+    }
+    if (waitText(old.step) !== waitText(s)) {
+      items.push({ key: `wait-${id}`, label: `Wait time changed on step ${i + 1}`, detail: `${waitText(old.step)} → ${waitText(s)}`, tone: 'accent' });
     }
     if (Boolean(old.step.optional) !== Boolean(s.optional)) {
       items.push({ key: `opt-${id}`, label: `Optional state changed on step ${i + 1}`, detail: s.optional ? 'Required → Optional' : 'Optional → Required', tone: 'accent' });

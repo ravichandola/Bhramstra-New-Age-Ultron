@@ -901,6 +901,29 @@ export function typesOwnPassword(actions: readonly ActionItem[]): boolean {
   return actions.some((a) => isPasswordStep(a) && !a.pageOrigin);
 }
 
+/**
+ * A step that was given longer: every action, page load and check inside it may take that long. The timeouts set
+ * for the whole run are put back after it, also when the step is skipped.
+ */
+function waitLonger(body: string[], sec: number, regression: boolean): string[] {
+  const ms = sec * 1000;
+  // What the run's config sets (see ciExport and the companion); a plain spec has no limit of its own.
+  const [action, navigation] = regression ? [15000, 30000] : [0, 0];
+  return [
+    `    // This step may take up to ${sec}s.`,
+    `    page.context().setDefaultTimeout(${ms});`,
+    `    page.context().setDefaultNavigationTimeout(${ms});`,
+    '    try {',
+    ...body.map((line) => `  ${line
+      .replace(/\bawait expect\(/g, `await expect.configure({ timeout: ${ms} })(`)
+      .replace("state: 'visible', timeout: 5000", `state: 'visible', timeout: ${ms}`)}`),
+    '    } finally {',
+    `      page.context().setDefaultTimeout(${action});`,
+    `      page.context().setDefaultNavigationTimeout(${navigation});`,
+    '    }',
+  ];
+}
+
 export function buildPlaywrightSpec(
   session: RecordingSession,
   actions: ActionItem[],
@@ -980,6 +1003,9 @@ export function buildPlaywrightSpec(
     driven
       ? `test(\`${inTemplate(options.title ?? testTitle(session))}\${DATA_ROWS.length > 1 ? \` (data row \${rowIndex + 1})\` : ''}\`, ${testTagOption(session)}async ({ page }) => {`
       : `test(${JSON.stringify(options.title ?? testTitle(session))}, ${testTagOption(session)}async ({ page }) => {`,
+    ...(steps.some((a) => a.timeoutSec || a.pauseSec)
+      ? [`  // Room for the steps that wait or may take longer.`, `  test.setTimeout(${60_000 + steps.reduce((sum, a) => sum + (a.timeoutSec ?? 0) + (a.pauseSec ?? 0), 0) * 1000});`]
+      : []),
     ...(regression
       ? [
           `  test.info().annotations.push({ type: 'coverage', description: ${JSON.stringify(`${coverage.asserted}/${coverage.steps}`)} });`,
@@ -989,7 +1015,8 @@ export function buildPlaywrightSpec(
         ]
       : hasDialogs ? dialogHandlerLines(false) : []),
     ...consentHandlerLines(),
-    `  await page.goto(\`\${BASE_URL}${inTemplate(session.entryRoute)}\`);`,
+    // The first step's longer wait covers the page it starts on too.
+    `  await page.goto(\`\${BASE_URL}${inTemplate(session.entryRoute)}\`${steps[0]?.timeoutSec ? `, { timeout: ${steps[0].timeoutSec * 1000} }` : ''});`,
     '',
   ];
 
@@ -1046,8 +1073,10 @@ export function buildPlaywrightSpec(
     // A side of an If that was not chosen never starts, so the report shows its steps as not taken.
     const guard = action.branch?.map((b) => (b.is ? b.flag : `!${b.flag}`)).join(' && ');
     lines.push(`  ${guard ? `if (${guard}) ` : ''}await test.step(${JSON.stringify(stepLabel)}, async () => {`);
+    const bodyFrom = lines.length;
     // A skipped sign-in never opened its provider tab: return before looking for it.
     if (block && block.leaderId !== action.id) lines.push(`    if (!${block.flag}) return;`);
+    if (action.pauseSec) lines.push(`    await page.waitForTimeout(${action.pauseSec * 1000});`);
     if (regression) {
       const expected = options.stepExpected?.[action.step];
       stepDetails.push(
@@ -1236,6 +1265,7 @@ export function buildPlaywrightSpec(
       if (shown && shown.length >= 3 && !variable?.secret) data.captured?.set(shown, fromRow(action, expr));
     }
     lines.push(...captureLines(captures.get(action.id) ?? [], '    '));
+    if (action.timeoutSec) lines.push(...waitLonger(lines.splice(bodyFrom), action.timeoutSec, regression));
     lines.push(`  });`);
   }
 

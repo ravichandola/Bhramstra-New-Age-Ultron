@@ -3,7 +3,7 @@ import type { TestCaseTransform } from '../testcase/prepare';
 import type { TestCase, TestCaseRecording, TestCaseStep } from '../testcase/types';
 import type { ActionItem, CheckpointItem, RecordingSession, TestVariable } from '../types/session';
 import { activeSteps } from '../testcase/branches';
-import { isBlockStep, routeAfter } from './model';
+import { isBlockStep, routeAfter, stepsAsUsed } from './model';
 import type { ReusableBlock } from './types';
 
 /**
@@ -187,11 +187,18 @@ function inlineBlock(
     const { sourceTabId: _tab, ...rest } = c;
     return { ...rest, id: `${c.id}${suffix}`, sessionId, createdAt: c.createdAt + offset, ...(sourceTabId !== undefined ? { sourceTabId } : {}) };
   });
-  const steps = block.steps.map((s): TestCaseStep => {
+  const used = stepsAsUsed(block.steps, blockStep);
+  // A pause set on the block step happens once, before the first step it runs.
+  const pausesBefore = blockStep.waitFixed && blockStep.timeoutSec ? used.findIndex((s) => s.included !== false) : -1;
+  const steps = used.map((s, i): TestCaseStep => {
     const { blockId: _nested, actionId, branch: own, ...rest } = s;
     // The block's own Ifs keep their sides; everything else takes the side the block stands on.
     const side = own ? { ...own, decisionId: `${own.decisionId}${suffix}` } : blockStep.branch;
-    return { ...rest, id: `${s.id}${suffix}`, ...(side ? { branch: side } : {}), ...(actionId && byId.has(actionId) ? { actionId: `${actionId}${suffix}` } : {}) };
+    // A longer limit set on the block step is for everything it runs.
+    const wait = i === pausesBefore
+      ? { timeoutSec: blockStep.timeoutSec, waitFixed: true }
+      : !rest.timeoutSec && blockStep.timeoutSec && !blockStep.waitFixed ? { timeoutSec: blockStep.timeoutSec } : {};
+    return { ...rest, ...wait, id: `${s.id}${suffix}`, ...(side ? { branch: side } : {}), ...(actionId && byId.has(actionId) ? { actionId: `${actionId}${suffix}` } : {}) };
   });
 
   const replayed = steps.filter((s) => s.included && s.actionId).map((s) => inlinedActions.find((a) => a.id === s.actionId)!);
