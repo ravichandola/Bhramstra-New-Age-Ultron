@@ -30,6 +30,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # tsconfig.json extends .wxt/tsconfig.json, which is generated (not committed); Vitest needs it.
       - run: pnpm exec wxt prepare
+      # Some companion tests (deep scan) drive a real browser, including the headless shell.
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test
       - name: Design tokens (no new hard-coded colours)
         run: pnpm lint:design
