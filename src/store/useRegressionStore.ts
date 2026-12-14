@@ -18,10 +18,14 @@ const MAX_POLL_FAILURES = 4;
 interface RegressionState {
   phase: RegressionPhase;
   runId: string | null;
+  /** The suite of the current (or last) run: the person may open another one while it runs. */
+  runSuiteId: string | null;
   /** Live status of each test case in the current (or last) run, by test case id. */
   statuses: Record<string, RowStatus>;
   results: Record<string, RegressionResult>;
   headed: boolean;
+  /** How many tests run at the same time. */
+  workers: number;
   error: { message: string; code?: string } | null;
   /** Typed for runs only. Kept in memory, never stored, cleared with the panel. */
   credentials: { username: string; password: string };
@@ -50,11 +54,17 @@ interface RegressionState {
   /** Fetch a report, the bundle or an artifact of the current run from the companion. */
   fetchRunFile: (file: 'report.html' | 'report.json' | 'report.xml' | 'bundle.zip' | 'artifact', path?: string) => Promise<{ base64: string; contentType: string } | null>;
   setHeaded: (headed: boolean) => void;
+  setWorkers: (workers: number) => void;
   /**
    * Run the suite (or only `only` when re-running failed tests). `prepare` turns stored test cases into what is
    * replayed (data rows, ...); the panel passes it so the store knows nothing about the stages.
    */
-  start: (opts?: { only?: ReadonlySet<string>; prepare?: TestCasePreparer }) => Promise<void>;
+  start: (opts?: {
+    only?: ReadonlySet<string>;
+    prepare?: TestCasePreparer;
+    credentials?: RegressionState['credentials'];
+    workers?: number;
+  }) => Promise<void>;
   /** Runs again only what failed last time: a failed data row runs alone, not its whole test case. */
   rerunFailed: (opts?: { prepare?: TestCasePreparer }) => Promise<void>;
   stop: () => Promise<void>;
@@ -91,7 +101,7 @@ export const useRegressionStore = create<RegressionState>((set, get) => {
   const finish = async (snapshot: RunSnapshot) => {
     clearTimer();
     apply(snapshot);
-    const suiteId = useSuiteStore.getState().suite?.id ?? 'default-suite';
+    const suiteId = get().runSuiteId ?? useSuiteStore.getState().suite?.id ?? 'default-suite';
     await useSuiteStore.getState().saveRun(toRegressionRun(snapshot, suiteId));
     set({ phase: 'done', error: snapshot.finished?.outcome === 'error' ? { message: snapshot.finished.errorMessage ?? 'The run could not finish.' } : null });
   };
@@ -120,9 +130,11 @@ export const useRegressionStore = create<RegressionState>((set, get) => {
   return {
     phase: 'idle',
     runId: null,
+    runSuiteId: null,
     statuses: {},
     results: {},
     headed: false,
+    workers: 1,
     error: null,
     credentials: { username: '', password: '' },
     allowed: [],
@@ -133,6 +145,7 @@ export const useRegressionStore = create<RegressionState>((set, get) => {
     loginId: null,
 
     setHeaded: (headed) => set({ headed }),
+    setWorkers: (workers) => set({ workers }),
 
     loadAllowed: async () => {
       try {
@@ -256,14 +269,14 @@ export const useRegressionStore = create<RegressionState>((set, get) => {
         set({ error: { message: 'The suite is still loading.' } });
         return;
       }
-      const built = buildSuiteRequest(suite, useTestCaseStore.getState().testCases, { headed, only: opts?.only, prepare: opts?.prepare, credentials: get().credentials });
+      const built = buildSuiteRequest(suite, useTestCaseStore.getState().testCases, { headed, workers: opts?.workers ?? get().workers, only: opts?.only, prepare: opts?.prepare, credentials: opts?.credentials ?? get().credentials });
       if (!built.ok) {
         set({ error: { message: built.error } });
         return;
       }
       const queued: Record<string, RowStatus> = {};
       for (const item of built.request.items) queued[item.testCase.id] = 'queued';
-      set({ phase: 'starting', error: null, statuses: queued, results: {}, runId: null });
+      set({ phase: 'starting', error: null, statuses: queued, results: {}, runId: null, runSuiteId: suite.id });
       try {
         const started = await client.start(built.request);
         set({ phase: 'running', runId: started.runId });

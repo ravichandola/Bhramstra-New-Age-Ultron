@@ -20,6 +20,7 @@ import { backendConfigured } from '../../backend/supabase';
 import { useScanStore } from '../../store/useScanStore';
 import { useAgentStore } from '../../store/useAgentStore';
 import { AgentApprovalPrompt } from '../../features/agent/AgentApprovalPrompt';
+import { useWebRuns } from '../../features/regression/useWebRuns';
 
 const NAV_BASE = [
   { id: 'overview', label: 'Record', icon: CircleDot },
@@ -94,6 +95,9 @@ export function App() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId, userName, workspaceKey]);
+
+  // Suites asked for in the Admin Console run from here.
+  useWebRuns(useSyncStore((state) => state.workspaceId));
 
   useEffect(() => {
     if (sessionStatus !== 'recording') return;

@@ -12,6 +12,7 @@ export interface RunOptions {
   /** Overrides the suite's base URL for this run only. */
   baseUrl?: string;
   headed?: boolean;
+  workers?: number;
   /**
    * Run only these (Re-run failed): ids of stored test cases, which run every row, or of single data rows
    * (`tc::row`), which run just that row.
@@ -68,6 +69,7 @@ export function buildSuiteRequest(
       suiteName: suite.name,
       ...(base.value ? { baseUrl: base.value } : {}),
       ...(opts.headed ? { headed: true } : {}),
+      ...(opts.workers && opts.workers > 1 ? { workers: opts.workers } : {}),
       ...(suite.authProfile ? { auth: { profile: suite.authProfile, ...(suite.login ?? {}), ...(opts.credentials?.username.trim() && opts.credentials.password ? { credentials: opts.credentials } : {}) } } : {}),
       ...(typing ? { stepPassword: password } : {}),
       items,

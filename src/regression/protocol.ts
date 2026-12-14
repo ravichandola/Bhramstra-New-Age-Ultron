@@ -12,11 +12,15 @@ export interface SuiteRunRequest {
   baseUrl?: string;
   /** Show the browser window. Default headless. */
   headed?: boolean;
+  /** How many tests run at the same time (1 to MAX_WORKERS). Default 1: one after another, in order. */
+  workers?: number;
   /** Authorized test cases to run, in order. */
   items: { testCase: TestCase }[];
   /** The suite needs a login. Absent: tests run without one. */
   auth?: SuiteAuth;
 }
+
+export const MAX_WORKERS = 8;
 
 export type AuthProvider = 'form' | 'github' | 'microsoft' | 'google';
 

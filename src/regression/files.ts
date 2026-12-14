@@ -7,8 +7,8 @@ export function base64ToBlob(base64: string, contentType: string): Blob {
 }
 
 export const REPORT_DOWNLOADS = [
-  { file: 'report.html', label: 'HTML report', name: 'regression-report.html' },
-  { file: 'report.json', label: 'JSON', name: 'regression-report.json' },
-  { file: 'report.xml', label: 'JUnit XML', name: 'regression-junit.xml' },
-  { file: 'bundle.zip', label: 'Bundle (.zip)', name: 'regression-bundle.zip' },
+  { file: 'report.html', label: 'HTML report', name: 'test-run-report.html' },
+  { file: 'report.json', label: 'JSON', name: 'test-run-report.json' },
+  { file: 'report.xml', label: 'JUnit XML', name: 'test-run-junit.xml' },
+  { file: 'bundle.zip', label: 'Bundle (.zip)', name: 'test-run-bundle.zip' },
 ] as const;

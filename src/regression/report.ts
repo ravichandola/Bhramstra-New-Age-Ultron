@@ -234,9 +234,9 @@ ${changes}
 <section><h2>All tests</h2><table><thead><tr><th>Test</th><th>Result</th><th>Attempts</th><th>Time</th><th>Checks</th></tr></thead><tbody>${rows}</tbody></table></section>
 <section><p class="note">Screenshots hide password and sensitive fields. Traces are kept on this computer and are not part of this file: they can hold network bodies and storage, so share them only with people who may see that data. Saved logins are never included.</p></section>`;
   return htmlDocument({
-    title: `Bhramastra Regression Report: ${input.suiteName}`,
+    title: `Bhramastra Test Run Report: ${input.suiteName}`,
     header: brandHeader({
-      title: 'Regression report',
+      title: 'Test run report',
       subtitle: input.suiteName,
       meta: [`Run ${run.id.slice(0, 8)}`, new Date(run.startedAt).toISOString().slice(0, 16).replace('T', ' ') + ' UTC', fmtMs(run.durationMs)],
     }),

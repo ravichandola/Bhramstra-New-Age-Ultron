@@ -160,6 +160,7 @@ export async function executeSuiteRun(req: SuiteRunRequest, opts: RunnerOptions)
         channel: browserChannel(),
         ...(stateFile ? { setup: { stateFile } } : {}),
         retries: opts.retries,
+        workers: req.workers,
       })
     );
     writeFileSync(join(workDir, REPORTER_FILE), REPORTER_SOURCE);

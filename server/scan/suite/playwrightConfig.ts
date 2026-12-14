@@ -21,6 +21,8 @@ export interface ConfigOptions {
   /** An existing login state to load into every test, with no setup project. */
   storageState?: string;
   retries?: number;
+  /** Tests run at the same time. Default 1. The login setup project still finishes first. */
+  workers?: number;
   /** Installed browser to drive instead of Playwright's Chromium. */
   channel?: BrowserChannel;
 }
@@ -42,8 +44,8 @@ export default defineConfig({
   outputDir: ${JSON.stringify(o.outputDir)},
   timeout: ${TEST_TIMEOUT_MS},
   retries: ${o.retries ?? RETRIES},
-  workers: 1,
-  fullyParallel: false,
+  workers: ${o.workers ?? 1},
+  fullyParallel: ${(o.workers ?? 1) > 1},
   reporter: [[${JSON.stringify(`./${REPORTER_FILE}`)}]],
   use: {
     headless: ${o.headless},
