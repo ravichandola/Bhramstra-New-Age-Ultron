@@ -63,11 +63,14 @@ export const useBlockStore = create<BlockState>((set, get) => {
     return false;
   };
   // A block changed while a workspace is open is shared with it.
-  const commit = async (changed: ReusableBlock) => {
+  const keep = async (changed: ReusableBlock) => {
     const block = tagForWorkspace(changed);
     await repository.put(block);
     set((state) => ({ blocks: byName([...state.blocks.filter((b) => b.id !== block.id), block]), error: null }));
-    await shareBlock(block);
+    return block;
+  };
+  const commit = async (changed: ReusableBlock) => {
+    await shareBlock(await keep(changed));
   };
 
   return {
@@ -83,18 +86,21 @@ export const useBlockStore = create<BlockState>((set, get) => {
       if (!tc) return null;
       const recording = await recordingOf(tc, given);
       const id = `block-${crypto.randomUUID()}`;
-      let made = null as ReusableBlock | null;
-      const saved = await useTestCaseStore.getState().applyEdit(testCaseId, (current) => {
-        const result = createBlockFromSteps(recording ? { ...current, recording } : current, stepIds, name, Date.now(), id);
-        if ('error' in result) return result;
-        made = result.block;
-        return result.testCase;
-      });
-      if (!saved || !made) {
+      const result = createBlockFromSteps(recording ? { ...tc, recording } : tc, stepIds, name, Date.now(), id);
+      const surface = () => {
         set({ error: useTestCaseStore.getState().error?.message ?? null });
         return null;
+      };
+      // The edit rules (locked, someone else's) come first; a bad selection is shown on the card the same way.
+      if ('error' in result) return (await useTestCaseStore.getState().applyEdit(testCaseId, () => result), surface());
+      // The block is stored before the test case points at it, so the step never shows as a missing block.
+      const block = await keep(result.block);
+      if (!(await useTestCaseStore.getState().applyEdit(testCaseId, () => result.testCase))) {
+        await repository.remove(id);
+        set((state) => ({ blocks: state.blocks.filter((b) => b.id !== id) }));
+        return surface();
       }
-      await commit(made);
+      await shareBlock(block);
       return id;
     },
 

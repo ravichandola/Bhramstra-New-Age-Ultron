@@ -15,6 +15,10 @@ import type { TestCase, TestCaseStatus, TestCaseStep } from '../../testcase/type
 import type { ActionItem, CheckpointItem, CheckpointKind, RecordingSession } from '../../types/session';
 import { ReportDownload } from '../export/ReportDownload';
 import { lowCoverage, testCaseCoverage } from '../../regression/coverage';
+import { expandBlocks } from '../../blocks/expand';
+import { isBlockStep } from '../../blocks/model';
+import { readyBlocks, useBlockStore } from '../../store/useBlockStore';
+import { BlockStepRow, InsertBlock, SaveAsBlock } from './BlockSteps';
 
 const field =
   'w-full min-w-0 rounded-[var(--radius-btn)] border border-line bg-bg px-3 py-2 text-[13px] text-text outline-none transition-colors placeholder:text-muted focus:border-accent disabled:opacity-70';
@@ -335,8 +339,12 @@ function useSource(sessionId: string, shared?: TestCase['recording']): Source | 
   return saved ?? (shared ? { session: shared.session, actions: shared.actions, checkpoints: shared.checkpoints } : null);
 }
 
-function AuthorizedExport({ testCase }: { testCase: TestCase }) {
-  const source = useSource(testCase.sessionId, testCase.recording);
+function AuthorizedExport({ testCase: stored }: { testCase: TestCase }) {
+  const blocks = useBlockStore((s) => s.blocks);
+  // Block steps are inlined first, so the exported spec runs what a regression run runs.
+  const testCase = expandBlocks(readyBlocks(blocks))(stored) as TestCase;
+  const saved = useSource(testCase.sessionId, testCase.recording);
+  const source = testCase !== stored && testCase.recording ? testCase.recording : saved;
   if (!source) return <p className="m-0 text-[12px] text-muted">The recording for this test case is no longer stored, so it cannot be exported as code.</p>;
   return (
     <div data-testid="tc-export" className="mt-1 border-t border-line pt-3">
@@ -363,7 +371,10 @@ function TestCaseCard({ testCase, defaultOpen }: { testCase: TestCase; defaultOp
   const [open, setOpen] = useState(defaultOpen);
   const [stepsOpen, setStepsOpen] = useState(testCase.steps.length <= 8);
   const [openStep, setOpenStep] = useState<string | null>(null);
+  const [blockMode, setBlockMode] = useState<'save' | 'insert' | null>(null);
   const shared = useShared(testCase);
+  const source = useSource(testCase.sessionId, testCase.recording);
+  const blockError = useBlockStore((s) => s.error);
 
   const locked = lockedFor(testCase, shared);
   const kept = testCase.steps.filter((s) => s.included).length;
@@ -433,15 +444,39 @@ function TestCaseCard({ testCase, defaultOpen }: { testCase: TestCase; defaultOp
               {stepsOpen ? 'Hide' : 'Show'} {testCase.steps.length} steps{toVerify > 0 ? ` · ${toVerify} to verify` : ''}
             </button>
             {!locked && (
-              <button type="button" className="inline-flex min-h-[44px] shrink-0 items-center gap-1 px-2 text-[12.5px] font-semibold text-accent-text hover:underline" data-testid="tc-add-step" onClick={() => { setStepsOpen(true); void addStep(testCase.id); }}>
-                <Plus size={13} aria-hidden="true" /> Add
-              </button>
+              <div className="flex shrink-0 items-center">
+                <button type="button" aria-pressed={blockMode === 'save'} className="inline-flex min-h-[44px] items-center px-2 text-[12.5px] font-semibold text-accent-text hover:underline" data-testid="tc-save-block-open" onClick={() => { setStepsOpen(true); setBlockMode(blockMode === 'save' ? null : 'save'); }}>
+                  Save as block
+                </button>
+                <button type="button" aria-pressed={blockMode === 'insert'} className="inline-flex min-h-[44px] items-center px-2 text-[12.5px] font-semibold text-accent-text hover:underline" data-testid="tc-insert-block-open" onClick={() => { setStepsOpen(true); setBlockMode(blockMode === 'insert' ? null : 'insert'); }}>
+                  Insert block
+                </button>
+                <button type="button" className="inline-flex min-h-[44px] items-center gap-1 px-2 text-[12.5px] font-semibold text-accent-text hover:underline" data-testid="tc-add-step" onClick={() => { setStepsOpen(true); void addStep(testCase.id); }}>
+                  <Plus size={13} aria-hidden="true" /> Add
+                </button>
+              </div>
             )}
           </div>
+          {!locked && stepsOpen && blockMode === 'save' && (
+            <SaveAsBlock
+              testCase={testCase}
+              recording={() => (source ? snapshotRecording(source.session, source.actions, source.checkpoints) : null)}
+              onDone={() => setBlockMode(null)}
+            />
+          )}
+          {!locked && stepsOpen && blockMode === 'insert' && <InsertBlock testCase={testCase} onDone={() => setBlockMode(null)} />}
+          {!locked && blockMode && blockError && !error && (
+            <p role="alert" data-testid="tc-block-error" className="m-0 px-4 py-2 text-[12.5px] text-danger">{blockError}</p>
+          )}
           <ol id={`tc-steps-${testCase.id}`} hidden={!stepsOpen} className="m-0 list-none p-0" data-testid="tc-steps">
-            {testCase.steps.map((step) => (
-              <StepRow key={step.id} tcId={testCase.id} step={step} locked={locked} open={openStep === step.id} onToggle={() => setOpenStep(openStep === step.id ? null : step.id)} />
-            ))}
+            {testCase.steps.map((step) =>
+              isBlockStep(step) ? (
+                // Under review the block's steps show opened, so the reviewer sees what actually runs.
+                <BlockStepRow key={step.id} tcId={testCase.id} step={step} locked={locked} defaultOpen={testCase.status === 'submitted'} />
+              ) : (
+                <StepRow key={step.id} tcId={testCase.id} step={step} locked={locked} open={openStep === step.id} onToggle={() => setOpenStep(openStep === step.id ? null : step.id)} />
+              )
+            )}
           </ol>
 
           <div className="flex flex-col gap-3 border-t border-line px-4 py-4">
