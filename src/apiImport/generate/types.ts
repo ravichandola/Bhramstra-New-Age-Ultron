@@ -15,7 +15,7 @@ export interface Expectation {
   schema?: SchemaNode;
 }
 
-export type ScenarioKind = 'happy' | 'example' | 'missing' | 'type' | 'format' | 'enum' | 'boundary';
+export type ScenarioKind = 'happy' | 'example' | 'missing' | 'type' | 'format' | 'enum' | 'boundary' | 'auth' | 'notFound' | 'robust' | 'pairwise';
 
 export interface ApiScenario {
   /** Stable across re-imports: the kind and what it varies. */
@@ -28,6 +28,10 @@ export interface ApiScenario {
   evidence: string[];
   /** Anything unknown or inferred. Empty means the case is ready. */
   needsReview: string[];
+  /** Sent without the sign-in, or with a wrong one. */
+  authMode?: 'none' | 'invalid';
+  /** Only that the server does not fail is asserted. */
+  robust?: boolean;
 }
 
 /** What every rule starts from. */

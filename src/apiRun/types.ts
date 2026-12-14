@@ -20,6 +20,26 @@ export interface ApiExpect {
   headers?: string[];
   maxMs?: number;
   fields?: FieldCheck[];
+  /** Only a server error fails. */
+  robust?: boolean;
+  /** What each response field was learned to be (see baseline.ts). */
+  rules?: FieldRule[];
+}
+
+export type FieldMode = 'exact' | 'echo' | 'oneOf' | 'format' | 'type' | 'exists' | 'ignore';
+
+export interface FieldRule {
+  /** "items[*].price" */
+  path: string;
+  mode: FieldMode;
+  type: string;
+  /** For `exact`: the value. For `oneOf`: the allowed values. */
+  values?: unknown[];
+  format?: string;
+  /** Why this rule was chosen. */
+  reason: string;
+  /** It stayed the same while learning, so the tester may want it exact. */
+  maybeStatic?: unknown;
 }
 
 export interface ApiSuiteItem {
@@ -36,6 +56,10 @@ export interface ApiSuiteItem {
   body?: unknown;
   contentType?: string;
   expect: ApiExpect;
+  authMode?: 'none' | 'invalid';
+  secured?: boolean;
+  /** The names of the body fields the file declares. */
+  sends?: string[];
 }
 
 export type AuthType = 'none' | 'apiKey' | 'bearer' | 'basic' | 'login' | 'oauthClient' | 'oauthPassword' | 'oauthCode';
@@ -57,6 +81,16 @@ export interface ApiSuite {
   authSchemes: AuthScheme[];
   items: ApiSuiteItem[];
   createdAt: number;
+  /** Off: no create, read, update, delete journeys. */
+  flows?: boolean;
+  rules?: BusinessRule[];
+}
+
+/** Something that must be true of a successful answer, such as `total == sum(items[*].price)`. */
+export interface BusinessRule {
+  id: string;
+  operationKey: string;
+  expression: string;
 }
 
 export type Verdict = 'passed' | 'failed' | 'review' | 'skipped';
@@ -80,6 +114,8 @@ export interface ApiItemResult {
   checks: CheckResult[];
   /** Why it was not run or could not be. */
   note?: string;
+  /** A baseline learned from this call, to be saved in the suite. */
+  learned?: FieldRule[];
 }
 
 export interface ApiRun {

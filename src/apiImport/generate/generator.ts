@@ -3,7 +3,7 @@ import { buildBaseRequest } from './request';
 import { DEFAULT_RULES } from './rules';
 import type { ApiScenario, ScenarioRule } from './types';
 
-export const MAX_SCENARIOS_PER_OPERATION = 60;
+export const MAX_SCENARIOS_PER_OPERATION = 400;
 
 /** Runs the rules over one operation. Same input, same output: no clock, randomness or network. */
 export function generateScenarios(operation: ApiOperation, rules: readonly ScenarioRule[] = DEFAULT_RULES): ApiScenario[] {

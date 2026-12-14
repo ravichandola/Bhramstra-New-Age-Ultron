@@ -42,5 +42,6 @@ export function variablesOf(items: readonly ApiSuiteItem[]): string[] {
     fillPath(item, {}, missing);
     fill([item.query, item.headers, item.body ?? null], {}, missing);
   }
-  return [...missing].sort();
+  // `$run` is filled by the runner.
+  return [...missing].filter((name) => !name.startsWith('$')).sort();
 }

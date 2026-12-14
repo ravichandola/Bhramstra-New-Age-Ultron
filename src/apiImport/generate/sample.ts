@@ -17,7 +17,7 @@ const FORMATS: Record<string, string> = {
   ipv4: '192.0.2.1',
   ipv6: '2001:db8::1',
 };
-const MAX_NODES = 400;
+const MAX_NODES = 3000;
 export const MAX_GENERATED_LENGTH = 10_000;
 
 export const step = (schema: SchemaNode): number =>
@@ -35,6 +35,22 @@ function numberIn(schema: SchemaNode): number {
   return tidy(high !== undefined && high < 1 ? high : 1);
 }
 
+const NAMED: [RegExp, string][] = [
+  [/first_?name/i, 'Asha'],
+  [/last_?name|surname/i, 'Rao'],
+  [/user_?name|login/i, 'user{{$run}}'],
+  [/phone|mobile/i, '9876543210'],
+  [/name$/i, 'Test name'],
+  [/city/i, 'Pune'],
+  [/country/i, 'IN'],
+  [/currency/i, 'INR'],
+  [/zip|postal|pincode/i, '411001'],
+  [/url|website|link/i, 'https://example.com'],
+  [/date/i, '2026-01-01'],
+  [/description|comment|note|message/i, 'Created by an automated test'],
+];
+const byName = (name: string): string => NAMED.find(([pattern]) => pattern.test(name))?.[1] ?? 'text';
+
 export function sample(schema: SchemaNode | undefined, name: string, gaps: string[], budget = { left: MAX_NODES }, depth = 0): unknown {
   const gap = (why: string) => {
     gaps.push(`${name}: ${why}`);
@@ -46,16 +62,23 @@ export function sample(schema: SchemaNode | undefined, name: string, gaps: strin
   if (schema.default !== undefined) return schema.default;
   if (schema.enum?.length) return schema.enum[0];
   if (schema.unresolved) return gap('its schema is in another file.');
-  if (--budget.left < 0 || depth > 8 || schema.unsupported === 'recursive') return gap('the structure is too deep to build.');
+  if (--budget.left < 0 || depth > 16 || schema.unsupported === 'recursive') return gap('the structure is too deep to build.');
   if (schema.unsupported) return gap(`a "${schema.unsupported}" schema needs a value chosen by hand.`);
 
   if (schema.type === 'object') {
     const required = new Set(schema.required ?? []);
+    // Every writable field is sent: a body with only the required ones is often empty. An optional field whose
+    // value cannot be made up is left out instead of being asked for.
     return Object.fromEntries(
       Object.entries(schema.properties ?? {})
-        .filter(([, child]) => !child.readOnly)
-        .filter(([key, child]) => required.has(key) || child.example !== undefined)
-        .map(([key, child]) => [key, sample(child, key, gaps, budget, depth + 1)]),
+        .filter(([key, child]) => !child.readOnly && key !== '__proto__')
+        .flatMap(([key, child]) => {
+          const found: string[] = [];
+          const value = sample(child, key, found, budget, depth + 1);
+          if (required.has(key)) gaps.push(...found);
+          else if (found.length || (isSecretName(key) && child.example === undefined)) return [];
+          return [[key, value]];
+        }),
     );
   }
   if (schema.type === 'array') {
@@ -67,8 +90,10 @@ export function sample(schema: SchemaNode | undefined, name: string, gaps: strin
   if (schema.type === 'integer' || schema.type === 'number') return numberIn(schema);
   if (schema.type !== 'string') return gap('the file does not say what type it is.');
   if (schema.pattern) return gap(`must match the pattern ${schema.pattern}.`);
+  // {{$run}} is different in every run, so that creating the same thing twice is not refused.
+  if (schema.format === 'email' || /e-?mail/i.test(name)) return 'user{{$run}}@example.com';
   if (schema.format && FORMATS[schema.format]) return FORMATS[schema.format];
-  const value = 'text';
+  const value = byName(name);
   if (schema.minLength !== undefined && value.length < schema.minLength) return text(schema.minLength);
   return schema.maxLength !== undefined && value.length > schema.maxLength ? text(schema.maxLength) : value;
 }

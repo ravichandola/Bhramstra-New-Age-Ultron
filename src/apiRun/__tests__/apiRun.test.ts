@@ -115,15 +115,17 @@ describe('run', () => {
     expect(of('DELETE /orders/{orderId}: valid request succeeds').verdict).toBe('passed');
     // An undocumented error status is shown to a person, not judged.
     expect(of('POST /orders: qty below the minimum 1 (0)').verdict).toBe('review');
+    // The fake API refuses no and wrong tokens, as it should.
+    expect(of('GET /orders/{orderId}: without credentials is refused').verdict).toBe('passed');
     expect(JSON.stringify(results)).not.toContain('tok-1');
   });
 
   it('sends nothing that changes data unless allowed', async () => {
     const { http, sent } = server();
     const results = await runSuite(suite(), options(http, { allowWrites: false }));
-    // Only the sign-in is a POST; the reads have no id to use.
-    expect(sent.map((r) => r.url)).toEqual(['https://api.test/v1/login']);
-    expect(results.every((r) => r.verdict === 'skipped')).toBe(true);
+    // Only the sign-in is a POST. The reads of an unknown id need no real one, so they run.
+    expect(sent.map((r) => `${r.method} ${r.url.replace('https://api.test/v1', '')}`)).toEqual(['POST /login', 'GET /orders/999999999999']);
+    expect(results.filter((r) => r.verdict !== 'skipped').map((r) => r.title)).toEqual(['GET /orders/{orderId}: an unknown orderId is rejected']);
   });
 
   it('runs nothing when the sign-in is refused', async () => {
@@ -132,7 +134,7 @@ describe('run', () => {
     expect(sent).toHaveLength(1);
   });
 
-  const only = (auth: AuthConfig): ApiSuite => ({ ...suite(), auth, items: suite().items.filter((i) => i.method === 'GET').slice(0, 1), variables: { orderId: '1' } });
+  const only = (auth: AuthConfig): ApiSuite => ({ ...suite(), auth, items: suite().items.filter((i) => i.method === 'GET' && i.kind === 'happy'), variables: { orderId: '1' } });
   const capture = () => {
     const sent: HttpRequest[] = [];
     const http: HttpClient = { send: async (r) => (sent.push(r), { status: 200, headers: {}, body: '{"access_token":"T"}', ms: 1 }) };

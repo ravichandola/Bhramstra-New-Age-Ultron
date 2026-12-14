@@ -22,7 +22,13 @@ paths:
 `;
 
 const sent: HttpRequest[] = [];
-const http: HttpClient = { send: async (r) => (sent.push(r), { status: 404, headers: {}, body: '{"token":"abc","name":"x"}', ms: 4 }) };
+const http: HttpClient = {
+  send: async (r) => {
+    sent.push(r);
+    const signed = r.headers['x-api-key'] === 'S3CRET';
+    return { status: signed ? 404 : 401, headers: {}, body: '{"token":"abc","name":"x"}', ms: 4 };
+  },
+};
 const network = vi.fn(() => Promise.reject(new Error('no network during import')));
 
 beforeEach(async () => {
@@ -54,13 +60,14 @@ describe('import to a running suite', () => {
     await user.type(await screen.findByLabelText('API key'), 'S3CRET');
     await user.click(screen.getByTestId('api-run'));
     expect((await screen.findByTestId('api-count-failed')).textContent).toContain('1');
-    expect(screen.getByTestId('api-count-skipped').textContent).toContain('1');
-    expect(sent.map((r) => [r.method, r.headers['x-api-key']])).toEqual([['GET', 'S3CRET']]);
+    expect(screen.getByTestId('api-count-passed').textContent).toContain('2');
+    // The read, then the two cases that sign in wrongly on purpose.
+    expect(sent.map((r) => [r.method, r.headers['x-api-key']])).toEqual([['GET', 'S3CRET'], ['GET', undefined], ['GET', 'invalid']]);
 
-    await user.click(screen.getByRole('button', { name: /GET \/pets/ }));
+    await user.click(screen.getByRole('button', { name: /GET \/pets: valid request/ }));
     await user.click(screen.getByTestId('api-accept'));
     await user.click(screen.getByTestId('api-run'));
-    await vi.waitFor(() => expect(screen.getByTestId('api-count-passed').textContent).toContain('1'));
+    await vi.waitFor(() => expect(screen.getByTestId('api-count-passed').textContent).toContain('3'));
 
     // Neither the key nor a token in a response is written down.
     const stored = JSON.stringify([await db.apiSuites.toArray(), await db.apiRuns.toArray(), await db.testCases.toArray()]);

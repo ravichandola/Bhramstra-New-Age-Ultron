@@ -169,4 +169,115 @@ export const boundaryRule: ScenarioRule = {
     ),
 };
 
-export const DEFAULT_RULES: readonly ScenarioRule[] = [happyPathRule, savedExampleRule, missingRequiredRule, invalidValueRule, boundaryRule];
+/** A call that needs signing in has to refuse a caller who does not, or who signs wrongly. */
+export const authRule: ScenarioRule = {
+  generate: (context) =>
+    context.operation.auth.length
+      ? (['none', 'invalid'] as const).map((authMode) => ({
+          ...scenario(context, 'auth', authMode, authMode === 'none' ? 'without credentials is refused' : 'with wrong credentials is refused', context.base, { expected: { status: '401,403', checks: [] }, evidence: [], needsReview: [] }, ['The operation declares security']),
+          needsReview: [],
+          authMode,
+        }))
+      : [],
+};
+
+const NO_SUCH_ID = '999999999999';
+
+export const notFoundRule: ScenarioRule = {
+  generate(context) {
+    const id = context.operation.parameters.find((p) => p.in === 'path');
+    if (!id || context.operation.method === 'POST') return [];
+    const request = { ...context.base, pathValues: { ...context.base.pathValues, [id.name]: NO_SUCH_ID } };
+    return [{
+      ...scenario(context, 'notFound', id.name, `an unknown ${id.name} is rejected`, request, { expected: { status: '4XX', checks: [] }, evidence: [], needsReview: [] }, [`${id.name} identifies one record`]),
+      needsReview: [],
+    }];
+  },
+};
+
+const HOSTILE: { id: string; title: string; applies(field: Field): boolean; value: unknown }[] = [
+  { id: 'null', title: 'is null', applies: (f) => f.where === 'body', value: null },
+  { id: 'empty', title: 'is empty', applies: (f) => f.schema.type === 'string' || f.schema.type === 'array', value: '' },
+  { id: 'long', title: 'is very long', applies: (f) => f.schema.type === 'string', value: 'a'.repeat(5000) },
+  { id: 'special', title: 'holds quotes, markup and symbols', applies: (f) => f.schema.type === 'string', value: `'"<script>\\ ; -- ${'\u00e9\u4e2d\ud83d\ude00'}` },
+];
+
+/** Odd input. The file rarely says what should come back, so only a server error is a failure. */
+export const robustnessRule: ScenarioRule = {
+  generate(context) {
+    const robust = (id: string, title: string, request: ApiRequest): ApiScenario => ({
+      ...scenario(context, 'robust', id, title, request, { expected: { checks: ['The server does not fail'] }, evidence: [], needsReview: [] }, ['Odd input must not break the server']),
+      needsReview: [],
+      robust: true,
+    });
+    const out = fieldsOf(context.operation).flatMap((field) =>
+      HOSTILE.filter((h) => h.applies(field)).map((h) =>
+        robust(`${field.id}.${h.id}`, `${field.id.replace(/^\w+\./, '')} ${h.title}`, field.set(context.base, field.schema.type === 'array' && h.id === 'empty' ? [] : h.value)),
+      ),
+    );
+    const { body } = context.base;
+    if (body && typeof body === 'object' && !Array.isArray(body)) out.push(robust('body.extra', 'an unknown extra field is sent', { ...context.base, body: { ...body, unexpectedField: 'x' } }));
+    return out;
+  },
+};
+
+/** The values worth combining: the ones a field allows. */
+function choices(field: Field): unknown[] {
+  const { schema } = field;
+  if (schema.enum?.length) return schema.enum.slice(0, 8);
+  if (schema.type === 'boolean') return [true, false];
+  if ((schema.type === 'integer' || schema.type === 'number') && schema.minimum !== undefined && schema.maximum !== undefined && !schema.exclusiveMinimum && !schema.exclusiveMaximum) return [schema.minimum, schema.maximum];
+  return [];
+}
+
+/**
+ * Every pair of values of two fields at least once, with far fewer cases than every combination. Greedy: each new
+ * row is built around a pair not yet covered and takes, for the other fields, the values that cover the most.
+ */
+export function pairwise(sizes: readonly number[], limit = 40): number[][] {
+  const open = new Set<string>();
+  sizes.forEach((a, i) => sizes.forEach((b, j) => {
+    if (j > i) for (let x = 0; x < a; x++) for (let y = 0; y < b; y++) open.add(`${i}:${x}:${j}:${y}`);
+  }));
+  const rows: number[][] = [];
+  while (open.size && rows.length < limit) {
+    const [i, x, j, y] = open.values().next().value!.split(':').map(Number) as [number, number, number, number];
+    const row: number[] = sizes.map(() => -1);
+    row[i] = x;
+    row[j] = y;
+    sizes.forEach((size, f) => {
+      if (row[f] !== -1) return;
+      const gain = (v: number) => row.reduce((n, other, g) => n + (other < 0 ? 0 : Number(open.has(g < f ? `${g}:${other}:${f}:${v}` : `${f}:${v}:${g}:${other}`))), 0);
+      row[f] = Array.from({ length: size }, (_, v) => v).sort((a, b) => gain(b) - gain(a))[0]!;
+    });
+    row.forEach((v, f) => row.forEach((w, g) => g > f && open.delete(`${f}:${v}:${g}:${w}`)));
+    rows.push(row);
+  }
+  return rows;
+}
+
+export const pairwiseRule: ScenarioRule = {
+  generate(context) {
+    const varied = fieldsOf(context.operation).map((field) => ({ field, values: choices(field) })).filter((v) => v.values.length > 1).slice(0, 10);
+    if (varied.length < 2) return [];
+    return pairwise(varied.map((v) => v.values.length)).map((row) => {
+      const picked = row.map((index, f) => ({ field: varied[f]!.field, value: varied[f]!.values[index] }));
+      const label = picked.map((p) => `${p.field.name}=${show(p.value)}`).join(', ');
+      const request = picked.reduce((r, p) => p.field.set(r, p.value), context.base);
+      return scenario(context, 'pairwise', label, `combination ${label}`, request, successOutcome(context.operation), ['Each value is documented as allowed']);
+    });
+  },
+};
+
+export type Depth = 'quick' | 'normal' | 'deep';
+
+const QUICK: readonly ScenarioRule[] = [happyPathRule, savedExampleRule, missingRequiredRule];
+const NORMAL: readonly ScenarioRule[] = [...QUICK, invalidValueRule, boundaryRule, authRule, notFoundRule];
+
+export const RULES_BY_DEPTH: Record<Depth, readonly ScenarioRule[]> = {
+  quick: QUICK,
+  normal: NORMAL,
+  deep: [...NORMAL, pairwiseRule, robustnessRule],
+};
+
+export const DEFAULT_RULES = RULES_BY_DEPTH.normal;

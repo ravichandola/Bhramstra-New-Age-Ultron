@@ -74,6 +74,7 @@ export function toTestCase(inventory: ApiInventory, operation: ApiOperation, sce
   const fields = assertions.flatMap((a) => (a.field ? [a.field] : []));
   const maxMs = assertions.find((a) => a.maxMs)?.maxMs;
   const succeeds = scenario.kind === 'happy';
+  const declared = operation.body?.schema;
   const item: ApiSuiteItem = {
     id,
     title: clip(`${operation.method} ${operation.path}: ${scenario.title}`, 200),
@@ -83,6 +84,9 @@ export function toTestCase(inventory: ApiInventory, operation: ApiOperation, sce
     path: operation.path,
     ...scenario.request,
     ...(operation.body ? { contentType: operation.body.contentType } : {}),
+    ...(scenario.authMode ? { authMode: scenario.authMode } : {}),
+    ...(operation.auth.length ? { secured: true } : {}),
+    ...(declared?.properties ? { sends: Object.keys(declared.properties) } : {}),
     expect: {
       ...(scenario.expected.status ? { status: scenario.expected.status } : {}),
       ...(scenario.expected.contentType ? { contentType: scenario.expected.contentType } : {}),
@@ -91,6 +95,7 @@ export function toTestCase(inventory: ApiInventory, operation: ApiOperation, sce
       ...(succeeds && headers.length ? { headers } : {}),
       ...(succeeds && fields.length ? { fields } : {}),
       ...(succeeds && maxMs ? { maxMs } : {}),
+      ...(scenario.robust ? { robust: true } : {}),
     },
   };
   return {

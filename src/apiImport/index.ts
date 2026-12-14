@@ -1,6 +1,7 @@
 /** The two calls the UI needs: read a file, and build cases for the chosen operations. See docs/api-import.md. */
 import { parseDocumentText } from './document';
 import { generateScenarios } from './generate/generator';
+import { RULES_BY_DEPTH, type Depth } from './generate/rules';
 import { IMPORTERS } from './importers/registry';
 import type { ApiSpecImporter } from './importers/types';
 import { toTestCase, type GeneratedCase } from './toTestCase';
@@ -13,13 +14,14 @@ export function importApiText(text: string, importers: readonly ApiSpecImporter[
   return importer.read(document);
 }
 
-export function generateCases(inventory: ApiInventory, operationKeys: ReadonlySet<string>, now = Date.now()): GeneratedCase[] {
+export function generateCases(inventory: ApiInventory, operationKeys: ReadonlySet<string>, now = Date.now(), depth: Depth = 'normal'): GeneratedCase[] {
   return inventory.operations
     .filter((operation) => operationKeys.has(operation.key))
-    .flatMap((operation) => generateScenarios(operation).map((scenario) => toTestCase(inventory, operation, scenario, now)));
+    .flatMap((operation) => generateScenarios(operation, RULES_BY_DEPTH[depth]).map((scenario) => toTestCase(inventory, operation, scenario, now)));
 }
 
 export type { GeneratedCase } from './toTestCase';
+export type { Depth } from './generate/rules';
 export type { ApiInventory, ApiOperation, ImportIssue } from './types';
 export { requiredValues } from './requiredValues';
 export { isApiCase } from './toTestCase';

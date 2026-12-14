@@ -46,7 +46,7 @@ function at(target: unknown, path: readonly string[], value: unknown): unknown {
 }
 
 function bodyFields(schema: SchemaNode, path: string[], required: boolean, out: Field[]): void {
-  if (out.length > 100 || path.length > 4) return;
+  if (out.length > 500 || path.length > 12) return;
   const needed = new Set(schema.required ?? []);
   for (const [key, child] of Object.entries(schema.properties ?? {})) {
     if (child.readOnly || key === '__proto__') continue;

@@ -1,19 +1,22 @@
 /** One evaluator per kind of check. To add a kind, add an evaluator to the list. */
 import type { SchemaNode } from '../apiImport/types';
+import { compare } from './baseline';
 import type { HttpResponse } from './http';
 import type { ApiExpect, CheckResult } from './types';
 
 interface Evaluator {
-  evaluate(expect: ApiExpect, response: HttpResponse, json: unknown): CheckResult[];
+  evaluate(expect: ApiExpect, response: HttpResponse, json: unknown, sent: unknown): CheckResult[];
 }
 
 const result = (label: string, ok: boolean, detail?: string): CheckResult => ({ label, verdict: ok ? 'passed' : 'failed', ...(!ok && detail ? { detail } : {}) });
 
+/** "200", "2XX" or a list such as "401,403". */
 export const statusMatches = (expected: string, status: number): boolean =>
-  /^\dXX$/i.test(expected) ? String(status)[0] === expected[0] : String(status) === expected;
+  expected.split(',').some((e) => (/^\dXX$/i.test(e.trim()) ? String(status)[0] === e.trim()[0] : String(status) === e.trim()));
 
 const status: Evaluator = {
   evaluate(expect, response) {
+    if (expect.robust) return [result('The server does not fail', response.status < 500, `got ${response.status}`)];
     if (expect.status) return [result(`Status is ${expect.status}`, statusMatches(expect.status, response.status), `got ${response.status}`)];
     // A server error is a fault whatever was expected; anything else is for a person to judge.
     if (response.status >= 500) return [result('No server error', false, `got ${response.status}`)];
@@ -62,15 +65,17 @@ const TYPE_OF: Record<string, (v: unknown) => boolean> = {
   object: (v) => !!v && typeof v === 'object' && !Array.isArray(v),
 };
 
+const MAX_ITEMS = 1000;
+
 /** Types and required fields, as far as the schema says. Null is accepted: nullability is not tracked. */
 export function schemaProblems(schema: SchemaNode, value: unknown, at = 'body', out: string[] = [], depth = 0): string[] {
-  if (out.length >= 5 || depth > 6 || value === null || schema.unsupported || schema.unresolved) return out;
+  if (out.length >= 20 || depth > 40 || value === null || schema.unsupported || schema.unresolved) return out;
   if (schema.type && !TYPE_OF[schema.type]!(value)) {
     out.push(`${at} should be ${schema.type}`);
     return out;
   }
   if (Array.isArray(value)) {
-    if (schema.items) value.slice(0, 5).forEach((v, i) => schemaProblems(schema.items!, v, `${at}.${i}`, out, depth + 1));
+    if (schema.items) value.slice(0, MAX_ITEMS).forEach((v, i) => schemaProblems(schema.items!, v, `${at}.${i}`, out, depth + 1));
   } else if (value && typeof value === 'object') {
     const object = value as Record<string, unknown>;
     for (const name of schema.required ?? []) if (!Object.hasOwn(object, name)) out.push(`${at}.${name} is missing`);
@@ -88,7 +93,11 @@ const schema: Evaluator = {
   },
 };
 
-const EVALUATORS: readonly Evaluator[] = [status, contentType, headers, time, fields, schema];
+const baseline: Evaluator = {
+  evaluate: (expect, response, json, sent) => (expect.rules?.length && response.status < 300 ? compare(expect.rules, json, sent) : []),
+};
+
+const EVALUATORS: readonly Evaluator[] = [status, contentType, headers, time, fields, schema, baseline];
 
 export function parseJson(body: string): unknown {
   try {
@@ -98,7 +107,7 @@ export function parseJson(body: string): unknown {
   }
 }
 
-export const evaluate = (expect: ApiExpect, response: HttpResponse): CheckResult[] => {
+export const evaluate = (expect: ApiExpect, response: HttpResponse, sent?: unknown): CheckResult[] => {
   const json = parseJson(response.body);
-  return EVALUATORS.flatMap((e) => e.evaluate(expect, response, json));
+  return EVALUATORS.flatMap((e) => e.evaluate(expect, response, json, sent));
 };
