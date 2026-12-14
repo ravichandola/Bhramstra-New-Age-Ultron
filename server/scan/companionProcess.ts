@@ -11,10 +11,18 @@ export function commandLineQuery(os: NodeJS.Platform, pid: number): [string, str
     : ['ps', ['-p', String(pid), '-o', 'command=']];
 }
 
+/**
+ * The environment for that command. Windows PowerShell started from PowerShell 7 inherits a module path it
+ * cannot load from; without the variable it uses its own.
+ */
+export function queryEnv(env: Record<string, string | undefined> = process.env): Record<string, string | undefined> {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => name.toLowerCase() !== 'psmodulepath'));
+}
+
 /** Is this process one of our companions? Checked before stopping it, so a reused process id is never killed. */
 export async function isCompanionProcess(pid: number): Promise<boolean> {
   try {
-    const { stdout } = await execFileAsync(...commandLineQuery(process.platform, pid));
+    const { stdout } = await execFileAsync(...commandLineQuery(process.platform, pid), { env: queryEnv() });
     return /companion\.mjs/.test(stdout);
   } catch {
     return false;
