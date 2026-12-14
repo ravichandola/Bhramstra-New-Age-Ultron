@@ -1,3 +1,4 @@
+import { branchLabel } from '../shared-kernel/testCases';
 import type { PublishedSnapshot, SharedTestCase, SharedTestCaseStep } from './testCase';
 
 export interface DiffItem {
@@ -46,6 +47,9 @@ export function computeRevisionDiff(
       const before = old.step.assertion ? `${old.step.assertion}${old.step.assertValue ? ` (${old.step.assertValue})` : ''}` : 'none';
       const after = s.assertion ? `${s.assertion}${s.assertValue ? ` (${s.assertValue})` : ''}` : 'none';
       items.push({ key: `assert-${id}`, label: `Assertion changed on step ${i + 1}`, detail: `${before} → ${after}`, tone: 'accent' });
+    }
+    if (`${old.step.branch?.decisionId}:${old.step.branch?.path}` !== `${s.branch?.decisionId}:${s.branch?.path}`) {
+      items.push({ key: `side-${id}`, label: `Branch changed on step ${i + 1}`, detail: branchLabel(next.steps, s) || 'Now on the main path', tone: 'accent' });
     }
     if (Boolean(old.step.optional) !== Boolean(s.optional)) {
       items.push({ key: `opt-${id}`, label: `Optional state changed on step ${i + 1}`, detail: s.optional ? 'Required → Optional' : 'Optional → Required', tone: 'accent' });

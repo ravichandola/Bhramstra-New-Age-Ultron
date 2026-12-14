@@ -304,6 +304,18 @@ function checkpointLines(cp: CheckpointItem, indent: string, data?: DynamicData)
   return lines;
 }
 
+const sameBranch = (a: ActionItem, b: ActionItem) => JSON.stringify(a.branch ?? []) === JSON.stringify(b.branch ?? []);
+
+/** The step that ran just before this one on the same side of every If; conditions themselves do not count. */
+function previousOnPath(steps: readonly ActionItem[], index: number): ActionItem | undefined {
+  const own = new Map((steps[index]!.branch ?? []).map((b) => [b.flag, b.is]));
+  for (let i = index - 1; i >= 0; i--) {
+    const before = steps[i]!;
+    if (!before.decides && (before.branch ?? []).every((b) => own.get(b.flag) === undefined || own.get(b.flag) === b.is)) return before;
+  }
+  return undefined;
+}
+
 /** A recorded double-click arrives as click + click(detail 2); replay it as one dblclick(). */
 function collapseDoubleClicks(actions: ActionItem[]): ActionItem[] {
   const out: ActionItem[] = [];
@@ -314,6 +326,7 @@ function collapseDoubleClicks(actions: ActionItem[]): ActionItem[] {
       prev &&
       prev.kind === 'click' &&
       prev.selector === action.selector &&
+      sameBranch(prev, action) &&
       action.timestamp - prev.timestamp < 1000
     ) {
       out.pop();
@@ -1029,15 +1042,18 @@ export function buildPlaywrightSpec(
     }
     const block = signIn.get(action.id);
     if (block?.leaderId === action.id) lines.push(`  let ${block.flag} = true;`);
-    lines.push(`  await test.step(${JSON.stringify(stepLabel)}, async () => {`);
+    if (action.decides) lines.push(`  let ${action.decides} = false;`);
+    // A side of an If that was not chosen never starts, so the report shows its steps as not taken.
+    const guard = action.branch?.map((b) => (b.is ? b.flag : `!${b.flag}`)).join(' && ');
+    lines.push(`  ${guard ? `if (${guard}) ` : ''}await test.step(${JSON.stringify(stepLabel)}, async () => {`);
     // A skipped sign-in never opened its provider tab: return before looking for it.
     if (block && block.leaderId !== action.id) lines.push(`    if (!${block.flag}) return;`);
     if (regression) {
       const expected = options.stepExpected?.[action.step];
       stepDetails.push(
         action.kind === 'checkpoint'
-          ? { title: stepLabel, type: 'check', action: 'Check the page', verify: redactSensitiveText(stepTitle(action)), ...(expected ? { expected: redactSensitiveText(expected) } : {}) }
-          : { title: stepLabel, type: 'action', action: redactSensitiveText(stepTitle(action)), ...(stepData(action, session) ? { data: stepData(action, session) } : {}), ...(expected ? { expected: redactSensitiveText(expected) } : {}) }
+          ? { title: stepLabel, type: 'check', action: action.decides ? 'Choose a path' : 'Check the page', verify: redactSensitiveText(stepTitle(action)), ...(expected ? { expected: redactSensitiveText(expected) } : {}), ...(guard ? { branch: true } : {}) }
+          : { title: stepLabel, type: 'action', action: redactSensitiveText(stepTitle(action)), ...(stepData(action, session) ? { data: stepData(action, session) } : {}), ...(expected ? { expected: redactSensitiveText(expected) } : {}), ...(guard ? { branch: true } : {}) }
       );
     }
     const resolved = action.locator ? renderLocator(action.locator) : null;
@@ -1167,7 +1183,7 @@ export function buildPlaywrightSpec(
       }
     } else if (action.kind === 'navigation') {
       const navRoute = navigationRoute(action);
-      const prev = steps[index - 1];
+      const prev = previousOnPath(steps, index);
       // Back from a sign-in or payment provider: the provider decides when, and the address carries a fresh code.
       const returning = !!prev && (!!prev.pageOrigin || (!!prev.externalOrigin && !!flowKindOf(prev.externalOrigin)));
       if (navRoute && (isCausedByPreviousStep(prev, action) || returning || hasVolatileParams(navRoute))) {
@@ -1194,7 +1210,19 @@ export function buildPlaywrightSpec(
       );
       if (cp) {
         unplaced.splice(unplaced.indexOf(cp), 1);
-        lines.push(...checkpointLines(cp, '    ', data));
+        if (action.decides) {
+          lines.push(
+            '    try {',
+            ...checkpointLines(cp, '      ', data),
+            `      ${action.decides} = true;`,
+            '    } catch {',
+            '      // The condition does not hold: the "no" steps run.',
+            '    }',
+            `    test.info().annotations.push({ type: 'branch', description: ${JSON.stringify(`Step ${action.step}: `)} + (${action.decides} ? 'yes' : 'no') });`
+          );
+        } else {
+          lines.push(...checkpointLines(cp, '    ', data));
+        }
       }
     }
     lines.push(...dialogLines.after);

@@ -471,6 +471,35 @@ describe('Admin Console', () => {
     await waitFor(() => expect(screen.getByTestId('draft-title-input')).toHaveValue('Teammate title'));
   });
 
+  it('builds an If / Else on the Flow canvas and saves both sides', async () => {
+  api.myWorkspaces.mockResolvedValue([{ ...acme, role: 'tester' }]);
+  api.sharedTestCase.mockResolvedValue({
+    id: 'tc-if', title: 'Checkout flow', objective: '', preconditions: '', status: 'draft', author: 'Kiran Shah', updatedAt: null, revision: 1, hasRecording: true,
+    steps: [{ id: 's1', step: 1, action: 'Click pay', expected: 'Receipt shows', actionId: 'a1', assertion: null, assertValue: '', target: '#pay', observed: '', validation: 'passed', included: true, edited: false }],
+  });
+  api.saveTestCaseDraft.mockImplementation(async (_ws, _id, patch, rev) => ({
+    id: 'tc-if', ...patch, status: 'draft', author: 'Kiran Shah', updatedAt: null, revision: rev + 1, hasRecording: true,
+  }));
+  window.location.hash = '#/case/w1/tc-if';
+  const user = userEvent.setup();
+  render(<App services={services} />);
+
+  await user.click(await screen.findByTestId('view-tab-flow'));
+  await user.click(screen.getByTestId('flow-add-if-main'));
+  await user.type(screen.getByTestId('flow-condition-value'), 'Welcome back');
+  // The recorded step moves to the No side.
+  await user.click(screen.getByTestId('flow-node-0'));
+  const place = screen.getByTestId('flow-place') as HTMLSelectElement;
+  await user.selectOptions(place, [...place.options].find((o) => o.value.startsWith('else:'))!.value);
+  await user.click(screen.getByTestId('draft-save-btn'));
+
+  await waitFor(() => expect(api.saveTestCaseDraft).toHaveBeenCalled());
+  const [, , savedPatch] = api.saveTestCaseDraft.mock.calls[0]!;
+  const [decision, moved] = savedPatch.steps;
+  expect(decision).toMatchObject({ decision: true, assertValue: 'Welcome back' });
+  expect(moved).toMatchObject({ id: 's1', actionId: 'a1', branch: { decisionId: decision.id, path: 'else' } });
+});
+
   it('reorders and copies steps across Steps and Flow views while preserving actionId', async () => {
     api.myWorkspaces.mockResolvedValue([{ ...acme, role: 'tester' }]);
     api.sharedTestCase.mockResolvedValue({

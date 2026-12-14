@@ -44,6 +44,7 @@ export function primaryScreenshot(result: Pick<RegressionResult, 'artifacts'>): 
 /** What a step's result means in words: a check says whether it held, an action whether it was done. */
 export function stepResultText(step: ExecutedStep): string {
   if (step.status === 'not-run') return 'Not run';
+  if (step.status === 'not-taken') return 'Other branch';
   if (step.type === 'check') return step.status === 'passed' ? 'Verified' : 'Not met';
   if (step.type === 'safety') return step.status === 'passed' ? 'No problem found' : 'Problems found';
   return step.status === 'passed' ? 'Done' : 'Failed';
@@ -152,7 +153,7 @@ function stepsBlock(r: RegressionResult, open = false): string {
       const what = escapeHtml(s.action ?? s.title);
       const checks = s.verify ? `<div class="note">Checks: ${escapeHtml(s.verify)}</div>` : '';
       const expected = s.expected ?? (s.type === 'check' ? s.verify : undefined);
-      return `<tr data-step="${i + 1}" class="${s.status === 'failed' ? 'step-failed' : s.status === 'not-run' ? 'step-not-run' : 'step-passed'}"><td>${i + 1}</td><td>${what}${checks}</td><td>${s.data ? `<code>${escapeHtml(s.data)}</code>` : '—'}</td><td>${expected ? escapeHtml(expected) : '—'}</td><td><span class="chip ${tone}">${escapeHtml(stepResultText(s))}</span>${s.durationMs !== undefined ? ` <span class="note">${fmtMs(s.durationMs)}</span>` : ''}</td></tr>`;
+      return `<tr data-step="${i + 1}" class="${s.status === 'failed' ? 'step-failed' : s.status === 'not-run' || s.status === 'not-taken' ? 'step-not-run' : 'step-passed'}"><td>${i + 1}</td><td>${what}${checks}</td><td>${s.data ? `<code>${escapeHtml(s.data)}</code>` : '—'}</td><td>${expected ? escapeHtml(expected) : '—'}</td><td><span class="chip ${tone}">${escapeHtml(stepResultText(s))}</span>${s.durationMs !== undefined ? ` <span class="note">${fmtMs(s.durationMs)}</span>` : ''}</td></tr>`;
     })
     .join('');
   const notRun = r.steps.filter((s) => s.status === 'not-run').length;

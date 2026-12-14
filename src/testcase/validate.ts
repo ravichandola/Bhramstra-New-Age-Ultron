@@ -105,6 +105,21 @@ function validateStep(
     return issues;
   }
 
+  if (step.decision) {
+    if (step.assertion && step.assertion !== 'url_matches' && !step.target.trim()) {
+      issues.push({
+        id: `step-condition-target-${step.id}`,
+        severity: 'blocker',
+        message: `Step ${stepNum} is an If: choose the element it checks.`,
+        target,
+      });
+    }
+    if (!step.assertion) {
+      issues.push({ id: `step-condition-${step.id}`, severity: 'blocker', message: `Step ${stepNum} is an If: choose its condition.`, target });
+    }
+    return issues;
+  }
+
   if (step.actionId) {
     if (opts.actionIds && !opts.actionIds.has(step.actionId)) {
       issues.push({
@@ -213,6 +228,19 @@ export function validateTestCase(
         hasRecording: Boolean(recording || tc.recordingPath),
       }),
     );
+  }
+
+  for (const [i, s] of tc.steps.entries()) {
+    if (s.decision && s.included && !tc.steps.some((x) => x.included && x.branch?.decisionId === s.id)) {
+      issues.push({ id: `step-condition-empty-${s.id}`, severity: 'blocker', message: `Step ${i + 1} is an If with no steps on either side.`, target: { kind: 'step', stepId: s.id } });
+    }
+  }
+  // A run expects a new tab exactly where it was recorded, so that step cannot be one that is sometimes skipped.
+  for (const [i, s] of tc.steps.entries()) {
+    if (!s.branch || !s.included || !s.actionId) continue;
+    if (/\(opens in new tab\)$/.test(recording?.actions.find((a) => a.id === s.actionId)?.result ?? '')) {
+      issues.push({ id: `step-branch-tab-${s.id}`, severity: 'blocker', message: `Step ${i + 1} opens a new tab, so it cannot be inside an If. Move it to the main path.`, target: { kind: 'step', stepId: s.id } });
+    }
   }
 
   const stepIds = new Set(tc.steps.map((s) => s.id));

@@ -41,6 +41,13 @@ export interface TestCaseStep {
    * when its element shows up and skips it otherwise, instead of failing.
    */
   optional?: boolean;
+  /**
+   * The step is an If: its check is a condition, evaluated without failing the test, that chooses which steps run
+   * next (see branches.ts). It has no `actionId`.
+   */
+  decision?: boolean;
+  /** The step runs only on this side of an earlier If step. */
+  branch?: { decisionId: string; path: 'then' | 'else' };
   /** The reviewer changed the generated text. */
   edited: boolean;
 }

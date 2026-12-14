@@ -54,7 +54,8 @@ export interface ExecutedStep {
   title: string;
   /** Stable step identity from TestCaseStep.id, when available. */
   stepId?: string;
-  status: 'passed' | 'failed' | 'not-run';
+  /** `not-taken`: the other side of an If ran. */
+  status: 'passed' | 'failed' | 'not-run' | 'not-taken';
   durationMs?: number;
   type?: 'action' | 'check' | 'safety';
   /** What is done, in plain words. */

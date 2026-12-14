@@ -2,6 +2,7 @@ import { navigationRoute } from '../services/exportService';
 import type { TestCaseTransform } from '../testcase/prepare';
 import type { TestCase, TestCaseRecording, TestCaseStep } from '../testcase/types';
 import type { ActionItem, CheckpointItem, RecordingSession, TestVariable } from '../types/session';
+import { activeSteps } from '../testcase/branches';
 import { isBlockStep, routeAfter } from './model';
 import type { ReusableBlock } from './types';
 
@@ -84,14 +85,22 @@ function expandTestCase(tc: TestCase, byId: ReadonlyMap<string, ReusableBlock>):
   const added: Inlined = { steps: [], actions: [], checkpoints: [], variables: [...(base?.session.testData ?? [])] };
   let use = 0;
 
-  for (const step of tc.steps) {
+  /** Where the replay stood at each If, so its "no" side starts from there and not from the "yes" side. */
+  const atDecision = new Map<string, Cursor>();
+  const rewound = new Set<string>();
+
+  for (const step of activeSteps(tc.steps)) {
+    if (step.decision) atDecision.set(step.id, { ...cursor });
+    const ref = step.branch;
+    if (ref?.path === 'else' && !rewound.has(ref.decisionId)) {
+      rewound.add(ref.decisionId);
+      Object.assign(cursor, atDecision.get(ref.decisionId));
+    }
     if (!isBlockStep(step)) {
       steps.push(step);
-      if (step.included && step.actionId) advance(cursor, hostActions.get(step.actionId));
+      if (step.actionId) advance(cursor, hostActions.get(step.actionId));
       continue;
     }
-    // A removed block step replays nothing.
-    if (!step.included) continue;
     use += 1;
     const block = byId.get(step.blockId);
     const part = block ? inlineBlock(block, step, use, cursor, tc.sessionId, added.variables) : missingBlock(step, cursor, tc.sessionId);
@@ -179,15 +188,17 @@ function inlineBlock(
     return { ...rest, id: `${c.id}${suffix}`, sessionId, createdAt: c.createdAt + offset, ...(sourceTabId !== undefined ? { sourceTabId } : {}) };
   });
   const steps = block.steps.map((s): TestCaseStep => {
-    const { blockId: _nested, actionId, ...rest } = s;
-    return { ...rest, id: `${s.id}${suffix}`, ...(actionId && byId.has(actionId) ? { actionId: `${actionId}${suffix}` } : {}) };
+    const { blockId: _nested, actionId, branch: own, ...rest } = s;
+    // The block's own Ifs keep their sides; everything else takes the side the block stands on.
+    const side = own ? { ...own, decisionId: `${own.decisionId}${suffix}` } : blockStep.branch;
+    return { ...rest, id: `${s.id}${suffix}`, ...(side ? { branch: side } : {}), ...(actionId && byId.has(actionId) ? { actionId: `${actionId}${suffix}` } : {}) };
   });
 
   const replayed = steps.filter((s) => s.included && s.actionId).map((s) => inlinedActions.find((a) => a.id === s.actionId)!);
   const entry = entryNavigation(block, replayed[0], cursor, suffix, sessionId);
   const out: Inlined = { steps, actions: inlinedActions, checkpoints: inlinedChecks, variables: merged.variables };
   if (entry) {
-    out.steps = [entry.step, ...steps];
+    out.steps = [blockStep.branch ? { ...entry.step, branch: blockStep.branch } : entry.step, ...steps];
     out.actions = [entry.action, ...inlinedActions];
     cursor.route = session.entryRoute;
   }
@@ -258,5 +269,5 @@ function missingBlock(blockStep: TestCaseStep & { blockId: string }, cursor: Cur
     included: true,
     edited: true,
   };
-  return { steps: [step], actions: [action], checkpoints: [checkpoint], variables: [] };
+  return { steps: [blockStep.branch ? { ...step, branch: blockStep.branch } : step], actions: [action], checkpoints: [checkpoint], variables: [] };
 }

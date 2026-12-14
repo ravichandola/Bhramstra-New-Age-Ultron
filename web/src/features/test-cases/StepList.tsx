@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Copy, Trash2 } from 'luc
 import { useState, type DragEvent } from 'react';
 import { stepKind, type DraftContent } from '../../domain/testCase';
 import {
-  CHECKPOINT_KINDS, CHECKPOINT_KIND_LABELS, deleteStep, duplicateStep, isBlockStep, kindNeedsValue, moveStep,
+  branchLabel, CHECKPOINT_KINDS, CHECKPOINT_KIND_LABELS, deleteStep, duplicateStep, isBlockStep, kindNeedsValue, moveStep,
   type CheckpointKind, type ReusableBlock,
 } from '../../shared-kernel/testCases';
 import type { StepEditing } from './stepEditing';
@@ -54,6 +54,7 @@ export function StepList({ draft, blocks, selectedStep, onSelect, onChangeSteps,
                 >
                   <span>Step {i + 1}</span>
                   <Badge tone={kind.tone}>{kind.text}</Badge>
+                  {s.branch && <Badge tone="accent">{branchLabel(draft.steps, s)}</Badge>}
                   {s.optional && <Badge tone="accent">Optional</Badge>}
                   {s.included === false && <Badge tone="danger">Excluded</Badge>}
                 </button>
@@ -120,50 +121,10 @@ export function StepList({ draft, blocks, selectedStep, onSelect, onChangeSteps,
                 </div>
               )}
 
-              <div className="flex flex-col gap-2">
-                <Field label={`Step ${i + 1} action`} id={`step-action-${i}`}>
-                  <Input
-                    id={`step-action-${i}`}
-                    data-testid={`draft-step-action-${i}`}
-                    value={s.action}
-                    onChange={(e) => onChangeStep(sid, { action: e.target.value })}
-                  />
-                </Field>
-                <Field label="Expected result" id={`step-expected-${i}`}>
-                  <Input
-                    id={`step-expected-${i}`}
-                    data-testid={`draft-step-expected-${i}`}
-                    value={s.expected}
-                    onChange={(e) => onChangeStep(sid, { expected: e.target.value })}
-                  />
-                </Field>
-                <div className="flex flex-wrap items-end gap-3">
-                  <Field label="Automated check" id={`step-assertion-${i}`} className="min-w-[160px]">
-                    <Select
-                      id={`step-assertion-${i}`}
-                      data-testid={`draft-step-assertion-${i}`}
-                      value={s.assertion ?? ''}
-                      onChange={(e) => {
-                        const val = e.target.value as CheckpointKind | '';
-                        onChangeStep(sid, { assertion: val || null, ...(val ? {} : { assertValue: '' }) });
-                      }}
-                    >
-                      <option value="">None (manual)</option>
-                      {CHECKPOINT_KINDS.map((k) => (
-                        <option key={k} value={k}>{CHECKPOINT_KIND_LABELS[k]}</option>
-                      ))}
-                    </Select>
-                  </Field>
-                  {s.assertion && kindNeedsValue(s.assertion) && (
-                    <Field label="Check value" id={`step-assert-val-${i}`} className="min-w-[180px] flex-1">
-                      <Input
-                        id={`step-assert-val-${i}`}
-                        data-testid={`draft-step-assert-val-${i}`}
-                        value={s.assertValue}
-                        onChange={(e) => onChangeStep(sid, { assertValue: e.target.value })}
-                      />
-                    </Field>
-                  )}
+              {s.decision ? (
+                <div className="flex flex-col gap-2">
+                  <p className="m-0 text-[13px]">{s.action}</p>
+                  <Note>Change the condition and its two sides in the Flow view.</Note>
                   <label className="flex items-center gap-1.5 text-[12.5px] text-text">
                     <input
                       type="checkbox"
@@ -171,19 +132,75 @@ export function StepList({ draft, blocks, selectedStep, onSelect, onChangeSteps,
                       checked={s.included !== false}
                       onChange={(e) => onChangeStep(sid, { included: e.target.checked })}
                     />
-                    Included
-                  </label>
-                  <label className="flex items-center gap-1.5 text-[12.5px] text-text">
-                    <input
-                      type="checkbox"
-                      data-testid={`draft-step-optional-${i}`}
-                      checked={Boolean(s.optional)}
-                      onChange={(e) => onChangeStep(sid, { optional: e.target.checked })}
-                    />
-                    Optional
+                    Included (with both sides)
                   </label>
                 </div>
-              </div>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  <Field label={`Step ${i + 1} action`} id={`step-action-${i}`}>
+                    <Input
+                      id={`step-action-${i}`}
+                      data-testid={`draft-step-action-${i}`}
+                      value={s.action}
+                      onChange={(e) => onChangeStep(sid, { action: e.target.value })}
+                    />
+                  </Field>
+                  <Field label="Expected result" id={`step-expected-${i}`}>
+                    <Input
+                      id={`step-expected-${i}`}
+                      data-testid={`draft-step-expected-${i}`}
+                      value={s.expected}
+                      onChange={(e) => onChangeStep(sid, { expected: e.target.value })}
+                    />
+                  </Field>
+                  <div className="flex flex-wrap items-end gap-3">
+                    <Field label="Automated check" id={`step-assertion-${i}`} className="min-w-[160px]">
+                      <Select
+                        id={`step-assertion-${i}`}
+                        data-testid={`draft-step-assertion-${i}`}
+                        value={s.assertion ?? ''}
+                        onChange={(e) => {
+                          const val = e.target.value as CheckpointKind | '';
+                          onChangeStep(sid, { assertion: val || null, ...(val ? {} : { assertValue: '' }) });
+                        }}
+                      >
+                        <option value="">None (manual)</option>
+                        {CHECKPOINT_KINDS.map((k) => (
+                          <option key={k} value={k}>{CHECKPOINT_KIND_LABELS[k]}</option>
+                        ))}
+                      </Select>
+                    </Field>
+                    {s.assertion && kindNeedsValue(s.assertion) && (
+                      <Field label="Check value" id={`step-assert-val-${i}`} className="min-w-[180px] flex-1">
+                        <Input
+                          id={`step-assert-val-${i}`}
+                          data-testid={`draft-step-assert-val-${i}`}
+                          value={s.assertValue}
+                          onChange={(e) => onChangeStep(sid, { assertValue: e.target.value })}
+                        />
+                      </Field>
+                    )}
+                    <label className="flex items-center gap-1.5 text-[12.5px] text-text">
+                      <input
+                        type="checkbox"
+                        data-testid={`draft-step-included-${i}`}
+                        checked={s.included !== false}
+                        onChange={(e) => onChangeStep(sid, { included: e.target.checked })}
+                      />
+                      Included
+                    </label>
+                    <label className="flex items-center gap-1.5 text-[12.5px] text-text">
+                      <input
+                        type="checkbox"
+                        data-testid={`draft-step-optional-${i}`}
+                        checked={Boolean(s.optional)}
+                        onChange={(e) => onChangeStep(sid, { optional: e.target.checked })}
+                      />
+                      Optional
+                    </label>
+                  </div>
+                </div>
+              )}
             </li>
           );
         })}
