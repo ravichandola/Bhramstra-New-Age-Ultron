@@ -65,7 +65,7 @@ function Console() {
       >
         {openCase ? (
           openCase.workspaceId === workspace.id
-            ? <TestCaseDetailPage key={openCase.id} {...props} id={openCase.id} />
+            ? <TestCaseDetailPage key={openCase.id} {...props} id={openCase.id} flow={openCase.flow} />
             : <Note tone="error" live="assertive">This test case is in a workspace you do not manage or belong to. Ask a workspace admin for access.</Note>
         ) : openCases?.workspaceId && openCases.workspaceId !== workspace.id ? (
           <Note tone="error" live="assertive">You do not have access to this workspace.</Note>

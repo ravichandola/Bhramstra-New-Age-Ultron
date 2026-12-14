@@ -1,13 +1,29 @@
 // The request handling for ci-suites, without Deno or Supabase imports so Vitest can test it.
 
+import { expandBlocks } from './expandBlocks.js';
+
+export interface CiBlock {
+  id: string;
+  name: string;
+  steps: unknown[];
+  recording: unknown;
+  recording_path: string | null;
+}
+
 export interface CiDeps {
   /** Calls public.ci_suites with the token's hash; null when the token is unknown or revoked. */
   rpc: (tokenHash: string) => Promise<unknown>;
   /** A short-lived link to a file in the workspace bucket, or null when it is gone. */
   signedUrl: (path: string) => Promise<string | null>;
+  /** The workspace's blocks with these ids, without the deleted ones. */
+  blocks: (workspaceId: string, ids: string[]) => Promise<CiBlock[]>;
+  /** The JSON of a file in the workspace bucket, or null when it is gone. */
+  file: (path: string) => Promise<unknown>;
 }
 
 interface CiTestCase {
+  id?: string;
+  steps?: Array<{ blockId?: string }>;
   recording?: unknown;
   recordingPath?: string | null;
   recordingUrl?: string | null;
@@ -24,6 +40,33 @@ const json = (body: unknown, status = 200) =>
 export async function sha256Hex(text: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+const blockIdsOf = (tc: CiTestCase): string[] => (tc.steps ?? []).flatMap((s) => (s.blockId ? [s.blockId] : []));
+
+/**
+ * Puts the steps, actions and checkpoints of each block in place of its block step, as the extension does before
+ * a run, so a CI job only ever sees plain steps. A block that is gone becomes a step that fails.
+ */
+async function inlineBlocks(result: CiResult, deps: CiDeps): Promise<void> {
+  const cases = result.suites.flatMap((s) => s.testCases).filter((tc) => blockIdsOf(tc).length > 0);
+  if (cases.length === 0) return;
+  const rows = await deps.blocks(result.workspace.id, [...new Set(cases.flatMap(blockIdsOf))]);
+  const blocks = (await Promise.all(rows.map(async (row) => {
+    const recording = row.recording ?? (row.recording_path ? await deps.file(row.recording_path) : null);
+    return recording ? { id: row.id, name: row.name, steps: row.steps, recording, updatedAt: 0 } : null;
+  }))).filter((b) => b !== null);
+  const expand = expandBlocks(blocks);
+
+  for (const tc of cases) {
+    // The case's own recording has to be here to add the blocks' to it.
+    if (!tc.recording && tc.recordingPath) {
+      tc.recording = await deps.file(tc.recordingPath);
+      if (!tc.recording) throw new Error('A recording could not be read.');
+    }
+    const done = expand({ ...tc, sessionId: tc.id, recording: tc.recording ?? undefined });
+    Object.assign(tc, { steps: done.steps, recording: done.recording ?? null, recordingPath: null });
+  }
 }
 
 export async function handleCiSuites(req: Request, deps: CiDeps): Promise<Response> {
@@ -43,6 +86,12 @@ export async function handleCiSuites(req: Request, deps: CiDeps): Promise<Respon
   }
   if (!result) {
     return json({ error: 'This CI token is not valid or was revoked. Ask an owner or admin for a new one.' }, 401);
+  }
+
+  try {
+    await inlineBlocks(result, deps);
+  } catch {
+    return json({ error: 'Could not read the blocks of the suites. Try again in a minute.' }, 503);
   }
 
   for (const suite of result.suites) {

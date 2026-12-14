@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
 import type { SharedTestCaseStep } from '../../domain/testCase';
 import { H3 } from '../../shared/layout';
 import {
-  branchLabel, CHECKPOINT_KINDS, CHECKPOINT_KIND_LABELS, deleteStep, kindNeedsValue, moveStep, moveToPlace, withCondition,
+  branchLabel, CHECKPOINT_KINDS, CHECKPOINT_KIND_LABELS, conditionText, deleteStep, kindNeedsValue, moveStep, moveToPlace, withCondition,
   type CheckpointKind, type Condition, type TestCaseRecording,
 } from '../../shared-kernel/testCases';
 import type { StepEditing } from './stepEditing';
@@ -72,13 +72,16 @@ export function StepInspector({ steps, step, recording, onSelect, onChangeSteps,
 
       {step.decision ? (
         <>
-          <Field label="Run the yes side when" id="flow-condition">
+          <p className="m-0 rounded-[var(--radius-btn)] bg-warning/14 p-2 text-[13px] [overflow-wrap:anywhere]">
+            <b>If</b> {conditionText(step)}, the <b>Yes</b> path runs. Otherwise the <b>No</b> path runs.
+          </p>
+          <Field label="What should be checked?" id="flow-condition">
             <Select id="flow-condition" data-testid="flow-condition" value={value} onChange={(e) => setCondition({ assertion: e.target.value as CheckpointKind, assertValue: '', ...(e.target.value === 'url_matches' ? { target: '' } : {}), ...(e.target.value === 'text_contains' ? { target: 'body', frameSelector: undefined } : {}) })}>
               {CHECKPOINT_KINDS.map((k) => <option key={k} value={k}>{CHECKPOINT_KIND_LABELS[k]}</option>)}
             </Select>
           </Field>
           {step.assertion && kindNeedsValue(step.assertion) && (
-            <Field label={step.assertion === 'url_matches' ? 'Address contains' : step.assertion === 'count' ? 'Number of items' : 'Text'} id="flow-condition-value">
+            <Field label={step.assertion === 'url_matches' ? 'Address contains' : step.assertion === 'count' ? 'Number of items' : 'Text'} id="flow-condition-value" error={value && !step.assertValue ? 'Fill this in to finish the condition.' : undefined}>
               <Input id="flow-condition-value" data-testid="flow-condition-value" value={step.assertValue} onChange={(e) => setCondition({ assertValue: e.target.value })} />
             </Field>
           )}
@@ -100,9 +103,14 @@ export function StepInspector({ steps, step, recording, onSelect, onChangeSteps,
                   </Select>
                 </Field>
               )}
-              <Field label="Element (CSS selector, body = anywhere)" id="flow-condition-target">
+              <details open={elements.length === 0}>
+                <summary className="cursor-pointer text-[12.5px] text-muted">Advanced: choose element by CSS selector</summary>
+                <div className="mt-2">
+              <Field label="CSS selector (body = anywhere on the page)" id="flow-condition-target">
                 <Input id="flow-condition-target" data-testid="flow-condition-target" value={step.target} onChange={(e) => setCondition({ target: e.target.value, frameSelector: undefined })} />
               </Field>
+                </div>
+              </details>
             </>
           )}
           <Note>The test waits up to 5 seconds for the condition. If it does not hold, the no side runs; the test does not fail.</Note>

@@ -25,4 +25,18 @@ Deno.serve((req) => handleCiSuites(req, {
     const { data, error } = await admin.storage.from('workspace').createSignedUrl(path, 600);
     return error || !data ? null : data.signedUrl;
   },
+  blocks: async (workspaceId, ids) => {
+    const { data, error } = await admin
+      .from('reusable_blocks')
+      .select('id, name, steps, recording, recording_path')
+      .eq('workspace_id', workspaceId)
+      .in('id', ids)
+      .is('deleted_at', null);
+    if (error) throw new Error(error.message);
+    return data ?? [];
+  },
+  file: async (path) => {
+    const { data, error } = await admin.storage.from('workspace').download(path);
+    return error || !data ? null : JSON.parse(await data.text());
+  },
 }));

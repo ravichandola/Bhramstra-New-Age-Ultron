@@ -2,13 +2,18 @@ import { Badge, Button, Card, Note } from '@bhramastra/ui';
 import { useMemo, useState } from 'react';
 import type { ScreenProps } from '../../application/screen';
 import { useServices } from '../../application/services';
-import type { SharedTestCase } from '../../domain/testCase';
+import { libraryBlock, stepFromLibrary } from '../../domain/stepLibrary';
+import type { SharedTestCase, SharedTestCaseStep } from '../../domain/testCase';
 import { when } from '../../domain/time';
 import { canReview as mayReview } from '../../domain/workspace';
 import { PageHead } from '../../shared/layout';
 import { useLoad } from '../../shared/useLoad';
-import { branchLabel, validateTestCase, type TestCaseStep, type ValidationIssue } from '../../shared-kernel/testCases';
-import { DraftEditor } from './DraftEditor';
+import { branchLabel, hasBranching, blockStepFor, insertStep, validateTestCase, type Place, type TestCaseStep, type ValidationIssue } from '../../shared-kernel/testCases';
+import { DraftEditor, type ViewMode } from './DraftEditor';
+import { FlowCanvas } from './FlowCanvas';
+import { FlowEditor } from './FlowEditor';
+import { useFlowMode } from './flowMode';
+import { StepLibrary, type LibraryPick } from './StepLibrary';
 import { ReviewDecisionCard } from './ReviewDecisionCard';
 import { RevisionDiffCard } from './RevisionDiffCard';
 import { useTestCaseDraft } from './useTestCaseDraft';
@@ -17,7 +22,7 @@ import { ValidationPanel } from './ValidationPanel';
 const STATUS: Record<string, string> = { draft: 'Draft', submitted: 'Waiting for review', approved: 'Approved', rejected: 'Rejected' };
 
 /** One shared test case: Steps/Flow draft editor, validation, and revision review. */
-export function TestCaseDetailPage({ workspace, id }: ScreenProps & { id: string }) {
+export function TestCaseDetailPage({ workspace, id, flow = false }: ScreenProps & { id: string; flow?: boolean }) {
   const { testCases } = useServices();
   const editor = useTestCaseDraft(workspace.id, id);
   const { loaded, draft, saveState, saveError } = editor;
@@ -32,6 +37,10 @@ export function TestCaseDetailPage({ workspace, id }: ScreenProps & { id: string
     [workspace.id],
   );
   const [selectedStepId, setSelectedStepId] = useState<string | null>(null);
+  const [view, setView] = useState<ViewMode | null>(null);
+  const [flowMode, setFlowMode] = useFlowMode(id, draft?.steps ?? loaded?.steps ?? []);
+  const [libraryAt, setLibraryAt] = useState<Place | null>(null);
+  const caseHash = `#/case/${encodeURIComponent(workspace.id)}/${encodeURIComponent(id)}`;
 
   const validation = useMemo(() => {
     if (!loaded || !draft) return null;
@@ -66,9 +75,65 @@ export function TestCaseDetailPage({ workspace, id }: ScreenProps & { id: string
     if (issue.target.kind === 'step') {
       setSelectedStepId(issue.target.stepId);
     } else if (issue.target.kind === 'title') {
+      document.getElementById('draft-details')?.setAttribute('open', '');
       document.getElementById('draft-title')?.focus();
     }
   };
+
+  const openFlowEditor = () => {
+    setView('flow');
+    window.location.hash = `${caseHash}/flow`;
+  };
+
+  const addFromLibrary = async (picks: LibraryPick[]) => {
+    const added: SharedTestCaseStep[] = [];
+    for (const pick of picks) {
+      const stepId = `tcs-web-${crypto.randomUUID().slice(0, 8)}`;
+      if (pick.kind === 'flow') {
+        added.push(blockStepFor(pick.block, stepId) as SharedTestCaseStep);
+        continue;
+      }
+      const block = libraryBlock(pick.entry, Date.now());
+      const shared = block ? { ...block, id: await testCases.addBlock(workspace.id, block) } : null;
+      added.push(stepFromLibrary(pick.entry, shared, stepId));
+    }
+    // So that the checks know the new blocks.
+    await blocksLoad.reload();
+    editor.changeSteps((steps) => added.reduce((all, step) => insertStep(all, step, libraryAt!), steps));
+  };
+  const library = libraryAt && (
+    <StepLibrary workspaceId={workspace.id} onAdd={addFromLibrary} onClose={() => setLibraryAt(null)} />
+  );
+
+  // The same component serves both addresses, so unsaved edits survive going back and forth.
+  if (flow && isDraft && draft) {
+    const close = () => { window.location.hash = caseHash; };
+    return (
+      <>
+      {library}
+      <FlowEditor
+        title={draft.title}
+        mode={flowMode}
+        onMode={setFlowMode}
+        steps={draft.steps}
+        recording={loaded.recording ?? null}
+        saveState={editor.saveState}
+        saveError={saveError}
+        dirty={editor.dirty}
+        selectedStep={draft.steps.find((s) => s.id === selectedStepId) ?? null}
+        onSelect={setSelectedStepId}
+        onChangeSteps={editor.changeSteps}
+        onChangeStep={editor.changeStep}
+        onSave={() => {
+          if (!editor.dirty) close();
+          else void editor.save().then((saved) => { if (saved !== null) close(); });
+        }}
+        onClose={close}
+        onLibrary={setLibraryAt}
+      />
+      </>
+    );
+  }
 
   return (
     <>
@@ -157,19 +222,27 @@ export function TestCaseDetailPage({ workspace, id }: ScreenProps & { id: string
         <RevisionDiffCard published={current.publishedSnapshot} current={current} />
       )}
 
+      {library}
+
       {isSubmitted && mayReview(workspace.role) && <ReviewDecisionCard onDecide={editor.review} />}
 
       {isDraft && draft ? (
         <DraftEditor
           draft={draft}
           blocks={blocksLoad.data ?? []}
-          recording={loaded.recording ?? null}
+          viewMode={view ?? (hasBranching(draft.steps as TestCaseStep[]) ? 'flow' : 'steps')}
+          onViewMode={setView}
+          flowMode={flowMode}
+          onEditFlow={openFlowEditor}
+          onLibrary={() => setLibraryAt({ ref: null })}
           selectedStep={draft.steps.find((s) => s.id === selectedStepId) ?? draft.steps[0] ?? null}
           onSelect={setSelectedStepId}
           onChange={editor.change}
           onChangeSteps={editor.changeSteps}
           onChangeStep={editor.changeStep}
         />
+      ) : hasBranching(current.steps as TestCaseStep[]) ? (
+        <FlowCanvas steps={current.steps} mode={flowMode} />
       ) : (
         <Card as="section" data-testid="case-steps">
           {current.steps.length === 0 && <Note>This test case has no steps.</Note>}

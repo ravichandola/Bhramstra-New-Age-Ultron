@@ -3,7 +3,7 @@ import type { PageId } from '../application/screen';
 import { useServices } from '../application/services';
 import { ROLE_LABEL, type Me, type Workspace } from '../domain/workspace';
 import { Brand } from '../shared/layout';
-import { ThemePicker } from './ThemePicker';
+import { ThemePicker } from '../shared/ThemePicker';
 
 export function Sidebar({ workspace, workspaces, onPick, pages, current, me }: {
   workspace: Workspace;
