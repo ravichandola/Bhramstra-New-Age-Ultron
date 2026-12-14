@@ -49,6 +49,9 @@ Steps run in array order (`planTestCase` walks `tc.steps`), so reordering is a s
 - Across test cases: "Copy or move to another test case" on a step (or a drag onto another card, which moves).
   `src/testcase/transfer.ts` copies the recorded action, its check and test variable into the target's recording
   under a new id, so it replays there. Both must be drafts of the same app.
+- Wrong page: `src/testcase/pages.ts` follows a draft step by step and warns where a step would run on another page
+  than it was recorded on (after a copy, move or delete). "Open that page first" adds the navigation; it is never
+  added on its own, because loading a page drops open dialogs and typed values.
 - The existing editing rules apply unchanged: an edit to an authorized test case follows whatever the store does
   today for edits after approval.
 

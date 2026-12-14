@@ -1,6 +1,7 @@
 import { mergeVariables } from '../blocks/expand';
 import type { ActionItem, CheckpointItem } from '../types/session';
 import { rowsDependingOn } from './dataSets';
+import { COPIED, recordedPages } from './pages';
 import { renumber } from './steps';
 import type { TestCase, TestCaseRecording, TestCaseStep } from './types';
 
@@ -8,9 +9,6 @@ import type { TestCase, TestCaseRecording, TestCaseStep } from './types';
  * Copying or moving one step to another test case. A step replays a recorded action, so the action (with its check
  * and test variable) goes with it into the target's recording. Pure: inputs are never changed.
  */
-
-/** Marks an action or checkpoint that came from another test case's recording. */
-const COPIED = '+copy-';
 
 export type TransferMode = 'copy' | 'move';
 export type TransferResult = { source: TestCase; target: TestCase } | { error: string };
@@ -34,6 +32,15 @@ export function withCopied(base: TestCaseRecording, own: TestCaseRecording | und
   };
 }
 
+/**
+ * Tab ids differ between recordings, and the spec waits for a new tab when it sees an unknown one. The source's
+ * first tab is the target's first tab; a popup stays a tab of its own.
+ */
+function tabIn(from: TestCaseRecording, into: TestCaseRecording, tab: number | undefined): number | undefined {
+  const first = (r: TestCaseRecording) => r.actions.find((a) => typeof a.sourceTabId === 'number')?.sourceTabId;
+  return tab === undefined || tab === first(from) ? first(into) : tab;
+}
+
 /** The target's recording with the source step's action added, and the step pointing at the new copy. */
 function carry(from: TestCaseRecording, into: TestCaseRecording, step: TestCaseStep, key: string): { recording: TestCaseRecording; actionId: string } | { error: string } {
   const action = from.actions.find((a) => a.id === step.actionId);
@@ -46,12 +53,15 @@ function carry(from: TestCaseRecording, into: TestCaseRecording, step: TestCaseS
   while (into.actions.some((a) => a.timestamp === timestamp && a.selector === action.selector)) timestamp += 0.001;
   const actionId = `${action.id}${COPIED}${key}`;
   const dataRef = action.dataRef ? merged.renamed.get(action.dataRef) ?? action.dataRef : undefined;
-  const copied: ActionItem = { ...action, id: actionId, sessionId: into.session.id, timestamp, ...(dataRef ? { dataRef } : {}) };
+  const recordedPage = action.recordedPage ?? recordedPages(from).get(action.id);
+  const tab = tabIn(from, into, action.sourceTabId);
+  const { sourceTabId: _tab, ...rest } = action;
+  const copied: ActionItem = { ...rest, id: actionId, sessionId: into.session.id, timestamp, ...(tab !== undefined ? { sourceTabId: tab } : {}), ...(dataRef ? { dataRef } : {}), ...(recordedPage ? { recordedPage } : {}) };
   const checks: CheckpointItem[] =
     action.kind === 'checkpoint'
       ? from.checkpoints
           .filter((c) => c.createdAt === action.timestamp && c.selector === action.selector)
-          .map((c) => ({ ...c, id: `${c.id}${COPIED}${key}`, sessionId: into.session.id, createdAt: timestamp }))
+          .map(({ sourceTabId: _from, ...c }) => ({ ...c, id: `${c.id}${COPIED}${key}`, sessionId: into.session.id, createdAt: timestamp, ...(tab !== undefined ? { sourceTabId: tab } : {}) }))
       : [];
   return {
     actionId,

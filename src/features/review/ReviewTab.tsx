@@ -1,12 +1,13 @@
 import { Badge, Button, EmptyState, PAGE_TITLE, type BadgeTone, ThemedSelect } from '@bhramastra/ui';
 import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, ChevronDown, FolderInput, ClipboardList, Copy, CornerUpLeft, GripVertical, Plus, ShieldCheck, Trash2, Users, XCircle } from 'lucide-react';
-import { useEffect, useState, type DragEvent } from 'react';
+import { useEffect, useState, type DragEvent, useMemo } from 'react';
 import { CHECKPOINT_KINDS, CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../../shared/checkpointKinds';
 import { confirmAction, confirmAndDelete, notify } from '../../shared/confirm';
 import { db } from '../../storage/db';
 import { useSessionStore } from '../../store/useSessionStore';
 import { useTestCaseStore } from '../../store/useTestCaseStore';
 import { withCopied } from '../../testcase/transfer';
+import { pageProblems, type PageProblem } from '../../testcase/pages';
 import { useSyncStore } from '../../store/useSyncStore';
 import { canReview, type ShareTarget } from '../../backend/shareTarget';
 import { buildTestCaseMarkdown, buildTestCasePlaywright } from '../../testcase/export';
@@ -111,7 +112,7 @@ function TransferStep({ tcId, step, onDone }: { tcId: string; step: TestCaseStep
     <div className="flex w-full flex-col gap-2 rounded-[var(--radius-btn)] border border-line bg-card p-3" data-testid="tc-transfer">
       <ThemedSelect id={`tc-transfer-to-${tcId}-${step.id}`} testId="tc-transfer-target" ariaLabel="Test case to send the step to" value={to.id} options={others.map((t) => ({ value: t.id, label: t.title || 'Untitled test case' }))} onChange={(value) => { setToId(value); setAt('end'); }} />
       <ThemedSelect id={`tc-transfer-at-${tcId}-${step.id}`} testId="tc-transfer-at" ariaLabel="Where to put it" value={at} options={positions} onChange={setAt} />
-      <p className="m-0 text-[11.5px] text-muted">The step runs on whatever page that test is on at this point.</p>
+      <p className="m-0 text-[11.5px] text-muted">If it lands on another page than it was recorded on, the step says so and offers to open that page.</p>
       <div className="flex flex-wrap gap-2">
         <Button variant="primary" data-testid="tc-transfer-copy" onClick={() => void send('copy')}>Copy there</Button>
         <Button data-testid="tc-transfer-move" onClick={() => void send('move')}>Move there</Button>
@@ -121,7 +122,7 @@ function TransferStep({ tcId, step, onDone }: { tcId: string; step: TestCaseStep
   );
 }
 
-function StepRow({ tcId, step, index, count, locked, open, onToggle }: { tcId: string; step: TestCaseStep; index: number; count: number; locked: boolean; open: boolean; onToggle: () => void }) {
+function StepRow({ tcId, step, index, count, locked, open, onToggle, page, onOpenPage }: { tcId: string; step: TestCaseStep; index: number; count: number; locked: boolean; open: boolean; onToggle: () => void; page?: PageProblem; onOpenPage: (stepId: string, route: string) => void }) {
   const updateStep = useTestCaseStore((s) => s.updateStep);
   const moveStep = useTestCaseStore((s) => s.moveStep);
   const transferStep = useTestCaseStore((s) => s.transferStep);
@@ -190,6 +191,20 @@ function StepRow({ tcId, step, index, count, locked, open, onToggle }: { tcId: s
           <Badge tone={state.tone} size="small" className="mt-0.5 shrink-0">{state.text}</Badge>
         </button>
       </div>
+
+      {page && !locked && (
+        <div role="note" data-testid={`tc-page-warning-${step.step}`} className="mx-4 mb-3 flex flex-col gap-1.5 rounded-[var(--radius-btn)] border border-warning/40 bg-warning/10 px-3 py-2 text-[12px] leading-snug text-text [overflow-wrap:anywhere]">
+          <span className="flex items-start gap-2">
+            <AlertTriangle size={13} className="mt-0.5 shrink-0 text-warning" aria-hidden="true" />
+            <span>Recorded on <code>{page.recorded}</code>, but the test is on <code>{page.current}</code> here.{page.fixable ? '' : ' That address changes on every run, so add the steps that lead there.'}</span>
+          </span>
+          {page.fixable && (
+            <button type="button" className="min-h-[44px] self-start font-semibold text-accent-text hover:underline" data-testid={`tc-page-fix-${step.step}`} onClick={() => onOpenPage(step.id, page.recorded)}>
+              Open that page first
+            </button>
+          )}
+        </div>
+      )}
 
       {open && (
         <div className="animate-pop flex flex-col gap-3 bg-bg/40 px-4 pb-4 pt-2">
@@ -503,6 +518,14 @@ function TestCaseCard({ testCase, defaultOpen }: { testCase: TestCase; defaultOp
   const shared = useShared(testCase);
   const source = useSource(testCase.sessionId, testCase.recording);
   const blockError = useBlockStore((s) => s.error);
+  const blocks = useBlockStore((s) => s.blocks);
+  const openPageBefore = useTestCaseStore((s) => s.openPageBefore);
+  const pages = useMemo(
+    () => (source && testCase.status === 'draft' ? pageProblems(testCase, { session: source.session, actions: source.actions, checkpoints: source.checkpoints }, blocks) : null),
+    [testCase, source?.session, source?.actions, source?.checkpoints, blocks]
+  );
+  const openPage = (stepId: string, route: string) =>
+    void openPageBefore(testCase.id, stepId, route, source ? snapshotRecording(source.session, source.actions, source.checkpoints) : null);
 
   const locked = lockedFor(testCase, shared);
   const kept = testCase.steps.filter((s) => s.included).length;
@@ -602,7 +625,7 @@ function TestCaseCard({ testCase, defaultOpen }: { testCase: TestCase; defaultOp
                 // Under review the block's steps show opened, so the reviewer sees what actually runs.
                 <BlockStepRow key={step.id} tcId={testCase.id} step={step} locked={locked} defaultOpen={testCase.status === 'submitted'} />
               ) : (
-                <StepRow key={step.id} tcId={testCase.id} step={step} index={index} count={testCase.steps.length} locked={locked} open={openStep === step.id} onToggle={() => setOpenStep(openStep === step.id ? null : step.id)} />
+                <StepRow key={step.id} tcId={testCase.id} step={step} index={index} count={testCase.steps.length} locked={locked} open={openStep === step.id} onToggle={() => setOpenStep(openStep === step.id ? null : step.id)} page={pages?.get(step.id)} onOpenPage={openPage} />
               )
             )}
           </ol>

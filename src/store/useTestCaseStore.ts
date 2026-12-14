@@ -11,6 +11,7 @@ import { snapshotRecording } from '../testcase/recording';
 import { acceptHeal } from '../testcase/heal';
 import { deleteStep, duplicateStep, moveStep, renumber } from '../testcase/steps';
 import { transferStep, type TransferMode, withCopied } from '../testcase/transfer';
+import { addPageStep } from '../testcase/pages';
 import type { ReviewDecision, TestCase, TestCaseRecording, TestCaseStep, TestDataRow } from '../testcase/types';
 import { canReview, enqueueShared, shareTarget, type ShareTarget } from '../backend/shareTarget';
 import { redactRecordingForUpload, redactTestCaseForUpload } from '../backend/redactForUpload';
@@ -54,6 +55,8 @@ interface TestCaseState {
    * the caller has it (the live one). Problems show on the source's card. True when it was saved.
    */
   transferStep: (fromId: string, stepId: string, toId: string, atIndex: number, mode: TransferMode, recording?: TestCaseRecording | null) => Promise<boolean>;
+  /** Add a step before `stepId` that opens the page it was recorded on. */
+  openPageBefore: (id: string, stepId: string, route: string, recording?: TestCaseRecording | null) => Promise<boolean>;
   /**
    * Make the locator that healed a step in a regression run the action's selected one. Only an authorized test case is run,
    * and this changes which recorded locator replays, not what the reviewer approved, so it needs no new review.
@@ -292,6 +295,16 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
       // The target first: if the second write fails the step exists twice rather than not at all.
       await commit(result.target);
       if (mode === 'move') await commit({ ...source, steps: result.source.steps, restructured: true });
+      return true;
+    },
+
+    openPageBefore: async (id, stepId, route, recording) => {
+      const tc = editable(id);
+      if (!tc) return false;
+      const own = await recordingFor(tc, recording);
+      const next = own && addPageStep(tc, own, stepId, route, crypto.randomUUID().slice(0, 8));
+      if (!next) return fail(id, 'That page could not be added to this test case.');
+      await commit(next);
       return true;
     },
 
