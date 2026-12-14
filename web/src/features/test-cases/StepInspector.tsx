@@ -1,3 +1,4 @@
+import { useFeedback } from '../../shared/feedback';
 import { Button, Card, Field, Input, Note, Select } from '@bhramastra/ui';
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
 import type { SharedTestCaseStep } from '../../domain/testCase';
@@ -15,6 +16,7 @@ export function StepInspector({ steps, step, recording, onSelect, onChangeSteps,
   step: SharedTestCaseStep;
   recording: TestCaseRecording | null;
 }) {
+  const { confirm } = useFeedback();
   const index = steps.findIndex((s) => s.id === step.id);
 
   const setCondition = (condition: Partial<Condition>) =>
@@ -60,11 +62,14 @@ export function StepInspector({ steps, step, recording, onSelect, onChangeSteps,
             size="small"
             aria-label="Remove selected step"
             data-testid="flow-remove"
-            onClick={() => {
-              if (step.decision && !window.confirm('Remove this If? The steps on both sides stay and will run every time.')) return;
+            onClick={() => void (async () => {
+              const question = step.decision
+                ? { title: 'Remove this If?', text: 'The steps on both sides stay and will run every time.', confirm: 'Remove If' }
+                : { title: 'Remove this step?', text: 'It goes from this test case when you save.', confirm: 'Remove step' };
+              if (!(await confirm({ ...question, kind: 'danger' }))) return;
               onSelect('');
               onChangeSteps((all) => deleteStep(all, step.id));
-            }}
+            })()}
           >
             <Trash2 size={13} aria-hidden="true" />
           </Button>

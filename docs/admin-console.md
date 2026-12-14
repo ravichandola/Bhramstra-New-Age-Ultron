@@ -1,19 +1,27 @@
 # Admin Console
 
-The Admin Console is a small web app for workspace owners and admins; its **Test cases** page is also where any member edits and reviews shared cases ([Test cases](./test-cases.md)). It lives in `web/` and uses the same Supabase project and accounts as the extension. In it you:
+The Admin Console is a small web app for a workspace. Every member sees the team's work (test cases, regression runs, scans, metrics); owners and admins also manage the workspace. It lives in `web/` and uses the same Supabase project and accounts as the extension. In it you:
 
 - edit and review shared test cases (Test cases),
-- invite people and change their roles (Members and invites),
+- invite people and change their roles (Access and permissions),
 - choose sign-in methods, allowed email domains and review rules (Sign-in and review rules),
 - see what is waiting for review (Overview),
-- open shared regression runs, failure screenshots and scan reports (Regression runs, Scans),
+- run a shared suite, or one of its tests, and open shared runs and failure screenshots (Test runs; see [Running tests from the console](./web-runs-design.md)),
+- make automation suites and choose their test cases (Test suites),
+- read and download the report of each run (Reports),
+- open scan reports (Scans),
 - compare Web Vitals per page (Team metrics),
 - create and revoke tokens for CI (CI tokens),
 - connect Jira and allow AI tools to read the workspace (Connectors; every member creates their own AI tool token there),
 - see where data is stored, rename or delete the workspace (Data and region),
 - read the activity log.
 
-Every rule is enforced by the database (`supabase/migrations`). The console only holds the public anon key, like the extension, so hosting it publicly is safe. Testers and reviewers who sign in see only **Test cases** and **Connectors**.
+Every rule is enforced by the database (`supabase/migrations`). The console only holds the public anon key, like the extension, so hosting it publicly is safe. Who sees what:
+
+| Page | Owner, admin | Reviewer, tester |
+| --- | --- | --- |
+| Test cases, Test suites, Test runs, Reports, Scans, Team metrics, Connectors | yes | yes |
+| Overview, Access and permissions, CI tokens, Sign-in and review rules, Data and region, Activity log | yes | no |
 
 
 ## How the code is laid out

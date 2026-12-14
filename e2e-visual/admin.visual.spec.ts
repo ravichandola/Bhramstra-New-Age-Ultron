@@ -49,9 +49,9 @@ test('overview', async () => {
 });
 
 test('members', async () => {
-  await page.getByRole('link', { name: 'Members and invites' }).click();
+  await page.getByRole('link', { name: 'Access and permissions' }).click();
   await expect(page.getByTestId('member-row')).toHaveCount(2);
-  await expect(page.getByRole('row').filter({ hasText: `${LABEL}-pending` })).toBeVisible();
+  await expect(page.getByTestId('invite-card').filter({ hasText: `${LABEL}-pending` })).toBeVisible();
   await shot('admin-members.png');
 });
 

@@ -1,3 +1,4 @@
+import { useFeedback } from '../../shared/feedback';
 import { Badge, Button, Note } from '@bhramastra/ui';
 import { Library, X } from 'lucide-react';
 import { useEffect } from 'react';
@@ -24,6 +25,7 @@ export function FlowEditor({ title, steps, recording, saveState, saveError, dirt
   onSave: () => void;
   onClose: () => void;
 }) {
+  const { confirm } = useFeedback();
   const { selectedStep, onSelect } = editing;
 
   useEffect(() => {
@@ -67,10 +69,10 @@ export function FlowEditor({ title, steps, recording, saveState, saveError, dirt
             size="small"
             data-testid="flow-tidy"
             disabled={!steps.some((s) => s.position)}
-            onClick={() => {
-              if (!window.confirm('Arrange all boxes automatically again? The places you dragged them to are removed.')) return;
+            onClick={() => void (async () => {
+              if (!(await confirm({ title: 'Arrange all boxes again?', text: 'The places you dragged them to are removed.', confirm: 'Tidy up' }))) return;
               editing.onChangeSteps((all) => (all as SharedTestCaseStep[]).map(({ position: _old, ...rest }) => rest as SharedTestCaseStep));
-            }}
+            })()}
           >
             Tidy up
           </Button>

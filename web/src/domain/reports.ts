@@ -1,3 +1,7 @@
+import type { RegressionRun } from '../shared-kernel/runReports';
+
+export type { ExecutedStep, RegressionResult, RegressionRun } from '../shared-kernel/runReports';
+
 /** What the extension shares for the team to look at: regression runs, scans, Web Vitals; and CI tokens. */
 
 export interface RunFailure {
@@ -13,6 +17,7 @@ export interface TeamRun {
   id: string;
   suite: string;
   startedAt: string;
+  durationMs: number;
   outcome: 'completed' | 'stopped' | 'error';
   passed: number;
   failed: number;
@@ -21,6 +26,25 @@ export interface TeamRun {
   ranBy: string | null;
   failures: RunFailure[];
 }
+
+/** Everything a run shared, for its report. */
+export interface RunReport {
+  suiteName: string;
+  ranBy: string | null;
+  run: RegressionRun;
+}
+
+export type RunResultFilter = 'all' | 'passed' | 'failed';
+
+/** Passed means it finished and nothing failed; a run that stopped or could not run is not a pass. */
+export const runPassed = (r: Pick<TeamRun, 'outcome' | 'failed'>): boolean => r.outcome === 'completed' && r.failed === 0;
+
+export function filterRuns(runs: readonly TeamRun[], filter: { suite: string; result: RunResultFilter }): TeamRun[] {
+  return runs.filter((r) => (!filter.suite || r.suite === filter.suite) && (filter.result === 'all' || runPassed(r) === (filter.result === 'passed')));
+}
+
+export const duration = (ms: number): string =>
+  ms < 1000 ? `${Math.round(ms)} ms` : ms < 60_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s`;
 
 export interface TeamScan {
   id: string;

@@ -38,7 +38,7 @@ For an on-demand QA audit, open **Scan**. **Quick audit** checks the active page
 
 ## Work as a team
 
-Sign in from the side panel, then create or join a workspace from the ⋮ menu. Submitted test cases are reviewed by real accounts, and owners and admins manage members, rules, runs, scans, metrics and CI tokens in the [Admin Console](./docs/admin-console.md). To use your own Supabase project, see [Sign-in](./docs/sign-in.md) and [Set up the database](./docs/admin-console.md#set-up-the-database-and-functions).
+Sign in from the side panel, then create or join a workspace from the ⋮ menu. Submitted test cases are reviewed by real accounts, and everyone sees runs, scans and metrics and can run suites in the [Admin Console](./docs/admin-console.md), where owners and admins also manage members, rules and CI tokens. To use your own Supabase project, see [Sign-in](./docs/sign-in.md) and [Set up the database](./docs/admin-console.md#set-up-the-database-and-functions).
 
 ## Run everything locally
 

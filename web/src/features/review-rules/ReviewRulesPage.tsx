@@ -1,3 +1,4 @@
+import { useFeedback } from '../../shared/feedback';
 import { Badge, Button, Card, Field, Input, Note, RadioCard, RadioCardGroup, Select, Switch } from '@bhramastra/ui';
 import { useEffect, useState, type FormEvent } from 'react';
 import type { ScreenProps } from '../../application/screen';
@@ -20,6 +21,7 @@ const CREATORS = [
 ] as const;
 
 export function ReviewRulesPage({ workspace }: ScreenProps) {
+  const { confirm } = useFeedback();
   const { workspaces } = useServices();
   const isOwner = workspace.role === 'owner';
   const loaded = useLoad(() => workspaces.settings(workspace.id), [workspace.id]);
@@ -106,7 +108,10 @@ export function ReviewRulesPage({ workspace }: ScreenProps) {
                     type="button"
                     aria-label={`Remove ${d}`}
                     className="size-6 cursor-pointer rounded-full border-0 bg-transparent text-[15px] leading-none text-inherit hover:bg-accent/20"
-                    onClick={() => change({ allowed_domains: draft.allowed_domains.filter((x) => x !== d) })}
+                    onClick={() => void (async () => {
+                      const yes = await confirm({ title: `Remove ${d}?`, text: 'It leaves the allowed domains when you save.', confirm: 'Remove domain', kind: 'danger' });
+                      if (yes) change({ allowed_domains: draft.allowed_domains.filter((x) => x !== d) });
+                    })()}
                   >
                     ×
                   </button>

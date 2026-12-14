@@ -7,6 +7,8 @@ import { supabaseConnectorRepository } from './connectorRepository';
 import { browserClient, type ClientProvider } from './client';
 import { supabaseMemberRepository } from './memberRepository';
 import { supabaseReportRepository } from './reportRepository';
+import { supabaseRunRequestRepository } from './runRequestRepository';
+import { supabaseSuiteRepository } from './suiteRepository';
 import { supabaseTestCaseRepository } from './testCaseRepository';
 import { supabaseWorkspaceRepository } from './workspaceRepository';
 
@@ -18,6 +20,8 @@ export function createSupabaseServices(db: ClientProvider = browserClient, confi
     members: supabaseMemberRepository(db),
     testCases: supabaseTestCaseRepository(db),
     reports: supabaseReportRepository(db),
+    suites: supabaseSuiteRepository(db),
+    runRequests: supabaseRunRequestRepository(db),
     ciTokens: supabaseCiTokenRepository(db),
     connectors: supabaseConnectorRepository(db),
     issues: createIssueTracker((body) => db().functions.invoke('jira', { body })),

@@ -1,3 +1,4 @@
+import { useFeedback } from '../../shared/feedback';
 import { Badge, Button, Card, Field, Input, Note, Select } from '@bhramastra/ui';
 import { useEffect, useRef, useState } from 'react';
 import type { ScreenProps } from '../../application/screen';
@@ -133,7 +134,13 @@ export function ConnectorsPage({ workspace }: ScreenProps) {
     }
   };
 
+  const disconnectJira = async () => {
+    const yes = await confirm({ title: 'Disconnect Jira?', text: 'Nobody in this workspace can create issues until it is connected again.', confirm: 'Disconnect Jira', kind: 'danger' });
+    if (yes) await act(() => connectors.disconnectJira(workspace.id));
+  };
+  const { confirm } = useFeedback();
   const revokeToken = async (id: string) => {
+    if (!(await confirm({ title: 'Revoke this token?', text: 'Tools that use it stop working at once.', confirm: 'Revoke token', kind: 'danger' }))) return;
     setBusy(true);
     setError(null);
     try {
@@ -200,7 +207,7 @@ export function ConnectorsPage({ workspace }: ScreenProps) {
                       >
                         Test connection
                       </Button>
-                      <Button size="small" data-testid="jira-disconnect-btn" disabled={busy} onClick={() => void act(() => connectors.disconnectJira(workspace.id))}>
+                      <Button size="small" data-testid="jira-disconnect-btn" disabled={busy} onClick={() => void disconnectJira()}>
                         Disconnect
                       </Button>
                     </>
@@ -359,7 +366,7 @@ export function ConnectorsPage({ workspace }: ScreenProps) {
                         {link.issueKey} — {link.summary}
                       </a>
                     ) : link.summary}
-                    detail={`${link.source === 'bug_report' ? 'Bug report' : 'Regression run'}${link.createdByName ? ` · by ${link.createdByName}` : ''} · ${when(link.createdAt)}`}
+                    detail={`${link.source === 'bug_report' ? 'Bug report' : 'Test run'}${link.createdByName ? ` · by ${link.createdByName}` : ''} · ${when(link.createdAt)}`}
                   >
                     <Badge tone={link.state === 'created' ? 'success' : 'accent'}>{link.state}</Badge>
                   </LineItem>

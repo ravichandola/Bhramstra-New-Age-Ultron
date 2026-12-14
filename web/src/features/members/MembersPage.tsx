@@ -1,16 +1,23 @@
-import {
-  Avatar, Button, Card, Field, Input, Note, Pill, Select, Table, TableEmpty, TableWrap, TBody, Td, Textarea, Th, THead, Tr,
-} from '@bhramastra/ui';
+import { Avatar, Button, cx, Field, Input, Note, Pill, Textarea } from '@bhramastra/ui';
+import { UserPlus } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import type { ScreenProps } from '../../application/screen';
 import { useServices } from '../../application/services';
 import { copyMessage, describeEmailResult, type EmailResult, type PendingInvite } from '../../domain/invites';
 import { until, when } from '../../domain/time';
 import { canManageMember, parseEmails, ROLE_LABEL, type Person, type WorkspaceRole } from '../../domain/workspace';
-import { H2, H3, HEAD, LinkButton, PageHead, PROSE, ROW } from '../../shared/layout';
+import { Drawer } from '../../shared/drawer';
+import { useFeedback, type ConfirmOptions } from '../../shared/feedback';
+import { CARD, CARDS, H2, LinkButton, PageHead, ROW, Tabs } from '../../shared/layout';
 import { message, useLoad } from '../../shared/useLoad';
+import { MemberDrawer, signsInWith } from './MemberDrawer';
+import { RolePicker } from './RolePicker';
+import { RolesView } from './RolesView';
 
-const METHOD: Record<string, string> = { google: 'Google', microsoft: 'Microsoft', github: 'GitHub', email: 'Email' };
+const TABS = [{ id: 'people', label: 'People' }, { id: 'roles', label: 'Roles and access' }] as const;
+type Tab = (typeof TABS)[number]['id'];
+/** What the drawer is open on. */
+type Open = { kind: 'invite' } | { kind: 'member'; userId: string } | { kind: 'pending'; inviteId: string } | null;
 
 export function MembersPage({ workspace, me, reloadWorkspaces }: ScreenProps) {
   const { members, config } = useServices();
@@ -19,7 +26,9 @@ export function MembersPage({ workspace, me, reloadWorkspaces }: ScreenProps) {
   const invites = useLoad(() => members.pendingInvites(workspace.id), [workspace.id]);
   const [emails, setEmails] = useState('');
   const [role, setRoleChoice] = useState<WorkspaceRole>('tester');
-  const [note, setNote] = useState<{ text: string; error?: boolean }>({ text: 'Each person gets an email with the invite, and sees it in the extension after they sign in with that address. Invites expire after 7 days.' });
+  const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null);
+  const [tab, setTab] = useState<Tab>('people');
+  const [open, setOpen] = useState<Open>(null);
   const [busy, setBusy] = useState(false);
   /** Whether invite emails work, learned from the last call to the send-invites function. */
   const [mail, setMail] = useState<'unknown' | 'on' | 'off'>('unknown');
@@ -36,6 +45,7 @@ export function MembersPage({ workspace, me, reloadWorkspaces }: ScreenProps) {
   };
 
   const resend = (inv: PendingInvite) => {
+    setOpen(null);
     setBusy(true);
     void members.emailInvites(workspace.id, [inv.id])
       .then((result) => report(result, [inv], false))
@@ -43,6 +53,7 @@ export function MembersPage({ workspace, me, reloadWorkspaces }: ScreenProps) {
   };
 
   const offerCopy = (inv: PendingInvite) => {
+    setOpen(null);
     setCopy({ text: messageFor([inv]), copied: false });
     setNote({ text: `Copy the message below and send it to ${inv.email}.` });
   };
@@ -57,7 +68,13 @@ export function MembersPage({ workspace, me, reloadWorkspaces }: ScreenProps) {
     }
   };
 
+  const { confirm } = useFeedback();
+  const ask = async (question: ConfirmOptions, then: () => Promise<unknown>) => {
+    if (await confirm(question)) await then();
+  };
+
   const act = async (work: () => Promise<unknown>, done: string) => {
+    setOpen(null);
     setBusy(true);
     try {
       await work();
@@ -78,6 +95,7 @@ export function MembersPage({ workspace, me, reloadWorkspaces }: ScreenProps) {
     try {
       const made = await members.invite(workspace.id, list, role);
       setEmails('');
+      setOpen(null);
       const unique = new Set(list.map((x) => x.toLowerCase())).size;
       if (!made.length) {
         setCopy(null);
@@ -94,166 +112,139 @@ export function MembersPage({ workspace, me, reloadWorkspaces }: ScreenProps) {
   };
 
   const canManage = (p: Person) => canManageMember({ id: me.id, role: workspace.role }, p);
+  const member = open?.kind === 'member' ? team.data?.find((p) => p.userId === open.userId) : undefined;
+  const pending = open?.kind === 'pending' ? invites.data?.find((i) => i.id === open.inviteId) : undefined;
+  const banner = note && <Note tone={note.error ? 'error' : 'info'} live="polite" data-testid="members-note">{note.text}</Note>;
 
   return (
     <>
-      <PageHead
-        title="Members and invites"
-        lead="Invite people by email. They get an email with the steps, sign in to the extension with that address and choose Join."
-      />
+      <PageHead title="Access and permissions" lead="Choose a person to change their role and see what it lets them do.">
+        <Button variant="primary" onClick={() => { setNote(null); setOpen({ kind: 'invite' }); }}>
+          <UserPlus size={15} aria-hidden="true" />
+          Invite people
+        </Button>
+      </PageHead>
+      <Tabs name="access" label="Access and permissions" tabs={TABS} current={tab} onPick={setTab} />
 
-      <Card as="form" onSubmit={(e) => void send(e)} aria-label="Invite people">
-        <div className={ROW}>
-          <Field label="Email addresses" id="inv-email" className="flex-[3_1_260px]">
-            <Input value={emails} onChange={(e) => setEmails(e.target.value)} placeholder="neha@company.com, arjun@company.com" />
-          </Field>
-          <Field label="Role" id="inv-role" className="flex-[1_1_160px]">
-            <Select value={role} onChange={(e) => setRoleChoice(e.target.value as WorkspaceRole)}>
-              <option value="tester">Tester</option>
-              <option value="reviewer">Reviewer</option>
-              {isOwner && <option value="admin">Admin</option>}
-            </Select>
-          </Field>
-          <Button type="submit" variant="primary" disabled={busy}>Send invite</Button>
+      {open?.kind !== 'invite' && (banner || copy) && (
+        <div className="flex flex-col gap-2.5">
+          {banner}
+          {copy && (
+            <>
+              <Textarea readOnly rows={8} aria-label="Invite message" value={copy.text} onFocus={(e) => e.currentTarget.select()} className="whitespace-pre-wrap" />
+              <div className={ROW}>
+                <Button size="small" onClick={() => void copyNow()}>{copy.copied ? 'Copied' : 'Copy invite message'}</Button>
+                <LinkButton onClick={() => setCopy(null)}>Hide message</LinkButton>
+              </div>
+            </>
+          )}
         </div>
-        <Note tone={note.error ? 'error' : 'info'} live="polite" data-testid="members-note">{note.text}</Note>
-        {copy && (
-          <div className="flex flex-col gap-2.5">
-            <Textarea readOnly rows={10} aria-label="Invite message" value={copy.text} onFocus={(e) => e.currentTarget.select()} className="whitespace-pre-wrap" />
-            <div className={ROW}>
-              <Button size="small" onClick={() => void copyNow()}>{copy.copied ? 'Copied' : 'Copy invite message'}</Button>
-              <LinkButton onClick={() => setCopy(null)}>Hide message</LinkButton>
-            </div>
-          </div>
-        )}
-      </Card>
+      )}
 
-      <section aria-labelledby="h-pending" className="flex flex-col gap-2.5">
-        <h2 id="h-pending" className={H2}>Pending invites</h2>
-        <TableWrap label="Pending invites">
-          <Table className="min-w-[560px]">
-            <THead>
-              <Tr>
-                <Th className="w-[38%]">Email</Th>
-                <Th className="w-[16%]">Role</Th>
-                <Th className="w-[16%]">Expires</Th>
-                <Th className="w-[30%]" align="right"><span className="sr-only">Actions</span></Th>
-              </Tr>
-            </THead>
-            <TBody>
+      {tab === 'people' ? (
+        <div role="tabpanel" id="access-panel-people" aria-labelledby="access-tab-people" className="stagger flex flex-col gap-6">
+          <section aria-labelledby="h-members" className="flex flex-col gap-3">
+            <h2 id="h-members" className={H2}>Members</h2>
+            {team.error && <Note tone="error">{team.error}</Note>}
+            <div className={CARDS}>
+              {team.data?.map((p) => (
+                <button key={p.userId} type="button" data-testid="member-row" aria-label={`Manage ${p.name}`} className={CARD} onClick={() => setOpen({ kind: 'member', userId: p.userId })}>
+                  <span className="flex w-full items-center justify-between gap-2">
+                    <Avatar name={p.name} src={p.avatarUrl} size="large" />
+                    <Pill tone={p.role === 'owner' || p.role === 'admin' ? 'accent' : 'neutral'}>{ROLE_LABEL[p.role]}</Pill>
+                  </span>
+                  <b className="mt-2 max-w-full truncate text-[14px]">{p.name}{p.userId === me.id && <span className="font-normal text-muted"> (you)</span>}</b>
+                  <span className="max-w-full truncate text-[12.5px] text-muted">{p.email}</span>
+                  <span className="max-w-full truncate text-[12px] text-muted">{signsInWith(p)} · {when(p.lastSignInAt)}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <section aria-labelledby="h-pending" className="flex flex-col gap-3">
+            <h2 id="h-pending" className={H2}>Pending invites</h2>
+            {invites.error && <Note tone="error">{invites.error}</Note>}
+            {invites.data?.length === 0 && <Note>No pending invites.</Note>}
+            <div className={CARDS}>
               {invites.data?.map((inv) => {
                 const exp = until(inv.expiresAt);
                 return (
-                  <Tr key={inv.id}>
-                    <Td>{inv.email}</Td>
-                    <Td><Pill tone="accent">{ROLE_LABEL[inv.role]}</Pill></Td>
-                    <Td className={exp.soon ? 'text-warning' : 'text-muted'}>{exp.text}</Td>
-                    <Td align="right">
-                      <span className="inline-flex items-center gap-2">
-                        {exp.text !== 'Expired' && (mail === 'off' ? (
-                          <LinkButton onClick={() => offerCopy(inv)}>Copy message</LinkButton>
-                        ) : (
-                          <LinkButton disabled={busy} onClick={() => resend(inv)} aria-label={`Resend email to ${inv.email}`}>Resend email</LinkButton>
-                        ))}
-                        <Button size="small" disabled={busy} onClick={() => void act(() => members.revokeInvite(inv.id), `Invite to ${inv.email} revoked.`)}>Revoke</Button>
-                      </span>
-                    </Td>
-                  </Tr>
+                  <button key={inv.id} type="button" data-testid="invite-card" aria-label={`Manage invite to ${inv.email}`} className={cx(CARD, 'border-dashed')} onClick={() => setOpen({ kind: 'pending', inviteId: inv.id })}>
+                    <Pill tone="neutral">{ROLE_LABEL[inv.role]}</Pill>
+                    <b className="mt-2 max-w-full truncate text-[13.5px]">{inv.email}</b>
+                    <span className={exp.soon ? 'text-[12px] text-warning' : 'text-[12px] text-muted'}>Expires {exp.text.toLowerCase()}</span>
+                  </button>
                 );
               })}
-            </TBody>
-          </Table>
-          {invites.data?.length === 0 && <TableEmpty>No pending invites.</TableEmpty>}
-          {invites.error && <TableEmpty className="text-danger">{invites.error}</TableEmpty>}
-        </TableWrap>
-      </section>
-
-      <section aria-labelledby="h-members" className="flex flex-col gap-2.5">
-        <div className={HEAD}>
-          <h2 id="h-members" className={H2}>Members</h2>
-          <span className="text-[13px] text-muted">{isOwner ? 'You can change any role except your own.' : 'Only the owner can add or remove admins.'}</span>
+            </div>
+          </section>
         </div>
-        <TableWrap label="Members">
-          <Table className="min-w-[760px]">
-            <THead>
-              <Tr>
-                <Th className="w-[36%]">Person</Th>
-                <Th className="w-[16%]">Role</Th>
-                <Th className="w-[16%]">Signs in with</Th>
-                <Th className="w-[14%]">Last sign-in</Th>
-                <Th className="w-[18%]" align="right"><span className="sr-only">Actions</span></Th>
-              </Tr>
-            </THead>
-            <TBody>
-              {team.data?.map((p) => (
-                <Tr key={p.userId} data-testid="member-row">
-                  <Th scope="row">
-                    <div className="flex items-center gap-2.5">
-                      <Avatar name={p.name} src={p.avatarUrl} />
-                      <span>
-                        <b className="block font-semibold">{p.name}</b>
-                        <small className="text-[12.5px] text-muted">{p.email}</small>
-                      </span>
-                    </div>
-                  </Th>
-                  <Td>
-                    {canManage(p) ? (
-                      <Select
-                        size="small"
-                        aria-label={`Role for ${p.name}`}
-                        value={p.role}
-                        disabled={busy}
-                        onChange={(e) => {
-                          const next = e.target.value as WorkspaceRole;
-                          void act(() => members.setRole(workspace.id, p.userId, next), `${p.name} is now ${ROLE_LABEL[next]}.`);
-                        }}
-                      >
-                        <option value="tester">Tester</option>
-                        <option value="reviewer">Reviewer</option>
-                        {isOwner && <option value="admin">Admin</option>}
-                      </Select>
-                    ) : (
-                      <b className="font-semibold">{ROLE_LABEL[p.role]}</b>
-                    )}
-                  </Td>
-                  <Td muted>{p.methods.map((m) => METHOD[m] ?? m).join(', ') || '–'}</Td>
-                  <Td muted>{when(p.lastSignInAt)}</Td>
-                  <Td align="right">
-                    {p.userId === me.id ? (
-                      <span className="text-muted">You</span>
-                    ) : (
-                      <span className="inline-flex gap-3">
-                        {isOwner && (
-                          <LinkButton disabled={busy} onClick={() => {
-                            if (window.confirm(`Make ${p.name} the owner of ${workspace.name}? You become an admin.`)) {
-                              void act(() => members.transferOwnership(workspace.id, p.userId), `${p.name} is now the owner. You are an admin.`);
-                            }
-                          }}>Make owner</LinkButton>
-                        )}
-                        {canManage(p) && (
-                          <LinkButton tone="danger" disabled={busy} onClick={() => {
-                            if (window.confirm(`Remove ${p.name} from ${workspace.name}?`)) {
-                              void act(() => members.remove(workspace.id, p.userId), `${p.name} was removed.`);
-                            }
-                          }}>Remove</LinkButton>
-                        )}
-                      </span>
-                    )}
-                  </Td>
-                </Tr>
-              ))}
-            </TBody>
-          </Table>
-          {team.error && <TableEmpty className="text-danger">{team.error}</TableEmpty>}
-        </TableWrap>
-      </section>
+      ) : (
+        <div role="tabpanel" id="access-panel-roles" aria-labelledby="access-tab-roles">
+          <RolesView people={team.data ?? []} />
+        </div>
+      )}
 
-      <Card as="section" variant="dashed" aria-labelledby="h-roles">
-        <h2 id="h-roles" className={H3}>What each role can do</h2>
-        <Note className={PROSE}>
-          <b className="text-text">Tester</b> records and submits test cases. <b className="text-text">Reviewer</b> also approves or sends back other people's test cases. <b className="text-text">Admin</b> also invites people and changes rules. <b className="text-text">Owner</b> also adds admins and deletes the workspace; there is always exactly one.
-        </Note>
-      </Card>
+      {open?.kind === 'invite' && (
+        <Drawer title="Invite people" lead={`To ${workspace.name}`} onClose={() => setOpen(null)}>
+          <form className="flex flex-col gap-4" onSubmit={(e) => void send(e)} aria-label="Invite people">
+            <Field label="Email addresses" id="inv-email">
+              <Input value={emails} onChange={(e) => setEmails(e.target.value)} placeholder="neha@company.com, arjun@company.com" />
+            </Field>
+            <RolePicker label="Role for the invite" value={role} canMakeAdmin={isOwner} onChange={setRoleChoice} />
+            <Note>Each person gets an email with the invite, and sees it in the extension after they sign in with that address. Invites expire after 7 days.</Note>
+            <div className="sticky -bottom-4 flex flex-col gap-2 border-t border-line bg-card py-3">
+              {banner}
+              <Button type="submit" variant="primary" disabled={busy}>Send invite</Button>
+            </div>
+          </form>
+        </Drawer>
+      )}
+
+      {member && (
+        <MemberDrawer
+          key={member.userId}
+          person={member}
+          self={member.userId === me.id}
+          canManage={canManage(member)}
+          canMakeAdmin={isOwner}
+          canTransfer={isOwner}
+          busy={busy}
+          onClose={() => setOpen(null)}
+          onSave={(next) => void act(() => members.setRole(workspace.id, member.userId, next), `${member.name} is now ${ROLE_LABEL[next]}.`)}
+          onTransfer={() => void ask(
+            { title: `Make ${member.name} the owner?`, text: `${member.name} becomes the owner of ${workspace.name}. You become an admin.`, confirm: 'Transfer ownership' },
+            () => act(() => members.transferOwnership(workspace.id, member.userId), `${member.name} is now the owner. You are an admin.`),
+          )}
+          onRemove={() => void ask(
+            { title: `Remove ${member.name}?`, text: `They lose access to ${workspace.name} at once.`, confirm: 'Remove member', kind: 'danger' },
+            () => act(() => members.remove(workspace.id, member.userId), `${member.name} was removed.`),
+          )}
+        />
+      )}
+
+      {pending && (
+        <Drawer
+          title={pending.email}
+          lead={`Invited as ${ROLE_LABEL[pending.role]} · expires ${until(pending.expiresAt).text.toLowerCase()}`}
+          onClose={() => setOpen(null)}
+          footer={
+            <>
+              {until(pending.expiresAt).text !== 'Expired' && (mail === 'off' ? (
+                <Button onClick={() => offerCopy(pending)}>Copy message</Button>
+              ) : (
+                <Button disabled={busy} onClick={() => resend(pending)} aria-label={`Resend email to ${pending.email}`}>Resend email</Button>
+              ))}
+              <Button variant="danger" className="ml-auto" disabled={busy} onClick={() => void ask(
+                { title: 'Revoke this invite?', text: `${pending.email} will not be able to join with it.`, confirm: 'Revoke invite', kind: 'danger' },
+                () => act(() => members.revokeInvite(pending.id), `Invite to ${pending.email} revoked.`),
+              )}>Revoke</Button>
+            </>
+          }
+        >
+          <p className="m-0 text-[13px] text-muted">They join when they sign in to the extension with this address and accept.</p>
+        </Drawer>
+      )}
     </>
   );
 }
