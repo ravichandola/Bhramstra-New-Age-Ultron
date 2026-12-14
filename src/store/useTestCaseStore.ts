@@ -5,10 +5,13 @@ import { useSuiteStore } from './useSuiteStore';
 import { type AgentStepFacts, enrichTestCase } from '../testcase/agentEnrich';
 import { GENERATOR_VERSION, generateTestCase, submitBlocker } from '../testcase/generate';
 import { snapshotRecording } from '../testcase/recording';
+import { acceptHeal } from '../testcase/heal';
+import { deleteStep, duplicateStep, moveStep, renumber } from '../testcase/steps';
 import type { ReviewDecision, TestCase, TestCaseRecording, TestCaseStep } from '../testcase/types';
 import { canReview, enqueueShared, shareTarget, type ShareTarget } from '../backend/shareTarget';
 import { redactRecordingForUpload, redactTestCaseForUpload } from '../backend/redactForUpload';
 import { vitalsForUpload } from '../backend/vitalsForUpload';
+import type { HealedLocator } from '../regression/types';
 import type { ActionItem, CheckpointItem, RecordingSession } from '../types/session';
 
 type StepPatch = Partial<Pick<TestCaseStep, 'action' | 'expected' | 'included' | 'optional' | 'assertion' | 'assertValue' | 'target'>>;
@@ -36,6 +39,18 @@ interface TestCaseState {
   updateMeta: (id: string, patch: Partial<Pick<TestCase, 'title' | 'objective' | 'preconditions'>>) => Promise<void>;
   updateStep: (id: string, stepId: string, patch: StepPatch) => Promise<void>;
   addStep: (id: string) => Promise<void>;
+  /** Put a step at another position; steps replay in this order. */
+  moveStep: (id: string, stepId: string, toIndex: number) => Promise<void>;
+  /** Insert a copy of a step right after it (repeat an action, or the same action with another check). */
+  duplicateStep: (id: string, stepId: string) => Promise<void>;
+  /** Remove a step for good (unlike excluding it, which keeps it in the list). */
+  deleteStep: (id: string, stepId: string) => Promise<void>;
+  /**
+   * Make the locator that healed a step in a regression run the action's selected one. Only an authorized test case is run,
+   * and this changes which recorded locator replays, not what the reviewer approved, so it needs no new review.
+   * A shared test case keeps its recording on this computer across pulls, so the choice applies here.
+   */
+  acceptHeal: (id: string, heal: HealedLocator) => Promise<boolean>;
   /** Tick "I checked these against the spec" (author while drafting, engineer while reviewing). */
   setChecked: (id: string, who: 'author' | 'reviewer', value: boolean) => Promise<void>;
   /**
@@ -61,10 +76,9 @@ interface TestCaseState {
   reset: () => void;
 }
 
-const renumber = (steps: TestCaseStep[]): TestCaseStep[] => steps.map((s, i) => ({ ...s, step: i + 1 }));
 const newestFirst = (list: TestCase[]) => [...list].sort((a, b) => b.generatedAt - a.generatedAt);
 const untouched = (tc: TestCase) =>
-  tc.status === 'draft' && !tc.workspaceId && !tc.authorChecked && tc.steps.every((s) => !s.edited && s.included);
+  tc.status === 'draft' && !tc.workspaceId && !tc.authorChecked && !tc.restructured && tc.steps.every((s) => !s.edited && s.included);
 
 /** Fields that tie a test case to its shared copy; kept when the steps are rebuilt. */
 const sharedFields = (tc: TestCase): Partial<TestCase> =>
@@ -214,6 +228,30 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
         edited: true,
       };
       await commit({ ...tc, steps: renumber([...tc.steps, step]) });
+    },
+
+    moveStep: async (id, stepId, toIndex) => {
+      const tc = editable(id);
+      if (tc) await commit({ ...tc, steps: moveStep(tc.steps, stepId, toIndex), restructured: true });
+    },
+
+    duplicateStep: async (id, stepId) => {
+      const tc = editable(id);
+      if (tc) await commit({ ...tc, steps: duplicateStep(tc.steps, stepId, `tcs-copy-${crypto.randomUUID()}`), restructured: true });
+    },
+
+    deleteStep: async (id, stepId) => {
+      const tc = editable(id);
+      if (tc) await commit({ ...tc, steps: deleteStep(tc.steps, stepId), restructured: true });
+    },
+
+    acceptHeal: async (id, heal) => {
+      const tc = find(id);
+      if (!tc || tc.status !== 'approved') return fail(id, 'Only an authorized test case can take a healed locator.');
+      const next = acceptHeal(tc, heal);
+      if (next === tc) return fail(id, 'This step or its locator is no longer in the test case.');
+      await commit(next);
+      return true;
     },
 
     setChecked: async (id, who, value) => {
