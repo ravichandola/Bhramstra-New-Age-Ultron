@@ -4,6 +4,8 @@ export type TestCaseStatus = 'draft' | 'submitted' | 'approved' | 'rejected';
 export type ReviewDecision = 'approve' | 'reject' | 'send_back';
 
 export type SharedTestCaseStep = TestCaseStep & {
+  /** Where its box was dragged to in the flow. Only the picture: the order of a run comes from the list. */
+  position?: { x: number; y: number };
   [key: string]: unknown;
 };
 

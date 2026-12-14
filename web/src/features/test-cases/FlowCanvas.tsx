@@ -1,14 +1,17 @@
 import { Badge, Button, cx } from '@bhramastra/ui';
 import { GitBranch, ListPlus, Minus, Plus } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { manualStep, stepKind, type SharedTestCaseStep } from '../../domain/testCase';
 import {
   conditionText, insertStep, moveToPlace, newDecisionStep, toTree, type BranchNode, type Place,
 } from '../../shared-kernel/testCases';
-import { layoutFlow, NODE_H, NODE_W, type FlowBox, type FlowMark } from './flowLayout';
+import { layoutFlow, NODE_H, NODE_W, PAD, type FlowBox, type FlowMark } from './flowLayout';
+import type { FlowMode } from './flowMode';
 import type { StepEditing } from './stepEditing';
 
-const DRAG = 'application/x-bhramastra-flow-step';
+/** How far the pointer moves before a press on a box becomes a drag. */
+const SLOP = 4;
+const NUDGE: Record<string, [number, number]> = { ArrowLeft: [-20, 0], ArrowRight: [20, 0], ArrowUp: [0, -20], ArrowDown: [0, 20] };
 const MIN = 0.4;
 const MAX = 1.5;
 const clamp = (z: number) => Math.min(MAX, Math.max(MIN, Math.round(z * 100) / 100));
@@ -23,25 +26,41 @@ const MARKS: Record<FlowMark['kind'], { text: string; className: string }> = {
 
 /**
  * The test as a node graph, like a workflow builder: pan by dragging the background, zoom with the buttons or
- * ctrl + wheel. With `editing`, "+" adds a step or a condition and a node dragged onto a "+" moves there.
+ * ctrl + wheel. With `editing`, "+" adds a step or a condition and a node dragged onto a "+" moves there. In
+ * `free` mode a node dragged anywhere else stays there (arrow keys move the focused one).
  */
-export function FlowCanvas({ steps, editing, className }: {
+export function FlowCanvas({ steps, editing, className, mode = 'auto' }: {
   steps: SharedTestCaseStep[];
+  mode?: FlowMode;
   editing?: StepEditing;
   className?: string;
 }) {
   const numberOf = new Map(steps.map((s, i) => [s.id, i]));
-  const layout = layoutFlow(toTree(steps) as BranchNode[], numberOf);
+  const tree = toTree(steps) as BranchNode[];
+  const free = mode === 'free';
+  const [drag, setDrag] = useState<{ id: string; dx: number; dy: number } | null>(null);
+  const press = useRef<{ id: string; x: number; y: number; moved: boolean } | null>(null);
+  const dragged = useRef(false);
+  /** The layout as saved; `shown` follows the box being dragged. */
+  const base = layoutFlow(tree, numberOf, { free });
+  const held = drag ? base.boxes.find((b) => b.step.id === drag.id) : undefined;
+  const shown = free && held
+    ? layoutFlow(tree, numberOf, { free, moved: { id: held.step.id, x: held.x + drag!.dx, y: held.y + drag!.dy } })
+    : base;
+  // The origin stays put during a drag, so the canvas does not slide under the pointer.
+  const originX = Math.min(0, base.minX - PAD);
+  const originY = Math.min(0, base.minY - PAD);
+  const width = Math.max(base.maxX, shown.maxX) + PAD - originX;
+  const height = Math.max(base.maxY, shown.maxY) + PAD + 40 - originY;
   const [zoom, setZoom] = useState(1);
   const [menu, setMenu] = useState<string | null>(null);
-  const [over, setOver] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const pan = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
 
   /** Zoom that shows the whole width, never bigger than life and never unreadably small. */
   const fit = () => {
     const room = scroller.current?.clientWidth ?? 0;
-    setZoom(room ? clamp(Math.max(0.75, Math.min(1, room / layout.width))) : 1);
+    setZoom(room ? clamp(Math.max(0.75, Math.min(1, room / width))) : 1);
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(fit, []);
@@ -86,20 +105,56 @@ export function FlowCanvas({ steps, editing, className }: {
     setMenu(null);
   };
 
-  const dropOn = (key: string, place: Place) => ({
-    onDragOver: (e: DragEvent) => {
-      if (!e.dataTransfer.types.includes(DRAG)) return;
-      e.preventDefault();
-      setOver(key);
+  /** Keeps every box where it now is, the given one moved: nothing else jumps when one is dragged. */
+  const settle = (id: string, dx: number, dy: number) => {
+    const at = new Map(base.boxes.map((box) => [box.step.id, box]));
+    editing?.onChangeSteps((all) => all.map((s) => {
+      const box = at.get(s.id);
+      return box ? { ...s, position: { x: Math.round(box.x + (s.id === id ? dx : 0)), y: Math.round(box.y + (s.id === id ? dy : 0)) } } : s;
+    }));
+  };
+
+  /** Dropped on a "+": the step moves to that place in the test, and is arranged there afresh. */
+  const reorder = (id: string, place: Place) => {
+    editing?.onChangeSteps((all) => (moveToPlace(all, id, place) as SharedTestCaseStep[]).map((s) => {
+      if (s.id !== id) return s;
+      const { position: _old, ...rest } = s;
+      return rest as SharedTestCaseStep;
+    }));
+  };
+
+  const release = (e: PointerEvent) => {
+    const from = press.current;
+    press.current = null;
+    setDrag(null);
+    if (!from?.moved) return;
+    dragged.current = true;
+    const over = (document.elementsFromPoint?.(e.clientX, e.clientY) ?? [])
+      .map((el) => el.closest<HTMLElement>('[data-add-key]')?.dataset.addKey)
+      .find(Boolean);
+    const drop = base.adds.find((a) => a.key === over && a.place.beforeId !== from.id);
+    if (drop) reorder(from.id, drop.place);
+    else if (free) settle(from.id, (e.clientX - from.x) / zoom, (e.clientY - from.y) / zoom);
+  };
+
+  const dragProps = (id: string) => ({
+    onPointerDown: (e: PointerEvent<HTMLDivElement>) => {
+      if (e.button > 0) return;
+      dragged.current = false;
+      press.current = { id, x: e.clientX, y: e.clientY, moved: false };
+      e.currentTarget.setPointerCapture?.(e.pointerId);
     },
-    onDragLeave: () => setOver((current) => (current === key ? null : current)),
-    onDrop: (e: DragEvent) => {
-      const dragged = e.dataTransfer.getData(DRAG);
-      setOver(null);
-      if (!dragged) return;
-      e.preventDefault();
-      editing?.onChangeSteps((all) => moveToPlace(all, dragged, place));
+    onPointerMove: (e: PointerEvent) => {
+      const from = press.current;
+      if (!from) return;
+      const dx = e.clientX - from.x;
+      const dy = e.clientY - from.y;
+      if (!from.moved && Math.hypot(dx, dy) < SLOP) return;
+      from.moved = true;
+      setDrag({ id, dx: dx / zoom, dy: dy / zoom });
     },
+    onPointerUp: release,
+    onPointerCancel: () => { press.current = null; setDrag(null); },
   });
 
   const node = ({ step, x, y }: FlowBox) => {
@@ -123,7 +178,9 @@ export function FlowCanvas({ steps, editing, className }: {
         <strong className="line-clamp-2 text-[12.5px] leading-snug [overflow-wrap:anywhere]">#{i + 1} · {title}</strong>
       </>
     );
-    const at = { left: x, top: y, width: NODE_W, height: NODE_H };
+    // In auto mode the layout does not follow the pointer, so the box alone does.
+    const offset = !free && drag?.id === step.id ? { transform: `translate(${drag.dx}px, ${drag.dy}px)` } : {};
+    const at = { left: x, top: y, width: NODE_W, height: NODE_H, ...offset };
     if (!editing) return <div key={step.id} data-node data-testid={`flow-node-${i}`} title={title} style={at} className={classes}>{body}</div>;
     return (
       <div
@@ -131,21 +188,24 @@ export function FlowCanvas({ steps, editing, className }: {
         data-node
         role="button"
         tabIndex={0}
-        draggable
         title={title}
         data-testid={`flow-node-${i}`}
         aria-pressed={selected}
         style={at}
-        className={classes}
-        onDragStart={(e) => {
-          e.dataTransfer.setData(DRAG, step.id);
-          e.dataTransfer.effectAllowed = 'move';
+        className={cx(classes, 'touch-none select-none', drag?.id === step.id && 'z-10 cursor-grabbing opacity-90 shadow-xl')}
+        {...dragProps(step.id)}
+        onClick={() => {
+          if (dragged.current) { dragged.current = false; return; }
+          setMenu(null);
+          editing.onSelect(step.id);
         }}
-        onClick={() => { setMenu(null); editing.onSelect(step.id); }}
-        onKeyDown={(e) => {
+        onKeyDown={(e: KeyboardEvent) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
             editing.onSelect(step.id);
+          } else if (free && NUDGE[e.key]) {
+            e.preventDefault();
+            settle(step.id, ...NUDGE[e.key]!);
           }
         }}
       >
@@ -167,12 +227,13 @@ export function FlowCanvas({ steps, editing, className }: {
         onPointerMove={onPointerMove}
         onPointerUp={() => { pan.current = null; }}
       >
-        <div className="relative m-auto shrink-0" style={{ width: layout.width * zoom, height: layout.height * zoom }}>
-          <div className="absolute top-0 left-0 origin-top-left" style={{ width: layout.width, height: layout.height, transform: `scale(${zoom})` }}>
-            <svg width={layout.width} height={layout.height} className="absolute inset-0 text-muted" aria-hidden="true">
-              {layout.edges.map((e) => <path key={e.key} d={e.d} fill="none" stroke="currentColor" strokeOpacity={0.55} strokeWidth={2} />)}
+        {/* Not centred in free mode: centring would slide every box whenever a drag makes the canvas bigger. */}
+        <div className={cx('relative shrink-0', !free && 'm-auto')} style={{ width: width * zoom, height: height * zoom }}>
+          <div className="absolute top-0 left-0 origin-top-left" style={{ width, height, transform: `scale(${zoom}) translate(${-originX}px, ${-originY}px)` }}>
+            <svg width={1} height={1} className="absolute top-0 left-0 overflow-visible text-muted" aria-hidden="true">
+              {shown.edges.map((e) => <path key={e.key} d={e.d} fill="none" stroke="currentColor" strokeOpacity={0.55} strokeWidth={2} />)}
             </svg>
-            {layout.marks.map((m) => (
+            {shown.marks.map((m) => (
               <span
                 key={m.key}
                 aria-hidden={m.kind === 'merge' || undefined}
@@ -182,8 +243,8 @@ export function FlowCanvas({ steps, editing, className }: {
                 {MARKS[m.kind].text}
               </span>
             ))}
-            {layout.boxes.map(node)}
-            {editing && layout.adds.map((a) => (
+            {shown.boxes.map(node)}
+            {editing && shown.adds.map((a) => (
               <div key={a.key} className={cx('absolute -translate-x-1/2 -translate-y-1/2', menu === a.key && 'z-20')} style={{ left: a.x, top: a.y }}>
                 <button
                   type="button"
@@ -192,10 +253,10 @@ export function FlowCanvas({ steps, editing, className }: {
                   aria-expanded={menu === a.key}
                   data-testid={`flow-add-${a.key}`}
                   onClick={() => setMenu(menu === a.key ? null : a.key)}
-                  {...dropOn(a.key, a.place)}
+                  data-add-key={a.key}
                   className={cx(
                     'flex h-7 w-7 items-center justify-center rounded-full border bg-card p-0 text-muted hover:border-accent hover:text-accent-text',
-                    over === a.key ? 'scale-150 border-accent bg-accent/20' : 'border-line',
+                    drag ? 'border-accent border-dashed' : 'border-line',
                   )}
                 >
                   <Plus size={14} aria-hidden="true" />

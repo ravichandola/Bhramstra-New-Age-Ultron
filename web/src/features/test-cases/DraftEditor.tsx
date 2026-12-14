@@ -4,16 +4,18 @@ import { manualStep, type DraftContent } from '../../domain/testCase';
 import { insertStep, type ReusableBlock } from '../../shared-kernel/testCases';
 import { DraftDetailsForm } from './DraftDetailsForm';
 import { FlowCanvas } from './FlowCanvas';
+import type { FlowMode } from './flowMode';
 import type { StepEditing } from './stepEditing';
 import { StepList } from './StepList';
 
 export type ViewMode = 'steps' | 'flow';
 
 /** The draft of one test case: its details, then its steps as a list or as a flow with branches. */
-export function DraftEditor({ draft, blocks, viewMode, onViewMode: setViewMode, onEditFlow, onChange, ...editing }: StepEditing & {
+export function DraftEditor({ draft, blocks, flowMode, viewMode, onViewMode: setViewMode, onEditFlow, onChange, ...editing }: StepEditing & {
   draft: DraftContent;
   blocks: ReusableBlock[];
   viewMode: ViewMode;
+  flowMode: FlowMode;
   onViewMode: (mode: ViewMode) => void;
   onEditFlow: () => void;
   onChange: (patch: Partial<DraftContent>) => void;
@@ -68,7 +70,7 @@ export function DraftEditor({ draft, blocks, viewMode, onViewMode: setViewMode, 
 
       {viewMode === 'steps'
         ? <StepList draft={draft} blocks={blocks} onOpenFlow={onEditFlow} {...editing} />
-        : <FlowCanvas steps={draft.steps} />}
+        : <FlowCanvas steps={draft.steps} mode={flowMode} />}
     </div>
   );
 }

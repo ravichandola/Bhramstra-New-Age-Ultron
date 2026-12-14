@@ -553,6 +553,31 @@ describe('Admin Console', () => {
     expect(savedPatch.steps[0]).toMatchObject({ id: 's2', action: 'Submit payment', actionId: 'a2' });
   });
 
+  it('keeps a box where it was moved in Free drag mode, and leaves the order alone', async () => {
+    api.myWorkspaces.mockResolvedValue([{ ...acme, role: 'tester' }]);
+    const step = { expected: '', assertion: null, assertValue: '', target: '', observed: '', validation: 'observed', included: true, edited: false };
+    api.sharedTestCase.mockResolvedValue({
+      id: 'tc-drag', title: 'Checkout', status: 'draft', author: 'Kiran Shah', updatedAt: null, revision: 1,
+      steps: [{ ...step, id: 's1', step: 1, action: 'Open cart' }, { ...step, id: 's2', step: 2, action: 'Click pay' }],
+    });
+    api.saveTestCaseDraft.mockImplementation(async (_ws, _id, patch, rev) => ({
+      id: 'tc-drag', ...patch, status: 'draft', author: 'Kiran Shah', updatedAt: null, revision: rev + 1,
+    }));
+    window.location.hash = '#/case/w1/tc-drag/flow';
+    const user = userEvent.setup();
+    render(<App services={services} />);
+
+    await user.click(await screen.findByTestId('flow-mode-free'));
+    screen.getByTestId('flow-node-1').focus();
+    await user.keyboard('{ArrowDown}{ArrowDown}');
+    await user.click(screen.getByTestId('draft-save-btn'));
+
+    await waitFor(() => expect(api.saveTestCaseDraft).toHaveBeenCalled());
+    const [first, second] = api.saveTestCaseDraft.mock.calls[0]![2].steps;
+    expect([first.id, second.id]).toEqual(['s1', 's2']);
+    expect(second.position.y - first.position.y).toBe(40);
+  });
+
   it('starts a new revision from an approved case and shows revision diff to a reviewer', async () => {
     api.sharedTestCase.mockResolvedValue({
       id: 'tc-rev',

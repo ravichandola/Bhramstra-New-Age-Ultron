@@ -24,6 +24,13 @@ export function applyTheme(theme: Theme): void {
   document.documentElement.setAttribute('data-theme', theme);
 }
 
+const listeners = new Set<() => void>();
+
+export function onThemeChange(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
 export function saveTheme(theme: Theme): void {
   try {
     localStorage.setItem(KEY, theme);
@@ -31,4 +38,5 @@ export function saveTheme(theme: Theme): void {
     // Not remembered, but still applied for this visit.
   }
   applyTheme(theme);
+  listeners.forEach((listener) => listener());
 }

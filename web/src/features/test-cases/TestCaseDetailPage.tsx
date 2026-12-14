@@ -11,6 +11,7 @@ import { branchLabel, hasBranching, validateTestCase, type TestCaseStep, type Va
 import { DraftEditor, type ViewMode } from './DraftEditor';
 import { FlowCanvas } from './FlowCanvas';
 import { FlowEditor } from './FlowEditor';
+import { useFlowMode } from './flowMode';
 import { ReviewDecisionCard } from './ReviewDecisionCard';
 import { RevisionDiffCard } from './RevisionDiffCard';
 import { useTestCaseDraft } from './useTestCaseDraft';
@@ -35,6 +36,7 @@ export function TestCaseDetailPage({ workspace, id, flow = false }: ScreenProps 
   );
   const [selectedStepId, setSelectedStepId] = useState<string | null>(null);
   const [view, setView] = useState<ViewMode | null>(null);
+  const [flowMode, setFlowMode] = useFlowMode(id, draft?.steps ?? loaded?.steps ?? []);
   const caseHash = `#/case/${encodeURIComponent(workspace.id)}/${encodeURIComponent(id)}`;
 
   const validation = useMemo(() => {
@@ -86,6 +88,8 @@ export function TestCaseDetailPage({ workspace, id, flow = false }: ScreenProps 
     return (
       <FlowEditor
         title={draft.title}
+        mode={flowMode}
+        onMode={setFlowMode}
         steps={draft.steps}
         recording={loaded.recording ?? null}
         saveState={editor.saveState}
@@ -199,6 +203,7 @@ export function TestCaseDetailPage({ workspace, id, flow = false }: ScreenProps 
           blocks={blocksLoad.data ?? []}
           viewMode={view ?? (hasBranching(draft.steps as TestCaseStep[]) ? 'flow' : 'steps')}
           onViewMode={setView}
+          flowMode={flowMode}
           onEditFlow={openFlowEditor}
           selectedStep={draft.steps.find((s) => s.id === selectedStepId) ?? draft.steps[0] ?? null}
           onSelect={setSelectedStepId}
@@ -207,7 +212,7 @@ export function TestCaseDetailPage({ workspace, id, flow = false }: ScreenProps 
           onChangeStep={editor.changeStep}
         />
       ) : hasBranching(current.steps as TestCaseStep[]) ? (
-        <FlowCanvas steps={current.steps} />
+        <FlowCanvas steps={current.steps} mode={flowMode} />
       ) : (
         <Card as="section" data-testid="case-steps">
           {current.steps.length === 0 && <Note>This test case has no steps.</Note>}
