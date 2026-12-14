@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ApiImportError, generateCases, importApiText, type ApiInventory, type GeneratedCase } from '../../apiImport';
+import { ApiImportError, generateCases, importApiText, type ApiInventory, type Depth, type GeneratedCase } from '../../apiImport';
 import { MAX_FILE_BYTES } from '../../apiImport/document';
 import type { SavePlan } from '../../apiImport/savePlan';
 import type { ApiSuite } from '../../apiRun/types';
@@ -19,6 +19,7 @@ export function useApiImport() {
   const addSuite = useApiSuiteStore((s) => s.addImport);
   const [stage, setStage] = useState<ImportStage>({ name: 'pick' });
   const [error, setError] = useState('');
+  const [depth, setDepth] = useState<Depth>('normal');
   const [operations, setOperations] = useState<ReadonlySet<string>>(new Set());
   const [cases, setCases] = useState<GeneratedCase[]>([]);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
@@ -39,7 +40,7 @@ export function useApiImport() {
 
   const generate = () => {
     if (stage.name !== 'inventory') return;
-    const next = generateCases(stage.inventory, operations);
+    const next = generateCases(stage.inventory, operations, Date.now(), depth);
     setCases(next);
     setChosen(new Set(next.map((c) => c.testCase.id)));
     setStage({ name: 'cases', inventory: stage.inventory });
@@ -78,7 +79,7 @@ export function useApiImport() {
   /** Everything in one step: all operations, all cases, one suite. */
   const createSuite = async () => {
     if (stage.name !== 'inventory') return;
-    await keep(stage.inventory, generateCases(stage.inventory, new Set(stage.inventory.operations.map((o) => o.key))));
+    await keep(stage.inventory, generateCases(stage.inventory, new Set(stage.inventory.operations.map((o) => o.key)), Date.now(), depth));
   };
 
   const back = () => {
@@ -87,5 +88,5 @@ export function useApiImport() {
     else setStage({ name: 'pick' });
   };
 
-  return { stage, error, operations, setOperations, cases, chosen, setChosen, saving, open, generate, createSuite, edit, save, back };
+  return { stage, error, operations, setOperations, cases, chosen, setChosen, saving, open, generate, createSuite, edit, save, back, depth, setDepth };
 }

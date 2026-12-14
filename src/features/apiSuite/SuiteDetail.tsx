@@ -7,7 +7,10 @@ import type { ApiSuite } from '../../apiRun/types';
 import { confirmAction, confirmAndDelete } from '../../shared/confirm';
 import { useApiSuiteStore } from '../../store/useApiSuiteStore';
 import { listCard, progressBar } from '../repository/ui';
+import { RulesEditor } from './RulesEditor';
 import { RunResults } from './RunResults';
+import { ShareActions } from './ShareActions';
+import { TestDataEditor } from './TestDataEditor';
 import { sessionSecrets, type SecretStore } from './secretStore';
 import { SuiteSetup } from './SuiteSetup';
 import { useApiRun } from './useApiRun';
@@ -63,6 +66,10 @@ export function SuiteDetail({ suite, onBack, http, secretStore = sessionSecrets 
         <summary className="cursor-pointer text-[12.5px] font-semibold text-text">Setup</summary>
         <div className="mt-2"><SuiteSetup suite={suite} secrets={secrets} onSuite={(next) => void save(next)} onSecrets={keepSecrets} /></div>
       </details>
+
+      <TestDataEditor suite={suite} onSuite={(next) => void save(next)} />
+      <RulesEditor suite={suite} onSuite={(next) => void save(next)} />
+      <ShareActions suite={suite} />
 
       {writeCount > 0 && (
         <label className="flex cursor-pointer items-start gap-2.5 text-[12.5px] leading-snug text-text">

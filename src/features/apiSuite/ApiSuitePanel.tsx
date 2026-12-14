@@ -1,7 +1,9 @@
-import { Badge, EmptyState } from '@bhramastra/ui';
-import { Zap } from 'lucide-react';
+import { Badge, Button, EmptyState } from '@bhramastra/ui';
+import { Download, Zap } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { HttpClient } from '../../apiRun/http';
+import { teamSuites } from '../../backend/apiSuiteSync';
+import { useSyncStore } from '../../store/useSyncStore';
 import { useApiSuiteStore } from '../../store/useApiSuiteStore';
 import { useSessionStore } from '../../store/useSessionStore';
 import { listCard } from '../repository/ui';
@@ -19,12 +21,39 @@ export function ApiSuitePanel({ initialId = null, http }: { initialId?: string |
     void load();
   }, [load]);
 
+  const target = useSyncStore((s) => s.target);
+  const save = useApiSuiteStore((s) => s.save);
+  const [note, setNote] = useState('');
+  const fetchTeam = async () => {
+    try {
+      // A suite already here keeps its own setup.
+      const fresh = (await teamSuites()).filter((s) => !suites.some((mine) => mine.id === s.id));
+      for (const suite of fresh) await save(suite);
+      setNote(fresh.length ? `${fresh.length} added from ${target!.workspaceName}.` : 'Nothing new from the team.');
+    } catch {
+      setNote('The team suites could not be read.');
+    }
+  };
+  const teamButton = target && (
+    <div className="flex items-center gap-2">
+      <Button size="small" data-testid="api-team-fetch" onClick={() => void fetchTeam()}><Download size={13} aria-hidden="true" /> Get team suites</Button>
+      {note && <span role="status" className="text-[12px] text-muted">{note}</span>}
+    </div>
+  );
+
   const open = suites.find((s) => s.id === openId);
   if (open) return <SuiteDetail suite={open} http={http} onBack={() => setOpenId(null)} />;
   if (!suites.length) {
-    return <EmptyState icon={Zap} testId="api-suites-empty" title="No API suites yet" hint="Import a Postman, Swagger or OpenAPI file and its suite appears here." action={{ label: 'Go to Review', onClick: () => setActiveTab('review') }} />;
+    return (
+      <div className="flex flex-col gap-2">
+        <EmptyState icon={Zap} testId="api-suites-empty" title="No API suites yet" hint="Import a Postman, Swagger or OpenAPI file and its suite appears here." action={{ label: 'Go to Review', onClick: () => setActiveTab('review') }} />
+        {teamButton}
+      </div>
+    );
   }
   return (
+    <div className="flex flex-col gap-2">
+    {teamButton}
     <ul className="m-0 flex list-none flex-col gap-2 p-0">
       {suites.map((suite) => {
         const run = lastRuns[suite.id];
@@ -44,5 +73,6 @@ export function ApiSuitePanel({ initialId = null, http }: { initialId?: string |
         );
       })}
     </ul>
+    </div>
   );
 }

@@ -71,6 +71,21 @@ export function SuiteSetup({ suite, secrets, onSuite, onSecrets }: {
           <p className="m-0 text-[11.5px] text-muted">An id that a create call returns is filled in by itself.</p>
         </fieldset>
       )}
+      {strategy.fields.length > 0 && (
+        <details>
+          <summary className="flex min-h-[36px] cursor-pointer items-center text-[12.5px] text-text">A second user (optional)</summary>
+          <div className="flex flex-col gap-2">
+            <p className="m-0 text-[11.5px] text-muted">Checks that this user cannot read what the first one created.</p>
+            {strategy.fields.filter((f) => f.secret || f.key === 'username').map((f) => (
+              <Input key={f.key} name={`Second user: ${f.label}`} secret={f.secret} value={secrets[`other.${f.key}`] ?? ''} onChange={(v) => setSecret(`other.${f.key}`, v)} />
+            ))}
+          </div>
+        </details>
+      )}
+      <label className="flex cursor-pointer items-center gap-2 text-[12.5px] text-text">
+        <input type="checkbox" checked={suite.flows !== false} onChange={(e) => onSuite({ ...suite, flows: e.target.checked })} />
+        Also run create, read, update and delete journeys
+      </label>
       <p className="m-0 text-[11.5px] text-muted">Passwords, keys and tokens stay in memory and are forgotten when Chrome closes.</p>
     </div>
   );

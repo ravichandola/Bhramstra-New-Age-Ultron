@@ -2,6 +2,8 @@ import { Button, PAGE_TITLE } from '@bhramastra/ui';
 import { ArrowLeft, FileUp, X, Zap } from 'lucide-react';
 import { useSessionStore } from '../../store/useSessionStore';
 import { openSuiteNext } from '../apiSuite/openSuite';
+import type { Depth } from '../../apiImport';
+import { field } from '../repository/ui';
 import { CasesView } from './CasesView';
 import { FilePicker } from './FilePicker';
 import { InventoryView } from './InventoryView';
@@ -40,6 +42,14 @@ export function ApiImportPanel({ onClose }: { onClose(): void }) {
         <>
           {stage.inventory.operations.length > 0 && (
             <div className="surface flex flex-col gap-2 p-3">
+              <label className="flex items-center justify-between gap-2 text-[12.5px] text-text">
+                How thorough
+                <select className={`${field} !w-48`} value={flow.depth} data-testid="api-depth" onChange={(e) => flow.setDepth(e.target.value as Depth)}>
+                  <option value="quick">Quick: valid and missing</option>
+                  <option value="normal">Normal: also bad values and sign-in</option>
+                  <option value="deep">Deep: also odd input and combinations</option>
+                </select>
+              </label>
               <Button variant="primary" block data-testid="api-create-suite" disabled={flow.saving} onClick={() => void flow.createSuite()}>
                 <Zap size={15} aria-hidden="true" /> {flow.saving ? 'Creating…' : 'Create automated suite'}
               </Button>

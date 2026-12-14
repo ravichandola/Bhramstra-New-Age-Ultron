@@ -4,6 +4,7 @@ import { acceptStatus } from '../../apiRun/suite';
 import type { ApiItemResult, ApiRun, ApiSuite, Verdict } from '../../apiRun/types';
 import { ReportDownload } from '../export/ReportDownload';
 import { listCard } from '../repository/ui';
+import { BaselineEditor } from './BaselineEditor';
 import { CheckEditor } from './CheckEditor';
 import { countVerdicts, runMarkdown, VERDICT_LABEL } from './report';
 
@@ -40,6 +41,9 @@ function ResultRow({ result, suite, onSuite }: { result: ApiItemResult; suite: A
             <Button size="small" data-testid="api-accept" disabled={accepted} onClick={() => onSuite(acceptStatus(suite, item.id, result.status!))}>
               {accepted ? `${result.status} is now expected. Run again to confirm.` : `Accept ${result.status} as expected`}
             </Button>
+          )}
+          {item?.expect.rules && (
+            <BaselineEditor rules={item.expect.rules} onChange={(rules) => onSuite({ ...suite, items: suite.items.map((i) => (i.id === item.id ? { ...i, expect: { ...i.expect, rules } } : i)) })} />
           )}
           {item && <CheckEditor key={JSON.stringify(item.expect)} expect={item.expect} onSave={(expect) => onSuite({ ...suite, items: suite.items.map((i) => (i.id === item.id ? { ...i, expect } : i)) })} />}
         </div>
