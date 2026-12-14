@@ -3,9 +3,11 @@ import { useState } from 'react';
 import { acceptStatus } from '../../apiRun/suite';
 import type { ApiItemResult, ApiRun, ApiSuite, Verdict } from '../../apiRun/types';
 import { ReportDownload } from '../export/ReportDownload';
+import { IssueAction } from '../issues/IssueAction';
 import { listCard } from '../repository/ui';
 import { BaselineEditor } from './BaselineEditor';
 import { CheckEditor } from './CheckEditor';
+import { apiIssue } from './issueReport';
 import { countVerdicts, runMarkdown, VERDICT_LABEL } from './report';
 
 const TONE: Record<Verdict, BadgeTone> = { passed: 'success', failed: 'danger', review: 'warning', skipped: 'neutral' };
@@ -42,6 +44,7 @@ function ResultRow({ result, suite, onSuite }: { result: ApiItemResult; suite: A
               {accepted ? `${result.status} is now expected. Run again to confirm.` : `Accept ${result.status} as expected`}
             </Button>
           )}
+          {result.verdict === 'failed' && <IssueAction source="bug_report" {...apiIssue(suite, result)} />}
           {item?.expect.rules && (
             <BaselineEditor rules={item.expect.rules} onChange={(rules) => onSuite({ ...suite, items: suite.items.map((i) => (i.id === item.id ? { ...i, expect: { ...i.expect, rules } } : i)) })} />
           )}

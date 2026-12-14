@@ -1,5 +1,6 @@
 import { Button, PAGE_TITLE } from '@bhramastra/ui';
 import { ArrowLeft, FileUp, X, Zap } from 'lucide-react';
+import { useFeature } from '../../store/useFeatureStore';
 import { useSessionStore } from '../../store/useSessionStore';
 import { openSuiteNext } from '../apiSuite/openSuite';
 import type { Depth } from '../../apiImport';
@@ -13,6 +14,7 @@ import { useApiImport } from './useApiImport';
 export function ApiImportPanel({ onClose }: { onClose(): void }) {
   const flow = useApiImport();
   const { stage } = flow;
+  const canSuites = useFeature('apiSuites');
   const setActiveTab = useSessionStore((s) => s.setActiveTab);
   return (
     <section aria-label="Import API" data-testid="api-import" className="flex flex-col gap-3">
@@ -50,10 +52,12 @@ export function ApiImportPanel({ onClose }: { onClose(): void }) {
                   <option value="deep">Deep: also odd input and combinations</option>
                 </select>
               </label>
+              {canSuites && <>
               <Button variant="primary" block data-testid="api-create-suite" disabled={flow.saving} onClick={() => void flow.createSuite()}>
                 <Zap size={15} aria-hidden="true" /> {flow.saving ? 'Creating…' : 'Create automated suite'}
               </Button>
               <p className="m-0 text-[11.5px] text-muted">All {stage.inventory.operations.length} operations, ready to run. Or choose below and review the cases first.</p>
+              </>}
             </div>
           )}
         <InventoryView inventory={stage.inventory} selected={flow.operations} onChange={flow.setOperations} onGenerate={flow.generate} />

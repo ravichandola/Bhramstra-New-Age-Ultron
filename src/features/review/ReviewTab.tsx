@@ -29,6 +29,7 @@ import { useElementStore } from '../../store/useElementStore';
 import { createPreparer } from '../regression/preparer';
 import { readyBlocks, useBlockStore } from '../../store/useBlockStore';
 import { BlockStepRow, InsertBlock, SaveAsBlock } from './BlockSteps';
+import { useFeature } from '../../store/useFeatureStore';
 
 const field =
   'w-full min-w-0 rounded-[var(--radius-btn)] border border-line bg-bg px-3 py-2 text-[13px] text-text outline-none transition-colors placeholder:text-muted focus:border-accent disabled:opacity-70';
@@ -779,14 +780,16 @@ export function ReviewTab() {
   const testCases = allTestCases.filter((t) => !t.workspaceId || t.workspaceId === workspaceId);
   const [importing, setImporting] = useState(false);
   const [bulk, setBulk] = useState(false);
+  const canImport = useFeature('apiImport');
+  const canBulk = useFeature('bulkAuthorize');
   // Review is where a test case waits to be authorized. Once authorized it moves to the Test repository.
   const pending = testCases.filter((t) => t.status !== 'approved');
   const authorized = testCases.length - pending.length;
 
-  if (importing) return <ApiImportPanel onClose={() => setImporting(false)} />;
-  if (bulk) return <BulkReviewPanel testCases={testCases} onClose={() => setBulk(false)} />;
+  if (importing && canImport) return <ApiImportPanel onClose={() => setImporting(false)} />;
+  if (bulk && canBulk) return <BulkReviewPanel testCases={testCases} onClose={() => setBulk(false)} />;
 
-  const importButton = (
+  const importButton = canImport && (
     <Button size="small" data-testid="api-import-open" onClick={() => setImporting(true)}>
       <FileUp size={13} aria-hidden="true" /> Import API
     </Button>
@@ -799,7 +802,7 @@ export function ReviewTab() {
           testId="tc-empty"
           icon={ClipboardList}
           title="No test cases yet"
-          hint="Record a journey and press Stop, or import a Postman or OpenAPI file."
+          hint={canImport ? 'Record a journey and press Stop, or import a Postman or OpenAPI file.' : 'Record a journey and press Stop.'}
           action={{ label: 'Go to Record', onClick: () => setActiveTab('overview') }}
         />
         {importButton}
@@ -815,7 +818,7 @@ export function ReviewTab() {
         </h1>
         <div className="flex items-center gap-2">
           {importButton}
-          {pending.some((t) => t.status === 'draft' || t.status === 'submitted') && (
+          {canBulk && pending.some((t) => t.status === 'draft' || t.status === 'submitted') && (
             <Button size="small" data-testid="bulk-open" onClick={() => setBulk(true)}>
               <ListChecks size={13} aria-hidden="true" /> Bulk authorize
             </Button>

@@ -70,6 +70,8 @@ Start at the [documentation index](./docs/README.md).
 | [Install](./docs/install.md) | Extension and companion, for testers |
 | [Side panel guide](./docs/sidepanel-ui.md) | Recording, reviewing, suites, export |
 | [API import](./docs/api-import.md) | Test cases from Postman, Swagger or OpenAPI files |
+| [API suites](./docs/api-automation-design.md) | Automated runs, flows, baselines and CI |
+| [Feature access](./docs/feature-access.md) | Features on or off per person |
 | [System architecture](./docs/architecture.md) | How the parts fit together |
 | [Companion and installer](./docs/companion.md) | Native messaging, packaging, security |
 | [Releasing](./docs/releasing.md) | Versions, companion release, Chrome Web Store |

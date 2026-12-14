@@ -47,4 +47,11 @@ Open an issue at <https://github.com/ravichandola/Bhramstra-New-Age-Ultron/issue
 
 When you run an imported API suite, the extension sends requests to the addresses you set (the API and its
 sign-in address) with the credentials you type. Credentials stay in the browser's memory until Chrome closes.
-Suites and results are stored on this computer and are not sent to the Bhramastra backend.
+Suites and results are stored on this computer.
+
+If you press **Share with team**, the suite is stored in your workspace on the Bhramastra backend: addresses,
+request bodies, checks and recorded baseline values, without your credentials. Runs of a shared suite add a
+summary to the workspace: case title, outcome, status code and time, and who ran it. Response bodies are not
+sent. Members of the workspace can read them.
+
+Owners and admins can switch features off for a person; the workspace stores which, and who changed it.

@@ -19,6 +19,7 @@ flowchart TB
 | Review and edit test cases, on the web too | [Test cases](./test-cases.md) |
 | Create test cases from Postman, Swagger or OpenAPI | [API import](./api-import.md) |
 | Run an imported API as an automated suite | [API suites](./api-automation-design.md) |
+| Switch features on or off per person | [Feature access](./feature-access.md) |
 | Maintain tests: elements, blocks, data rows, healing | [Test maintenance](./test-maintenance.md) |
 | Run suites and read the report | [Regression suite](./regression-suite.md) |
 | Understand why a recorded test fails on the next run | [Automation failure scenarios](./automation-failure-scenarios.md) |

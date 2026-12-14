@@ -25,6 +25,73 @@ flowchart LR
   R --> N["Needs review"] -->|"Accept as expected"| R
 ```
 
+## What gets sent
+
+A write body carries every field the file lets you write. Values are made from the field's name, type, format
+and limits (`email`, dates, numbers inside the range); names that must be new each time get the run number
+(`user{{$run}}@example.com`). Ids are never invented: they come from a create in the same run, or for a read
+from the matching list. Under **Test data** you can replace any body with your own.
+
+## Depth
+
+Chosen before **Create automated suite**.
+
+| Depth | Cases per operation |
+| --- | --- |
+| Quick | Valid request and missing required values |
+| Normal | Also wrong types and values, boundaries, sign-in, unknown id |
+| Deep | Also pairwise combinations and odd input: null, empty, very long, extra fields, special characters |
+
+## Checks on large responses
+
+You do not write a check per field. The first successful run records a **baseline**: every field path of the
+response with a rule. A read is asked twice, so a value that changes by itself is not compared exactly.
+
+| Rule | The field must |
+| --- | --- |
+| exact | have the same value |
+| echo | equal what was sent |
+| oneOf | be one of the values listed |
+| format | keep the format (date, UUID, email...) |
+| type | keep the type |
+| exists | be there |
+| ignore | (not checked) |
+
+Later runs report differences only. Change any rule under a result.
+
+```mermaid
+flowchart LR
+  A["1st run"] --> B["Baseline: path → rule"] --> C["You edit rules"] --> D["Next runs: differences only"]
+```
+
+**Business rules** say what a file cannot: `total == sum(items[*].price * items[*].qty)` or
+`request.qty <= stock`. Add them in the suite (on-device AI can suggest some from field names). They are parsed
+by the extension, never run as code.
+
+## Flows
+
+For a `POST /things` that has a matching `GET`, `PUT` or `PATCH` and `DELETE` on `/things/{id}`:
+
+```mermaid
+flowchart LR
+  C["Create"] --> R["Read: sent fields come back"] --> O["Second user cannot read it"] --> A2["Create again: no crash"] --> U["Update, read again"] --> D["Delete"] --> G["Read answers 404"]
+```
+
+Flows need writes to be allowed. The second-user step needs a second account in setup. Sign-in cases also
+send no credential and a wrong one. Records a flow created are removed even when a step fails, if the file
+has a delete.
+
+## Team and CI
+
+- **Share with team** (on a suite) stores the suite in the workspace, without secrets. **Get team suites**
+  brings it to another computer. Later runs add a summary (title, verdict, status, time) to its history.
+- **Admin Console → API suites** shows each shared suite, its pass trend, the last failures and the CI files.
+- **CI:** download `suite.json` and the GitHub Actions workflow. Build `api-run.mjs` with `pnpm build:server`,
+  and give secrets as `BHRAMASTRA_SECRET_<NAME>`. It runs every night and on demand.
+  `BHRAMASTRA_ALLOW_WRITES=true` also sends writes.
+- **Jira:** a failed result has the Jira button (needs a connected workspace). Query values and response
+  bodies are not sent.
+
 ## Sign-in
 
 | Choice | Asked for |
@@ -94,21 +161,24 @@ entry in `AUTH_STRATEGIES` (the form is drawn from its `fields`); a new check is
 | `src/apiRun/` | Runner, auth, checks, id capture, suite building |
 | `src/features/apiSuite/` | Suite list, setup, run and results |
 | `src/store/useApiSuiteStore.ts` | Suites and the last 10 runs of each (`apiSuites`, `apiRuns`) |
+| `server/apiRun/` | The same runner as a command for CI |
+| `src/backend/apiSuiteSync.ts` | Sharing through the workspace (migration `20261221090000`) |
 
 ## Decisions
 
-- **The panel calls the API itself.** The extension already may reach any http(s) host, so there is no CORS,
-  no companion and no server, and no database migration.
+- **The panel calls the API itself.** The extension already may reach any http(s) host, so a run needs no
+  companion and no server. Only sharing uses the workspace.
 - **A suite stands alone** and holds its own requests. Editing a test case's text does not change what runs;
   edit the checks in the suite.
 - **Cookies of the browser are not sent and redirects are not followed**, so a run cannot act as the signed-in
   browser user or carry a key to another host.
 
-## Limits and next
+## Limits
 
-- The run needs the side panel open. No CI, schedule or Admin Console run yet, and suites stay on this
-  computer: they are not shared with the workspace.
+- A run needs the side panel open, or CI. The Admin Console shows runs but does not start API runs.
+- No expired-token case: a token cannot be made to expire on demand.
 - Cookie-session logins, mutual TLS, request signing (such as AWS SigV4), file uploads and GraphQL are not
   supported. The browser does not let a page set `Cookie` or `Origin`.
 - Response excerpts are kept locally with credential-like fields masked. They can still hold personal data.
-- Data made by create cases is removed only if the suite has a matching delete case.
+  A shared suite holds request bodies and baseline values: share suites made against test data.
+- Data made by create cases is removed only if the file has a matching delete.

@@ -2,6 +2,7 @@ import { Badge, Button, PAGE_TITLE } from '@bhramastra/ui';
 import { ExternalLink, Library } from 'lucide-react';
 import { useState } from 'react';
 import { casesListLink, openAdminConsole } from '../../backend/adminConsole';
+import { useFeature } from '../../store/useFeatureStore';
 import { useSessionStore } from '../../store/useSessionStore';
 import { useSyncStore } from '../../store/useSyncStore';
 import { useTestCaseStore } from '../../store/useTestCaseStore';
@@ -30,7 +31,9 @@ const SEGMENTS: { id: Kind; label: string }[] = [
 export function TestRepositoryTab() {
   // Arriving from an import lands on the suite it made.
   const [apiSuite] = useState(() => takeSuiteToOpen());
-  const [kind, setKind] = useState<Kind>(apiSuite ? 'api' : 'manual');
+  const [picked, setKind] = useState<Kind>(apiSuite ? 'api' : 'manual');
+  const canApi = useFeature('apiSuites');
+  const kind = picked === 'api' && !canApi ? 'manual' : picked;
   const authorized = useTestCaseStore((s) => s.testCases.filter((t) => t.status === 'approved').length);
   const waiting = useTestCaseStore((s) => s.testCases.filter((t) => t.status !== 'approved').length);
   const setActiveTab = useSessionStore((s) => s.setActiveTab);
@@ -58,7 +61,7 @@ export function TestRepositoryTab() {
       </header>
 
       <div role="tablist" aria-label="Repository view" className="grid grid-cols-2 gap-1 [&>button:last-child:nth-child(odd)]:col-span-2 rounded-[var(--radius-btn)] border border-line bg-bg p-1">
-        {SEGMENTS.map((s) => (
+        {SEGMENTS.filter((s) => canApi || s.id !== 'api').map((s) => (
           <button
             key={s.id}
             type="button"

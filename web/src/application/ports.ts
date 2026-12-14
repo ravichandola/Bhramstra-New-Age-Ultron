@@ -1,3 +1,5 @@
+import type { SharedApiSuite } from '../domain/apiSuites';
+import type { FeatureId } from '../shared-kernel/features';
 import type { IssueTracker } from '../shared-kernel/issues';
 import type { LogEntry } from '../domain/activity';
 import type { ConnectorSettings, JiraAppInfo, JiraIssueLink, JiraIssueTypeOption, JiraProjectOption, McpTokenInfo } from '../domain/connectors';
@@ -133,6 +135,20 @@ export interface AppConfig {
   ciSuitesUrl: string | null;
 }
 
+/** Which features are switched off, per person. Everything not listed is on. */
+export interface FeatureRepository {
+  mine(workspaceId: string): Promise<string[]>;
+  /** For owners and admins: the switched-off features by user id. */
+  access(workspaceId: string): Promise<Record<string, string[]>>;
+  set(workspaceId: string, userId: string, feature: FeatureId, enabled: boolean): Promise<void>;
+}
+
+/** API suites the team shared from the extension. */
+export interface ApiSuiteRepository {
+  list(workspaceId: string): Promise<SharedApiSuite[]>;
+  remove(workspaceId: string, id: string): Promise<void>;
+}
+
 export interface Services {
   config: AppConfig;
   auth: AuthGateway;
@@ -145,4 +161,6 @@ export interface Services {
   ciTokens: CiTokenRepository;
   connectors: ConnectorRepository;
   issues: IssueTracker;
+  features: FeatureRepository;
+  apiSuites: ApiSuiteRepository;
 }

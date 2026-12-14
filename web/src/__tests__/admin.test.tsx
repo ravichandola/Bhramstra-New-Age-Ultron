@@ -43,6 +43,11 @@ const api = vi.hoisted(() => ({
   removeSuite: vi.fn(),
   runQueue: vi.fn(),
   requestRun: vi.fn(),
+  myFeatures: vi.fn(),
+  featureAccess: vi.fn(),
+  setFeature: vi.fn(),
+  apiSuites: vi.fn(),
+  removeApiSuite: vi.fn(),
   cancelRun: vi.fn(),
 }));
 const session = { id: 'u1', email: 'ravi@acme.in', name: 'Ravi Chandola' };
@@ -50,6 +55,8 @@ const auth = vi.hoisted(() => ({ session: null as unknown, signOut: vi.fn() }));
 
 /** The screens see only these interfaces, so the tests hand them fakes instead of mocking modules. */
 const services = {
+  features: { mine: api.myFeatures, access: api.featureAccess, set: api.setFeature },
+  apiSuites: { list: api.apiSuites, remove: api.removeApiSuite },
   config: {
     configured: true,
     region: 'ap-northeast-1',
@@ -117,6 +124,9 @@ beforeEach(() => {
   api.regressionRuns.mockResolvedValue([]);
   api.scanReports.mockResolvedValue([]);
   api.teamMetrics.mockResolvedValue([]);
+  api.myFeatures.mockResolvedValue([]);
+  api.featureAccess.mockResolvedValue({});
+  api.apiSuites.mockResolvedValue([]);
   api.ciTokens.mockResolvedValue([]);
   api.workspaceTestCases.mockResolvedValue([]);
   api.workspaceBlocks.mockResolvedValue([]);
@@ -930,6 +940,36 @@ describe('Admin Console', () => {
 
     await user.click(screen.getByTestId('review-approve-btn'));
     await waitFor(() => expect(api.reviewSharedTestCase).toHaveBeenCalledWith('w1', 'tc-rev', 'approve', null, 3));
+  });
+  it('lets an admin switch a feature off for one person', async () => {
+    const user = userEvent.setup();
+    api.setFeature.mockResolvedValue(undefined);
+    window.location.hash = '#/features';
+    render(<App services={services} />);
+    await user.selectOptions(await screen.findByTestId('feature-person'), 'u2');
+    await user.click(screen.getByRole('switch', { name: 'Scan' }));
+    await waitFor(() => expect(api.setFeature).toHaveBeenCalledWith('w1', 'u2', 'scan', false));
+  });
+
+  it('hides and blocks the pages of a feature that is off for you', async () => {
+    api.myFeatures.mockResolvedValue(['scan']);
+    window.location.hash = '#/scans';
+    render(<App services={services} />);
+    expect(await screen.findByText('A workspace admin has switched this feature off for you.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Scans' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Features' })).toBeInTheDocument();
+  });
+
+  it('shows shared API suites with their last run', async () => {
+    api.apiSuites.mockResolvedValue([{
+      id: 's1', name: 'Shop API', updatedAt: '2026-12-10T00:00:00Z', updatedBy: 'Kiran Shah',
+      suite: { id: 's1', name: 'Shop API', auth: { type: 'none' }, items: [] },
+      runs: [{ id: 'r1', at: '2026-12-10T00:00:00Z', by: 'Kiran Shah', passed: 3, failed: 1, review: 0, skipped: 0, failures: ['GET /orders answers 200'] }],
+    }]);
+    window.location.hash = '#/api-suites';
+    render(<App services={services} />);
+    expect(await screen.findByText('GET /orders answers 200')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /75%/ })).toBeInTheDocument();
   });
 });
 
