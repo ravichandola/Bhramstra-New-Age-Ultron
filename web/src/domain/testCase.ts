@@ -48,6 +48,14 @@ export interface TestCaseSummary {
   updatedAt: string | null;
   stepCount: number;
   revision: number;
+  /** The words of each step, for searching. */
+  steps?: StepWords[];
+}
+
+export interface StepWords {
+  action: string;
+  expected?: string;
+  blockId?: string;
 }
 
 export interface WaitingCase {

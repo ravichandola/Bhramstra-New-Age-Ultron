@@ -403,6 +403,26 @@ describe('Admin Console', () => {
     expect(screen.getByTestId('case-row-tc-2')).toBeInTheDocument();
   });
 
+  it('finds test cases by a step, also one inside a flow they run', async () => {
+    api.myWorkspaces.mockResolvedValue([{ ...acme, role: 'tester' }]);
+    const summary = { status: 'approved', author: 'Kiran Shah', updatedAt: null, revision: 1, stepCount: 2 };
+    api.workspaceTestCases.mockResolvedValue([
+      { ...summary, id: 'tc-1', title: 'Refund', steps: [{ action: 'Open orders' }, { action: 'Run block "Login"', blockId: 'b1' }] },
+      { ...summary, id: 'tc-2', title: 'Search', steps: [{ action: 'Open shop' }, { action: 'Type shoes', expected: 'Results for password managers' }] },
+      { ...summary, id: 'tc-3', title: 'Profile', steps: [{ action: 'Open profile' }] },
+    ]);
+    api.workspaceBlocks.mockResolvedValue([{ id: 'b1', name: 'Login', steps: [{ action: 'Enter password' }] }]);
+    window.location.hash = '#/cases/w1';
+    const user = userEvent.setup();
+    render(<App services={services} />);
+
+    await screen.findByTestId('case-row-tc-1');
+    await user.type(screen.getByTestId('cases-search'), 'password');
+    expect(screen.getByTestId('case-row-tc-1')).toHaveTextContent('Step 2: Run block "Login" → Enter password');
+    expect(screen.getByTestId('case-row-tc-2')).toHaveTextContent('Step 2: Type shoes');
+    expect(screen.queryByTestId('case-row-tc-3')).not.toBeInTheDocument();
+  });
+
   it('edits a shared draft on the web and preserves edits on revision conflict', async () => {
     api.myWorkspaces.mockResolvedValue([{ ...acme, role: 'tester' }]);
     api.sharedTestCase.mockResolvedValue({
@@ -532,7 +552,8 @@ describe('Admin Console', () => {
     const user = userEvent.setup();
     render(<App services={services} />);
 
-    expect(await screen.findByTestId('step-card-0')).toBeInTheDocument();
+    await user.click(await screen.findByTestId('view-tab-steps'));
+    expect(screen.getByTestId('step-card-0')).toBeInTheDocument();
     // Move step 1 down to position 2
     await user.click(screen.getByTestId('step-down-0'));
     expect(screen.getByTestId('draft-step-action-0')).toHaveValue('Click pay');
@@ -605,7 +626,8 @@ describe('Admin Console', () => {
     const user = userEvent.setup();
     render(<App services={services} />);
 
-    await user.click(await screen.findByTestId('draft-library-btn'));
+    await user.click(await screen.findByTestId('view-tab-steps'));
+    await user.click(screen.getByTestId('draft-library-btn'));
     const dialog = await screen.findByTestId('step-library');
     await waitFor(() => expect(dialog).toHaveTextContent('used in 2 tests'));
     expect(dialog).toHaveTextContent('Login');
@@ -649,6 +671,24 @@ describe('Admin Console', () => {
     const saved = api.saveTestCaseDraft.mock.calls[0]![2].steps;
     expect(saved.map((s: { blockId?: string; id: string }) => s.blockId ?? s.id)).toEqual(['s1', 'b-login', 's2']);
     expect(api.addBlock).not.toHaveBeenCalled();
+  });
+
+  it('opens an approved case in the full-screen flow, view only', async () => {
+    api.myWorkspaces.mockResolvedValue([{ ...acme, role: 'tester' }]);
+    api.sharedTestCase.mockResolvedValue({
+      id: 'tc-ok', title: 'Pay order', status: 'approved', author: 'Kiran Shah', updatedAt: null, revision: 2,
+      steps: [{ id: 's1', step: 1, action: 'Open cart', expected: 'Cart opens', included: true }],
+    });
+    window.location.hash = '#/case/w1/tc-ok';
+    const user = userEvent.setup();
+    render(<App services={services} />);
+
+    await user.click(await screen.findByTestId('view-flow-btn'));
+    const viewer = await screen.findByTestId('flow-viewer');
+    await user.click(screen.getByTestId('flow-node-0'));
+    expect(viewer).toHaveTextContent('Expected: Cart opens');
+    expect(screen.queryByTestId('flow-add-main')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('draft-save-btn')).not.toBeInTheDocument();
   });
 
   it('starts a new revision from an approved case and shows revision diff to a reviewer', async () => {

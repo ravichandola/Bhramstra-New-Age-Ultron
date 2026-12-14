@@ -2,6 +2,7 @@ import { Badge, Card, Field, Input, Note, Select, type BadgeTone } from '@bhrama
 import { useMemo, useState } from 'react';
 import type { ScreenProps } from '../../application/screen';
 import { useServices } from '../../application/services';
+import { matchingSteps } from '../../domain/stepSearch';
 import type { TestCaseSummary } from '../../domain/testCase';
 import { when } from '../../domain/time';
 import { LineItem, PageHead, ROW } from '../../shared/layout';
@@ -21,15 +22,17 @@ export function TestCaseListPage({ workspace }: ScreenProps) {
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | TestCaseSummary['status']>('all');
 
+  // Only to look inside flows; without them the steps themselves are still searched.
+  const flows = useLoad(() => testCases.blocks(workspace.id).catch(() => []), [workspace.id]);
+
   const filtered = useMemo(() => {
     const items = list.data ?? [];
     const q = query.trim().toLowerCase();
-    return items.filter((item) => {
-      if (statusFilter !== 'all' && item.status !== statusFilter) return false;
-      if (q && !item.title.toLowerCase().includes(q)) return false;
-      return true;
-    });
-  }, [list.data, query, statusFilter]);
+    return items
+      .filter((item) => statusFilter === 'all' || item.status === statusFilter)
+      .map((item) => ({ ...item, matches: matchingSteps(item, q, flows.data ?? []) }))
+      .filter((item) => !q || item.matches.length > 0 || item.title.toLowerCase().includes(q));
+  }, [list.data, flows.data, query, statusFilter]);
 
   return (
     <>
@@ -40,11 +43,11 @@ export function TestCaseListPage({ workspace }: ScreenProps) {
 
       <Card as="section" aria-label="Filter test cases">
         <div className={ROW}>
-          <Field label="Search by title" id="tc-search" className="min-w-[220px] flex-1">
+          <Field label="Search by title or step" id="tc-search" className="min-w-[220px] flex-1">
             <Input
               id="tc-search"
               data-testid="cases-search"
-              placeholder="Search test cases…"
+              placeholder="Title, or a step such as “Sign in”…"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -96,7 +99,17 @@ export function TestCaseListPage({ workspace }: ScreenProps) {
                       {c.title}
                     </a>
                   }
-                  detail={`${c.stepCount} ${c.stepCount === 1 ? 'step' : 'steps'} · by ${c.author} · updated ${when(c.updatedAt)}`}
+                  detail={
+                    <>
+                      {`${c.stepCount} ${c.stepCount === 1 ? 'step' : 'steps'} · by ${c.author} · updated ${when(c.updatedAt)}`}
+                      {c.matches.slice(0, 3).map((m) => (
+                        <span key={m.number} className="mt-1 block text-text [overflow-wrap:anywhere]" data-testid="case-step-match">
+                          Step {m.number}: {m.text}
+                        </span>
+                      ))}
+                      {c.matches.length > 3 && <span className="mt-1 block">+ {c.matches.length - 3} more matching steps</span>}
+                    </>
+                  }
                 >
                   <Badge tone={badge.tone}>{badge.text}</Badge>
                 </LineItem>

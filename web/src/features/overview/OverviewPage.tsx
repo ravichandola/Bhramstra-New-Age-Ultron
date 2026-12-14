@@ -54,7 +54,11 @@ export function OverviewPage({ workspace, reloadWorkspaces, go }: ScreenProps) {
             key={tc.id}
             data-testid="waiting-row"
             quiet
-            title={tc.title}
+            title={
+              <a href={`#/case/${encodeURIComponent(workspace.id)}/${encodeURIComponent(tc.id)}`} className="text-text no-underline hover:text-accent-text hover:underline">
+                {tc.title}
+              </a>
+            }
             detail={<>{tc.author} · {when(tc.submittedAt)}{tc.approvalsNeeded > 1 ? ` · ${tc.approvals} of ${tc.approvalsNeeded} approvals` : ''}</>}
           />
         ))}

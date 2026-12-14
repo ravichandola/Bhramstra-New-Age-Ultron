@@ -1,4 +1,5 @@
 import { Badge, Button, Card, Note } from '@bhramastra/ui';
+import { Maximize2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { ScreenProps } from '../../application/screen';
 import { useServices } from '../../application/services';
@@ -8,10 +9,11 @@ import { when } from '../../domain/time';
 import { canReview as mayReview } from '../../domain/workspace';
 import { PageHead } from '../../shared/layout';
 import { useLoad } from '../../shared/useLoad';
-import { branchLabel, hasBranching, blockStepFor, insertStep, validateTestCase, type Place, type TestCaseStep, type ValidationIssue } from '../../shared-kernel/testCases';
+import { branchLabel, blockStepFor, insertStep, validateTestCase, type Place, type TestCaseStep, type ValidationIssue } from '../../shared-kernel/testCases';
 import { DraftEditor, type ViewMode } from './DraftEditor';
 import { FlowCanvas } from './FlowCanvas';
 import { FlowEditor } from './FlowEditor';
+import { FlowViewer } from './FlowViewer';
 import { useFlowMode } from './flowMode';
 import { StepLibrary, type LibraryPick } from './StepLibrary';
 import { ReviewDecisionCard } from './ReviewDecisionCard';
@@ -135,6 +137,19 @@ export function TestCaseDetailPage({ workspace, id, flow = false }: ScreenProps 
     );
   }
 
+  if (flow && !isDraft) {
+    return (
+      <FlowViewer
+        title={current.title}
+        status={STATUS[current.status] ?? current.status}
+        steps={current.steps}
+        blocks={blocksLoad.data ?? []}
+        mode={flowMode}
+        onClose={() => { window.location.hash = caseHash; }}
+      />
+    );
+  }
+
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -230,7 +245,7 @@ export function TestCaseDetailPage({ workspace, id, flow = false }: ScreenProps 
         <DraftEditor
           draft={draft}
           blocks={blocksLoad.data ?? []}
-          viewMode={view ?? (hasBranching(draft.steps as TestCaseStep[]) ? 'flow' : 'steps')}
+          viewMode={view ?? 'flow'}
           onViewMode={setView}
           flowMode={flowMode}
           onEditFlow={openFlowEditor}
@@ -241,21 +256,31 @@ export function TestCaseDetailPage({ workspace, id, flow = false }: ScreenProps 
           onChangeSteps={editor.changeSteps}
           onChangeStep={editor.changeStep}
         />
-      ) : hasBranching(current.steps as TestCaseStep[]) ? (
-        <FlowCanvas steps={current.steps} mode={flowMode} />
       ) : (
-        <Card as="section" data-testid="case-steps">
-          {current.steps.length === 0 && <Note>This test case has no steps.</Note>}
-          <ol className="m-0 flex list-decimal flex-col gap-2 pl-5">
-            {current.steps.map((s, i) => (
-              <li key={s.id ?? i}>
-                {s.branch && <div className="text-[12px] font-semibold text-accent-text">{branchLabel(current.steps, s)}</div>}
-                <b className="font-medium">{s.action}</b>
-                {s.expected && <div className="text-muted">Expected: {s.expected}</div>}
-              </li>
-            ))}
-          </ol>
-        </Card>
+        <>
+          <div className="flex justify-end">
+            <Button variant="primary" size="small" data-testid="view-flow-btn" onClick={openFlowEditor}>
+              <Maximize2 size={13} aria-hidden="true" /> Open full screen
+            </Button>
+          </div>
+          <FlowCanvas steps={current.steps} mode={flowMode} />
+          {/* The boxes are short; reviewers read the expected results here. */}
+          <Card as="section" data-testid="case-steps">
+            <details open={isSubmitted}>
+              <summary className="cursor-pointer text-[13px] font-semibold">Steps as a list ({current.steps.length})</summary>
+              {current.steps.length === 0 && <Note>This test case has no steps.</Note>}
+              <ol className="m-0 mt-3 flex list-decimal flex-col gap-2 pl-5">
+                {current.steps.map((s, i) => (
+                  <li key={s.id ?? i}>
+                    {s.branch && <div className="text-[12px] font-semibold text-accent-text">{branchLabel(current.steps, s)}</div>}
+                    <b className="font-medium">{s.action}</b>
+                    {s.expected && <div className="text-muted">Expected: {s.expected}</div>}
+                  </li>
+                ))}
+              </ol>
+            </details>
+          </Card>
+        </>
       )}
     </>
   );

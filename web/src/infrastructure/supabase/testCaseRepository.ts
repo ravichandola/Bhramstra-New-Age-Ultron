@@ -30,6 +30,9 @@ export function supabaseTestCaseRepository(db: ClientProvider): TestCaseReposito
         author: r.author_name ?? 'Someone',
         updatedAt: r.updated_at,
         stepCount: Array.isArray(r.steps) ? r.steps.length : 0,
+        steps: Array.isArray(r.steps)
+          ? (r.steps as TestCaseStep[]).map((s) => ({ action: String(s.action ?? ''), expected: String(s.expected ?? ''), blockId: s.blockId }))
+          : [],
         revision: typeof r.revision === 'number' ? r.revision : 1,
       }));
     },
