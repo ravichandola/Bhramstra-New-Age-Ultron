@@ -1,3 +1,4 @@
+import { rowsDependingOn } from '../testcase/dataSets';
 import { navigationRoute } from '../services/exportService';
 import { hasRecording } from '../testcase/recording';
 import type { TestCase, TestCaseRecording, TestCaseStep } from '../testcase/types';
@@ -120,6 +121,10 @@ export function createBlockFromSteps(tc: TestCase, stepIds: readonly string[], n
   if ('error' in range) return range;
 
   const picked = tc.steps.slice(range.start, range.end + 1);
+  const rows = rowsDependingOn(tc, picked.map((s) => s.id));
+  if (rows.length) {
+    return { error: `The data rows ${rows.join(', ')} set values or end in these steps. A block's steps cannot vary by row: change or delete those rows first.` };
+  }
   const { actions, checkpoints } = partOfRecording(tc.recording, picked);
   const first = actions[0];
   const entryRoute = first ? routeBefore(tc.recording, first.id) : tc.recording.session.entryRoute;

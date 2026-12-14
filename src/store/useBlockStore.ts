@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { shareBlock } from '../backend/blockSync';
+import { canReview, shareTarget } from '../backend/shareTarget';
 import { tagForWorkspace, visibleHere } from '../backend/recordSync';
 import { blockUsage, createBlockFromSteps, insertBlockStep, renameBlock, setBlockSteps } from '../blocks/model';
 import { dexieBlockRepository, type BlockRepository } from '../blocks/repository';
@@ -44,6 +45,14 @@ const byName = (list: readonly ReusableBlock[]) => [...list].sort((a, b) => a.na
 /** Blocks a spec can be built from now: a block whose recording is still a file in the workspace is not ready. */
 export function readyBlocks(blocks: readonly ReusableBlock[]): ReusableBlock[] {
   return blocks.filter((b) => !b.recordingPath);
+}
+
+/** Why this person cannot change a shared block that authorized tests run, or null. */
+function refusal(block: ReusableBlock): string | null {
+  const target = shareTarget();
+  if (!target || block.workspaceId !== target.workspaceId || canReview(target.role)) return null;
+  const authorized = useTestCaseStore.getState().testCases.some((t) => t.status === 'approved' && t.steps.some((s) => s.blockId === block.id));
+  return authorized ? 'Authorized test cases run this block. Only a reviewer, admin or owner can change it.' : null;
 }
 
 /** "Used in 2 test cases: Checkout, Refund". */
@@ -116,6 +125,8 @@ export const useBlockStore = create<BlockState>((set, get) => {
     rename: async (id, name) => {
       const block = find(id);
       if (!block) return false;
+      const refused = refusal(block);
+      if (refused) return fail(refused);
       const next = renameBlock(block, name, Date.now());
       if ('error' in next) return fail(next.error);
       await commit(next);
@@ -125,6 +136,8 @@ export const useBlockStore = create<BlockState>((set, get) => {
     saveSteps: async (id, steps) => {
       const block = find(id);
       if (!block) return false;
+      const refused = refusal(block);
+      if (refused) return fail(refused);
       const next = setBlockSteps(block, steps, Date.now());
       if ('error' in next) return fail(next.error);
       await commit(next);
@@ -135,6 +148,8 @@ export const useBlockStore = create<BlockState>((set, get) => {
       const block = find(id);
       const recording = block && healRecording(block.recording, actionId, candidateId);
       if (!block || !recording) return fail('This step or its locator is no longer in the block.');
+      const refused = refusal(block);
+      if (refused) throw new Error(refused);
       await commit({ ...block, recording, updatedAt: Date.now() });
       return true;
     },

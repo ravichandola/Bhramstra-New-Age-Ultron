@@ -55,9 +55,9 @@ describe('reusable block sync', () => {
     const sent = vi.mocked(client.upsert).mock.calls[0]![1];
     expect(sent[0]).toMatchObject({ id: 'blk', recording_path: null, deleted_at: null });
     expect(sent[0]!.recording).toBeTruthy();
-    expect(sent[1]).toMatchObject({ id: 'big/1', recording: null, recording_path: blockRecordingPath(WS, 'big/1') });
-    expect(blockRecordingPath(WS, 'big/1')).toBe('w1/blocks/big_1.json');
-    expect(client.upload).toHaveBeenCalledWith('w1/blocks/big_1.json', expect.any(Blob), 'application/json');
+    expect(sent[1]).toMatchObject({ id: 'big/1', recording: null, recording_path: blockRecordingPath(WS, 'big/1', Number(sent[1]!.revision)) });
+    expect(blockRecordingPath(WS, 'big/1', 7)).toBe('w1/blocks/big_1-7.json');
+    expect(client.upload).toHaveBeenCalledWith('w1/blocks/big_1-1700.json', expect.any(Blob), 'application/json');
     expect(sent[2]).toMatchObject({ id: 'gone', steps: [], recording: null, deleted_at: expect.any(String) });
   });
 

@@ -1,7 +1,7 @@
 -- Shared element library: one row per element of an app ("Login button") that the workspace's test cases point at.
 --
--- Fixing an element's locator here fixes every test case that uses it. Elements are plain shared records like
--- suites: any member reads, adds and changes them (last write wins), a delete is a tombstone (deleted_at), and the
+-- Fixing an element's locator here fixes every test case that uses it, authorized ones included, so only reviewers,
+-- admins and owners change one. Any member reads and adds them (last write wins between reviewers), a delete is a tombstone (deleted_at), and the
 -- shared_row_write trigger fills in who and when. Elements made automatically when a test case is authorized go
 -- through add_shared_elements, which keeps a copy the workspace already has, so a teammate's choice of locator is
 -- never overwritten by another computer linking the same element later.
@@ -41,7 +41,8 @@ revoke all on public.shared_elements from anon, authenticated;
 create policy shared_elements_read on public.shared_elements for select to authenticated using (private.my_role(workspace_id) is not null);
 create policy shared_elements_add on public.shared_elements for insert to authenticated with check (private.my_role(workspace_id) is not null);
 create policy shared_elements_change on public.shared_elements for update to authenticated
-  using (private.my_role(workspace_id) is not null) with check (private.my_role(workspace_id) is not null);
+  using (private.my_role(workspace_id) in ('owner', 'admin', 'reviewer'))
+  with check (private.my_role(workspace_id) in ('owner', 'admin', 'reviewer'));
 
 grant select, insert, update on public.shared_elements to authenticated;
 

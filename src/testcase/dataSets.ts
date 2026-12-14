@@ -150,6 +150,19 @@ export const applyDataRows: TestCaseTransform = (tc) => {
 // Editing rows (pure; the store persists the result)
 // ---------------------------------------------------------------------------------------------------------
 
+/**
+ * Names of the data rows that set a value in, or end at, one of these steps. Moving or deleting such a step would
+ * leave the row pointing at nothing, so it would quietly replay the recorded happy path and pass.
+ */
+export function rowsDependingOn(tc: TestCase, stepIds: readonly string[]): string[] {
+  const gone = new Set(stepIds);
+  const stillUsed = new Set(tc.steps.filter((s) => !gone.has(s.id)).map((s) => s.actionId));
+  const actionIds = tc.steps.filter((s) => gone.has(s.id) && s.actionId && !stillUsed.has(s.actionId)).map((s) => s.actionId!);
+  return (tc.dataSets ?? []).flatMap((row, index) =>
+    (row.outcome && gone.has(row.outcome.stepId)) || actionIds.some((id) => row.values[id]) ? [rowName(row, index)] : []
+  );
+}
+
 export const MAX_DATA_ROWS = 200;
 
 export function newDataRow(id: string, name = ''): TestDataRow {

@@ -1,10 +1,11 @@
+import { shareBlocksFor } from '../backend/blockSync';
 import { create } from 'zustand';
 import { db } from '../storage/db';
 import { useElementStore } from './useElementStore';
 import { useManualStore } from './useManualStore';
 import { useSuiteStore } from './useSuiteStore';
 import { type AgentStepFacts, enrichTestCase } from '../testcase/agentEnrich';
-import { type DataRowPatch, MAX_DATA_ROWS, moveDataRow, newDataRow, patchDataRow } from '../testcase/dataSets';
+import { type DataRowPatch, MAX_DATA_ROWS, moveDataRow, newDataRow, patchDataRow, rowsDependingOn } from '../testcase/dataSets';
 import { GENERATOR_VERSION, generateTestCase, submitBlocker } from '../testcase/generate';
 import { snapshotRecording } from '../testcase/recording';
 import { acceptHeal } from '../testcase/heal';
@@ -264,6 +265,11 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
 
     deleteStep: async (id, stepId) => {
       const tc = editable(id);
+      const rows = tc ? rowsDependingOn(tc, [stepId]) : [];
+      if (rows.length) {
+        fail(id, `The data rows ${rows.join(', ')} use this step. Change or delete those rows first.`);
+        return;
+      }
       if (tc) await commit({ ...tc, steps: deleteStep(tc.steps, stepId), restructured: true });
     },
 
@@ -322,6 +328,9 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
       const blocker = name ? submitBlocker(tc) : 'Enter your name to submit.';
       if (blocker) return fail(id, blocker);
       if (target && (!tc.workspaceId || tc.workspaceId === target.workspaceId)) {
+        const blockIds = tc.steps.flatMap((s) => (s.included && s.blockId ? [s.blockId] : []));
+        const unshared = await shareBlocksFor(blockIds, target.workspaceId);
+        if (unshared) return fail(id, unshared);
         const snapshot = await recordingFor(tc, recording);
         const next: TestCase = {
           ...tc,

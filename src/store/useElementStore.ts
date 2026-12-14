@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { shareElementChange, shareNewElements } from '../backend/elementSync';
 import { visibleHere } from '../backend/recordSync';
+import { canReview, shareTarget } from '../backend/shareTarget';
 import { healElement, renameElement, updateElementLocator } from '../elements/library';
 import { linkElements } from '../elements/link';
 import { dexieElementRepository, type ElementRepository } from '../elements/repository';
@@ -26,6 +27,13 @@ export interface ElementState {
   reset: () => void;
 }
 
+/** Why this person cannot change a shared element (it changes what authorized tests do), or null. */
+function refusal(element: SharedElement): string | null {
+  const target = shareTarget();
+  if (!target || element.workspaceId !== target.workspaceId || canReview(target.role)) return null;
+  return 'Only a reviewer, admin or owner can change a shared element.';
+}
+
 const linkable = (tc: TestCase) => tc.status === 'approved' && !!tc.recording && visibleHere(tc);
 
 export function createElementStore(repo: ElementRepository, now: () => number = Date.now) {
@@ -43,6 +51,11 @@ export function createElementStore(repo: ElementRepository, now: () => number = 
     const save = async (next: SharedElement | null, problem: string) => {
       if (!next) {
         set({ error: problem });
+        return false;
+      }
+      const refused = refusal(next);
+      if (refused) {
+        set({ error: refused });
         return false;
       }
       await repo.put([next]);
@@ -69,10 +82,10 @@ export function createElementStore(repo: ElementRepository, now: () => number = 
             created.push(...result.created);
             library = result.library;
           }
-          await repo.saveLinks(created, changed);
+          const saved = await repo.saveLinks(created, changed);
           await shareNewElements(created);
           show(library);
-          return changed;
+          return saved;
         }),
 
       rename: async (id, name) => {
@@ -87,7 +100,11 @@ export function createElementStore(repo: ElementRepository, now: () => number = 
 
       acceptHeal: async (testCase, actionId, candidateId) => {
         const healed = healElement(get().elements, testCase, actionId, candidateId, now());
-        return healed ? save(healed, '') : false;
+        if (!healed) return false;
+        // Thrown, not false: falling back to the test case would not work, the element overrides its locator.
+        const refused = refusal(healed);
+        if (refused) throw new Error(refused);
+        return save(healed, '');
       },
 
       reset: () => set({ elements: [], error: null }),

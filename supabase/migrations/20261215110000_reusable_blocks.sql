@@ -1,7 +1,8 @@
 -- Reusable blocks: a part of a journey recorded once ("Sign in", "Add to cart") that test cases reference with
 -- one step ({"blockId": ...} in test_cases.steps). Changing a block changes every test case that uses it.
 --
--- A plain shared record like a suite: any member may add or change one (last write wins), a delete is a tombstone
+-- Any member may add one. Reviewers, admins and owners may change any; a tester only their own, and only while no
+-- authorized test case runs it, so what was approved cannot change without a reviewer. A delete is a tombstone
 -- (deleted_at) so every computer learns of it, and the trigger shared_row_write() fills in who and when.
 -- Two rules are the database's own: the recording travels inline up to 256 KB (as submit_test_case allows) or as a
 -- file under <workspace>/blocks/, and a block a shared test case still uses cannot be deleted.
@@ -98,6 +99,16 @@ create trigger reusable_blocks_trash after update on public.reusable_blocks
 -- Row-level security
 -- ---------------------------------------------------------------------------------------------------------
 
+-- Definer, so the policy can ask without depending on what the caller may read.
+create function private.block_authorized(p_workspace uuid, p_block text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.test_cases c
+    where c.workspace_id = p_workspace and c.deleted_at is null and c.status = 'approved'
+      and c.steps @> jsonb_build_array(jsonb_build_object('blockId', p_block)));
+$$;
+revoke all on function private.block_authorized(uuid, text) from public;
+grant execute on function private.block_authorized(uuid, text) to authenticated;
+
 alter table public.reusable_blocks enable row level security;
 revoke all on public.reusable_blocks from anon, authenticated;
 
@@ -106,7 +117,9 @@ create policy reusable_blocks_read on public.reusable_blocks for select to authe
 create policy reusable_blocks_add on public.reusable_blocks for insert to authenticated
   with check (private.my_role(workspace_id) is not null);
 create policy reusable_blocks_change on public.reusable_blocks for update to authenticated
-  using (private.my_role(workspace_id) is not null) with check (private.my_role(workspace_id) is not null);
+  using (private.my_role(workspace_id) in ('owner', 'admin', 'reviewer')
+    or (private.my_role(workspace_id) is not null and created_by = (select auth.uid()) and not private.block_authorized(workspace_id, id)))
+  with check (private.my_role(workspace_id) is not null);
 
 grant select, insert, update on public.reusable_blocks to authenticated;
 

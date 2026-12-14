@@ -702,7 +702,7 @@ const dragAndDropLines = (): string[] => [
 
 /**
  * Self-healing, regression specs only: a step's element is found by its recorded locator; when that matches nothing
- * (after its usual chance to appear) or several elements, the first other recorded candidate that matches exactly one
+ * (after the full action timeout, so a slow page is never mistaken for a changed one) or several elements, the first other recorded candidate that matches exactly one
  * element is used and reported, so a person can accept it. No match at all: the recorded locator fails as before.
  */
 const healTargetLines = (): string[] => [
@@ -711,7 +711,7 @@ const healTargetLines = (): string[] => [
   '  const recorded = candidates[0][2];',
   '  const unique = async (locator: Locator) => (await locator.count().catch(() => 0)) === 1;',
   '  if (await unique(recorded)) return recorded;',
-  "  await recorded.first().waitFor({ state: 'attached', timeout: 5000 }).catch(() => {});",
+  "  await recorded.first().waitFor({ state: 'attached', timeout: 15000 }).catch(() => {});",
   '  if (await unique(recorded)) return recorded;',
   '  for (const [candidateId, selector, locator] of candidates.slice(1)) {',
   '    if (!(await unique(locator))) continue;',

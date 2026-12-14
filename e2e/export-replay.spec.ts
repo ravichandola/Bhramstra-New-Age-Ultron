@@ -259,7 +259,7 @@ async function runForReport(spec: string, name: string) {
   const dir = join(process.cwd(), '.replay-tmp', name);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'exported.spec.ts'), spec);
-  writeFileSync(join(dir, 'playwright.config.ts'), `import { defineConfig } from '@playwright/test'; export default defineConfig({ testDir: '.', timeout: 20000, retries: 0, use: { headless: true } });`);
+  writeFileSync(join(dir, 'playwright.config.ts'), `import { defineConfig } from '@playwright/test'; export default defineConfig({ testDir: '.', timeout: 45000, retries: 0, use: { headless: true } });`);
   const out = await run('pnpm', ['exec', 'playwright', 'test', '--config', join(dir, 'playwright.config.ts'), '--reporter=json'], {
     env: { ...process.env, BASE_URL: baseUrl }, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024,
   }).then((r) => r.stdout, (e: { stdout?: string }) => e.stdout ?? '');

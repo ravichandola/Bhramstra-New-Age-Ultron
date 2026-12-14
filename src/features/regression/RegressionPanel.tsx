@@ -165,7 +165,9 @@ export function RegressionPanel({ casePicker, acceptHeal = acceptHealDefault }: 
   const prepare = useMemo(() => createPreparer({ elements, blocks: readyBlocks(allBlocks) }), [elements, allBlocks]);
 
   const needsLogin = !!suite?.authProfile;
-  const typesPassword = !!suite && enabledItems(suite).some((i) => testCases.some((t) => t.id === i.testCaseId && needsStepPassword(t)));
+  // Checked on what is replayed: a password typed inside a block or a data row is asked for too.
+  const chosenIds = new Set(suite ? enabledItems(suite).map((i) => i.testCaseId) : []);
+  const typesPassword = prepare(testCases.filter((t) => chosenIds.has(t.id))).some(needsStepPassword);
 
   const [address, setAddress] = useState('');
   const [addressTouched, setAddressTouched] = useState(false);

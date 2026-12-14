@@ -15,9 +15,12 @@ import { INLINE_RECORDING_LIMIT } from './testCaseSync';
  * local (unredacted) copy is kept, so the author does not lose typed values to their own redacted upload.
  */
 
-/** A file name the bucket accepts, whatever characters the id has. */
-export function blockRecordingPath(workspaceId: string, id: string): string {
-  return `${workspaceId}/blocks/${id.replace(/[^A-Za-z0-9._-]/g, '_')}.json`;
+/**
+ * A file name the bucket accepts, whatever characters the id has. One file per revision: only the uploader may
+ * replace a file, so a fixed name would stop a teammate's edit of a large block from ever syncing.
+ */
+export function blockRecordingPath(workspaceId: string, id: string, revision: number): string {
+  return `${workspaceId}/blocks/${id.replace(/[^A-Za-z0-9._-]/g, '_')}-${revision}.json`;
 }
 
 const ms = (iso: unknown): number | undefined => (typeof iso === 'string' ? Date.parse(iso) : undefined);
@@ -71,6 +74,23 @@ export async function shareBlock(block: ReusableBlock, deleted = false): Promise
   await enqueueShared({ table: 'reusable_blocks', key: block.id, workspaceId: block.workspaceId, op: deleted ? 'tombstone' : 'upsert', payload: block });
 }
 
+/**
+ * Before a test case goes to a workspace, the blocks it runs go with it: a reviewer or teammate must see the same
+ * steps. Returns why it cannot, or null when every block is shared (or queued to be).
+ */
+export async function shareBlocksFor(blockIds: readonly string[], workspaceId: string): Promise<string | null> {
+  for (const id of new Set(blockIds)) {
+    const block = await db.blocks.get(id);
+    if (!block) return 'A block this test case uses is not on this computer. Remove it or add the block again.';
+    if (block.workspaceId && block.workspaceId !== workspaceId) return `The block "${block.name}" belongs to another workspace.`;
+    if (block.workspaceId) continue; // Already shared; its own edits are queued when they happen.
+    const tagged = { ...block, workspaceId };
+    await db.blocks.put(tagged);
+    await shareBlock(tagged);
+  }
+  return null;
+}
+
 async function rowFor(client: SyncClient, entry: OutboxEntry): Promise<Row> {
   const block = entry.payload as ReusableBlock;
   if (entry.op === 'tombstone') {
@@ -79,7 +99,7 @@ async function rowFor(client: SyncClient, entry: OutboxEntry): Promise<Row> {
   const row: Row = { ...blockToRow(block, entry.workspaceId), deleted_at: null };
   const json = JSON.stringify(row.recording);
   if (json.length <= INLINE_RECORDING_LIMIT) return row;
-  const path = blockRecordingPath(entry.workspaceId, block.id);
+  const path = blockRecordingPath(entry.workspaceId, block.id, block.updatedAt);
   await client.upload(path, new Blob([json], { type: 'application/json' }), 'application/json');
   return { ...row, recording: null, recording_path: path };
 }

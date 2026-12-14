@@ -16,8 +16,9 @@ import type { ActionItem, CheckpointItem, CheckpointKind, RecordingSession } fro
 import { ReportDownload } from '../export/ReportDownload';
 import { DataSetsSection } from './DataSetsSection';
 import { lowCoverage, testCaseCoverage } from '../../regression/coverage';
-import { expandBlocks } from '../../blocks/expand';
 import { isBlockStep } from '../../blocks/model';
+import { useElementStore } from '../../store/useElementStore';
+import { createPreparer } from '../regression/preparer';
 import { readyBlocks, useBlockStore } from '../../store/useBlockStore';
 import { BlockStepRow, InsertBlock, SaveAsBlock } from './BlockSteps';
 
@@ -413,10 +414,12 @@ function useSource(sessionId: string, shared?: TestCase['recording']): Source | 
 
 function AuthorizedExport({ testCase: stored }: { testCase: TestCase }) {
   const blocks = useBlockStore((s) => s.blocks);
-  // Block steps are inlined first, so the exported spec runs what a regression run runs.
-  const testCase = expandBlocks(readyBlocks(blocks))(stored) as TestCase;
+  const elements = useElementStore((s) => s.elements);
+  // Blocks and shared elements are applied first, so the exported spec runs what a regression run runs. Data rows
+  // are not: this one file is data-driven instead.
+  const testCase = createPreparer({ elements, blocks: readyBlocks(blocks) })([{ ...stored, dataSets: undefined }])[0]!;
   const saved = useSource(testCase.sessionId, testCase.recording);
-  const source = testCase !== stored && testCase.recording ? testCase.recording : saved;
+  const source = stored.steps.some((st) => st.blockId) && testCase.recording ? testCase.recording : saved ?? testCase.recording;
   if (!source) return <p className="m-0 text-[12px] text-muted">The recording for this test case is no longer stored, so it cannot be exported as code.</p>;
   return (
     <div data-testid="tc-export" className="mt-1 border-t border-line pt-3">

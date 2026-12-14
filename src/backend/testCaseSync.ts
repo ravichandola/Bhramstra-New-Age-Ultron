@@ -27,13 +27,18 @@ export function recordingPath(workspaceId: string, id: string): string {
 const ms = (iso: unknown): number | undefined => (typeof iso === 'string' ? Date.parse(iso) : undefined);
 const str = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined);
 
+/** A row id the companion accepts in `<test case id>::<row id>`. */
+const ROW_ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
+
 /** The data rows of a server row; anything that is not a row is dropped rather than trusted. */
 export function dataSetsOf(row: Row): TestDataRow[] {
   const list = Array.isArray(row.data_sets) ? (row.data_sets as unknown[]) : [];
+  const seen = new Set<string>();
   return list.flatMap((r) => {
     if (!r || typeof r !== 'object') return [];
     const o = r as Record<string, unknown>;
-    if (typeof o.id !== 'string' || !o.id) return [];
+    if (typeof o.id !== 'string' || !ROW_ID_RE.test(o.id) || seen.has(o.id)) return [];
+    seen.add(o.id);
     const values = o.values && typeof o.values === 'object' && !Array.isArray(o.values)
       ? Object.fromEntries(Object.entries(o.values as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === 'string'))
       : {};

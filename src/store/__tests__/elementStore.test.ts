@@ -56,8 +56,21 @@ describe('element store (in memory)', () => {
     expect(await store.getState().acceptHeal(authorized('x', [click('x')]), 'x-a1', 'candidate-0')).toBe(false);
   });
 
+  it('does not let a tester change a shared element', async () => {
+    setShareTarget({ ...target, role: 'tester' }, async (entry) => {
+      queued.push(entry);
+    });
+    const store = createElementStore(memoryElementRepository());
+    const [tc] = await store.getState().link([authorized('t1', [click('t1')], [], { workspaceId: 'w1' })]);
+    const id = store.getState().elements[0]!.id;
+    expect(await store.getState().rename(id, 'Login')).toBe(false);
+    expect(store.getState().error).toMatch(/Only a reviewer/);
+    await expect(store.getState().acceptHeal(tc!, 't1-a1', 'candidate-1')).rejects.toThrow(/Only a reviewer/);
+    expect(queued.map((e) => e.op)).toEqual(['add']);
+  });
+
   it('shares new elements with add and edits with upsert, for the open workspace only', async () => {
-    setShareTarget(target, async (entry) => {
+    setShareTarget({ ...target, role: 'reviewer' }, async (entry) => {
       queued.push(entry);
     });
     const store = createElementStore(memoryElementRepository());
