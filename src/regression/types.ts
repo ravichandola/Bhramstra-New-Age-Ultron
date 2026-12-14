@@ -65,6 +65,21 @@ export interface ExecutedStep {
   verify?: string;
 }
 
+/**
+ * A step whose recorded locator no longer found its element, replayed with another recorded candidate instead.
+ * The spec reports it as a `bhramastra-heal` annotation; the person accepts it (the candidate becomes the
+ * selected one) or dismisses it.
+ */
+export interface HealedLocator {
+  /** The recorded action (`ActionItem.id`) whose element was found another way. */
+  actionId: string;
+  /** The `LocatorOption.id` that matched exactly one element. */
+  candidateId: string;
+  /** That candidate as Playwright code, for people to read. */
+  selector: string;
+  stepTitle?: string;
+}
+
 export interface RegressionResult {
   testCaseId: string;
   title: string;
@@ -77,6 +92,8 @@ export interface RegressionResult {
   coverage?: StepCoverage;
   /** The steps of the attempt that decided the result (the first failed one for a failed test), with what each one did and expected. */
   steps?: ExecutedStep[];
+  /** Steps that passed only through a fallback locator, in the attempt that decided the result. */
+  healed?: HealedLocator[];
 }
 
 export interface RunSummary {

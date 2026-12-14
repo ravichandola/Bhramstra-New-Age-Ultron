@@ -1,5 +1,6 @@
 import { redactSensitiveText } from '../../../src/regression/redact';
 import { isAbsolute, relative, sep } from 'node:path';
+import { healsOf } from '../../../src/regression/heal.ts';
 import { parseStepDetails, STEP_DETAILS_ANNOTATION } from '../../../src/regression/stepDetail.ts';
 import type { ArtifactRef, ExecutedStep, RegressionResult, ResultStatus, StepCoverage } from '../../../src/regression/types.ts';
 
@@ -122,6 +123,8 @@ export function aggregateAttempts(
   const failedStep = failed?.steps?.find((s) => s.failed)?.title;
   const coverage = parseCoverage(attempts);
   const steps = executedSteps(failed ?? last);
+  // A heal counts only when the attempt that used it passed; a failed run says nothing about the fallback.
+  const healed = status === 'passed' || status === 'flaky' ? healsOf(last?.annotations).map((h) => ({ ...h, selector: redactSensitiveText(h.selector) })) : [];
   return {
     testCaseId: entry.testCaseId,
     title: entry.title,
@@ -133,6 +136,7 @@ export function aggregateAttempts(
     artifacts: artifactsOf(attempts, runDir),
     ...(coverage ? { coverage } : {}),
     ...(steps.length > 0 ? { steps } : {}),
+    ...(healed.length > 0 ? { healed } : {}),
   };
 }
 

@@ -122,5 +122,12 @@ export function redactResult(result: RegressionResult): RegressionResult {
       ...(s.verify !== undefined ? { verify: redactSensitiveText(s.verify) } : {}),
     }));
   }
+  if (result.healed) {
+    out.healed = result.healed.map((h) => ({
+      ...h,
+      selector: redactSensitiveText(h.selector),
+      ...(h.stepTitle !== undefined ? { stepTitle: redactSensitiveText(h.stepTitle) } : {}),
+    }));
+  }
   return out;
 }

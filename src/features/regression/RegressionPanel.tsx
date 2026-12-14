@@ -16,6 +16,9 @@ import { CaseListHeader, RowActions } from '../repository/caseList';
 import { actionBar, field, listCard, progressBar } from '../repository/ui';
 import { AllowedOriginsList, BlockedOriginNotice } from './AllowedOrigins';
 import { LoginSection, type LoginMode } from './LoginSection';
+import { acceptHealInTestCase } from './healAcceptor';
+import { HealReview } from './HealReview';
+import type { HealAcceptor } from '../../testcase/heal';
 import { blockedOriginOf } from '../../regression/protocol';
 
 const STATUS_TEXT: Record<RowStatus | 'idle', { text: string; tone: BadgeTone }> = {
@@ -81,7 +84,7 @@ function describeError(message: string, code?: string): string {
  * The run of an automation suite: what to test against, how to sign in, the cases, and one Run button
  * that stays at the bottom of the panel with the progress, the problems and what is stopping a run.
  */
-export function RegressionPanel({ casePicker }: { casePicker?: ReactNode } = {}) {
+export function RegressionPanel({ casePicker, acceptHeal = acceptHealInTestCase }: { casePicker?: ReactNode; acceptHeal?: HealAcceptor } = {}) {
   const testCases = useTestCaseStore((s) => s.testCases);
   const suite = useSuiteStore((s) => s.suite);
   const runs = useSuiteStore((s) => s.runs);
@@ -268,6 +271,8 @@ export function RegressionPanel({ casePicker }: { casePicker?: ReactNode } = {})
             const result = results[item.testCaseId];
             const status: RowStatus | 'idle' = statuses[item.testCaseId] ?? 'idle';
             const st = STATUS_TEXT[status];
+            // Heals mean something only when the test passed with them.
+            const heals = result && (result.status === 'passed' || result.status === 'flaky') ? result.healed ?? [] : [];
             return (
               <li key={item.testCaseId} data-testid={`reg-row-${item.testCaseId}`} className="border-b border-line last:border-b-0">
                 <div className="flex min-h-[52px] items-center gap-2 pl-3 pr-1">
@@ -291,6 +296,7 @@ export function RegressionPanel({ casePicker }: { casePicker?: ReactNode } = {})
                       <span className="mr-2 flex shrink-0 items-center gap-1.5">
                         {status === 'running' && <Loader2 size={14} className="animate-spin text-warning" aria-hidden="true" />}
                         <Badge data-testid={`reg-status-${item.testCaseId}`} tone={st.tone} size="small">{st.text}</Badge>
+                        {heals.length > 0 && <Badge data-testid={`reg-healed-${item.testCaseId}`} tone="warning" size="small">Healed</Badge>}
                       </span>
                     )
                   )}
@@ -304,6 +310,7 @@ export function RegressionPanel({ casePicker }: { casePicker?: ReactNode } = {})
                     {primaryScreenshot(result) && <FailureShot testCaseId={item.testCaseId} path={primaryScreenshot(result)!.path} />}
                   </div>
                 )}
+                {heals.length > 0 && <HealReview key={runId ?? ''} heals={heals} testCase={byId.get(item.testCaseId)} onAccept={acceptHeal} />}
                 {result && result.status !== 'failed' && result.status !== 'flaky' && result.coverage && (
                   <p className="m-0 pb-2 pl-[38px] text-[11.5px] text-muted" data-testid={`reg-coverage-${item.testCaseId}`}>
                     {result.coverage.asserted} of {result.coverage.steps} steps have a check

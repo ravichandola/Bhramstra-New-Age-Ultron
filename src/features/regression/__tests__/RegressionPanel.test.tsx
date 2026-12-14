@@ -366,4 +366,39 @@ describe('RegressionPanel', () => {
       await waitFor(() => expect(client.runFile).toHaveBeenCalledWith('run-12345678', 'report.html', undefined));
     });
   });
+
+  describe('healed locators', () => {
+    const heal = { actionId: 'a', candidateId: 'c2', selector: 'page.getByLabel("Go")' };
+    const healedRun = () => makeClient([snapshot({
+      phase: 'completed', statuses: { 0: 'passed', 1: 'failed' },
+      results: [res('a', 'passed', { healed: [heal] }), res('b', 'failed', { healed: [{ ...heal, actionId: 'x' }] })],
+      finished: { outcome: 'completed', durationMs: 5, summary: { total: 2, passed: 1, failed: 1, flaky: 0, skipped: 0 } },
+    })]);
+
+    it('marks a passed test as healed and accepts a heal through the given acceptor', async () => {
+      healedRun();
+      const acceptHeal = vi.fn(async () => {});
+      render(<RegressionPanel acceptHeal={acceptHeal} />);
+      fireEvent.click(await screen.findByTestId('reg-run'));
+      expect(await screen.findByTestId('reg-healed-a')).toHaveTextContent('Healed');
+      expect(screen.queryByTestId('reg-healed-b')).toBeNull();
+      expect(screen.getByTestId('reg-heal-a')).toHaveTextContent('Step 1');
+      expect(screen.getByTestId('reg-heal-a')).toHaveTextContent('page.getByLabel("Go")');
+      fireEvent.click(screen.getByTestId('reg-heal-accept-a'));
+      await waitFor(() => expect(acceptHeal).toHaveBeenCalledWith(heal, expect.objectContaining({ id: 'a' })));
+      await waitFor(() => expect(screen.queryByTestId('reg-heal-a')).toBeNull());
+      expect(screen.getByTestId('reg-heals-a')).toHaveTextContent('Locator updated.');
+    });
+
+    it('dismisses a heal without changing anything, and shows why an accept failed', async () => {
+      healedRun();
+      const acceptHeal = vi.fn(async () => { throw new Error('Not saved'); });
+      render(<RegressionPanel acceptHeal={acceptHeal} />);
+      fireEvent.click(await screen.findByTestId('reg-run'));
+      fireEvent.click(await screen.findByTestId('reg-heal-accept-a'));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Not saved');
+      fireEvent.click(screen.getByTestId('reg-heal-dismiss-a'));
+      expect(screen.queryByTestId('reg-heal-a')).toBeNull();
+    });
+  });
 });

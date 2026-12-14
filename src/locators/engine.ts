@@ -1,5 +1,6 @@
 import { computeAccessibleName, getRole, isInaccessible } from 'dom-accessibility-api';
 import { isStableId, looksGenerated, sanitizeDiagnosticText } from '../content/locatorUtils';
+import { selectorOf } from './playwright';
 import type { LocatorOption, LocatorPlan, LocatorStep } from './types';
 
 function elements(root: Document | ShadowRoot | Element): Element[] {
@@ -160,5 +161,5 @@ export function captureLocator(el: Element, documentId: string): LocatorPlan {
     }
   } catch { unsupported = 'Cross-origin frame ancestry cannot be verified.'; }
   if (el.getRootNode() instanceof ShadowRoot && (el.getRootNode() as ShadowRoot).mode === 'closed') unsupported = 'Closed shadow roots cannot be replayed with standard locators.';
-  return { version: 1, selector: selected?.steps.map((s) => s.kind === 'role' ? `role=${s.role}[name=${JSON.stringify(s.name)}]` : s.kind === 'css' ? s.value : `${s.kind}=${JSON.stringify(s.value)}`).join(' >> ') ?? '', candidates, selectedId: selected?.id ?? '', frames, documentId, unsupported };
+  return { version: 1, selector: selected ? selectorOf(selected.steps) : '', candidates, selectedId: selected?.id ?? '', frames, documentId, unsupported };
 }

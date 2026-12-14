@@ -1,6 +1,6 @@
 import { Badge, Button, EmptyState, PAGE_TITLE, type BadgeTone, ThemedSelect } from '@bhramastra/ui';
-import { AlertTriangle, Check, CheckCircle2, ChevronDown, ClipboardList, CornerUpLeft, Plus, ShieldCheck, Trash2, Users, XCircle } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, ChevronDown, ClipboardList, Copy, CornerUpLeft, GripVertical, Plus, ShieldCheck, Trash2, Users, XCircle } from 'lucide-react';
+import { useEffect, useState, type DragEvent } from 'react';
 import { CHECKPOINT_KINDS, CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../../shared/checkpointKinds';
 import { confirmAction, confirmAndDelete, notify } from '../../shared/confirm';
 import { db } from '../../storage/db';
@@ -36,33 +36,103 @@ function stepState(step: TestCaseStep): { text: string; tone: BadgeTone } {
   return { text: 'To verify', tone: 'accent' };
 }
 
-function StepRow({ tcId, step, locked, open, onToggle }: { tcId: string; step: TestCaseStep; locked: boolean; open: boolean; onToggle: () => void }) {
+/** Drag data type for reordering steps, so a drop of anything else (text, files) is ignored. */
+const STEP_DRAG = 'application/x-bhramastra-step';
+
+const stepTool =
+  'inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[var(--radius-btn)] text-muted hover:bg-bg hover:text-text disabled:opacity-40 disabled:hover:bg-transparent';
+
+/** Move up / down, copy and delete for one step. Real buttons, so keyboard and screen readers can reorder too. */
+function StepTools({ tcId, step, index, count }: { tcId: string; step: TestCaseStep; index: number; count: number }) {
+  const moveStep = useTestCaseStore((s) => s.moveStep);
+  const duplicateStep = useTestCaseStore((s) => s.duplicateStep);
+  const deleteStep = useTestCaseStore((s) => s.deleteStep);
+  const remove = async () => {
+    const yes = await confirmAction({ title: `Delete step ${step.step}?`, description: 'The step is removed from this test case. To keep it but leave it out, use Remove step instead.', confirmLabel: 'Delete step', tone: 'danger' });
+    if (yes) await deleteStep(tcId, step.id);
+  };
+  return (
+    <div role="group" aria-label={`Arrange step ${step.step}`} className="flex flex-wrap items-center gap-1">
+      <button type="button" className={stepTool} aria-label={`Move step ${step.step} up`} title="Move up" disabled={index === 0} data-testid={`tc-move-up-${step.step}`} onClick={() => void moveStep(tcId, step.id, index - 1)}>
+        <ArrowUp size={15} aria-hidden="true" />
+      </button>
+      <button type="button" className={stepTool} aria-label={`Move step ${step.step} down`} title="Move down" disabled={index === count - 1} data-testid={`tc-move-down-${step.step}`} onClick={() => void moveStep(tcId, step.id, index + 1)}>
+        <ArrowDown size={15} aria-hidden="true" />
+      </button>
+      <button type="button" className={stepTool} aria-label={`Copy step ${step.step}`} title="Copy" data-testid={`tc-duplicate-${step.step}`} onClick={() => void duplicateStep(tcId, step.id)}>
+        <Copy size={15} aria-hidden="true" />
+      </button>
+      <button type="button" className={`${stepTool} hover:text-danger`} aria-label={`Delete step ${step.step}`} title="Delete" data-testid={`tc-delete-${step.step}`} onClick={() => void remove()}>
+        <Trash2 size={15} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
+function StepRow({ tcId, step, index, count, locked, open, onToggle }: { tcId: string; step: TestCaseStep; index: number; count: number; locked: boolean; open: boolean; onToggle: () => void }) {
   const updateStep = useTestCaseStore((s) => s.updateStep);
+  const moveStep = useTestCaseStore((s) => s.moveStep);
   const [more, setMore] = useState(false);
+  const [dropTarget, setDropTarget] = useState(false);
   const state = stepState(step);
   const disabled = locked || !step.included;
+  const accepts = (e: DragEvent) => !locked && e.dataTransfer.types.includes(STEP_DRAG);
   return (
-    <li data-testid={`tc-step-${step.step}`} className={`border-b border-line last:border-b-0 ${step.included ? '' : 'opacity-50'}`}>
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={open}
-        data-testid={`tc-toggle-${step.step}`}
-        className="flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-bg/60"
-      >
-        <span className="mt-0.5 w-4 shrink-0 text-right font-mono text-[12px] text-muted">{step.step}</span>
-        <span className="min-w-0 flex-1">
-          <span className={`block text-[13px] font-medium leading-snug text-text [overflow-wrap:anywhere] ${open ? 'line-clamp-1' : 'line-clamp-2'} ${step.included ? '' : 'line-through'}`}>
-            {step.action || 'Untitled step'}
+    <li
+      data-testid={`tc-step-${step.step}`}
+      className={`border-b border-line last:border-b-0 ${step.included ? '' : 'opacity-50'} ${dropTarget ? 'bg-accent/10' : ''}`}
+      onDragOver={(e) => {
+        if (!accepts(e)) return;
+        e.preventDefault();
+        setDropTarget(true);
+      }}
+      onDragLeave={() => setDropTarget(false)}
+      onDrop={(e) => {
+        setDropTarget(false);
+        if (!accepts(e)) return;
+        e.preventDefault();
+        const dragged = e.dataTransfer.getData(STEP_DRAG);
+        if (dragged && dragged !== step.id) void moveStep(tcId, dragged, index);
+      }}
+    >
+      <div className="flex items-stretch">
+        {!locked && (
+          // Pointer shortcut only; the Move up / Move down buttons do the same from the keyboard.
+          <span
+            draggable
+            aria-hidden="true"
+            title="Drag to reorder"
+            data-testid={`tc-drag-${step.step}`}
+            onDragStart={(e) => {
+              e.dataTransfer.setData(STEP_DRAG, step.id);
+              e.dataTransfer.effectAllowed = 'move';
+            }}
+            className="flex w-6 shrink-0 cursor-grab items-start justify-center pt-3.5 text-muted hover:text-text active:cursor-grabbing"
+          >
+            <GripVertical size={14} />
           </span>
-          {!open && (
-            <span className="mt-0.5 line-clamp-2 block text-[12.5px] leading-snug text-muted [overflow-wrap:anywhere]">
-              {step.expected || 'Expected result not written'}
+        )}
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={open}
+          data-testid={`tc-toggle-${step.step}`}
+          className={`flex min-w-0 flex-1 items-start gap-3 py-3 pr-4 text-left hover:bg-bg/60 ${locked ? 'pl-4' : 'pl-0'}`}
+        >
+          <span className="mt-0.5 w-4 shrink-0 text-right font-mono text-[12px] text-muted">{step.step}</span>
+          <span className="min-w-0 flex-1">
+            <span className={`block text-[13px] font-medium leading-snug text-text [overflow-wrap:anywhere] ${open ? 'line-clamp-1' : 'line-clamp-2'} ${step.included ? '' : 'line-through'}`}>
+              {step.action || 'Untitled step'}
             </span>
-          )}
-        </span>
-        <Badge tone={state.tone} size="small" className="mt-0.5 shrink-0">{state.text}</Badge>
-      </button>
+            {!open && (
+              <span className="mt-0.5 line-clamp-2 block text-[12.5px] leading-snug text-muted [overflow-wrap:anywhere]">
+                {step.expected || 'Expected result not written'}
+              </span>
+            )}
+          </span>
+          <Badge tone={state.tone} size="small" className="mt-0.5 shrink-0">{state.text}</Badge>
+        </button>
+      </div>
 
       {open && (
         <div className="animate-pop flex flex-col gap-3 bg-bg/40 px-4 pb-4 pt-2">
@@ -91,6 +161,7 @@ function StepRow({ tcId, step, locked, open, onToggle }: { tcId: string; step: T
               </button>
             </div>
           )}
+          {!locked && <StepTools tcId={tcId} step={step} index={index} count={count} />}
 
           {(more || locked) && (
             <div className="flex flex-col gap-3 rounded-[var(--radius-btn)] border border-line bg-card p-3">
@@ -439,8 +510,8 @@ function TestCaseCard({ testCase, defaultOpen }: { testCase: TestCase; defaultOp
             )}
           </div>
           <ol id={`tc-steps-${testCase.id}`} hidden={!stepsOpen} className="m-0 list-none p-0" data-testid="tc-steps">
-            {testCase.steps.map((step) => (
-              <StepRow key={step.id} tcId={testCase.id} step={step} locked={locked} open={openStep === step.id} onToggle={() => setOpenStep(openStep === step.id ? null : step.id)} />
+            {testCase.steps.map((step, index) => (
+              <StepRow key={step.id} tcId={testCase.id} step={step} index={index} count={testCase.steps.length} locked={locked} open={openStep === step.id} onToggle={() => setOpenStep(openStep === step.id ? null : step.id)} />
             ))}
           </ol>
 

@@ -1,7 +1,8 @@
-import { renderLocator } from '../locators/playwright';
+import { healCandidates, renderLocator } from '../locators/playwright';
 import { flowKindOf, VOLATILE_RETURN_PARAM } from '../shared/flowProviders';
 import { fieldNameOf } from '../testdata/classify';
 import { computeCoverage } from '../regression/coverage';
+import { HEAL_ANNOTATION } from '../regression/heal';
 import { PII_LABEL, redactSensitiveText, redactTypedValue, SENSITIVE_LABEL } from '../regression/redact';
 import { clampDetail, MAX_STEP_DETAILS, STEP_DETAILS_ANNOTATION, type StepDetail } from '../regression/stepDetail';
 import { captureLines, dynamicDataHelperLines, findCaptures, signupValues, valueExpression, type DynamicData } from './dynamicData';
@@ -693,6 +694,43 @@ const dragAndDropLines = (): string[] => [
   '',
 ];
 
+/**
+ * Self-healing, regression specs only: a step's element is found by its recorded locator; when that matches nothing
+ * (after its usual chance to appear) or several elements, the first other recorded candidate that matches exactly one
+ * element is used and reported, so a person can accept it. No match at all: the recorded locator fails as before.
+ */
+const healTargetLines = (): string[] => [
+  '// Self-healing: the recorded locator first, then the other recorded ones; only a locator that matches exactly one element is used.',
+  'const healTarget = async (actionId: string, candidates: [candidateId: string, selector: string, locator: Locator][]): Promise<Locator> => {',
+  '  const recorded = candidates[0][2];',
+  '  const unique = async (locator: Locator) => (await locator.count().catch(() => 0)) === 1;',
+  '  if (await unique(recorded)) return recorded;',
+  "  await recorded.first().waitFor({ state: 'attached', timeout: 5000 }).catch(() => {});",
+  '  if (await unique(recorded)) return recorded;',
+  '  for (const [candidateId, selector, locator] of candidates.slice(1)) {',
+  '    if (!(await unique(locator))) continue;',
+  `    test.info().annotations.push({ type: ${JSON.stringify(HEAL_ANNOTATION)}, description: JSON.stringify({ actionId, candidateId, selector }) });`,
+  '    return locator;',
+  '  }',
+  '  return recorded;',
+  '};',
+  '',
+];
+
+/** Action steps whose element may be healed. Checks never are: a fallback could compare another element's text. */
+function healableCandidates(action: ActionItem): { id: string; expression: string }[] {
+  if (!action.locator || (action.kind !== 'click' && action.kind !== 'hover' && action.kind !== 'input') || isConsentStep(action)) return [];
+  return healCandidates(action.locator);
+}
+
+function healLines(action: ActionItem, candidates: readonly { id: string; expression: string }[], indent: string): string[] {
+  return [
+    `${indent}const target = await healTarget(${JSON.stringify(action.id)}, [`,
+    ...candidates.map((c) => `${indent}  [${JSON.stringify(c.id)}, ${JSON.stringify(c.expression)}, ${c.expression}],`),
+    `${indent}]);`,
+  ];
+}
+
 const SAFETY_STEP_TITLE = 'Safety checks: no page error, no 5xx, no console error';
 
 /** The value a step used, in words a report can show. Never a secret: hidden fields and secrets say so. */
@@ -835,9 +873,10 @@ export function buildPlaywrightSpec(
   const hasDialogs = actions.some((a) => (a.dialogs?.length ?? 0) > 0);
   const hasDropdowns = actions.some((a) => a.kind === 'input' && a.elementType === 'dropdown' && !!a.inputValue);
   const hasDrags = actions.some((a) => !!a.dropTarget);
-  const needsLocatorType = hasDropdowns || hasDrags;
   const DATA_HELPERS_AT = '// @@data-helpers@@';
   const steps = collapseDoubleClicks(actions);
+  const heals = regression && steps.some((a) => healableCandidates(a).length > 0);
+  const needsLocatorType = hasDropdowns || hasDrags || heals;
   const captures = findCaptures(steps);
   /** Optional steps written so far: action id -> the spec variable that says whether it appeared. */
   const optionalFlags = new Map<string, string>();
@@ -885,6 +924,7 @@ export function buildPlaywrightSpec(
     DATA_HELPERS_AT,
     ...(hasDropdowns ? selectRecordedLines() : []),
     ...(hasDrags ? dragAndDropLines() : []),
+    ...(heals ? healTargetLines() : []),
     ...(signIn.size > 0 ? signInHelperLines() : []),
     ...testDataLines(session, data),
     ...(driven ? dataRowLines(options.dataDriven?.file) : []),
@@ -969,7 +1009,7 @@ export function buildPlaywrightSpec(
       );
     }
     const resolved = action.locator ? renderLocator(action.locator) : null;
-    const loc = resolved?.expression ?? toPlaywrightLocator(action.selector, action.frameSelector);
+    let loc = resolved?.expression ?? toPlaywrightLocator(action.selector, action.frameSelector);
     for (const warning of warnings) lines.push(`    // WARNING: ${warning.replace(/\s+/g, ' ')}`);
     if (usesPopups && typeof action.sourceTabId === 'number') {
       let target = tabToPage.get(action.sourceTabId);
@@ -1029,6 +1069,11 @@ export function buildPlaywrightSpec(
     }
     const dialogLines = dialogStepLines(action, '    ', promptInputs);
     lines.push(...dialogLines.before);
+    const healWith = regression ? healableCandidates(action) : [];
+    if (healWith.length > 0) {
+      lines.push(...healLines(action, healWith, '    '));
+      loc = 'target';
+    }
     if (isConsentStep(action)) {
       // Shown on some runs only (it depends on cookies from earlier runs); the banner handler above accepts it.
       lines.push(`    // Cookie or consent banner: accepted whenever it appears, so this step never fails when it does not.`);

@@ -61,6 +61,8 @@ export interface TestCase {
   generatedAt: number;
   /** Which version of the generator wrote the steps, so an untouched draft can be refreshed after improvements. */
   generatorVersion?: number;
+  /** A person moved, copied or deleted steps, so the draft is no longer the generator's and is never rebuilt. */
+  restructured?: boolean;
   submittedBy?: string;
   submittedAt?: number;
   reviewer?: string;
