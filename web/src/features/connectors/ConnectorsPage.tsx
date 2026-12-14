@@ -7,6 +7,7 @@ import { isAdmin } from '../../domain/workspace';
 import { H2, H3, LineItem, PageHead, ROW } from '../../shared/layout';
 import { until, when } from '../../domain/time';
 import { useLoad } from '../../shared/useLoad';
+import { AtlassianAppForm } from './AtlassianAppForm';
 
 const TOOL_LABELS: Array<{ id: McpToolCategory; label: string }> = [
   { id: 'test_cases', label: 'Test cases' },
@@ -28,6 +29,8 @@ export function ConnectorsPage({ workspace }: ScreenProps) {
   const admin = isAdmin(workspace.role);
 
   const settingsLoad = useLoad(() => connectors.settings(workspace.id), [workspace.id]);
+  const appLoad = useLoad(() => (admin ? connectors.jiraApp(workspace.id) : Promise.resolve(null)), [workspace.id, admin]);
+  const app = appLoad.data;
   const linksLoad = useLoad(() => connectors.recentJiraIssues(workspace.id), [workspace.id]);
   const tokensLoad = useLoad(() => connectors.listMcpTokens(workspace.id), [workspace.id]);
 
@@ -176,7 +179,7 @@ export function ConnectorsPage({ workspace }: ScreenProps) {
               {admin && (
                 <div className="flex flex-wrap gap-2">
                   {(s.jiraConnection.status === 'not_connected' || s.jiraConnection.status === 'needs_reconnect') && (
-                    <Button variant="primary" data-testid="jira-connect-btn" disabled={busy} onClick={() => void connectJira()}>
+                    <Button variant="primary" data-testid="jira-connect-btn" disabled={busy || !app?.source} onClick={() => void connectJira()}>
                       {s.jiraConnection.status === 'needs_reconnect' ? 'Reconnect Jira' : 'Connect Jira'}
                     </Button>
                   )}
@@ -214,6 +217,17 @@ export function ConnectorsPage({ workspace }: ScreenProps) {
               </p>
             )}
 
+            {admin && appLoad.error && <Note tone="error">{appLoad.error}</Note>}
+            {admin && app && (
+              <AtlassianAppForm
+                app={app}
+                busy={busy}
+                onSave={(clientId, secret) => act(async () => {
+                  await connectors.saveJiraApp(workspace.id, clientId, secret);
+                  await appLoad.reload();
+                })}
+              />
+            )}
             {tested && <Note tone="success">Jira answered. The connection works.</Note>}
             {admin && s.jiraConnection.status === 'needs_reconnect' && (
               <Note tone="error">Jira access expired, so nobody can create issues. Press Reconnect Jira.</Note>

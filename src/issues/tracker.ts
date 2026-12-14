@@ -71,6 +71,10 @@ export interface InvokeResult {
 export async function jiraReply<T>({ data, error }: InvokeResult): Promise<T> {
   if (!error) return data as T;
   const body = error.context instanceof Response ? ((await error.context.json().catch(() => null)) as { message?: string } | null) : null;
+  // supabase-js names this when the request never got a reply, as happens while the function is not deployed.
+  if ((error as { name?: string }).name === 'FunctionsFetchError') {
+    throw new Error('Could not reach the Jira service. Check your connection; if it keeps happening, Jira is not set up on this server yet.');
+  }
   throw new Error(body?.message || error.message || 'Could not reach the Jira connector.');
 }
 

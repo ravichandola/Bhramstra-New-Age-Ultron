@@ -89,6 +89,17 @@ describe('Jira storage', () => {
   const connect = (cloud: string) =>
     sql('select public.jira_save_connection($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now())', [t.ws, t.ravi.id, 'connected', cloud, 'https://a.atlassian.net', 'A', null, '[]', 'x', 'y']);
 
+  it('keeps one Atlassian app per workspace, and disconnects when it changes', async () => {
+    const saveApp = (clientId: string) => sql('select public.jira_save_app($1, $2, $3, $4)', [t.ws, t.ravi.id, clientId, 'enc']);
+    await saveApp('app-1');
+    await connect('cloud-1');
+    await saveApp('app-1');
+    expect(await sql('select * from public.jira_get_connection($1)', [t.ws])).toHaveLength(1);
+    await saveApp('app-2');
+    expect(await sql('select * from public.jira_get_connection($1)', [t.ws])).toHaveLength(0);
+    await expect(t.db.as(t.ravi, 'select * from public.jira_get_app($1)', [t.ws])).rejects.toThrow(/permission denied/);
+  });
+
   it('uses an OAuth state once', async () => {
     await sql('select public.jira_create_oauth_state($1, $2, $3)', [t.ws, t.ravi.id, 'h']);
     expect(await sql('select * from public.jira_consume_oauth_state($1)', ['h'])).toHaveLength(1);

@@ -1,6 +1,6 @@
 import type { IssueTracker } from '../shared-kernel/issues';
 import type { LogEntry } from '../domain/activity';
-import type { ConnectorSettings, JiraIssueLink, JiraIssueTypeOption, JiraProjectOption, McpTokenInfo } from '../domain/connectors';
+import type { ConnectorSettings, JiraAppInfo, JiraIssueLink, JiraIssueTypeOption, JiraProjectOption, McpTokenInfo } from '../domain/connectors';
 import type { EmailResult, PendingInvite } from '../domain/invites';
 import type { CiToken, TeamMetric, TeamRun, TeamScan } from '../domain/reports';
 import type { DraftContent, ReviewDecision, SharedTestCase, TestCaseSummary, WaitingCase } from '../domain/testCase';
@@ -86,6 +86,8 @@ export interface CiTokenRepository {
 export interface ConnectorRepository {
   settings(workspaceId: string): Promise<ConnectorSettings>;
   saveSettings(workspaceId: string, patch: Partial<ConnectorSettings>): Promise<ConnectorSettings>;
+  jiraApp(workspaceId: string): Promise<JiraAppInfo>;
+  saveJiraApp(workspaceId: string, clientId: string, clientSecret: string): Promise<void>;
   startJiraConnect(workspaceId: string): Promise<string>;
   finishJiraConnect(code: string, state: string): Promise<void>;
   chooseJiraSite(workspaceId: string, cloudId: string): Promise<void>;

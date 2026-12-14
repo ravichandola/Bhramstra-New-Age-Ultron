@@ -2,6 +2,8 @@
 
 **Status:** phases 1 to 3 are built. Not yet tried against a real Atlassian site or a deployed MCP endpoint.
 
+**Atlassian app:** an admin enters its Client ID and Secret on the Connectors page (stored encrypted in `private.jira_apps`, never sent back). The server secrets `ATLASSIAN_CLIENT_ID` and `ATLASSIAN_CLIENT_SECRET` are optional: one shared app for workspaces that enter none. Where the sections below say customers never create an app, that holds only with the shared app.
+
 **Not built yet:** phase 4 (write tools, OAuth for MCP), the retry button for a failed attachment, the "needs reconnect" banner outside the Connectors page, and an MCP call summary for admins.
 **Date:** 2026-12-15
 

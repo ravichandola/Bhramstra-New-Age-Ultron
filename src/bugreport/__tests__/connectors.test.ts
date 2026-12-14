@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { AtlassianApps } from '../../../supabase/functions/_shared/jira/app';
 import { buildJiraAdf, buildJiraSummary } from '../../../supabase/functions/_shared/jira/adf';
 import { JiraApiError, type JiraHttpClient } from '../../../supabase/functions/_shared/jira/client';
 import { encryptToken } from '../../../supabase/functions/_shared/jira/crypto';
@@ -62,8 +63,7 @@ describe('JiraTokenStore', () => {
     let currentAccess = oldAccess;
     const store = new JiraTokenStore({
       tokenKey: secret,
-      clientId: 'cid',
-      clientSecret: 'csec',
+      appFor: async () => ({ clientId: 'cid', clientSecret: 'csec' }),
       now: () => 1_000_000,
       async getConnection(): Promise<StoredJiraConnection> {
         return {
@@ -100,8 +100,7 @@ describe('JiraTokenStore', () => {
 
     const store = new JiraTokenStore({
       tokenKey: secret,
-      clientId: 'cid',
-      clientSecret: 'csec',
+      appFor: async () => ({ clientId: 'cid', clientSecret: 'csec' }),
       now: () => 1_000_000,
       async getConnection(): Promise<StoredJiraConnection> {
         return {
@@ -315,7 +314,7 @@ describe('workspace file paths', () => {
 
 describe('Jira OAuth', () => {
   const deps = () => ({
-    clientId: 'c', clientSecret: 's', tokenKey: 'k', callbackUrl: 'https://cb', adminConsoleUrl: 'https://admin.test/',
+    appFor: vi.fn().mockResolvedValue({ clientId: 'c', clientSecret: 's' }), tokenKey: 'k', callbackUrl: 'https://cb', adminConsoleUrl: 'https://admin.test/',
     createState: vi.fn(), saveConnection: vi.fn(), assertAdmin: vi.fn(), accountName: vi.fn(),
     consumeState: vi.fn().mockResolvedValue({ workspace_id: 'w1', user_id: 'starter' }),
     fetchImpl: vi.fn(),
@@ -337,5 +336,34 @@ describe('Jira connector client', () => {
       error: { message: 'Edge Function returned a non-2xx status code', context: new Response(JSON.stringify({ message: 'Ask an admin to reconnect Jira.' }), { status: 401 }) },
     }));
     await expect(tracker.preview('w1', 'fp')).rejects.toThrow('Ask an admin to reconnect Jira.');
+  });
+});
+
+describe('Atlassian app from the Admin Console', () => {
+  function apps(serverApp: { clientId: string; clientSecret: string } | null = null) {
+    let stored: { client_id: string; client_secret_enc: string } | null = null;
+    return {
+      apps: new AtlassianApps({
+        tokenKey: 'k', serverApp, assertAdmin: vi.fn(),
+        getStored: async () => stored,
+        save: async (_ws, _user, client_id, client_secret_enc) => { stored = { client_id, client_secret_enc }; },
+      }),
+      stored: () => stored,
+    };
+  }
+
+  it('stores the secret encrypted, uses it, and never shows it', async () => {
+    const t = apps({ clientId: 'server', clientSecret: 'server-secret' });
+    expect(await t.apps.resolve('w1')).toEqual({ clientId: 'server', clientSecret: 'server-secret' });
+    await t.apps.save('w1', 'u1', ' mine ', 'top-secret');
+    expect(t.stored()!.client_secret_enc).not.toContain('top-secret');
+    expect(await t.apps.resolve('w1')).toEqual({ clientId: 'mine', clientSecret: 'top-secret' });
+    expect(await t.apps.info('w1', 'u1')).toEqual({ source: 'workspace', clientId: 'mine' });
+  });
+
+  it('says what to do when there is no app, and refuses a bad paste', async () => {
+    const t = apps();
+    await expect(t.apps.resolve('w1')).rejects.toMatchObject({ code: 'app_missing' });
+    await expect(t.apps.save('w1', 'u1', 'id with spaces', 's')).rejects.toMatchObject({ code: 'invalid_app' });
   });
 });

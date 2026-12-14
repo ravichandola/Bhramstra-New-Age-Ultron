@@ -30,6 +30,13 @@ export interface ConnectorSettings {
   jiraConnection: JiraConnectionInfo;
 }
 
+/** The Atlassian app used to connect. The secret is never sent to the browser. */
+export interface JiraAppInfo {
+  source: 'workspace' | 'server' | null;
+  clientId: string | null;
+  callbackUrl: string;
+}
+
 export interface JiraProjectOption {
   id: string;
   key: string;

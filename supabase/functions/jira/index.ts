@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { AtlassianApps } from '../_shared/jira/app.ts';
 import { createFetchJiraClient, JiraApiError } from '../_shared/jira/client.ts';
 import { JiraIssueService, type ConnectorSettingsRecord, type WorkspaceRole } from '../_shared/jira/issueService.ts';
 import { finishJiraConnect, startJiraConnect, type OAuthDeps } from '../_shared/jira/oauth.ts';
@@ -25,7 +26,7 @@ Deno.serve(async (req) => {
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 
-  if (!clientId || !clientSecret || !tokenKey || !adminConsoleUrl) {
+  if (!tokenKey || !adminConsoleUrl) {
     return json({ status: 503, code: 'not_configured', message: 'Jira is not set up on this server.' }, 503);
   }
 
@@ -52,9 +53,27 @@ Deno.serve(async (req) => {
     return (data?.role as WorkspaceRole | undefined) ?? null;
   };
 
+  const assertAdmin = async (workspaceId: string, userId: string) => {
+    const role = await getCallerRole(workspaceId, userId);
+    if (role !== 'owner' && role !== 'admin') throw new JiraApiError(403, 'admin_required', 'Only workspace owners and admins can connect Jira.');
+  };
+  const apps = new AtlassianApps({
+    tokenKey,
+    serverApp: clientId && clientSecret ? { clientId, clientSecret } : null,
+    async getStored(workspaceId) {
+      const { data, error } = await adminDb.rpc('jira_get_app', { p_workspace: workspaceId });
+      if (error) throw new Error(error.message);
+      return ((data as Array<{ client_id: string; client_secret_enc: string }> | null)?.[0]) ?? null;
+    },
+    async save(workspaceId, userId, id, secretEnc) {
+      const { error } = await adminDb.rpc('jira_save_app', { p_workspace: workspaceId, p_user: userId, p_client_id: id, p_client_secret_enc: secretEnc });
+      if (error) throw new Error(error.message);
+    },
+    assertAdmin,
+  });
+
   const oauthDeps: OAuthDeps = {
-    clientId,
-    clientSecret,
+    appFor: (workspaceId) => apps.resolve(workspaceId),
     tokenKey,
     adminConsoleUrl,
     callbackUrl: `${supabaseUrl.replace(/\/$/, '')}/functions/v1/jira-callback`,
@@ -83,17 +102,13 @@ Deno.serve(async (req) => {
       });
       if (error) throw new Error(error.message);
     },
-    async assertAdmin(workspaceId, userId) {
-      const role = await getCallerRole(workspaceId, userId);
-      if (role !== 'owner' && role !== 'admin') throw new JiraApiError(403, 'admin_required', 'Only workspace owners and admins can connect Jira.');
-    },
+    assertAdmin,
     accountName: (cloudId, accessToken) => jira.getMyName(cloudId, accessToken),
   };
 
   const tokenStore = new JiraTokenStore({
     tokenKey,
-    clientId,
-    clientSecret,
+    appFor: (workspaceId) => apps.resolve(workspaceId),
     async getConnection(workspaceId) {
       const { data, error } = await adminDb.rpc('jira_get_connection', { p_workspace: workspaceId });
       if (error) throw new Error(error.message);
@@ -185,6 +200,10 @@ Deno.serve(async (req) => {
     if (!workspaceId) return json({ status: 400, code: 'missing_workspace', message: 'Missing workspaceId.' }, 400);
 
     switch (action) {
+      case 'app':
+        return json({ ...(await apps.info(workspaceId, caller.id)), callbackUrl: oauthDeps.callbackUrl });
+      case 'save_app':
+        return json(await apps.save(workspaceId, caller.id, String(body.clientId ?? ''), String(body.clientSecret ?? '')));
       case 'status':
         return json(await service.status(workspaceId, caller.id, typeof body.fingerprint === 'string' ? body.fingerprint : undefined));
       case 'connect_start':
