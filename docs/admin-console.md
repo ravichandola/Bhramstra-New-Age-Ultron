@@ -9,10 +9,11 @@ The Admin Console is a small web app for workspace owners and admins; its **Test
 - open shared regression runs, failure screenshots and scan reports (Regression runs, Scans),
 - compare Web Vitals per page (Team metrics),
 - create and revoke tokens for CI (CI tokens),
+- connect Jira and allow AI tools to read the workspace (Connectors; every member creates their own AI tool token there),
 - see where data is stored, rename or delete the workspace (Data and region),
 - read the activity log.
 
-Every rule is enforced by the database (`supabase/migrations`). The console only holds the public anon key, like the extension, so hosting it publicly is safe. Testers and reviewers who sign in see only **Test cases**.
+Every rule is enforced by the database (`supabase/migrations`). The console only holds the public anon key, like the extension, so hosting it publicly is safe. Testers and reviewers who sign in see only **Test cases** and **Connectors**.
 
 
 ## How the code is laid out
@@ -61,6 +62,20 @@ A CI job downloads the authorized suites with a token from **CI tokens**:
 ```sh
 curl -H "Authorization: Bearer $BHRAMASTRA_CI_TOKEN" https://<project-ref>.supabase.co/functions/v1/ci-suites
 ```
+
+### Connectors (optional)
+
+Done once by the person who runs the server; customers set up nothing. See [the design](./connectors-design.md#13-setup-and-deployment).
+
+```sh
+supabase secrets set ATLASSIAN_CLIENT_ID=... ATLASSIAN_CLIENT_SECRET=... \
+  CONNECTOR_TOKEN_KEY=<a long random string> ADMIN_CONSOLE_URL=https://<your console>
+supabase functions deploy jira
+supabase functions deploy jira-callback --no-verify-jwt
+supabase functions deploy mcp --no-verify-jwt
+```
+
+The Atlassian app's callback URL is `https://<project-ref>.supabase.co/functions/v1/jira-callback`. Without the Atlassian secrets the console says Jira is not set up; MCP needs none of them.
 
 ## Put it online
 

@@ -13,7 +13,7 @@ export function supabaseReportRepository(db: ClientProvider): ReportRepository {
       const rows = check(runs) as Array<{
         id: string; suite_id: string; started_at: string; outcome: TeamRun['outcome']; created_by: string | null;
         summary: { total?: number; passed?: number; failed?: number; flaky?: number } | null;
-        results: Array<{ title: string; status: string; error?: string; artifacts?: Array<{ kind: string; remotePath?: string }> }> | null;
+        results: Array<{ testCaseId: string; title: string; status: string; failedStep?: string; error?: string; steps?: Array<{ title: string }>; artifacts?: Array<{ kind: string; remotePath?: string }> }> | null;
       }>;
       const names = new Map(((check(suites) ?? []) as Array<{ id: string; name: string }>).map((x) => [x.id, x.name]));
       return (rows ?? []).map((r) => ({
@@ -27,6 +27,9 @@ export function supabaseReportRepository(db: ClientProvider): ReportRepository {
         total: r.summary?.total ?? 0,
         ranBy: r.created_by,
         failures: (r.results ?? []).filter((x) => x.status === 'failed').map((x) => ({
+          testCaseId: x.testCaseId,
+          failedStep: x.failedStep ?? null,
+          steps: x.steps ?? [],
           title: x.title,
           error: x.error ?? null,
           screenshots: (x.artifacts ?? []).filter((a) => a.kind === 'screenshot' && a.remotePath).map((a) => a.remotePath!),

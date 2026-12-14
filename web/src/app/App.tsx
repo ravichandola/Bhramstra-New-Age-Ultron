@@ -35,7 +35,7 @@ function Console() {
   if (!me) return <SignInPage />;
   if (!workspaces) return <Centered className="text-muted">Loading your workspaces…</Centered>;
 
-  const wantsCasesArea = Boolean(openCase || openCases || page === 'cases');
+  const wantsCasesArea = Boolean(openCase || openCases || page === 'cases' || page === 'connectors');
   const eligible = wantsCasesArea ? workspaces : workspaces.filter((w) => isAdmin(w.role));
   const requestedWorkspaceId = openCase?.workspaceId ?? openCases?.workspaceId;
   const workspace =

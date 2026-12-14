@@ -3,7 +3,7 @@ import type { PageId } from '../application/screen';
 /** The address bar is the only router: #/<page>, #/cases/<workspace id>, #/case/<workspace id>/<test case id>[/flow]. */
 
 export function pageFromHash(known: ReadonlyArray<{ id: PageId }>, hash = window.location.hash): PageId {
-  const raw = hash.replace(/^#\/?/, '');
+  const raw = hash.replace(/^#\/?/, '').split('?')[0] ?? '';
   if (raw === 'cases' || raw.startsWith('cases/')) return 'cases';
   return known.find((p) => p.id === raw)?.id ?? 'overview';
 }

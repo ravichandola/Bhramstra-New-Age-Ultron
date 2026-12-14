@@ -1,7 +1,9 @@
+import { createIssueTracker } from '../../shared-kernel/issues';
 import type { AppConfig, Services } from '../../application/ports';
 import { appConfig } from '../config';
 import { supabaseAuthGateway } from './authGateway';
 import { supabaseCiTokenRepository } from './ciTokenRepository';
+import { supabaseConnectorRepository } from './connectorRepository';
 import { browserClient, type ClientProvider } from './client';
 import { supabaseMemberRepository } from './memberRepository';
 import { supabaseReportRepository } from './reportRepository';
@@ -17,5 +19,7 @@ export function createSupabaseServices(db: ClientProvider = browserClient, confi
     testCases: supabaseTestCaseRepository(db),
     reports: supabaseReportRepository(db),
     ciTokens: supabaseCiTokenRepository(db),
+    connectors: supabaseConnectorRepository(db),
+    issues: createIssueTracker((body) => db().functions.invoke('jira', { body })),
   };
 }

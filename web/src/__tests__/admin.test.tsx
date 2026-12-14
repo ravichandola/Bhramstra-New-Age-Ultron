@@ -64,6 +64,7 @@ const services = {
   },
   reports: { runs: api.regressionRuns, scans: api.scanReports, teamMetrics: api.teamMetrics, fileLink: api.fileLink, fileText: api.fileText },
   ciTokens: { list: api.ciTokens, create: api.createCiToken, revoke: api.revokeCiToken },
+  issues: { status: vi.fn().mockRejectedValue(new Error('Jira is not set up')) },
 } as unknown as Services;
 
 import type { Services } from '../application/ports';
