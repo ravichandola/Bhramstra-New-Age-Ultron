@@ -195,7 +195,7 @@ describe('RegressionPanel', () => {
     client.startMock.mockRejectedValueOnce(new RegressionError('Local Playwright companion is unavailable.', 'companion_unavailable'));
     render(<RegressionPanel />);
     fireEvent.click(await screen.findByTestId('reg-run'));
-    expect(await screen.findByTestId('reg-error')).toHaveTextContent('local companion is not running');
+    expect(await screen.findByTestId('reg-error')).toHaveTextContent('companion is not running');
     expect(screen.getByTestId('reg-run')).toBeEnabled();
   });
 
@@ -209,7 +209,7 @@ describe('RegressionPanel', () => {
 
     client.startMock.mockRejectedValueOnce(new RegressionError('Something else was refused.', 'origin_not_allowed'));
     fireEvent.click(screen.getByTestId('reg-run'));
-    await waitFor(() => expect(screen.getByTestId('reg-error')).toHaveTextContent('BHRAMASTRA_ALLOWED_ORIGIN'));
+    await waitFor(() => expect(screen.getByTestId('reg-error')).toHaveTextContent('Local addresses are allowed by default'));
     expect(screen.queryByTestId('reg-blocked-origin')).not.toBeInTheDocument();
   });
 

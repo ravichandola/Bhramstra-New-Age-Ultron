@@ -1,0 +1,20 @@
+# Permission justifications
+
+For the Web Store dashboard's privacy tab. Update this when `wxt.config.ts` changes.
+
+| Permission | Justification |
+| --- | --- |
+| `sidePanel` | The whole interface is a side panel next to the app being tested. |
+| `storage` | Saves recordings state, settings and sign-in session on the computer. |
+| `tabs` | Finds the tab being tested, follows tabs it opens and reads its address. |
+| `scripting` | Adds the recorder to the tab being tested when it is not there yet. |
+| `webNavigation` | Records page changes and frames during a session. |
+| `downloads` | Saves exported test scripts and reports to the computer. |
+| `identity` | Signs in with Google, Microsoft or GitHub through Chrome's sign-in window. |
+| `nativeMessaging` | Starts the optional companion program that runs test suites on the same computer. |
+| `debugger` | Used only when the person starts a Deep scan or the AI Tester, to read console errors, network failures and performance, and to simulate slow or failing connections. Chrome shows its debugging bar while attached. |
+| Host access (`http://*/*`, `https://*/*`) | Testers test their own applications on any address, including internal and staging hosts that cannot be listed in advance. |
+
+**Remote code:** No. All code is in the package.
+
+**Data usage** (declare in the dashboard, matching the [privacy policy](../privacy-policy.md)): personally identifiable information (account email and name, only with sign-in), authentication information (sign-in session; an AI provider key if the person adds one), web history and user activity (pages and actions recorded during a session), website content (text and screenshots in test results). Not sold, not used for advertising or credit decisions.

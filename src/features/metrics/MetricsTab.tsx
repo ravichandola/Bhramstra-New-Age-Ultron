@@ -372,7 +372,7 @@ export function MetricsTab() {
           data-testid="deepscan-vitals-notice"
           className="rounded-[var(--radius-btn)] border border-warning/40 bg-warning/10 px-3 py-2 text-[11.5px] text-text"
         >
-          No Web Vitals were attached to this Deep Scan run ({activeDeepRun.pages.length} pages recorded). Restart the companion server (<code>pnpm run scan:companion</code>) and run a fresh Deep Scan—pages blocked/restricted before render will not emit vitals.
+          No Web Vitals were attached to this Deep Scan run ({activeDeepRun.pages.length} pages recorded). Install the latest companion (Scan settings shows the command) and run a fresh Deep Scan—pages blocked/restricted before render will not emit vitals.
         </div>
       )}
 

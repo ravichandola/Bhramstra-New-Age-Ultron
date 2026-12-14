@@ -1,8 +1,25 @@
 # System architecture
 
-Bhramastra has three Chrome extension entrypoints. The React side panel manages sessions and displays results. The background worker tracks recording tabs and queues events. The content script observes supported pages and sends captured actions to the worker.
+Bhramastra is a Chrome extension with an optional companion program and an optional team backend.
 
-The diagrams below cover recording on one computer. [Team backend](#team-backend) covers sign-in and sharing.
+```mermaid
+flowchart LR
+  Ext["Chrome extension"] <-->|"test runs, Deep scan"| Companion["Companion on the same computer"]
+  Ext <-->|"shared work"| Backend["Supabase"]
+  Console["Admin Console"] <--> Backend
+  CI["CI job"] --> Backend
+```
+
+| Extension entrypoint | Job |
+| --- | --- |
+| `sidepanel/` | The React interface |
+| `background.ts` | Tracks recording tabs, queues events, runs scans, talks to the companion |
+| `content.ts` | Captures actions and evaluates checkpoints |
+| `net.content.ts` | Sees the page's requests (page world, at document start) |
+| `vitals.content.ts` | Collects Web Vitals (page world, at document start) |
+| `agent.content.ts` | Lets the AI Tester read and act on the page |
+
+The diagrams below cover recording on one computer. [Team backend](#team-backend) covers sign-in and sharing, and [Companion and installer](./companion.md) covers test runs.
 
 ## Runtime components
 
@@ -84,7 +101,7 @@ The packaged extension starts at `src/entrypoints/background.ts`, `src/entrypoin
 
 The earlier collector has its own message types, database, and debugger-related code. The older tests use this design as a reference. The current content entrypoint imports some shared locator, formatting, and URL helpers from those directories. TypeScript follows those imports even when the directories are outside the project’s root-file selection. [Earlier worker](../src/background/worker.ts) · [Earlier recorder](../src/content/recorder.ts) · [TypeScript config](../tsconfig.json)
 
-The Scan tab shares the extension worker and content entrypoints with recording. Quick requests a top-frame snapshot from the active tab. Deep submits a job to the loopback companion, which launches a fresh Playwright Chromium context. Scan runs use their own Dexie table and report format. [Exploratory Scan architecture](./exploratory-scan-implementation.md#choose-a-mode)
+The Scan tab shares the extension worker and content entrypoints with recording. Quick requests a top-frame snapshot from the active tab. Deep submits a job to the companion, which launches a fresh browser context; without a companion it runs inside Chrome. Scan runs use their own Dexie table and report format. [Exploratory Scan architecture](./exploratory-scan-implementation.md#choose-a-mode)
 
 ## Team backend
 
@@ -113,4 +130,4 @@ flowchart LR
 | [Edge Functions](../supabase/functions) | Invite emails, CI suite download and Storage clean-up. |
 | [Admin Console](../web/src/app/App.tsx) | Web app for owners and admins. |
 
-See the [Supabase backend](./supabase-backend-plan.md) for the data model and rules.
+See the [Supabase backend](./supabase-backend.md) for the data model and rules.

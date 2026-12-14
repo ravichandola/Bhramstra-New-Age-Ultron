@@ -1,6 +1,6 @@
 # Sign-in
 
-People sign in to the side panel with Google, Microsoft, GitHub, or email and password. Sign-in runs on Supabase Auth: the providers' secrets are kept in Supabase, and the extension holds only the project URL and its public (anon / publishable) key. Recordings stay on the computer; see the [backend plan](./supabase-backend-plan.md) for what will be shared later.
+People sign in to the side panel with Google, Microsoft, GitHub, or email and password. Sign-in runs on Supabase Auth: the providers' secrets are kept in Supabase, and the extension holds only the project URL and its public (anon / publishable) key. Recordings stay on the computer; see [Supabase backend](./supabase-backend.md) for what a team shares.
 
 Signing in is optional for the person (**Continue without account**). A build without the Supabase values opens the panel as before, with no sign-in screen.
 
@@ -23,7 +23,7 @@ By hand:
 
 Then run `pnpm build` and reload the extension on `chrome://extensions`.
 
-The extension ID comes from the folder you load unpacked (`dist`), so it stays the same while that folder stays put. A Chrome Web Store build gets its own ID: add its redirect URL in step 2 too.
+The extension ID comes from the folder you load unpacked (`dist`), so it stays the same while that folder stays put. A Chrome Web Store install has its own ID: add its redirect URL in step 2 too ([Releasing](./releasing.md)).
 
 ## Preview the screen
 

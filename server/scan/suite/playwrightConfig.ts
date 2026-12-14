@@ -1,3 +1,5 @@
+import type { BrowserChannel } from '../browserChannel.ts';
+
 export const SPEC_FILE_RE = /^t(\d{3,4})\.spec\.ts$/;
 export const SETUP_FILE = 'auth.setup.ts';
 export const REPORTER_FILE = 'reporter.mjs';
@@ -19,6 +21,8 @@ export interface ConfigOptions {
   /** An existing login state to load into every test, with no setup project. */
   storageState?: string;
   retries?: number;
+  /** Installed browser to drive instead of Playwright's Chromium. */
+  channel?: BrowserChannel;
 }
 
 /** playwright.config.ts for one suite run. Built from constants and JSON-escaped paths only. */
@@ -43,7 +47,7 @@ export default defineConfig({
   reporter: [[${JSON.stringify(`./${REPORTER_FILE}`)}]],
   use: {
     headless: ${o.headless},
-    // Screenshots are taken by the spec itself on failure so password and sensitive fields can be masked.
+${o.channel ? `    channel: ${JSON.stringify(o.channel)},\n` : ''}    // Screenshots are taken by the spec itself on failure so password and sensitive fields can be masked.
     screenshot: 'off',
     trace: 'retain-on-failure',
     video: 'off',

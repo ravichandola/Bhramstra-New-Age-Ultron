@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { browserChannel } from '../browserChannel.ts';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { RunEvent, RunPlanEntry, SuiteRunRequest } from '../../../src/regression/protocol.ts';
@@ -156,6 +157,7 @@ export async function executeSuiteRun(req: SuiteRunRequest, opts: RunnerOptions)
       buildPlaywrightConfig({
         outputDir: join(opts.runDir, 'artifacts'),
         headless: !req.headed,
+        channel: browserChannel(),
         ...(stateFile ? { setup: { stateFile } } : {}),
         retries: opts.retries,
       })

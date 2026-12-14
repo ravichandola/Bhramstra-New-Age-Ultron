@@ -83,7 +83,7 @@ describe('replacing a companion that is older than the build', () => {
     expect(native).toHaveBeenCalledTimes(2);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(res).toMatchObject({ ok: false, code: 'companion_outdated' });
-    expect(String(res.error)).toContain('pnpm run build:server');
+    expect(String(res.error)).toContain('install command');
     expect(String(res.error)).not.toContain('Not found');
   });
 

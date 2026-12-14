@@ -12,14 +12,14 @@ flowchart LR
 
 | Tab | What you do there |
 | --- | --- |
-| **Record** | Set up and record a session, add checkpoints, and open **Steps** to inspect what was captured. |
+| **Record** | Set up and record a session, add checkpoints, and inspect what was captured under **All steps**. |
 | **Review** | Turn a recording into a test case, submit it and authorize it. |
 | **Export** | Preview, copy or download the functional or scan report. |
 | **Repository** | Manual and automation suites made from authorized test cases. |
 | **Scan** | Quick audit, Deep scan and AI Tester. |
 | **Metrics** | Activity, checkpoint pass rate and Web Vitals. |
 
-A step bar (**Set up, Record, Review, Export**) shows where a recording is.
+A bar (**Record, Review, Export**) shows where a recording is.
 
 ## Sign in and workspaces
 
@@ -27,13 +27,13 @@ A build with Supabase values shows a sign-in screen; **Continue without account*
 
 The ⋮ menu holds **Sign in** or **Sign out**. When signed in it also shows pending invites (**Join** or **Decline**), your workspaces with your role, **Create a team workspace** when you have none, and, for owners and admins, **Open Admin Console** (when `WXT_ADMIN_URL` was set at build time).
 
-With a workspace open, submitted test cases, suites, runs, finished scans, environments and page labels are shared with it. See [what is shared](./supabase-backend-plan.md).
+With a workspace open, submitted test cases, suites, runs, finished scans, environments and page labels are shared with it. See [what is shared](./supabase-backend.md).
 
-## Record in Overview
+## Record
 
 1. Choose an **Environment**. The built-in options are **QA**, **Staging**, and **UAT**. Use the add button to save another environment label.
 2. Optionally add or select a **Current page** label, such as “Checkout”. You can change it during the recording. It tags captured steps and checkpoints.
-3. Click **Start recording** and interact with the web app. The timeline displays the latest eight actions. **Steps** shows the complete list.
+3. Click **Start recording** and interact with the web app. The timeline displays the latest eight actions. **All steps** shows the complete list.
 4. Use **Pause** to stop capturing temporarily, **Resume** to continue, and **Stop** to finish the session. Paused time is excluded from active duration.
 5. Expand **Capture gaps** to review events the collector could only partially cover, such as a route leaving the allowed origin or a file selection.
 
@@ -60,7 +60,7 @@ Use **Pick element** for element checks, then select the element in the target p
 
 ## Review the captured steps
 
-Open **Steps** on the Record tab. Filter by clicks, inputs, hovers, navigations, or checkpoints. Toggle between oldest and newest first. Expand any row to inspect its selector, recorded result, and available page, frame, or duration details. When more than 200 actions match the filter, the view uses a virtualized list. [Steps view](../src/features/actions/ActionsTab.tsx) · [Action row](../src/features/actions/ActionRow.tsx)
+Open **All steps** on the Record tab. Filter by clicks, inputs, hovers, navigations, or checkpoints. Toggle between oldest and newest first. Expand any row to inspect its selector, recorded result, and available page, frame, or duration details. When more than 200 actions match the filter, the view uses a virtualized list. [Steps view](../src/features/actions/ActionsTab.tsx) · [Action row](../src/features/actions/ActionRow.tsx)
 
 ## Interpret Metrics
 
@@ -120,17 +120,23 @@ In a team workspace, authors and reviewers are signed-in accounts and the databa
 
 **Fresh browser** (on by default) opens the test window in Incognito, so there is no cache, no cookies and no saved logins, and nothing is left behind. It needs "Allow in Incognito" turned on for Bhramastra at `chrome://extensions`. Switching it off uses your normal profile, which can hide or cause bugs through old sessions and cached files.
 
+## Edit a test case
+
+In Review, steps can be reordered, duplicated, copied to another case, given a wait, or saved as a block, and inputs can get data rows. **Open in web editor** or **Share draft and open** continues on the web, where If / Else and the flow diagram live. See [Test cases](./test-cases.md) and [Test maintenance](./test-maintenance.md).
+
 ## Review only authorizes
 
 Review lists the test cases that are waiting for authorization: drafts, test cases in review and rejected ones. A test case stays there, like a request, until a test engineer authorizes it. Once authorized it leaves Review and appears in the **Test repository**. Review ends with a line that says how many are authorized and opens the repository.
 
 ## Test repository
 
+Besides suites, the repository lists the shared **elements** and reusable **blocks** and where each is used.
+
 The **Repository** tab sits next to Review. It has two tabs at the top.
 
 **Manual suite.** Make a named suite, then club authorized test cases into it with **Add test cases** (tick several, press Add). Reorder with the arrows, take one out with the cross, rename or delete the suite (deleting asks first and never deletes the test cases). **Start manual run** lists every test case in order with its steps and expected results. Mark each one **Pass**, **Fail**, **Blocked** or **Skip** and add a note. **Finish run** saves it under **Past runs** with a verdict: any fail fails the run; blocked, skipped or not-run tests make it incomplete. A run in progress is saved, so closing the panel does not lose it, and the suite cannot be reshaped until it is finished or discarded. Tester name is free text and optional; for a shared run the database records the signed-in account. The newest 20 finished runs of each suite are kept.
 
-**Automation suite.** Several suites are possible, each with its own test cases, address, login and runs. Only authorized test cases that have a stored recording can join; ones without a recording are listed with the reason. A suite never fills itself: authorizing a test case does not add it anywhere. The run, report downloads, login, Allow this address and the CI project all work per suite, as described in [regression-suite-plan.md](regression-suite-plan.md). The newest 10 runs of each suite are kept.
+**Automation suite.** Several suites are possible, each with its own test cases, address, login and runs. Only authorized test cases that have a stored recording can join; ones without a recording are listed with the reason. A suite never fills itself: authorizing a test case does not add it anywhere. The run, report downloads, login, Allow this address and the CI project all work per suite, as described in [Regression suite](./regression-suite.md). The newest 10 runs of each suite are kept.
 
 A test case can be in any number of manual and automation suites. If it is deleted or no longer authorized, it drops out of all of them.
 
@@ -138,9 +144,11 @@ A test case can be in any number of manual and automation suites. If it is delet
 
 The HTML report lists every step of each test in a table: **Step** (what was done, and for a check what is compared), **Data used** (the value typed or chosen; password fields and secrets show as hidden), **Expected** (what the reviewer wrote the step should do) and **Result**. A check says **Verified** or **Not met**, an action says **Done** or **Failed**, and steps that never started because an earlier one failed say **Not run**. The JSON report carries the same fields per step and JUnit writes one line per step. Runs made before this change show step titles only.
 
-### The companion follows your build
+### Companion
 
-Rebuilding the companion (`pnpm run build:server`) does not stop one that is already running, so the panel used to keep talking to the old code. The companion now reports a fingerprint of its own file in `/v1/health`. Before the panel uses it, and again if it answers "Not found", the extension asks the native host to replace a running companion that is older than the file on disk. It starts a new one on a fresh port and updates the saved address only if the old one was the saved one. It never stops a companion that is in the middle of a run, a replay, a scan or an open login window, and it never starts one just to check. Addresses you allowed in the panel are kept in `~/.bhramastra/allowed-origins.json`, so they survive the restart. If the native host is not installed, or the file cannot be replaced, the panel says the companion is out of date and names the command to run.
+Running a suite needs the [companion](./install.md#2-set-up-test-runs-once). When it is missing, the panel shows the install command and connects by itself once it is installed. To test a public address, the panel asks you to **Allow** it first.
+
+After an update the extension replaces an older companion that is idle. If it cannot, it says so; run the install command again.
 
 ## AI Tester: browser diagnostics
 

@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { channelOptions } from './browserChannel.ts';
 import { buildPlaywrightSpec } from '../../src/services/exportService.ts';
 import type { ActionItem, CheckpointItem, RecordingSession } from '../../src/types/session.ts';
 
@@ -103,7 +104,7 @@ export async function runReplay(
     writeFileSync(join(dir, 'exported.spec.ts'), buildPlaywrightSpec(req.session, req.actions, req.checkpoints));
     writeFileSync(
       join(dir, 'playwright.config.ts'),
-      `import { defineConfig } from '@playwright/test'; export default defineConfig({ testDir: '.', timeout: 60000, retries: 0, use: { headless: ${opts.headless ?? true} } });`
+      `import { defineConfig } from '@playwright/test'; export default defineConfig({ testDir: '.', timeout: 60000, retries: 0, use: ${JSON.stringify({ headless: opts.headless ?? true, ...channelOptions() })} });`
     );
     const env: NodeJS.ProcessEnv = { ...process.env };
     if (opts.storageStatePath) env.AUTH_STATE_PATH = opts.storageStatePath;

@@ -1,4 +1,4 @@
--- Data sets: one recorded journey, run once per row of values (see docs/test-maintenance-design.md, section 3).
+-- Data sets: one recorded journey, run once per row of values (see docs/test-maintenance.md, section 3).
 --
 -- A row is { id, name, enabled, values: { <action id>: <typed value> }, outcome?: { stepId, assertion, value,
 -- stopAfter } }. Rows are part of the reviewed test case, so they travel with submit_test_case like the steps do:

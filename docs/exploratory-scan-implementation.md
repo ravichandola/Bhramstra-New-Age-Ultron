@@ -21,12 +21,12 @@ Scan automates that first pass. It gives testers a way to spot common regression
 | | Quick audit | Deep scan |
 | --- | --- | --- |
 | Use it when | You want immediate feedback on the page open in Chrome. | You want to inspect related routes and capture navigation or runtime behavior. |
-| Browser | The active HTTP(S) tab in Chrome, with its current page and session state. | A fresh Playwright Chromium context on the same machine. It starts with its own state. |
+| Browser | The active HTTP(S) tab in Chrome, with its current page and session state. | A fresh browser context through the companion, or a background tab in Chrome when there is no companion. |
 | Inputs | Domain profile, optional configured target, and a scope preset. | Seed URL, domain profile, configured target or approved read-only seed, and a page limit. |
 | Reach | One top-level page. With **Page + up to 4 link checks** it adds up to four anonymous link probes, against the matching target or, when none matches, a read-only profile for the open tab's own origin (login, checkout, account and similar paths are never probed). | Five or 15 page attempts from the side panel, including the seed, within route, depth, and time limits. |
 | Observations | DOM state, image loading, labels, and applicable domain markers. Link probes report HTTP reachability. | Rendered pages, document status, redirects, first-party XHR and fetch failures, console error events, and uncaught exceptions during the observation window. |
 | UI actions | One eligible fixture check, if explicitly selected. | Declared fixture checks run serially for a matching target. The read-only seed profile disables these actions. |
-| Setup | Loaded Chrome extension with access to the active site. | For the panel, also requires Playwright Chromium and a paired local companion. The CLI can run directly. |
+| Setup | Loaded Chrome extension with access to the active site. | None. The [companion](./install.md) adds a fresh isolated browser. |
 | Timing | Five-second default run budget. | A 55-second default runner budget. The browser suite checks the 15-page reference fixture against a 60-second target. |
 
 The time budgets guide scheduling and timeouts. An operation already in flight or browser cleanup can affect the time at which the final status appears. Timings on the reference fixture apply to that fixture.
@@ -36,6 +36,7 @@ flowchart LR
   Tester["Tester"] --> Panel["Scan tab in the Chrome side panel"]
   Panel <-->|"Start, status and cancel"| Worker["Extension worker"]
   Worker <-->|"Top-frame snapshot"| Quick["Quick in the active Chrome tab"]
+  Worker -.->|"no companion"| Browser["Deep in a Chrome background tab"]
   Worker <-->|"Loopback job API"| Companion["Local companion"]
   Companion <-->|"Job execution and progress"| Deep["Deep in a fresh Playwright context"]
   Quick -.-> Rules["Shared domain checks"]
@@ -68,12 +69,14 @@ Open `http://127.0.0.1:4174/` in Chrome. The fixture deliberately includes broke
 
 ### Run a Deep scan from Chrome
 
-Install the Chromium build that matches the repository’s Playwright dependency, then start the companion in another terminal.
+Deep scan works as installed: with no companion it runs inside Chrome. To run it in a separate browser, [install the companion](./install.md) (the panel connects by itself), or start one by hand from this repository:
 
 ```bash
 pnpm exec playwright install chromium
 pnpm scan:companion
 ```
+
+For a companion started by hand:
 
 1. Open **Scan → Deep scan → Settings**.
 2. Enter the loopback URL and pairing token printed by the companion. The default URL is `http://127.0.0.1:4179`. Click **Save & check companion** and confirm the panel says **Companion ready**.
@@ -214,7 +217,7 @@ After the normal crawl, Deep reloads each page once per first-party GET API call
 
 Failures are simulated inside the browser, so nothing faulted reaches the site and Deep stays read-only. Findings name the API path, for example `When GET /api/products returns HTTP 500: possible problem, uncaught TypeError at /assets/app.js:12:5`; page text is never reported. Treat every FAIL as a possible problem worth checking by hand, not a confirmed bug: the rules are heuristics and cannot tell whether the failing call matters to real users. At most 3 APIs per page and 18 page loads per run are tried, and the report says when the budget cut the pass short.
 
-It works in both runtimes: the in-browser scan injects the faults through CDP `Fetch`, answering each matching request itself so nothing faulted reaches the server. Failures behind a POST (checkout, for example) cannot be tested, because Deep never sends writes. See the [design notes](./fault-injection-design.md) for the rules and their limits.
+It works in both runtimes: the in-browser scan injects the faults through CDP `Fetch`, answering each matching request itself so nothing faulted reaches the server. Failures behind a POST (checkout, for example) cannot be tested, because Deep never sends writes. See the [rules](./scan-resilience.md#api-failures) for the rules and their limits.
 
 ## Slow-connection test (Deep, opt-in)
 
@@ -231,7 +234,7 @@ After the crawl (and the failure simulation, if on), Deep loads up to 5 pages tw
 
 Findings say "possible problem": timing depends on the machine that ran the scan, so check the page by hand before filing a bug. Only the site's own requests are slowed; third-party calls are blocked by the approved-origin rules and are not tested. A page that is still loading after 15 seconds on the slow connection (and loaded quickly normally) is reported as a slow page, naming the request it was waiting on. It is only reported as skipped under Coverage when the scan ran out of time before that limit, or the page could not be inspected.
 
-It runs in both the in-browser scan and the local companion. In the browser the page's real network is slowed with Chrome's debugger and the HTTP cache is off for both loads; load time there is measured until the tab reports it has finished loading, so it is only compared with the same scan's own normal load. See the [design notes](./throttling-design.md) for how each runtime slows the network and why.
+It runs in both the in-browser scan and the local companion. In the browser the page's real network is slowed with Chrome's debugger and the HTTP cache is off for both loads; load time there is measured until the tab reports it has finished loading, so it is only compared with the same scan's own normal load. See the [rules](./scan-resilience.md#slow-network-and-cpu) for how each runtime slows the network and why.
 
 ## Connection-loss test (Deep, opt-in)
 
@@ -245,7 +248,7 @@ After the crawl, Deep loads up to 5 pages, cuts the connection a moment after ea
 | Most of the visible content disappeared and no error or offline message appeared | Issue: content lost when the connection is lost (High if 90% or more is gone) |
 | An offline or error message appeared, or the page was unaffected | Passed |
 
-Findings say "possible problem". A page that does nothing until the user acts simply passes, so most static pages show "stayed usable"; the test is useful for pages that poll, retry or listen for the browser going offline. It runs in both the in-browser scan and the local companion. See the [design notes](./offline-design.md).
+Findings say "possible problem". A page that does nothing until the user acts simply passes, so most static pages show "stayed usable"; the test is useful for pages that poll, retry or listen for the browser going offline. It runs in both the in-browser scan and the local companion. See the [rules](./scan-resilience.md#connection-loss).
 
 ## Read and act on the report
 
@@ -394,7 +397,7 @@ Install Playwright Chromium before running the browser suite. The tests cover Qu
 | --- | --- |
 | Unsupported active tab | Open a regular HTTP(S) page, check the extension’s site access, and refresh the active target in Scan. |
 | Quick link checks are unavailable | Select a configured target that permits the active page’s origin. |
-| Companion unavailable or pairing rejected | Confirm the companion is running and enter the URL and token for that process. Recheck the extension origin if it is pinned. |
+| Companion unavailable or pairing rejected | For an installed companion, run the install command again. For one started by hand, enter its URL and token and check the extension origin if it is pinned. |
 | Deep target rejected | Confirm that both the origin and seed route are approved for the selected profile. |
 | Fewer pages inspected than requested | Read the attempted count, terminal reason, and coverage entries. The budget is an upper limit, and the crawl may exhaust eligible links earlier. |
 | Expected control check is absent | Confirm the target profile declares the control on that route and that the run had time to reach the interaction stage. |

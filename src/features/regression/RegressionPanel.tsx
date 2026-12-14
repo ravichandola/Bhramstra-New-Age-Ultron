@@ -25,6 +25,7 @@ import { blockedOriginOf } from '../../regression/protocol';
 import { readyBlocks, useBlockStore } from '../../store/useBlockStore';
 import { useElementStore } from '../../store/useElementStore';
 import { createPreparer } from './preparer';
+import { CompanionSetup } from '../companion/CompanionSetup';
 
 const STATUS_TEXT: Record<RowStatus | 'idle', { text: string; tone: BadgeTone }> = {
   idle: { text: 'Ready', tone: 'accent' },
@@ -118,10 +119,10 @@ function DataRowResult({ runId, testCase, status, result, onAccept }: { runId: s
 
 function describeError(message: string, code?: string): string {
   if (code === 'origin_not_allowed') {
-    return `${message} Local addresses are allowed by default. For a staging or public address, install the companion again with: pnpm run companion:install-host -- <extension-id> --allow-origin <that address>, or restart it with BHRAMASTRA_ALLOWED_ORIGIN set to that address.`;
+    return `${message} Local addresses are allowed by default. For a staging or public address, allow it from the notice in this panel.`;
   }
   if (code === 'companion_unavailable' || code === 'unavailable') {
-    return `The local companion is not running, so tests cannot be replayed. ${message}`;
+    return `The companion is not running, so tests cannot be replayed. ${message}`;
   }
   return message;
 }
@@ -253,6 +254,7 @@ export function RegressionPanel({ casePicker, acceptHeal = acceptHealDefault }: 
 
   return (
     <section aria-label="Regression suite" data-testid="reg-section" className="flex flex-col gap-3">
+      <CompanionSetup />
       <div className={`${listCard} flex flex-col divide-y divide-line`} data-testid="reg-settings">
         <h3 className="m-0 flex min-h-[44px] items-center px-3 text-[12.5px] font-semibold text-text">Run settings</h3>
 

@@ -45,7 +45,7 @@ The panel bundles its fonts locally. Routes, selectors, times, and other monospa
 | Typography and shape | `--font-ui`, `--font-mono`, `--radius-btn`, `--radius-card` | Reuse the panel’s font roles and its 12px button and 14px card radii. |
 | Panel logo | `--logo-bg`, `--logo-b`, `--logo-bolt` | Keep the panel logo tied to the theme palette. |
 
-The source values are in `tokens.css`. `global.css` maps them to Tailwind utilities such as `bg-card`, `text-muted`, and `border-line`. [Theme values](../src/styles/tokens.css) · [Global styles](../src/styles/global.css)
+The source values are in `packages/ui/src/tokens.css`, shared with the Admin Console. `theme.css` maps them to Tailwind utilities such as `bg-card`, `text-muted`, and `border-line`. [Theme values](../packages/ui/src/tokens.css) · [Theme mapping](../packages/ui/src/theme.css) · [Global styles](../src/styles/global.css)
 
 ## Accessibility and layout
 

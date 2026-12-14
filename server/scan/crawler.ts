@@ -1,3 +1,4 @@
+import { channelOptions } from './browserChannel.ts';
 import { chromium, type BrowserContext, type Page, type Request, type Response } from 'playwright';
 import {
   clampScanBudgets,
@@ -628,6 +629,7 @@ export async function runDeepCrawl(
 
   const browserNetwork = await startBlockedNetworkProxy();
   const browser = await chromium.launch({
+    ...channelOptions(),
     headless: options.headless ?? true,
     // Browser traffic that bypasses routing reaches a proxy that never forwards requests.
     // The single-hop requests made through Playwright's Node API use the route policy below.
