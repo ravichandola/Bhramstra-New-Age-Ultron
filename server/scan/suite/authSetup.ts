@@ -97,7 +97,7 @@ test('Authenticate', async ({ browser }) => {
   if (await blockedBy(page)) throw blockedError(page);
   if (outcome === 'timeout') {
     // Wrong password or a verification step (a two-step code): the page is still the provider's.
-    throw new Error('SESSION_EXPIRED: sign-in with the given username and password did not finish (' + new URL(page.url()).host + '). If the account asks for a code, press "Log in again" and sign in yourself once.');
+    throw new Error('SESSION_EXPIRED: sign-in with the given username and password did not finish (' + new URL(page.url()).host + '). Check the username and password. If the account asks for a code, press "Log in again" and sign in yourself once.');
   }
   const check = await page.goto(ORIGIN + PROBE_PATH);
   await page.waitForLoadState('load').catch(() => {});

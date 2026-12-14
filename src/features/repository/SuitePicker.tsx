@@ -1,8 +1,8 @@
-import { Button } from '@bhramastra/ui';
+import { Button, ThemedSelect } from '@bhramastra/ui';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { confirmAndDelete } from '../../shared/confirm';
-import { field } from './ui';
+import { field, iconButton } from './ui';
 
 export interface SuiteOption {
   id: string;
@@ -28,56 +28,67 @@ interface Props {
 export function SuitePicker({ kind, suites, activeId, disabled, error, canDelete, onSelect, onCreate, onRename, onDelete }: Props) {
   const [mode, setMode] = useState<'idle' | 'create' | 'rename'>('idle');
   const [text, setText] = useState('');
+  const [invalid, setInvalid] = useState<string | null>(null);
   const active = suites.find((s) => s.id === activeId);
   const id = (part: string) => `${kind}-suite-${part}`;
+  const problem = invalid ?? error;
 
   const open = (next: 'create' | 'rename') => {
     setText(next === 'rename' ? active?.name ?? '' : '');
+    setInvalid(null);
     setMode(next);
   };
+  const close = () => {
+    setInvalid(null);
+    setMode('idle');
+  };
   const submit = async () => {
+    const name = text.replace(/\s+/g, ' ').trim();
+    if (!name) return setInvalid('Give the suite a name.');
+    const taken = suites.some((s) => s.name.toLowerCase() === name.toLowerCase() && !(mode === 'rename' && s.id === activeId));
+    if (taken) return setInvalid(`A suite called “${name}” already exists.`);
     if (mode === 'create') {
-      if (await onCreate(text)) setMode('idle');
-    } else if (mode === 'rename') {
-      await onRename(text);
-      setMode('idle');
+      if (await onCreate(name)) close();
+    } else {
+      await onRename(name);
+      close();
     }
   };
 
   return (
-    <div className="flex flex-col gap-2" data-testid={id('picker')}>
+    <div className="flex flex-col gap-1.5" data-testid={id('picker')}>
       {mode === 'idle' ? (
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1">
           {suites.length > 0 ? (
-            <select
-              aria-label="Suite"
-              data-testid={id('select')}
-              className={`${field} flex-1`}
-              value={activeId ?? ''}
-              disabled={disabled}
-              onChange={(e) => onSelect(e.target.value)}
-            >
-              {suites.map((s) => (
-                <option key={s.id} value={s.id}>{s.name} ({s.count})</option>
-              ))}
-            </select>
+            <div className="min-w-0 flex-1">
+              <ThemedSelect
+                id={id('select')}
+                testId={id('select')}
+                ariaLabel="Suite"
+                value={activeId ?? ''}
+                disabled={disabled}
+                options={suites.map((s) => ({ value: s.id, label: `${s.name} (${s.count})` }))}
+                onChange={onSelect}
+              />
+            </div>
           ) : (
             <p className="m-0 flex-1 text-[12.5px] text-muted">No suites yet.</p>
           )}
-          <Button size="small" data-testid={id('new')} disabled={disabled} onClick={() => open('create')}>
-            <Plus size={14} aria-hidden="true" /> New
-          </Button>
+          <button type="button" className={iconButton} data-testid={id('new')} aria-label="New suite" title="New suite" disabled={disabled} onClick={() => open('create')}>
+            <Plus size={17} aria-hidden="true" />
+          </button>
           {active && (
             <>
-              <Button size="small" data-testid={id('rename')} aria-label="Rename suite" disabled={disabled} onClick={() => open('rename')}>
-                <Pencil size={13} aria-hidden="true" />
-              </Button>
+              <button type="button" className={iconButton} data-testid={id('rename')} aria-label="Rename suite" title="Rename suite" disabled={disabled} onClick={() => open('rename')}>
+                <Pencil size={15} aria-hidden="true" />
+              </button>
               {canDelete && (
-                <Button
-                  size="small"
-                  className="hover:!border-danger hover:text-danger"
+                <button
+                  type="button"
+                  className={`${iconButton} hover:!bg-danger/10 hover:!text-danger`}
                   data-testid={id('delete')}
                   aria-label="Delete suite"
+                  title="Delete suite"
                   disabled={disabled}
                   onClick={() =>
                     void confirmAndDelete(
@@ -92,35 +103,46 @@ export function SuitePicker({ kind, suites, activeId, disabled, error, canDelete
                     )
                   }
                 >
-                  <Trash2 size={13} aria-hidden="true" />
-                </Button>
+                  <Trash2 size={15} aria-hidden="true" />
+                </button>
               )}
             </>
           )}
         </div>
       ) : (
         <form
-          className="flex items-center gap-2"
+          className="flex flex-col gap-2"
+          noValidate
           onSubmit={(e) => {
             e.preventDefault();
             void submit();
           }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') close();
+          }}
         >
           <input
-            className={`${field} flex-1`}
+            className={`${field} min-h-[44px]`}
             autoFocus
             aria-label={mode === 'create' ? 'New suite name' : 'Suite name'}
+            aria-invalid={Boolean(problem)}
             data-testid={id('name')}
-            placeholder="Suite name"
+            placeholder={mode === 'create' ? 'New suite name, e.g. Checkout smoke' : 'Suite name'}
             maxLength={60}
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              setText(e.target.value);
+              setInvalid(null);
+            }}
           />
-          <Button size="small" type="submit" data-testid={id('save')}>{mode === 'create' ? 'Create' : 'Save'}</Button>
-          <Button size="small" data-testid={id('cancel')} onClick={() => setMode('idle')}>Cancel</Button>
+          {problem && <span role="alert" data-testid={id('error')} className="text-[12px] text-danger">{problem}</span>}
+          <div className="flex gap-2">
+            <Button variant="primary" className="min-h-[44px] flex-1" type="submit" data-testid={id('save')}>{mode === 'create' ? 'Create suite' : 'Save name'}</Button>
+            <Button className="min-h-[44px]" data-testid={id('cancel')} onClick={close}>Cancel</Button>
+          </div>
         </form>
       )}
-      {error && <span role="alert" data-testid={id('error')} className="text-[12px] text-danger">{error}</span>}
+      {mode === 'idle' && error && <span role="alert" data-testid={id('error')} className="text-[12px] text-danger">{error}</span>}
     </div>
   );
 }

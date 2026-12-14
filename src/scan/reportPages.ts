@@ -3,11 +3,11 @@
  */
 export const REPORT_PAGES_STYLE = `<style>
 .tabs{display:flex;flex-wrap:wrap;gap:8px;margin:44px 0 18px}
-.tabs button{border:1px solid #cfd3de;background:#fff;color:#1a1d2b;border-radius:8px;padding:9px 16px;font:inherit;font-weight:600;cursor:pointer}
-.tabs button[aria-selected=true]{background:#1a1d2b;border-color:#1a1d2b;color:#fff}
-.pg{display:inline-block;border:1px solid #d9dce5;border-radius:6px;padding:0 8px;margin:0 4px 5px 0;font:12px ui-monospace,Menlo,monospace}
+.tabs button{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:9px 16px;font:inherit;font-weight:600;cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--navy);border-color:var(--navy);color:var(--card)}
+.pg{display:inline-block;border:1px solid var(--line);border-radius:6px;padding:0 8px;margin:0 4px 5px 0;font:12px ui-monospace,Menlo,monospace}
 td .chip{white-space:nowrap}
-.problem{border-top:1px solid #e3e5ec;padding:12px 0 4px}.problem h4{margin:0 0 6px}
+.problem{border-top:1px solid var(--line);padding:12px 0 4px}.problem h4{margin:0 0 6px}
 @media print{.tabs{display:none}[data-page][hidden]{display:block!important}[data-page]+[data-page]{break-before:page}}
 </style>`;
 

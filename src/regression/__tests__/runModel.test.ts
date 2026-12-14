@@ -35,6 +35,13 @@ describe('buildSuiteRequest', () => {
     expect(buildSuiteRequest(suite, cases, { baseUrl: 'nope' })).toMatchObject({ ok: false });
     expect(buildSuiteRequest(newSuite(1), cases)).toMatchObject({ ok: false });
   });
+
+  it('rejects incomplete login details before sending a run request', () => {
+    const loginSuite = { ...suite, authProfile: 'staging', login: { loginPath: '/login', provider: 'form' as const } };
+    expect(buildSuiteRequest(loginSuite, cases, { credentials: { username: 'alice', password: '' } })).toMatchObject({ ok: false, error: expect.stringContaining('both username and password') });
+    expect(buildSuiteRequest(loginSuite, cases, { credentials: { username: '  ', password: 'secret' } })).toMatchObject({ ok: false });
+    expect(buildSuiteRequest({ ...loginSuite, login: { ...loginSuite.login, loginPath: 'login page' } }, cases)).toMatchObject({ ok: false, error: expect.stringContaining('sign-in page') });
+  });
 });
 
 describe('toRegressionRun, failedTestCaseIds and diffRuns', () => {

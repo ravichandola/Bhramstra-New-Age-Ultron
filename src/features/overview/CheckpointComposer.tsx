@@ -1,3 +1,4 @@
+import { ThemedSelect } from '@bhramastra/ui';
 import { Crosshair } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { useSessionStore } from '../../store/useSessionStore';
@@ -55,20 +56,17 @@ export function CheckpointComposer({ onSubmitted }: CheckpointComposerProps) {
       data-testid="checkpoint-form"
     >
       <div className="flex flex-col gap-1">
-        <label htmlFor="cp-kind-select" className="text-[12px] font-medium text-muted">
+        <span id="cp-kind-label" className="text-[12px] font-medium text-muted">
           Checkpoint type
-        </label>
-        <select
+        </span>
+        <ThemedSelect
           id="cp-kind-select"
-          data-testid="cp-kind-select"
+          testId="cp-kind-select"
+          labelledBy="cp-kind-label"
           value={kind}
-          onChange={(e) => setKind(e.target.value as CheckpointKind)}
-          className="min-h-[44px] rounded-[var(--radius-btn)] border border-line bg-bg px-3 text-[13px] text-text"
-        >
-          {CHECKPOINT_KINDS.filter((k) => k !== 'count').map((k) => (
-            <option key={k} value={k}>{CHECKPOINT_KIND_LABELS[k]}</option>
-          ))}
-        </select>
+          options={CHECKPOINT_KINDS.filter((k) => k !== 'count').map((k) => ({ value: k, label: CHECKPOINT_KIND_LABELS[k] }))}
+          onChange={(value) => setKind(value as CheckpointKind)}
+        />
       </div>
 
       <div className="flex items-center gap-2">

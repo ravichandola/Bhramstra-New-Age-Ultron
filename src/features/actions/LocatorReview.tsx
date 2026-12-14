@@ -1,3 +1,4 @@
+import { ThemedSelect } from '@bhramastra/ui';
 import { useState } from 'react';
 import { db } from '../../storage/db';
 import { useSessionStore } from '../../store/useSessionStore';
@@ -43,11 +44,16 @@ export function LocatorReview({ action }: { action: ActionItem }) {
       {review ? 'Needs review' : selected?.fragile ? 'Fragile CSS path' : 'Unique at capture'} · {selected?.matchCount ?? 0} matches
     </p>
     {review && <p className="m-0 text-warning">{review}</p>}
-    <label className="flex flex-col gap-1 text-muted">Locator alternative
-      <select disabled={busy} value={plan.selectedId} onChange={(event) => void save(event.target.value)} className="w-full min-w-0 rounded border border-line bg-bg p-2 text-text">
-        {plan.candidates.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.reason} · {candidate.matchCount} matches</option>)}
-      </select>
-    </label>
+    <div className="flex flex-col gap-1 text-muted">Locator alternative
+      <ThemedSelect
+        id={`locator-${action.id}`}
+        ariaLabel="Locator alternative"
+        disabled={busy}
+        value={plan.selectedId}
+        options={plan.candidates.map((candidate) => ({ value: candidate.id, label: `${candidate.reason} · ${candidate.matchCount} matches` }))}
+        onChange={(value) => void save(value)}
+      />
+    </div>
     <code className="block whitespace-pre-wrap break-all text-text">{selected ? renderSteps(selected.steps) : 'No locator available'}</code>
     {plan.frames.length > 0 && <p className="m-0 break-all text-muted">Frames: {plan.frames.join(' → ')}</p>}
     <button type="button" disabled={busy} onClick={() => void highlight()} className="rounded border border-line px-2 py-1 font-semibold text-accent-text disabled:opacity-50">Highlight matches</button>

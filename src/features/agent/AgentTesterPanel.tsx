@@ -1,5 +1,5 @@
 import { Badge, Button } from '@bhramastra/ui';
-import { AlertTriangle, Bug, Check, KeyRound, Loader2, Play, ShieldAlert, Square } from 'lucide-react';
+import { AlertTriangle, Bug, Check, KeyRound, Loader2, Play, Square } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { PROVIDER_LABEL, maskKey } from '../../agent/llm/detectKey';
 import type { RunStatus } from '../../agent/runner';
@@ -136,7 +136,7 @@ export function AgentTesterPanel() {
               aria-pressed={s.sso === provider}
               data-testid={`agent-sso-${provider ?? 'form'}`}
               onClick={() => s.setSso(provider)}
-              className={`rounded-[var(--radius-btn)] border px-1.5 py-2 text-[11.5px] font-semibold ${
+              className={`min-h-[44px] rounded-[var(--radius-btn)] border px-1.5 py-2 text-[11.5px] font-semibold ${
                 s.sso === provider ? 'border-accent bg-accent/15 text-text' : 'border-line bg-bg text-muted hover:text-text'
               }`}
             >
@@ -152,10 +152,6 @@ export function AgentTesterPanel() {
         <p className="m-0 text-[11.5px] text-muted">The AI only sees {'{{username}}'} and {'{{password}}'}. Real values are filled in by the extension and cleared after the run.</p>
       </fieldset>
 
-      {s.error && (
-        <div role="alert" data-testid="agent-error" className="rounded-[var(--radius-btn)] border border-danger/40 bg-danger/10 px-3.5 py-2.5 text-[12.5px] text-danger">{s.error}</div>
-      )}
-
       {running ? (
         <Button variant="primary" block className="!bg-danger" onClick={s.stop} data-testid="agent-stop">
           <Square size={14} aria-hidden="true" /> Stop
@@ -166,17 +162,6 @@ export function AgentTesterPanel() {
         </Button>
       )}
       {!running && <p className="m-0 -mt-2 text-[11.5px] text-muted">Opens its own fresh Chrome window for the address above, stays on that site (plus the sign-in provider), up to {stepsLeftHint} steps. Keep this panel open while it runs.</p>}
-
-      {s.approval && (
-        <div role="alertdialog" aria-label="Risky action" data-testid="agent-approval" className="rounded-[var(--radius-card)] border border-warning/50 bg-warning/10 p-3.5">
-          <p className="m-0 flex items-center gap-1.5 text-[13px] font-semibold text-warning"><ShieldAlert size={15} aria-hidden="true" /> Risky action</p>
-          <p className="mt-1 text-[12.5px] text-text [overflow-wrap:anywhere]">“{s.approval.name}”: {s.approval.reason}</p>
-          <div className="mt-2.5 grid grid-cols-2 gap-2">
-            <Button block onClick={() => s.decideApproval('allow')} data-testid="agent-approve-allow">Allow</Button>
-            <Button block onClick={() => s.decideApproval('skip')} data-testid="agent-approve-skip">Skip</Button>
-          </div>
-        </div>
-      )}
 
       {(running || s.steps.length > 0) && (
         <section aria-label="Live log" data-testid="agent-log" className="rounded-[var(--radius-card)] border border-line bg-surface">

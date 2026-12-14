@@ -37,7 +37,8 @@ describe('BugReportSection', () => {
   it('lets the user pick between a failed checkpoint and a failed replay', async () => {
     useReplayStore.setState({ sessionId: session.id, result: { passed: false, durationMs: 1, error: 'Timeout 5000ms', steps: [{ title: 'Step 2: Click on "Pay" button', status: 'failed' }] } });
     render(<BugReportSection session={session} actions={actions} checkpoints={[failing()]} variables={[]} />);
-    await userEvent.selectOptions(screen.getByTestId('bug-failure-select'), screen.getByText(/Replay failed at/));
+    await userEvent.click(screen.getByTestId('bug-failure-select'));
+    await userEvent.click(screen.getByRole('option', { name: /Replay failed at/ }));
     expect(screen.getByTestId('export-preview')).toHaveTextContent('Timeout 5000ms');
   });
 

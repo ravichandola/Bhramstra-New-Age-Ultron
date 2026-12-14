@@ -386,9 +386,10 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
     await user.type(screen.getByTestId('scan-target-url-input'), 'http://127.0.0.1:4174/');
     await user.click(screen.getByTestId('start-scan-btn'));
     await waitFor(() => {
-      expect(screen.getByTestId('scan-error-banner')).toHaveTextContent(
+      expect(screen.getByTestId('panel-error')).toHaveTextContent(
         /companion is unavailable/i
       );
+      expect(screen.getByTestId('panel-error').closest('main')).toBeNull();
     });
 
     // Selecting a fixture target while seed URL is an external site shows mismatch hint and lets user switch back to read-only

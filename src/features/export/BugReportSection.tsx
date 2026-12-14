@@ -1,3 +1,4 @@
+import { ThemedSelect } from '@bhramastra/ui';
 import { useMemo, useState } from 'react';
 import { AI_USABLE } from '../../ai/types';
 import { collectFailures } from '../../bugreport/failures';
@@ -66,17 +67,17 @@ export function BugReportSection({ session, actions, checkpoints, variables }: {
   return (
     <div data-testid="bug-report" className="flex min-w-0 flex-col gap-2">
       {failures.length > 1 ? (
-        <label className="flex flex-col gap-1 text-[11px] font-semibold text-muted">
+        <div className="flex flex-col gap-1 text-[11px] font-semibold text-muted">
           Failure to report
-          <select
-            data-testid="bug-failure-select"
+          <ThemedSelect
+            id="bug-failure-select"
+            testId="bug-failure-select"
+            ariaLabel="Failure to report"
             value={failure.id}
-            onChange={(e) => setSelectedId(e.target.value)}
-            className="w-full min-w-0 rounded-[var(--radius-btn)] border border-line bg-bg px-2.5 py-2 text-[12px] text-text"
-          >
-            {failures.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
-          </select>
-        </label>
+            options={failures.map((f) => ({ value: f.id, label: f.label }))}
+            onChange={setSelectedId}
+          />
+        </div>
       ) : (
         <p data-testid="bug-failure-label" className="m-0 text-[12px] font-medium text-text [overflow-wrap:anywhere]">{failure.label}</p>
       )}
