@@ -143,7 +143,7 @@ export function StepList({ draft, blocks, onOpenFlow, selectedStep, onSelect, on
                 <div className="flex flex-col gap-2">
                   <p className="m-0 text-[13px]">{s.action}</p>
                   <Note>Its actions and checks come from the flow: to change them, change the flow in the extension.</Note>
-                  <StepWaitField id={`step-wait-${i}`} testId={`draft-step-wait-${i}`} value={s.timeoutSec} onChange={(timeoutSec) => onChangeStep(sid, { timeoutSec })} />
+                  <StepWaitField id={`step-wait-${i}`} testId={`draft-step-wait-${i}`} value={s} onChange={(wait) => onChangeStep(sid, wait)} />
                   <label className="flex items-center gap-1.5 text-[12.5px] text-text">
                     <input type="checkbox" data-testid={`draft-step-included-${i}`} checked={s.included !== false} onChange={(e) => onChangeStep(sid, { included: e.target.checked })} />
                     Included
@@ -167,7 +167,7 @@ export function StepList({ draft, blocks, onOpenFlow, selectedStep, onSelect, on
                       onChange={(e) => onChangeStep(sid, { expected: e.target.value })}
                     />
                   </Field>
-                  <StepWaitField id={`step-wait-${i}`} testId={`draft-step-wait-${i}`} value={s.timeoutSec} onChange={(timeoutSec) => onChangeStep(sid, { timeoutSec })} />
+                  <StepWaitField id={`step-wait-${i}`} testId={`draft-step-wait-${i}`} value={s} onChange={(wait) => onChangeStep(sid, wait)} />
                   <div className="flex flex-wrap items-end gap-3">
                     <Field label="Automated check" id={`step-assertion-${i}`} className="min-w-[160px]">
                       <Select

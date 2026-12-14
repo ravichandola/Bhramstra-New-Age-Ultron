@@ -43,6 +43,8 @@ export interface TestCaseStep {
   optional?: boolean;
   /** Seconds this step may take when the app is slow (see waits.ts). Absent: the usual timeouts. */
   timeoutSec?: number;
+  /** `timeoutSec` is a pause before the step, always waited out, and not only the longest it may take. */
+  waitFixed?: boolean;
   /** A library step: its words and check are used instead of those of the one step in its block. */
   ownCheck?: boolean;
   /**

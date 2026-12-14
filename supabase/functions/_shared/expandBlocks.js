@@ -70,7 +70,7 @@ function stepsAsUsed(steps, use) {
   const [only] = steps;
   if (!only || steps.length > 1 || !use.blockId?.startsWith("lib-")) return [...steps];
   const check = { assertion: use.assertion, assertValue: use.assertValue, target: use.target, frameSelector: use.frameSelector };
-  const own = use.ownCheck ? { action: use.action, expected: use.expected, optional: use.optional, ...check } : { action: use.action, expected: use.expected, ...use.assertion ? check : {}, ...use.optional ? { optional: true } : {} };
+  const own = use.ownCheck ? { action: use.action, expected: use.expected, optional: use.optional, timeoutSec: use.timeoutSec, waitFixed: use.waitFixed, ...check } : { action: use.action, expected: use.expected, ...use.assertion ? check : {}, ...use.optional ? { optional: true } : {} };
   return [{ ...only, ...own }];
 }
 function routeAfter(action, current) {
@@ -198,11 +198,13 @@ function inlineBlock(block, blockStep, use, cursor, sessionId, variables) {
     const { sourceTabId: _tab, ...rest } = c;
     return { ...rest, id: `${c.id}${suffix}`, sessionId, createdAt: c.createdAt + offset, ...sourceTabId !== void 0 ? { sourceTabId } : {} };
   });
-  const steps = stepsAsUsed(block.steps, blockStep).map((s) => {
+  const used = stepsAsUsed(block.steps, blockStep);
+  const pausesBefore = blockStep.waitFixed && blockStep.timeoutSec ? used.findIndex((s) => s.included !== false) : -1;
+  const steps = used.map((s, i) => {
     const { blockId: _nested, actionId, branch: own, ...rest } = s;
     const side = own ? { ...own, decisionId: `${own.decisionId}${suffix}` } : blockStep.branch;
-    const wait = rest.timeoutSec ?? blockStep.timeoutSec;
-    return { ...rest, ...wait ? { timeoutSec: wait } : {}, id: `${s.id}${suffix}`, ...side ? { branch: side } : {}, ...actionId && byId.has(actionId) ? { actionId: `${actionId}${suffix}` } : {} };
+    const wait = i === pausesBefore ? { timeoutSec: blockStep.timeoutSec, waitFixed: true } : !rest.timeoutSec && blockStep.timeoutSec && !blockStep.waitFixed ? { timeoutSec: blockStep.timeoutSec } : {};
+    return { ...rest, ...wait, id: `${s.id}${suffix}`, ...side ? { branch: side } : {}, ...actionId && byId.has(actionId) ? { actionId: `${actionId}${suffix}` } : {} };
   });
   const replayed = steps.filter((s) => s.included && s.actionId).map((s) => inlinedActions.find((a) => a.id === s.actionId));
   const entry = entryNavigation(block, replayed[0], cursor, suffix, sessionId);

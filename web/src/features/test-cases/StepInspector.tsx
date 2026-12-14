@@ -135,7 +135,7 @@ export function StepInspector({ steps, step, recording, onSelect, onChangeSteps,
         </>
       )}
 
-      <StepWaitField id="flow-step-wait" testId="flow-step-wait" value={step.timeoutSec} onChange={(timeoutSec) => onChangeStep(step.id, { timeoutSec })} />
+      <StepWaitField id="flow-step-wait" testId="flow-step-wait" value={step} onChange={(wait) => onChangeStep(step.id, wait)} />
 
       {(places.length > 0 || step.branch) && (
         <Field label="Where it runs" id="flow-place">

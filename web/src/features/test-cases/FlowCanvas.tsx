@@ -8,6 +8,7 @@ import {
 import { layoutFlow, NODE_H, NODE_W, PAD, type FlowBox, type FlowMark } from './flowLayout';
 import type { FlowMode } from './flowMode';
 import type { StepEditing } from './stepEditing';
+import { StepStopwatch } from './StepStopwatch';
 
 /** How far the pointer moves before a press on a box becomes a drag. */
 const SLOP = 4;
@@ -91,7 +92,7 @@ export function FlowCanvas({ steps, editing, className, mode = 'auto', onLibrary
   }, [selectedId]);
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest('[data-node], button')) return;
+    if ((e.target as HTMLElement).closest('[data-node], [data-nopan], button')) return;
     const el = e.currentTarget;
     pan.current = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop };
     el.setPointerCapture?.(e.pointerId);
@@ -181,7 +182,6 @@ export function FlowCanvas({ steps, editing, className, mode = 'auto', onLibrary
         <span className="flex items-center justify-between gap-2">
           {step.decision && <GitBranch size={14} aria-hidden="true" className="shrink-0 text-warning" />}
           <span className="flex items-center gap-1">
-            {step.timeoutSec ? <Badge size="small" tone="neutral">wait {step.timeoutSec}s</Badge> : null}
             <Badge size="small" tone={step.included === false ? 'danger' : kind.tone}>{step.included === false ? 'Excluded' : kind.text}</Badge>
           </span>
         </span>
@@ -241,6 +241,25 @@ export function FlowCanvas({ steps, editing, className, mode = 'auto', onLibrary
     );
   };
 
+  /** Sits over the top edge of a box that runs something: only those can wait. */
+  const stopwatch = ({ step, x, y }: FlowBox) => {
+    const runs = !!(step.actionId || step.blockId || step.assertion);
+    if (!runs || (!editing && !step.timeoutSec)) return null;
+    const i = numberOf.get(step.id)!;
+    const key = `wait:${step.id}`;
+    const offset = !free && drag && drag.id === step.id ? { transform: `translate(${drag.dx}px, ${drag.dy}px)` } : {};
+    return (
+      <div key={key} className={cx('absolute flex justify-end', menu === key ? 'z-20' : 'z-[5]')} style={{ left: x + NODE_W - 90, top: y - 16, width: 80, ...offset }}>
+        <StepStopwatch
+          index={i}
+          wait={step}
+          open={menu === key}
+          {...(editing ? { onToggle: () => { setMenu(menu === key ? null : key); editing.onSelect(step.id); }, onChange: (wait) => { editing.onChangeStep(step.id, wait); setMenu(null); } } : {})}
+        />
+      </div>
+    );
+  };
+
   return (
     <div className={cx('relative min-h-0', className)} data-testid="case-flow">
       <div
@@ -271,6 +290,7 @@ export function FlowCanvas({ steps, editing, className, mode = 'auto', onLibrary
               </span>
             ))}
             {shown.boxes.map(node)}
+            {shown.boxes.map(stopwatch)}
             {editing && shown.adds.map((a) => (
               <div key={a.key} className={cx('absolute -translate-x-1/2 -translate-y-1/2', menu === a.key && 'z-20')} style={{ left: a.x, top: a.y }}>
                 <button

@@ -22,7 +22,7 @@ import { vitalsForUpload } from '../backend/vitalsForUpload';
 import type { HealedLocator } from '../regression/types';
 import type { ActionItem, CheckpointItem, RecordingSession } from '../types/session';
 
-type StepPatch = Partial<Pick<TestCaseStep, 'action' | 'expected' | 'included' | 'optional' | 'assertion' | 'assertValue' | 'target' | 'timeoutSec'>>;
+type StepPatch = Partial<Pick<TestCaseStep, 'action' | 'expected' | 'included' | 'optional' | 'assertion' | 'assertValue' | 'target' | 'timeoutSec' | 'waitFixed'>>;
 
 interface TestCaseState {
   /** Every test case, newest first. One is made per finished recording and kept until deleted. */

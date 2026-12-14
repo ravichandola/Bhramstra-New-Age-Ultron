@@ -1003,8 +1003,8 @@ export function buildPlaywrightSpec(
     driven
       ? `test(\`${inTemplate(options.title ?? testTitle(session))}\${DATA_ROWS.length > 1 ? \` (data row \${rowIndex + 1})\` : ''}\`, ${testTagOption(session)}async ({ page }) => {`
       : `test(${JSON.stringify(options.title ?? testTitle(session))}, ${testTagOption(session)}async ({ page }) => {`,
-    ...(steps.some((a) => a.timeoutSec)
-      ? [`  // Room for the steps that may take longer.`, `  test.setTimeout(${60_000 + steps.reduce((sum, a) => sum + (a.timeoutSec ?? 0), 0) * 1000});`]
+    ...(steps.some((a) => a.timeoutSec || a.pauseSec)
+      ? [`  // Room for the steps that wait or may take longer.`, `  test.setTimeout(${60_000 + steps.reduce((sum, a) => sum + (a.timeoutSec ?? 0) + (a.pauseSec ?? 0), 0) * 1000});`]
       : []),
     ...(regression
       ? [
@@ -1076,6 +1076,7 @@ export function buildPlaywrightSpec(
     const bodyFrom = lines.length;
     // A skipped sign-in never opened its provider tab: return before looking for it.
     if (block && block.leaderId !== action.id) lines.push(`    if (!${block.flag}) return;`);
+    if (action.pauseSec) lines.push(`    await page.waitForTimeout(${action.pauseSec * 1000});`);
     if (regression) {
       const expected = options.stepExpected?.[action.step];
       stepDetails.push(

@@ -81,8 +81,8 @@ export function stepFromLibrary(entry: LibraryStep, block: ReusableBlock | null,
   const { action, expected } = entry.step;
   if (block) {
     // The check travels on the step itself, so that it is seen, can be changed, and the change runs.
-    const { assertion, assertValue, target, frameSelector, optional } = entry.step;
-    return { ...blockStepFor(block, id), action, expected, assertion, assertValue, target, frameSelector, optional, ownCheck: true };
+    const { assertion, assertValue, target, frameSelector, optional, timeoutSec, waitFixed } = entry.step;
+    return { ...blockStepFor(block, id), action, expected, assertion, assertValue, target, frameSelector, optional, timeoutSec, waitFixed, ownCheck: true };
   }
   const { actionId: _action, branch: _side, position: _place, ...words } = entry.step;
   return { ...words, id, validation: 'inferred', included: true, edited: true, observed: 'Added from the step library' };

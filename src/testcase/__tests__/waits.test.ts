@@ -4,7 +4,7 @@ import { buildPlaywrightSpec } from '../../services/exportService';
 import type { ActionItem, RecordingSession } from '../../types/session';
 import { planTestCase } from '../export';
 import type { TestCase, TestCaseStep } from '../types';
-import { cleanStepWait } from '../waits';
+import { cleanStepWait, stepWait, waitChoices } from '../waits';
 
 const session = { id: 's', origin: 'http://app.test', entryRoute: '/', startedAt: 0, segments: [], gaps: [] } as unknown as RecordingSession;
 const click = (id: string, timestamp: number): ActionItem => ({ id, sessionId: 's', step: 1, kind: 'click', elementType: 'button', label: `Click ${id}`, selector: `#${id}`, timestamp, durationMs: 0, result: '' });
@@ -68,5 +68,32 @@ describe('changes made to a library step in a test', () => {
     const flow = { ...block, id: 'flow-1' };
     const out = expandBlocks([flow])({ id: 't', sessionId: 's', steps: [step('use', { actionId: undefined, blockId: 'flow-1', ownCheck: true, expected: 'Other', assertion: null })] } as TestCase) as TestCase;
     expect(out.steps[0]).toMatchObject({ expected: 'Paid', assertion: 'visible' });
+  });
+});
+
+describe('a pause before a step', () => {
+  it('waits that long once, before the step, without raising the step’s own limits', () => {
+    const out = spec([step('pay', { timeoutSec: 60, waitFixed: true, assertion: 'visible', target: '#done' }), step('next')]);
+    expect(out.match(/await page\.waitForTimeout\(60000\);/g)).toHaveLength(1);
+    expect(out).not.toContain('setDefaultTimeout');
+    expect(out).toContain('test.setTimeout(120000);');
+    expect(out.indexOf('waitForTimeout(60000)')).toBeLessThan(out.indexOf('.click()'));
+  });
+
+  it('is not moved to the next step when its own step runs nothing', () => {
+    expect(spec([step('note', { actionId: undefined, timeoutSec: 30, waitFixed: true }), step('next')])).not.toContain('waitForTimeout(30000)');
+  });
+
+  it('set on a saved flow happens before its first step only', () => {
+    const block = { id: 'b', name: 'Pay', updatedAt: 0, steps: [step('pay'), step('next')], recording: { session, actions: [click('pay', 1), click('next', 10)], checkpoints: [] } };
+    const uses = step('use', { actionId: undefined, blockId: 'b', timeoutSec: 90, waitFixed: true });
+    const out = expandBlocks([block])({ id: 't', sessionId: 's', steps: [uses] } as TestCase) as TestCase;
+    expect(out.steps.map((s) => [s.timeoutSec, s.waitFixed])).toEqual([[90, true], [undefined, undefined]]);
+  });
+
+  it('is chosen from the usual times, keeping another one already saved', () => {
+    expect(waitChoices(undefined)).toEqual([30, 60, 90, 180]);
+    expect(waitChoices(45)).toEqual([30, 45, 60, 90, 180]);
+    expect(stepWait('', true)).toEqual({ timeoutSec: undefined, waitFixed: undefined });
   });
 });

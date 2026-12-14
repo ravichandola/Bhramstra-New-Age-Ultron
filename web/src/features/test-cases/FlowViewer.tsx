@@ -4,7 +4,7 @@ import { useState } from 'react';
 import type { SharedTestCaseStep } from '../../domain/testCase';
 import { H3 } from '../../shared/layout';
 import { ThemePicker } from '../../shared/ThemePicker';
-import { branchLabel, type ReusableBlock } from '../../shared-kernel/testCases';
+import { branchLabel, waitText, type ReusableBlock } from '../../shared-kernel/testCases';
 import { FlowCanvas } from './FlowCanvas';
 import type { FlowMode } from './flowMode';
 
@@ -43,7 +43,7 @@ export function FlowViewer({ title, status, steps, blocks, mode, onClose }: {
               <h3 className={H3}>Step {index + 1}</h3>
               <b>{step.action}</b>
               {step.expected && <div className="text-muted">Expected: {step.expected}</div>}
-              {step.timeoutSec ? <div className="text-[13px]">Waits up to {step.timeoutSec} seconds</div> : null}
+              {step.timeoutSec ? <div className="text-[13px]">{waitText(step)}</div> : null}
               {step.branch && <div className="text-[12px] text-accent-text">{branchLabel(steps, step)}</div>}
               {step.included === false && <Note>This step is excluded from runs.</Note>}
               {inside && (

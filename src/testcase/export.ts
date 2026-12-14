@@ -98,13 +98,19 @@ export function planTestCase(tc: TestCase, actions: ActionItem[], checkpoints: C
   const guardOf = (s: TestCaseStep) => {
     const chain = branchChain(steps, s).map((ref) => ({ flag: flags.get(ref.decisionId)!, is: ref.path === 'then' }));
     const wait = cleanStepWait(s.timeoutSec);
-    return { ...(chain.length ? { branch: chain } : {}), ...(wait ? { timeoutSec: wait } : {}) };
+    return { ...(chain.length ? { branch: chain } : {}), ...(wait && !s.waitFixed ? { timeoutSec: wait } : {}) };
   };
   let lastAt = actions[0] ? actions[0].timestamp - 1 : 0;
+
+  /** Where each pausing step's actions start: the pause goes on the first of them only. */
+  const pauses: { at: number; step: TestCaseStep }[] = [];
+  const starts: number[] = [];
 
   for (const s of steps) {
     const action = s.actionId ? byId.get(s.actionId) : undefined;
     const guard = guardOf(s);
+    starts.push(outActions.length);
+    if (s.waitFixed && cleanStepWait(s.timeoutSec)) pauses.push({ at: starts.length - 1, step: s });
     if (s.decision) {
       if (!s.assertion) continue;
       step += 1;
@@ -179,6 +185,11 @@ export function planTestCase(tc: TestCase, actions: ActionItem[], checkpoints: C
         createdAt,
       });
     }
+  }
+  for (const { at, step: paused } of pauses) {
+    const first = starts[at]!;
+    // A step that nothing is run for has no place to pause.
+    if (first < (starts[at + 1] ?? outActions.length)) outActions[first] = { ...outActions[first]!, pauseSec: cleanStepWait(paused.timeoutSec)! };
   }
 
   return { outActions, outChecks, manual, fragile, expected };

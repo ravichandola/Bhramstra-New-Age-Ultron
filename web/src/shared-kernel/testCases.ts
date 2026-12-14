@@ -12,5 +12,5 @@ export { CHECKPOINT_KINDS, CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../../
 export { deleteStep, duplicateStep, moveStep, renumber } from '../../../src/testcase/steps';
 export type { TestCaseRecording, TestCaseStep, TestDataRow } from '../../../src/testcase/types';
 export { validateTestCase, type ValidationIssue, type ValidationSummary } from '../../../src/testcase/validate';
-export { cleanStepWait, MAX_STEP_WAIT_SEC } from '../../../src/testcase/waits';
+export { stepWait, waitChoices, waitText, type StepWait } from '../../../src/testcase/waits';
 export type { CheckpointKind } from '../../../src/types/session';

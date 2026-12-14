@@ -39,7 +39,7 @@ export function stepsAsUsed(steps: readonly TestCaseStep[], use: TestCaseStep): 
   const check = { assertion: use.assertion, assertValue: use.assertValue, target: use.target, frameSelector: use.frameSelector };
   // Library steps added before `ownCheck` carry no check of their own: only what was set on them counts.
   const own = use.ownCheck
-    ? { action: use.action, expected: use.expected, optional: use.optional, ...check }
+    ? { action: use.action, expected: use.expected, optional: use.optional, timeoutSec: use.timeoutSec, waitFixed: use.waitFixed, ...check }
     : { action: use.action, expected: use.expected, ...(use.assertion ? check : {}), ...(use.optional ? { optional: true } : {}) };
   return [{ ...only, ...own }];
 }
