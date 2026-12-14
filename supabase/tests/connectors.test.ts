@@ -36,6 +36,18 @@ describe('connector settings', () => {
   });
 });
 
+describe('what the Edge Functions read directly', () => {
+  it('is open to the service role', async () => {
+    await t.db.pg.query('set role service_role');
+    try {
+      await expect(t.db.pg.query('select role from public.workspace_members')).resolves.toBeDefined();
+      await expect(t.db.pg.query('select issue_key from public.jira_issue_links')).resolves.toBeDefined();
+    } finally {
+      await t.db.pg.query('reset role');
+    }
+  });
+});
+
 describe('MCP tokens', () => {
   it('can be created before any setting was saved, and work once an admin turns MCP on', async () => {
     const { token } = await newToken(t.asha);

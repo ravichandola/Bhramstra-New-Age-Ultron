@@ -49,7 +49,8 @@ Deno.serve(async (req) => {
 
   const jira = createFetchJiraClient();
   const getCallerRole = async (workspaceId: string, userId: string) => {
-    const { data } = await adminDb.from('workspace_members').select('role').eq('workspace_id', workspaceId).eq('user_id', userId).maybeSingle();
+    const { data, error } = await adminDb.from('workspace_members').select('role').eq('workspace_id', workspaceId).eq('user_id', userId).maybeSingle();
+    if (error) throw new Error(error.message);
     return (data?.role as WorkspaceRole | undefined) ?? null;
   };
 
