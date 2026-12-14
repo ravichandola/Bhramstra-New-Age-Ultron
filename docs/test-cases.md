@@ -1,0 +1,83 @@
+# Test cases: review, web editor and revisions
+
+A finished recording becomes a draft test case. It is reviewed in the side panel, can be edited on the web, and once authorized it can run in suites.
+
+```mermaid
+flowchart LR
+  Rec["Recording"] --> Draft
+  Draft -->|"Share draft (team)"| Web["Web editor"]
+  Draft --> Submit["Submitted"]
+  Web --> Submit
+  Submit --> Approved
+  Submit --> Rejected
+  Rejected --> Draft
+  Approved --> Suites["Manual and automation suites, CI"]
+  Approved -->|"Edit: new revision"| Draft
+```
+
+## Status
+
+```mermaid
+stateDiagram-v2
+  [*] --> draft
+  draft --> submitted: submit
+  submitted --> approved: enough approvals
+  submitted --> rejected: reject
+  submitted --> draft: send back or withdraw
+  rejected --> submitted: resubmit
+  approved --> draft: edit (new revision)
+```
+
+On one computer without an account, review uses a typed tester name and the submitter cannot authorize their own case. In a workspace, accounts are real and the database enforces who may review, the number of approvals (0 to 2) and self-approval ([Supabase backend](./supabase-backend.md)).
+
+## Web editor
+
+The Admin Console's **Test cases** page is open to every workspace member; other pages stay for owners and admins. From Review in the panel, **Share draft and open** (local draft) or **Open in web editor** (shared case) goes straight to the case. This needs `WXT_ADMIN_URL` at build time.
+
+- The list searches by title or step and filters by status.
+- A case shows as a step list or as a full-screen flow diagram. Both edit the same draft.
+- Steps can be added, edited, reordered, copied, removed or taken from the step library (approved steps and saved flows).
+- Saving uses a revision number: if someone else saved first, your edits stay on screen with a reload option.
+- Validation separates problems that block review (no title, no included step, no expected result or check, broken references) from gaps in automation (a step with no recorded action). The database checks the first group again on submit.
+
+## Revisions
+
+Editing an approved case starts a new revision under the same id. The approved version is kept as a snapshot, so suites, the companion and CI keep running it until the new revision is approved (`resolveApprovedTestCase` in `src/testcase/published.ts`).
+
+```mermaid
+sequenceDiagram
+  actor Author
+  actor Reviewer
+  participant DB as Database
+  participant Suite
+  Author->>DB: edit_approved_test_case
+  DB->>DB: keep published snapshot, revision + 1
+  Suite->>DB: run
+  DB-->>Suite: snapshot (old approved version)
+  Author->>DB: submit_web_test_case
+  Reviewer->>DB: review_test_case (approve)
+  DB->>DB: replace snapshot
+```
+
+## Step features
+
+| Feature | Behaviour |
+| --- | --- |
+| **If / Else** | An If step checks a condition without failing the test and chooses which steps run. Built in the web editor; the panel shows it and can move or remove it. |
+| **Wait** | Per step: a longer time limit for a slow page, or a fixed pause before the step (up to 600 seconds). |
+| **Optional step** | Done when its element appears, skipped otherwise. |
+| **Data rows, shared elements, reusable blocks, self-healing** | [Test maintenance](./test-maintenance.md) |
+| **Page warnings** | A step that would run on another page than it was recorded on is flagged, with a one-click fix. |
+
+## Code
+
+| Area | Source |
+| --- | --- |
+| Model, generation, validation, branching, waits, published revision | `src/testcase/` |
+| Panel review | `src/features/review/` |
+| Web editor | `web/src/features/test-cases/`, `web/src/domain/` |
+| Server rules | `supabase/migrations/2026121609…` to `2026121611…` |
+
+## Not built
+
+Loops and general integrations in a case. The database has a `tcm_enabled` workspace switch and `record_tcm_event` counters, but no screen or client code uses them yet.

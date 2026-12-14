@@ -116,3 +116,12 @@ artifact `playwright-report-backend`).
 one job, and the backend E2E in another (`supabase start` on the Ubuntu runner, Chromium only, pnpm and browsers
 cached), followed by `pnpm test:visual` against the same local Supabase. The Playwright reports and screenshot
 diffs are uploaded when the backend job fails.
+
+A third job builds the companion package on Linux, macOS and Windows, installs it with the real install script and replays one step (`pnpm companion:smoke`). Pushing a `v*` tag runs `.github/workflows/release.yml` ([Releasing](./releasing.md)).
+
+```mermaid
+flowchart LR
+  PR["Pull request"] --> Unit["Unit tests, lint, typecheck, builds"]
+  PR --> E2E["Backend E2E and screenshots"]
+  PR --> Installer["Companion install: Linux, macOS, Windows"]
+```

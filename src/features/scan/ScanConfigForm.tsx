@@ -1,7 +1,7 @@
 import { Button, ThemedSelect } from '@bhramastra/ui';
 import { AlertCircle, CheckCircle2, ChevronDown, Loader2, RefreshCw, ScanLine, Settings2, ShieldAlert } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { CopyTextButton } from '../export/CopyTextButton';
+import { CompanionInstallCard } from '../companion/CompanionInstallCard';
 import {
   type ActiveTabInfo,
   type CompanionHealth,
@@ -62,6 +62,7 @@ interface ScanConfigFormProps {
   onRefreshActiveTab: () => void | Promise<void>;
   onSyncDeepUrlToActiveTab: () => void | Promise<void>;
   onSaveCompanionSettings: (settings: CompanionSettings) => Promise<void>;
+  onCheckCompanion: () => void;
   onStartScan: () => void;
 }
 
@@ -95,6 +96,7 @@ export function ScanConfigForm({
   onRefreshActiveTab,
   onSyncDeepUrlToActiveTab,
   onSaveCompanionSettings,
+  onCheckCompanion,
   onStartScan,
 }: ScanConfigFormProps) {
   const [showCompanionSettings, setShowCompanionSettings] = useState(false);
@@ -631,20 +633,8 @@ export function ScanConfigForm({
               </button>
             </div>
 
-            {!companionHealth?.ok && companionHealth?.installCommand && (
-              <div
-                data-testid="companion-install-hint"
-                className="flex items-center justify-between gap-2 rounded-[var(--radius-btn)] border border-line bg-card px-2.5 py-1.5 text-[11px]"
-              >
-                <code className="min-w-0 break-all font-mono text-text">
-                  {companionHealth.installCommand}
-                </code>
-                <CopyTextButton
-                  text={companionHealth.installCommand}
-                  label="Copy install command"
-                  testId="copy-companion-install-cmd"
-                />
-              </div>
+            {companionHealth?.installCommand && (
+              <CompanionInstallCard command={companionHealth.installCommand} onCheck={onCheckCompanion} />
             )}
           </div>
 

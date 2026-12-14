@@ -11,7 +11,8 @@ export default defineConfig({
     name: 'Bhramastra',
     description:
       'Record user sessions, timings, checkpoints, and coverage gaps in a Chrome Side Panel.',
-    version: '0.1.0',
+    // The version comes from package.json. 116 is the first Chrome with everything the side panel uses.
+    minimum_chrome_version: '116',
     permissions: ['sidePanel', 'storage', 'downloads', 'tabs', 'scripting', 'webNavigation', 'nativeMessaging', 'debugger', 'identity'],
     host_permissions: ['http://*/*', 'https://*/*'],
     icons: {

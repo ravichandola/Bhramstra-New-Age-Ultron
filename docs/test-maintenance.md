@@ -1,6 +1,6 @@
 # Test maintenance: shared elements, reusable blocks, data sets, step editing and self-healing
 
-Status: built (branch `feature/test-maintenance-and-ci-secrets`).
+All five parts are built.
 
 ## The problem
 
@@ -143,14 +143,13 @@ interface ReusableBlock {
   prepared state starts with a setup block instead of depending on another test having run first.
 - Storage: Dexie table `blocks` (Dexie version 11), workspace sync table `reusable_blocks`.
 
-## Ownership while building
+## Storage
 
 | Part | Dexie version | Migration |
-|------|---------------|-----------|
-| 1 + 2 Step editing, self-healing | none | none |
-| 3 Data sets | none | `20261215090000_test_case_data_sets.sql` |
-| 4 Element library | 10 | `20261215100000_shared_elements.sql` |
-| 5 Reusable blocks | 11 | `20261215110000_reusable_blocks.sql` |
+| --- | --- | --- |
+| Data rows | none | `20261215090000_test_case_data_sets.sql` |
+| Element library | 10 | `20261215100000_shared_elements.sql` |
+| Reusable blocks | 11 | `20261215110000_reusable_blocks.sql` |
 
 ## Design rules
 

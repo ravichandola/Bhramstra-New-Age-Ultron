@@ -7,11 +7,11 @@
     "start": "node scripts/start.mjs",
     "dev": "wxt",
     "build": "wxt prepare && tsc --noEmit && wxt build && rm -rf dist && cp -R .output/chrome-mv3 dist",
-    "zip": "wxt zip",
+    "zip": "node scripts/store/package.mjs",
     "typecheck": "wxt prepare && tsc --noEmit && tsc -p server/tsconfig.json --noEmit",
     "typecheck:server": "tsc -p server/tsconfig.json --noEmit",
-    "build:server": "esbuild server/scan/cli.ts server/scan/companion.ts server/scan/fixtureServer.ts server/scan/nativeHost.ts --bundle --platform=node --format=esm --packages=external --outdir=dist-server --out-extension:.js=.mjs",
-    "companion:install-host": "pnpm run build:server && node scripts/install-native-host.mjs",
+    "build:server": "esbuild cli=server/scan/cli.ts companion=server/scan/companion.ts fixtureServer=server/scan/fixtureServer.ts nativeHost=server/scan/nativeHost.ts install=server/install/cli.ts --bundle --platform=node --format=esm --packages=external --outdir=dist-server --out-extension:.js=.mjs",
+    "companion:install-host": "pnpm run build:server && node dist-server/install.mjs install",
     "scan:cli": "pnpm run build:server && node dist-server/cli.mjs",
     "scan:companion": "pnpm run build:server && node dist-server/companion.mjs",
     "scan:fixture": "pnpm run build:server && node dist-server/fixtureServer.mjs",
@@ -30,7 +30,9 @@
     "functions:build": "esbuild src/blocks/expand.ts --bundle --format=esm --platform=neutral --outfile=supabase/functions/_shared/expandBlocks.js",
     "admin:dev": "vite --config web/vite.config.ts",
     "admin:build": "vite build --config web/vite.config.ts",
-    "admin:preview": "vite preview --config web/vite.config.ts"
+    "admin:preview": "vite preview --config web/vite.config.ts",
+    "companion:package": "node scripts/installer/build.mjs",
+    "companion:smoke": "node scripts/installer/smoke.mjs"
   },
   "dependencies": {
     "@bhramastra/ui": "workspace:*",

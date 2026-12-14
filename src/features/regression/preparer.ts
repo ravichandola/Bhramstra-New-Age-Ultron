@@ -14,7 +14,7 @@ export interface PreparerSources {
 
 /**
  * What a stored test case goes through before it is replayed, for companion runs and the CI export alike.
- * One stage per line, in order (see docs/test-maintenance-design.md): add a stage here, nowhere else.
+ * One stage per line, in order (see docs/test-maintenance.md): add a stage here, nowhere else.
  * Blocks first, so their inlined steps are there when elements resolve; then elements, which update the test
  * case's own steps and the inlined ones alike; data rows last, so every row gets the final steps.
  */

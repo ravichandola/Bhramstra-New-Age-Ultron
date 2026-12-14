@@ -2,38 +2,46 @@
 
 Bhramastra is local-first: every recording, test case, suite, run and scan lives in IndexedDB (Dexie) or `chrome.storage` on one computer. Supabase is an optional team backend on top. The extension keeps working fully offline and without an account; signing in adds sharing and review across machines.
 
-Phases 0 to 5 below are built and the hosted project has them (2026-12-11).
+```mermaid
+erDiagram
+  workspaces ||--o{ workspace_members : has
+  workspaces ||--o{ invites : has
+  workspaces ||--o{ test_cases : has
+  test_cases ||--o{ test_case_reviews : records
+  test_cases ||--o{ test_case_vitals : measures
+  workspaces ||--o{ suites : has
+  workspaces ||--o{ regression_runs : has
+  workspaces ||--o{ manual_runs : has
+  workspaces ||--o{ scan_reports : has
+  workspaces ||--o{ shared_elements : has
+  workspaces ||--o{ reusable_blocks : has
+```
 
 ## Decisions
 
 | Question | Decision | Why |
 | --- | --- | --- |
 | Backend | Supabase: Auth, Postgres with row-level security, Storage, Realtime, Edge Functions | One service covers sign-in, data, files and live updates. No server of our own to run. |
-| Sign-in | Supabase Auth: Google, Microsoft (Azure), GitHub, and email + password | Provider secrets stay in Supabase. The extension holds only the project URL and the public anon key. GitHub no longer needs the device-code flow. |
+| Sign-in | Supabase Auth: Google, Microsoft (Azure), GitHub, and email + password | Provider secrets stay in Supabase. The extension holds only the project URL and the public anon key. |
 | Source of truth | Local Dexie stays the source of truth on each machine; Supabase is the shared copy | Recording writes many events per second and must work offline. Only finished work is shared. |
 | What syncs | Finished, reviewable work: test cases, suites, manual runs, regression runs, scan reports, settings | These are what a team shares. |
 | What never leaves the machine | Live capture queue, in-progress recording, LLM API keys, companion login state (cookies), secrets typed into fields | Credentials and half-captured data. |
 | Without an account | Everything works as today | Nobody is forced to sign in. |
 | Conflicts | Last write wins per row, except review status, which only the server changes | Review is the one place where two people act on the same item. |
 
-## Module by module
+## What is shared
 
-| Module | Data today (where) | With Supabase | Phase |
-| --- | --- | --- | --- |
-| Sign-in | Provider tokens read once, profile in `chrome.storage` (`bhramastra:auth`) | Supabase session in `chrome.storage.local`, refreshed by supabase-js. Email + password added. | 0 |
-| Record (Overview) | `sessions`, `actions`, `checkpoints`, `vitalsEvents` in Dexie; live queue in `chrome.storage` | No change while recording. A stopped recording is shared only as part of a test case. | none |
-| Recording history | `sessionRuns` (last 25) | Stays local. A recording is shared only inside the test case submitted for review. | none |
-| Review | `testCases` with `submittedBy` / `reviewer` as typed names, same browser | Synced. Author and reviewer are real accounts. Submit, approve, reject and send back run as server functions that enforce the four-eyes rule (reviewer is not the author) and the status order. The reviewer gets the case live through Realtime. | 2 |
-| Export | Built from the local snapshot | No change. A bug report can carry a link to the shared test case. | 4 |
-| Repository: automation suites | `suites` | Synced per workspace. `login` (how to sign in) syncs; `authProfile` login state stays in the companion. | 3 |
-| Repository: regression runs | `regressionRuns`; screenshots, traces and videos on the companion's disk | Run summary and results synced. Failure screenshots uploaded to a private Storage bucket after the redaction already used for reports. Traces and videos stay local unless someone shares them. | 3 |
-| Repository: manual suites and runs | `manualSuites`, `manualRuns` | Synced; a run records the signed-in tester instead of free text. | 3 |
-| Scan | `scanRuns` (already sanitized) | Summary row in Postgres, the full report in Storage, shared by link inside the workspace. | 4 |
-| Metrics | Web Vitals inside recordings | Read from shared test case recordings to compare across the team. No new upload. | 5 |
-| AI tester | API key in `chrome.storage` (`agentLlmConfig`) | Never uploaded. A server-side key proxy is a separate decision. | none |
-| Settings | Theme, environments, page labels in `chrome.storage` and `localStorage` | Environments and page labels sync per workspace (shared vocabulary). Theme stays per device. | 4 |
-| Delete all data | Clears Dexie and local settings | Clears this computer only and says so. The database has `delete_my_account()`; no screen calls it yet. | 1 |
-| Header menu | Account name, sign out | Plus a workspace switcher and Invite. | 1 |
+| Data | Without a workspace | With a workspace open |
+| --- | --- | --- |
+| Live recording and recording history | Local | Local; a recording is shared only inside a test case |
+| Test cases | Local | Drafts when you share them, and submitted cases; review runs on the server |
+| Suites, manual runs, regression runs | Local | Shared; failure screenshots go to Storage; traces stay local |
+| Scan reports | Local | Finished and partly finished scans |
+| Shared elements, reusable blocks, environments, page names | Local | Shared |
+| Web Vitals | Local | Sent after a shared submit, as page path and numbers only |
+| AI Tester key, saved logins, typed secrets, theme | Local | Never uploaded |
+
+**Delete all data** clears this computer only. The database has `delete_my_account()`, but no screen calls it yet.
 
 ## Data model (Postgres)
 
@@ -43,6 +51,7 @@ Every shared table carries `workspace_id`, `created_by`, `created_at`, `updated_
 | --- | --- | --- |
 | `profiles` | `id` = `auth.users.id`, `display_name`, `avatar_url` | Filled by a trigger on sign-up. |
 | `workspaces` | `id`, `name` | Created from the extension's account menu; the owner is a row in `workspace_members`. |
+| `shared_elements`, `reusable_blocks` | `id`, `workspace_id` | See [Test maintenance](./test-maintenance.md). |
 | `workspace_members` | `workspace_id`, `user_id`, `role` (owner, admin, reviewer, tester) | Only reviewers, admins and owners can authorize test cases. |
 | `invites` | `workspace_id`, `email`, `role`, `expires_at` | Matched to the signed-in email; `send-invites` emails them. |
 | `environments` | `workspace_id`, `label`, `origin` | Replaces the per-device custom environment list when signed in. |
@@ -63,7 +72,7 @@ Storage: one private bucket, `workspace/<workspace_id>/...`, with the same membe
 - Before upload, values pass the existing redaction (`regression/redact.ts`, `shared/sanitize.ts`). Typed values that look personal are replaced by test data variable names.
 - Signing out keeps the local copy. Switching workspace swaps which rows are shown; it does not delete.
 
-## Sign-in flow (phase 0, built)
+## Sign-in flow
 
 1. The panel asks Supabase for the provider's sign-in address (`signInWithOAuth`, PKCE, redirect to `https://<extension-id>.chromiumapp.org/`).
 2. Chrome opens it in its sign-in window (`chrome.identity.launchWebAuthFlow`).
@@ -72,23 +81,12 @@ Storage: one private bucket, `workspace/<workspace_id>/...`, with the same membe
 
 Setup: [Sign-in](./sign-in.md).
 
-## Phases
-
-| Phase | Scope | Done when |
-| --- | --- | --- |
-| 0 | Supabase project, Auth with four sign-in methods, the new sign-in screen | A person signs in with each method and stays signed in after Chrome restarts. |
-| 1 | Profiles, workspaces, members, invites, account deletion, header workspace switcher | Two accounts share one workspace. |
-| 2 | Test case sync and server-side review (built) | A tester submits on one machine and a reviewer approves on another within seconds. |
-| 3 | Suites, manual runs, regression runs, failure screenshots (built) | A teammate opens a run and its screenshots. |
-| 4 | Scan reports, shared environments and page labels (built) | A teammate sees a new environment, and the team's scans are in the Admin Console. |
-| 5 | Team metrics, CI token to pull authorized suites (built) | The Admin Console shows Web Vitals per page; a CI job pulls the approved suites with a token. |
-
 ## Testing
 
 - Local Supabase in Docker (`supabase start`) with the migrations in `supabase/migrations`.
 - PGlite tests (`supabase/tests`) for the row-level security rules: a non-member reads nothing; a tester cannot approve; an author cannot approve their own case.
 - Vitest for the sync engine against a fake client: offline queue, retry, tombstones, conflict.
-- Playwright: sign in with email against local Supabase; two browser contexts for submit and approve. Phase 0 and 1 are covered by `pnpm test:e2e:backend` (`e2e-backend/`, see [testing.md](testing.md)).
+- Playwright: sign in with email against local Supabase; two browser contexts for submit and approve. `pnpm test:e2e:backend` covers sign-in, workspaces and access ([Testing](./testing.md)).
 
 ## Costs and limits
 
@@ -97,12 +95,12 @@ The free plan is enough to build and try this. It pauses a project after a week 
 ## Decided
 
 1. **A recording is shared only as part of a test case.** It goes to the team when the tester submits the test case for review, never before. Practice and unfinished recordings stay on the computer. (2026-12-10)
-2. **Who can create a workspace** is set in the Admin Console (to be designed).
+2. **Creating a workspace** is done from the extension's account menu.
 3. **Where the data lives**: Tokyo (ap-northeast-1), the current project. India (Mumbai) was considered on 2026-12-10 and dropped; moving later means a new Supabase project. The Admin Console only shows the region.
 
-## What is built
+## What the migrations add
 
-Phase 0: sign-in with Google, Microsoft, GitHub, and email and password.
+Run them in name order ([setup](./admin-console.md#set-up-the-database-and-functions)).
 
 Phase 1: workspaces, members, invites, rules and the activity log; the extension's account menu switches workspace and joins invites; the [Admin Console](admin-console.md) manages members, rules, data and the log. Database rules are tested in PGlite, so `pnpm test` needs no Docker. Setting up migrations and functions is described in the [Admin Console guide](admin-console.md#set-up-the-database-and-functions).
 
@@ -172,3 +170,10 @@ Recordings stored as files come back as links that work for 10 minutes. The Admi
 
 - Team metrics: the 75th percentile per page, over 7, 30 or 90 days.
 - CI tokens: create, copy once and revoke tokens.
+
+Test case drafts and revisions (`20261216090000` to `20261216110000`):
+
+- `share_test_case_draft` and `save_test_case_draft` for the web editor, with a revision number that refuses stale saves.
+- `edit_approved_test_case`, `submit_web_test_case` and a `published_snapshot` that keeps the approved version runnable while a new one is reviewed.
+- `ci_suites` serves that snapshot. See [Test cases](./test-cases.md).
+- A `tcm_enabled` workspace switch and `record_tcm_event` counters that no client uses yet.

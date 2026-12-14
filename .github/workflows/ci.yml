@@ -93,3 +93,33 @@ jobs:
       - name: Stop local Supabase
         if: always()
         run: pnpm db:stop --no-backup
+
+  companion-installer:
+    name: Companion installer (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux-x64
+          - os: macos-latest
+            target: darwin-arm64
+          - os: windows-latest
+            target: win-x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec wxt prepare
+      # Build, install with the real install script, start the companion and replay one step in Chrome.
+      - run: pnpm companion:package ${{ matrix.target }}
+        shell: bash
+      - run: pnpm companion:smoke

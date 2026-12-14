@@ -1,0 +1,43 @@
+name: Release
+
+# Pushing a tag such as v0.2.0 builds the companion packages and the Web Store zip and creates a draft
+# release. Publishing the draft makes the install command in the extension work.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Tag matches package.json
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec wxt prepare
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test
+      - run: pnpm typecheck
+      - run: pnpm companion:package
+      # The public values the extension is built with (repository variables). Never a service-role key.
+      - run: pnpm zip
+        env:
+          WXT_SUPABASE_URL: ${{ vars.WXT_SUPABASE_URL }}
+          WXT_SUPABASE_ANON_KEY: ${{ vars.WXT_SUPABASE_ANON_KEY }}
+          WXT_SUPABASE_REGION: ${{ vars.WXT_SUPABASE_REGION }}
+          WXT_ADMIN_URL: ${{ vars.WXT_ADMIN_URL }}
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --draft --generate-notes release/* .output/bhramastra-*-chrome.zip

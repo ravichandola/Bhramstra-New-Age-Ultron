@@ -10,9 +10,19 @@ flowchart LR
   Review --> Export["Export test steps and session data"]
 ```
 
-## Get started
+## Install
 
-You need Node.js, pnpm, and Google Chrome. Use a Node version that meets the build tool requirements in the [testing guide](./docs/testing-and-deployment.md).
+Once the extension is published on the Chrome Web Store, testers add it from there and, to run test suites, paste one command that the panel shows. No Node.js needed: [Install guide](./docs/install.md).
+
+```mermaid
+flowchart LR
+  Store["Add the extension"] --> Use["Record, review, export, scan"]
+  Store --> Companion["One command:<br/>install the companion"] --> Run["Run test suites"]
+```
+
+## Build from source
+
+You need Node.js, pnpm and Google Chrome (versions in the [testing guide](./docs/testing-and-deployment.md)).
 
 ```bash
 pnpm install --frozen-lockfile
@@ -20,14 +30,11 @@ pnpm build
 ```
 
 1. In Chrome, open `chrome://extensions` and turn on **Developer mode**.
-2. Select **Load unpacked**, then choose `.output/chrome-mv3`. The build also copies the package to `dist`.
-3. Open the web app you want to test. Click the **Bhramastra** toolbar icon to open the side panel.
-4. Choose an environment label and click **Start recording**. Add a page label if you want the steps grouped by page.
-5. Test the application, optionally add checkpoints, and click **Stop**. Use **Actions** to review captured steps or **Export** to download them.
+2. Select **Load unpacked**, then choose `.output/chrome-mv3` (also copied to `dist`).
+3. Open the web app you want to test and click the **Bhramastra** toolbar icon.
+4. Click **Start recording**, use the app, then **Stop**. Review the test case or use **Export** (Playwright, Markdown, JSON, CSV).
 
-The environment label describes the session. The recorder uses the browser tab to determine which application to capture. Export supports Playwright (`.spec.ts`), Markdown (`.md`), JSON, and CSV.
-
-For an on-demand QA audit, open **Scan**. **Quick audit** checks the active page. **Deep scan** uses a local Playwright companion to inspect approved routes and collect runtime findings. [Exploratory Scan guide](./docs/exploratory-scan-implementation.md)
+For an on-demand QA audit, open **Scan**. **Quick audit** checks the active page. **Deep scan** inspects approved routes, inside Chrome or through the companion. [Exploratory Scan guide](./docs/exploratory-scan-implementation.md)
 
 ## Work as a team
 
@@ -56,18 +63,13 @@ The [testing and deployment guide](./docs/testing-and-deployment.md) covers the 
 
 ## Documentation
 
+Start at the [documentation index](./docs/README.md).
+
 | Document | What it covers |
 | --- | --- |
-| [Documentation index](./docs/README.md) | Reading paths and repository map |
-| [System architecture](./docs/architecture.md) | Extension runtime, recording lifecycle, and module boundaries |
-| [Side panel guide](./docs/sidepanel-ui.md) | Recording, reviewing, metrics, and export |
-| [Data and recording collector](./docs/data-layer-and-collector.md) | Storage, Chrome messages, capture scope, and privacy |
-| [Theme and design tokens](./docs/theming-and-design-tokens.md) | Theme state, styling, typography, and accessibility |
-| [Testing and deployment](./docs/testing-and-deployment.md) | Local setup, build commands, test suites, and troubleshooting |
-| [Testing](./docs/testing.md) | Unit tests, backend end-to-end tests against a local Supabase, and CI |
-| [Sign-in](./docs/sign-in.md) | Supabase project and sign-in providers |
-| [Admin Console](./docs/admin-console.md) | Team management, database and function setup, hosting, and invite emails |
-| [Supabase backend](./docs/supabase-backend-plan.md) | What is shared, the data model, sync, and review rules |
-| [Regression suite](./docs/regression-suite-plan.md) | Running authorized test cases and the automation report |
-| [Exploratory Scan guide](./docs/exploratory-scan-implementation.md) | Quick and Deep workflows, setup, architecture, domain rules, and report interpretation |
-| [Automation failure scenarios](./docs/automation-failure-scenarios.md) | Why recorded tests break on the next run (tabs, dialogs, dates, duplicate data, environments) and how the export handles each case |
+| [Install](./docs/install.md) | Extension and companion, for testers |
+| [Side panel guide](./docs/sidepanel-ui.md) | Recording, reviewing, suites, export |
+| [System architecture](./docs/architecture.md) | How the parts fit together |
+| [Companion and installer](./docs/companion.md) | Native messaging, packaging, security |
+| [Releasing](./docs/releasing.md) | Versions, companion release, Chrome Web Store |
+| [Privacy policy](./docs/privacy-policy.md) | What is handled and where it goes |

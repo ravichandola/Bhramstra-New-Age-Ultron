@@ -9,6 +9,8 @@ dist/
 dist-server/
 dist-admin/
 dist-admin-e2e/
+release/
+.installer-tmp/
 *.zip
 *.crx
 

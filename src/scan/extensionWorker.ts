@@ -52,6 +52,7 @@ import {
   ScanClaimConflictError,
   updateScanRunMonotonic,
 } from '../storage/scanStore';
+import { companionInstallCommand } from '../companion/installCommand';
 
 const COMPANION_SETTINGS_KEY = 'bhramastra:scanCompanionSettings';
 const NATIVE_HOST_NAME = 'com.bhramastra.companion';
@@ -82,7 +83,7 @@ async function ensureCompanionViaNativeHost(): Promise<{
     return { ok: false, error: 'Native messaging is unavailable in this runtime.' };
   }
 
-  const installCommand = `pnpm run companion:install-host -- ${chrome.runtime.id}`;
+  const installCommand = companionInstallCommand(navigator.userAgent, chrome.runtime.id);
   try {
     const response = (await chrome.runtime.sendNativeMessage(NATIVE_HOST_NAME, {
       action: 'ensure_running',
@@ -802,7 +803,7 @@ async function companionWithLaunch<T>(
 }
 
 export const OUTDATED_COMPANION_MESSAGE =
-  'The local companion is older than this extension and could not be replaced automatically. Run pnpm run build:server, stop the old companion, and try again.';
+  'The local companion is older than this extension and could not be replaced automatically. Run the companion install command again (shown in Scan settings, or see the setup guide), then retry.';
 
 const failureOf = (res: { status: number; error?: string }, fallback: string): ScanWorkerResponse =>
   res.status === 404

@@ -1,13 +1,14 @@
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
+import { NATIVE_HOST_NAME } from '../install/registrars.ts';
 import { fileBuildId } from './buildId.ts';
+import { stopCompanion } from './companionProcess.ts';
 import { type CompanionHealth, type CompanionState, type EnsureDeps, ensureRunning, refreshIfStale } from './nativeHostCore.ts';
 
-export const NATIVE_HOST_NAME = 'com.bhramastra.companion';
+export { NATIVE_HOST_NAME };
 
 interface NativeRequest {
   action?: string;
@@ -132,39 +133,6 @@ async function companionHealth(
   } finally {
     clearTimeout(timer);
   }
-}
-
-const execFileAsync = promisify(execFile);
-
-/** Is this process one of our companions? Checked before stopping it, so a reused process id is never killed. */
-async function isCompanionProcess(pid: number): Promise<boolean> {
-  if (process.platform === 'win32') return false;
-  try {
-    const { stdout } = await execFileAsync('ps', ['-p', String(pid), '-o', 'command=']);
-    return /companion\.mjs/.test(stdout);
-  } catch {
-    return false;
-  }
-}
-
-/** Stop a companion this host started earlier, and wait briefly for it to go. */
-async function stopCompanion(pid: number): Promise<boolean> {
-  if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid) return false;
-  if (!(await isCompanionProcess(pid))) return false;
-  try {
-    process.kill(pid, 'SIGTERM');
-  } catch {
-    return false;
-  }
-  for (let i = 0; i < 20; i += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    try {
-      process.kill(pid, 0);
-    } catch {
-      return true;
-    }
-  }
-  return true;
 }
 
 async function spawnCompanionOnFreePort(

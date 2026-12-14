@@ -1,0 +1,140 @@
+# Companion and installer
+
+The companion is a Node.js program on the tester's computer. It replays recordings and runs test suites with Playwright, and can run Deep scans. Chrome extensions cannot start programs, so Chrome starts a **native messaging host**, and the host starts the companion.
+
+## Parts
+
+```mermaid
+flowchart LR
+  subgraph Chrome
+    Panel["Side panel"] --> Worker["Extension worker"]
+  end
+  Worker <-->|"native messaging"| Host["nativeHost.mjs"]
+  Worker <-->|"HTTP on 127.0.0.1<br/>bearer token"| Companion["companion.mjs"]
+  Host -->|"start, stop, health"| Companion
+  Companion --> Browser["Installed Chrome or Edge<br/>(Playwright)"]
+  Installer["install.mjs"] -->|"writes launcher and<br/>browser registration"| Host
+```
+
+## How a connection is made
+
+```mermaid
+sequenceDiagram
+  participant Worker as Extension worker
+  participant Chrome
+  participant Host as Native host
+  participant Companion
+  Worker->>Companion: GET /v1/health (saved address)
+  Note over Worker,Companion: not running, or token no longer valid
+  Worker->>Chrome: sendNativeMessage ensure_running
+  alt host not registered
+    Chrome-->>Worker: host not found
+    Worker-->>Worker: show the install command
+  else registered
+    Chrome->>Host: start launcher script
+    Host->>Companion: reuse, replace if older, or start on a free port
+    Host-->>Worker: address and pairing token
+    Worker->>Companion: POST /v1/pair
+  end
+```
+
+A running companion reports a fingerprint of its own file. When it differs from the file on disk (after an update), the host replaces it, unless it is in the middle of a run.
+
+## Installed layout
+
+| Path under `~/.bhramastra` | Contents |
+| --- | --- |
+| `app/node` (`node.exe`) | Official Node.js binary |
+| `app/server/` | `companion.mjs`, `nativeHost.mjs`, `install.mjs` |
+| `app/node_modules/` | `playwright` and `@playwright/test`, at the repository's version |
+| `app/bhramastra-native-host.sh` (`.cmd`) | Launcher Chrome runs; sets the settings below |
+| `app/com.bhramastra.companion.json` | Windows only: the host manifest the registry points to |
+| `companion-state.json`, `allowed-origins.json`, `auth/`, `runs/` | State, allowed addresses, saved logins, reports |
+
+## Installer design
+
+Source: `server/install/`. Each file has one job, and the install steps depend on interfaces, not on the file system or an operating system.
+
+```mermaid
+classDiagram
+  class InstallService { install() uninstall() }
+  class HostPlatform { <<interface>> dataDir nodeFileName browsers }
+  class LauncherScript { <<interface>> build() readOrigins() }
+  class HostRegistrar { <<interface>> register() unregister() }
+  class InstallerFiles { <<interface>> read() write() copyDir() remove() }
+  InstallService --> HostPlatform
+  InstallService --> InstallerFiles
+  HostPlatform --> LauncherScript
+  HostPlatform --> HostRegistrar
+  LauncherScript <|.. posixLauncher
+  LauncherScript <|.. windowsLauncher
+  HostRegistrar <|.. manifestFileRegistrar
+  HostRegistrar <|.. registryRegistrar
+```
+
+| File | Responsibility |
+| --- | --- |
+| `args.ts`, `origins.ts` | Read and check what was typed |
+| `launchers.ts` | The launcher script for each shell |
+| `registrars.ts` | Telling a browser about the host |
+| `platforms.ts` | One object per operating system. A new system is a new entry; the service does not change. |
+| `service.ts` | The order of the install and uninstall steps |
+| `ports.ts`, `cli.ts` | The interfaces for files and commands, and their real implementations |
+
+## Packaging
+
+`pnpm companion:package [target...]` writes `release/`.
+
+```mermaid
+flowchart LR
+  Build["pnpm build:server"] --> Payload
+  Deps["npm install playwright"] --> Payload["Payload folder per target"]
+  Node["Node.js from nodejs.org<br/>checksum verified"] --> Payload
+  Payload --> Archive["bhramastra-companion-TARGET.tar.gz"]
+  Archive --> Sums["SHA256SUMS"]
+  Scripts["packaging/install.sh, install.ps1"] --> Release["release/"]
+  Archive --> Release
+  Sums --> Release
+```
+
+Targets are listed in `scripts/installer/targets.mjs` (macOS arm64 and x64, Linux x64, Windows x64). The download address comes from `packaging/release-url.txt`; `BHRAMASTRA_RELEASE_URL` overrides it for the install scripts, and `WXT_COMPANION_RELEASE_URL` for the command the extension shows.
+
+`pnpm companion:smoke` installs this computer's package with the real script into a temporary home folder, starts the companion through the native host and replays one step. CI runs it on Linux, macOS and Windows. On Windows it writes registry keys, so run it there only on a CI machine.
+
+## Run it from source
+
+```sh
+pnpm install
+pnpm exec playwright install chromium
+pnpm companion:install-host <extension id>     # macOS, Linux and Windows
+```
+
+This registers the files in `dist-server/` with your own Node.js and Playwright's Chromium. Or start the companion by hand and paste its address and token into Scan settings:
+
+```sh
+pnpm scan:companion
+```
+
+## Settings
+
+| Variable | Meaning |
+| --- | --- |
+| `BHRAMASTRA_BROWSER_CHANNEL` | `chrome` or `msedge`: drive an installed browser. Set by a packaged install. Unset: Playwright's Chromium. |
+| `BHRAMASTRA_ALLOWED_ORIGIN` | Public addresses the companion may test, comma separated. Local addresses are always allowed. People normally allow an address from the panel instead. |
+| `BHRAMASTRA_COMPANION_TOKEN`, `BHRAMASTRA_COMPANION_PORT`, `BHRAMASTRA_EXTENSION_ORIGIN` | For a companion started by hand |
+
+`pnpm companion:install-host <id> --add-origin <address>`, `--allow-origin` and `--clear-allowed-origins` manage the addresses written into the launcher.
+
+## Security
+
+- The companion listens on `127.0.0.1` only and requires the pairing token on its routes.
+- The browser registration names the extension ids that may talk to the host.
+- The companion builds every test file itself from validated data. The extension never sends code.
+- Downloads are checked against `SHA256SUMS` from the same release. This detects damage, not a replaced release: protect the GitHub account and release permissions accordingly.
+- The package is not code-signed. The command-line install is not subject to the macOS and Windows download warnings that a double-click installer would show.
+
+## Known limits
+
+- Checked end to end on macOS (Apple silicon). Linux and Windows are covered by the CI smoke test, which starts the host directly, not through Chrome. On Windows, confirm once with real Chrome that the companion keeps running after the host exits.
+- Linux on ARM has no package.
+- A browser installed outside its usual folder is not detected.

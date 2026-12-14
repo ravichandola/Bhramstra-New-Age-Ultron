@@ -1,6 +1,6 @@
 import { confirmAndDelete } from '../../shared/confirm';
 import { Trash2 } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useCallback } from 'react';
 import { useAgentStore } from '../../store/useAgentStore';
 import { AgentTesterPanel } from '../agent/AgentTesterPanel';
 import { isTerminalScanStatus } from '../../scan/contracts';
@@ -40,6 +40,8 @@ export function ScanTab() {
   const refreshActiveTab = useScanStore((s) => s.refreshActiveTab);
   const syncDeepUrlToActiveTab = useScanStore((s) => s.syncDeepUrlToActiveTab);
   const saveCompanionSettings = useScanStore((s) => s.saveCompanionSettings);
+  const checkCompanionHealth = useScanStore((s) => s.checkCompanionHealth);
+  const checkCompanion = useCallback(() => void checkCompanionHealth().catch(() => {}), [checkCompanionHealth]);
   const setMode = useScanStore((s) => s.setMode);
   const setDomainProfileId = useScanStore((s) => s.setDomainProfileId);
   const setTargetProfileId = useScanStore((s) => s.setTargetProfileId);
@@ -123,6 +125,7 @@ export function ScanTab() {
         onRefreshActiveTab={refreshActiveTab}
         onSyncDeepUrlToActiveTab={syncDeepUrlToActiveTab}
         onSaveCompanionSettings={saveCompanionSettings}
+        onCheckCompanion={checkCompanion}
         onStartScan={() => void startScan()}
       />
 

@@ -1,7 +1,8 @@
 # Admin Console
 
-The Admin Console is a small web app for workspace owners and admins. It lives in `web/` and uses the same Supabase project and accounts as the extension. In it you:
+The Admin Console is a small web app for workspace owners and admins; its **Test cases** page is also where any member edits and reviews shared cases ([Test cases](./test-cases.md)). It lives in `web/` and uses the same Supabase project and accounts as the extension. In it you:
 
+- edit and review shared test cases (Test cases),
 - invite people and change their roles (Members and invites),
 - choose sign-in methods, allowed email domains and review rules (Sign-in and review rules),
 - see what is waiting for review (Overview),
@@ -11,7 +12,7 @@ The Admin Console is a small web app for workspace owners and admins. It lives i
 - see where data is stored, rename or delete the workspace (Data and region),
 - read the activity log.
 
-Every rule is enforced by the database (`supabase/migrations`). The console only holds the public anon key, like the extension, so hosting it publicly is safe. Testers and reviewers who sign in are told it is for owners and admins.
+Every rule is enforced by the database (`supabase/migrations`). The console only holds the public anon key, like the extension, so hosting it publicly is safe. Testers and reviewers who sign in see only **Test cases**.
 
 
 ## How the code is laid out

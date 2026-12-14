@@ -21,11 +21,14 @@ pnpm build
 | `pnpm test` | Run the unit, component, Admin Console and database tests once. |
 | `pnpm test:watch` | Run Vitest in watch mode. |
 | `pnpm build` | Build the Chrome extension and refresh the `dist` copy. |
-| `pnpm build:server` | Build the Deep scan CLI, companion, and reference fixture. |
+| `pnpm build:server` | Build the companion, native host, installer, scan CLI and reference fixture into `dist-server/`. |
 | `pnpm test:e2e` | Run the current Playwright browser suite against the unpacked build. |
 | `pnpm test:e2e:backend` | Run the backend suite against a local Supabase ([Testing](./testing.md)). |
 | `pnpm admin:build` | Build the Admin Console into `dist-admin/`. |
-| `pnpm zip` | Create a WXT distribution archive for packaging. |
+| `pnpm zip` | Build and check the Chrome Web Store zip. |
+| `pnpm companion:package` | Build the companion release files into `release/` ([Companion](./companion.md#packaging)). |
+| `pnpm companion:smoke` | Install this computer's package in a temporary home and replay one step. |
+| `pnpm companion:install-host <id>` | Register the companion from this checkout. |
 
 [Package scripts](../package.json) · [Dependency lockfile](../pnpm-lock.yaml) · [WXT configuration](../wxt.config.ts)
 
@@ -77,6 +80,8 @@ The recording spec verifies the four themes, 360px and 420px layout checks, live
 ## Local development with the database
 
 `pnpm start` writes the dev extension to `.output/chrome-mv3-dev`; load that folder unpacked once. The local database is separate from the hosted one, so create an account in the panel; the 6-digit code arrives at http://127.0.0.1:54324. Google, Microsoft and GitHub sign-in and invite emails do not work locally. Ctrl+C stops the extension and console; `pnpm db:stop` stops the database.
+
+Publishing a version is described in [Releasing](./releasing.md).
 
 ## Troubleshooting
 
