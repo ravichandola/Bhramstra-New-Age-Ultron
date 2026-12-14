@@ -3,6 +3,10 @@
  * web app that imports from outside it: when the extension moves a file, only these re-exports change.
  */
 export { isBlockStep } from '../../../src/blocks/model';
+export {
+  branchLabel, insertStep, moveToPlace, newDecisionStep, toTree, withCondition,
+  type BranchNode, type BranchRef, type Condition, type Place,
+} from '../../../src/testcase/branches';
 export type { ReusableBlock } from '../../../src/blocks/types';
 export { CHECKPOINT_KINDS, CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../../../src/shared/checkpointKinds';
 export { deleteStep, duplicateStep, moveStep, renumber } from '../../../src/testcase/steps';

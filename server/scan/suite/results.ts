@@ -58,13 +58,14 @@ export function executedSteps(attempt: RawAttempt | undefined): ExecutedStep[] {
   const plan = parseStepDetails(attempt?.annotations?.find((a) => a.type === STEP_DETAILS_ANNOTATION)?.description);
   const out: ExecutedStep[] = [];
   const used = new Set<number>();
+  const failed = ran.some((r) => r.status === 'failed');
   for (const d of plan) {
     const at = ran.findIndex((r, i) => !used.has(i) && r.title === d.title);
     const r = at === -1 ? undefined : ran[at];
     if (at !== -1) used.add(at);
     out.push({
       title: d.title,
-      status: r ? r.status : 'not-run',
+      status: r ? r.status : d.branch && !failed ? 'not-taken' : 'not-run',
       ...(r?.durationMs !== undefined ? { durationMs: r.durationMs } : {}),
       type: d.type,
       action: d.action,

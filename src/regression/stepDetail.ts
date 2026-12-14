@@ -20,6 +20,8 @@ export interface StepDetail {
   expected?: string;
   /** For a check: what exactly is compared, e.g. `Text equals: Monthly Orders Summary`. */
   verify?: string;
+  /** The step is on one side of an If, so not running can simply mean the other side was chosen. */
+  branch?: boolean;
 }
 
 export const STEP_DETAILS_ANNOTATION = 'steps';
@@ -37,6 +39,7 @@ export function clampDetail(detail: StepDetail): StepDetail {
   if (detail.data) out.data = oneLine(detail.data, LIMITS.data);
   if (detail.expected) out.expected = oneLine(detail.expected, LIMITS.expected);
   if (detail.verify) out.verify = oneLine(detail.verify, LIMITS.verify);
+  if (detail.branch) out.branch = true;
   return out;
 }
 
@@ -61,6 +64,7 @@ export function parseStepDetails(description: string | undefined): StepDetail[] 
         ...(typeof o.data === 'string' ? { data: o.data } : {}),
         ...(typeof o.expected === 'string' ? { expected: o.expected } : {}),
         ...(typeof o.verify === 'string' ? { verify: o.verify } : {}),
+        ...(o.branch === true ? { branch: true } : {}),
       }));
     }
     return out;

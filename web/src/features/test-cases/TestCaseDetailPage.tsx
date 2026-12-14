@@ -7,7 +7,7 @@ import { when } from '../../domain/time';
 import { canReview as mayReview } from '../../domain/workspace';
 import { PageHead } from '../../shared/layout';
 import { useLoad } from '../../shared/useLoad';
-import { validateTestCase, type TestCaseStep, type ValidationIssue } from '../../shared-kernel/testCases';
+import { branchLabel, validateTestCase, type TestCaseStep, type ValidationIssue } from '../../shared-kernel/testCases';
 import { DraftEditor } from './DraftEditor';
 import { ReviewDecisionCard } from './ReviewDecisionCard';
 import { RevisionDiffCard } from './RevisionDiffCard';
@@ -163,6 +163,7 @@ export function TestCaseDetailPage({ workspace, id }: ScreenProps & { id: string
         <DraftEditor
           draft={draft}
           blocks={blocksLoad.data ?? []}
+          recording={loaded.recording ?? null}
           selectedStep={draft.steps.find((s) => s.id === selectedStepId) ?? draft.steps[0] ?? null}
           onSelect={setSelectedStepId}
           onChange={editor.change}
@@ -175,6 +176,7 @@ export function TestCaseDetailPage({ workspace, id }: ScreenProps & { id: string
           <ol className="m-0 flex list-decimal flex-col gap-2 pl-5">
             {current.steps.map((s, i) => (
               <li key={s.id ?? i}>
+                {s.branch && <div className="text-[12px] font-semibold text-accent-text">{branchLabel(current.steps, s)}</div>}
                 <b className="font-medium">{s.action}</b>
                 {s.expected && <div className="text-muted">Expected: {s.expected}</div>}
               </li>

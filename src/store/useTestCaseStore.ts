@@ -9,6 +9,7 @@ import { type DataRowPatch, MAX_DATA_ROWS, moveDataRow, newDataRow, patchDataRow
 import { GENERATOR_VERSION, generateTestCase, submitBlocker } from '../testcase/generate';
 import { snapshotRecording } from '../testcase/recording';
 import { acceptHeal } from '../testcase/heal';
+import { activeSteps } from '../testcase/branches';
 import { deleteStep, duplicateStep, moveStep, renumber } from '../testcase/steps';
 import { transferStep, type TransferMode, withCopied } from '../testcase/transfer';
 import { addPageStep } from '../testcase/pages';
@@ -454,7 +455,7 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
         const next: TestCase = {
           ...tc,
           ...(snapshot ? { recording: snapshot } : {}),
-          steps: renumber(tc.steps.filter((s) => s.included)),
+          steps: renumber(activeSteps(tc.steps)),
           status: 'submitted',
           submittedBy: name,
           submittedAt: Date.now(),
@@ -489,7 +490,7 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
       }
       await commit({
         ...tc,
-        steps: renumber(tc.steps.filter((s) => s.included)),
+        steps: renumber(activeSteps(tc.steps)),
         status: 'submitted',
         submittedBy: name,
         submittedAt: Date.now(),

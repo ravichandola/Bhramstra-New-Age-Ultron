@@ -6,6 +6,7 @@ import type { ManualRun, ManualStatus } from '../../manual/types';
 import { confirmAction } from '../../shared/confirm';
 import { inProgressRun, useManualStore } from '../../store/useManualStore';
 import { useTestCaseStore } from '../../store/useTestCaseStore';
+import { activeSteps, branchLabel } from '../../testcase/branches';
 import { resolveApprovedTestCase } from '../../testcase/published';
 import { CaseListHeader, RowActions } from './caseList';
 import { CasePicker } from './CasePicker';
@@ -43,7 +44,7 @@ function RunCase({ result: r }: { result: ManualRun['results'][number] }) {
   const mark = useManualStore((s) => s.mark);
   const note = useManualStore((s) => s.note);
   const [text, setText] = useState(r.note ?? '');
-  const steps = testCase?.steps.filter((s) => s.included) ?? [];
+  const steps = activeSteps(testCase?.steps ?? []);
   const needsReason = (r.status === 'failed' || r.status === 'blocked') && !text.trim();
 
   return (
@@ -55,6 +56,7 @@ function RunCase({ result: r }: { result: ManualRun['results'][number] }) {
           <ol className="m-0 mb-2 flex list-decimal flex-col gap-1.5 pl-5 text-[12.5px] text-text [overflow-wrap:anywhere]">
             {steps.map((s) => (
               <li key={s.id}>
+                {testCase && s.branch && <span className="block text-[11.5px] font-semibold text-accent-text">{branchLabel(testCase.steps, s)}</span>}
                 {s.action}
                 {s.expected && <span className="block text-[11.5px] text-muted">Expected: {s.expected}</span>}
               </li>

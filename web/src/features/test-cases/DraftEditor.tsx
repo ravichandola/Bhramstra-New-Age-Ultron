@@ -2,25 +2,26 @@ import { Button } from '@bhramastra/ui';
 import { Plus } from 'lucide-react';
 import { useState } from 'react';
 import { manualStep, type DraftContent } from '../../domain/testCase';
-import { renumber, type ReusableBlock } from '../../shared-kernel/testCases';
+import { insertStep, type ReusableBlock, type TestCaseRecording } from '../../shared-kernel/testCases';
 import { DraftDetailsForm } from './DraftDetailsForm';
-import { FlowView } from './FlowView';
+import { BranchCanvas } from './BranchCanvas';
 import type { StepEditing } from './stepEditing';
 import { StepList } from './StepList';
 
 type ViewMode = 'steps' | 'flow';
 
-/** The draft of one test case: its details, then its steps as a list or a flow. */
-export function DraftEditor({ draft, blocks, onChange, ...editing }: StepEditing & {
+/** The draft of one test case: its details, then its steps as a list or as a flow with branches. */
+export function DraftEditor({ draft, blocks, recording, onChange, ...editing }: StepEditing & {
   draft: DraftContent;
   blocks: ReusableBlock[];
+  recording: TestCaseRecording | null;
   onChange: (patch: Partial<DraftContent>) => void;
 }) {
   const [viewMode, setViewMode] = useState<ViewMode>('steps');
 
   const onAddStep = () => {
     const newId = `tcs-web-${crypto.randomUUID().slice(0, 8)}`;
-    editing.onChangeSteps((steps) => renumber([...steps, manualStep(newId, steps.length + 1)]));
+    editing.onChangeSteps((steps) => insertStep(steps, manualStep(newId, steps.length + 1), { ref: null }));
     editing.onSelect(newId);
   };
 
@@ -58,7 +59,7 @@ export function DraftEditor({ draft, blocks, onChange, ...editing }: StepEditing
 
       {viewMode === 'steps'
         ? <StepList draft={draft} blocks={blocks} {...editing} />
-        : <FlowView draft={draft} {...editing} />}
+        : <BranchCanvas draft={draft} recording={recording} {...editing} />}
     </div>
   );
 }
