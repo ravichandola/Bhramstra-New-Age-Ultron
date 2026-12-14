@@ -705,6 +705,25 @@ const dragAndDropLines = (): string[] => [
  * (after the full action timeout, so a slow page is never mistaken for a changed one) or several elements, the first other recorded candidate that matches exactly one
  * element is used and reported, so a person can accept it. No match at all: the recorded locator fails as before.
  */
+/** The key a recorded "Press … in" step sends, in Playwright's press() syntax. */
+const PRESS_KEY = /^Press ((?:(?:ControlOrMeta|Control|Meta|Alt|Shift)\+)*(?:Enter|Escape|Tab|Backspace|Delete|Home|End|PageUp|PageDown|Space|Arrow(?:Up|Down|Left|Right)|F\d{1,2}|[A-Z0-9])) in "/;
+const pressesEnter = (a: ActionItem): boolean => a.kind === 'click' && PRESS_KEY.exec(a.label)?.[1] === 'Enter';
+
+/** A search box picks the highlighted suggestion on Enter. Results often come from another host, so no recorded wait covers them. */
+const suggestionLines = (): string[] => [
+  '// Enter in a box with suggestions: wait (up to 5 s) until they are showing. Any other field is not delayed.',
+  'const suggestionsReady = async (field: Locator) => {',
+  "  const suggests = await field.evaluate((el) => el.getAttribute('role') === 'combobox' || el.hasAttribute('aria-autocomplete')).catch(() => false);",
+  '  if (!suggests) return;',
+  '  await expect.poll(() => field.evaluate((el) => {',
+  "    const active = el.getAttribute('aria-activedescendant');",
+  "    const list = document.getElementById(el.getAttribute('aria-controls') ?? el.getAttribute('aria-owns') ?? '');",
+  "    return !!(active && document.getElementById(active)) || !!list?.querySelector('[role=\"option\"]');",
+  '  }), { timeout: 5000 }).toBe(true).catch(() => {});',
+  '};',
+  '',
+];
+
 const healTargetLines = (): string[] => [
   '// Self-healing: the recorded locator first, then the other recorded ones; only a locator that matches exactly one element is used.',
   'const healTarget = async (actionId: string, candidates: [candidateId: string, selector: string, locator: Locator][]): Promise<Locator> => {',
@@ -829,7 +848,12 @@ const evidenceHooks = (actions: ActionItem[]): string[] => [
   `  if (testInfo.status === testInfo.expectedStatus) return;`,
   `  // The app showed a sign-in page the recording never had: the login ran out during the run. That is not an app bug.`,
   `  const recordedLogin = ${JSON.stringify(hasLoginPage(actions))};`,
-  `  const expired = !recordedLogin && (await page.locator('input[type="password"]:visible').count().catch(() => 0)) > 0 && new URL(page.url()).origin === new URL(BASE_URL).origin;`,
+  `  // A password box alone is not a sign-in page (docs examples, account settings): the address, title or heading must say so.`,
+  `  // Nor is it the login when only the safety net failed: every step still ran.`,
+  `  const signInWords = /\\b(log ?in|log-in|sign ?in|sign-in|session (has )?(expired|ended))\\b/i;`,
+  `  const looksLikeSignIn = async () => /\\/(log-?in|sign-?in|sso|auth)\\b/i.test(new URL(page.url()).pathname) || signInWords.test(await page.title().catch(() => '')) || (await page.locator('h1:visible, h2:visible').filter({ hasText: signInWords }).count().catch(() => 0)) > 0;`,
+  `  const safetyNetOnly = (testInfo.error?.message ?? '').includes('The app reported problems during the run');`,
+  `  const expired = !recordedLogin && !safetyNetOnly && new URL(page.url()).origin === new URL(BASE_URL).origin && (await page.locator('input[type="password"]:visible').count().catch(() => 0)) > 0 && (await looksLikeSignIn());`,
   `  if (expired) testInfo.annotations.push({ type: 'session-expired', description: bare(page.url()) });`,
   `  const pages = page.context().pages();`,
   `  for (const [i, p] of pages.entries()) {`,
@@ -882,7 +906,8 @@ export function buildPlaywrightSpec(
   const DATA_HELPERS_AT = '// @@data-helpers@@';
   const steps = collapseDoubleClicks(actions);
   const heals = regression && steps.some((a) => healableCandidates(a).length > 0);
-  const needsLocatorType = hasDropdowns || hasDrags || heals;
+  const hasEnter = steps.some(pressesEnter);
+  const needsLocatorType = hasDropdowns || hasDrags || heals || hasEnter;
   const captures = findCaptures(steps);
   /** Optional steps written so far: action id -> the spec variable that says whether it appeared. */
   const optionalFlags = new Map<string, string>();
@@ -931,6 +956,7 @@ export function buildPlaywrightSpec(
     ...(hasDropdowns ? selectRecordedLines() : []),
     ...(hasDrags ? dragAndDropLines() : []),
     ...(heals ? healTargetLines() : []),
+    ...(hasEnter ? suggestionLines() : []),
     ...(signIn.size > 0 ? signInHelperLines() : []),
     ...testDataLines(session, data),
     ...(driven ? dataRowLines(options.dataDriven?.file) : []),
@@ -1093,8 +1119,9 @@ export function buildPlaywrightSpec(
       lines.push(...waitedAction(`dragAndDrop(${loc}, ${target}, { x: ${at.x}, y: ${at.y} }, '${mode}')`, action, '    '));
     } else if (action.kind === 'click') {
       // A recorded key in Playwright's press() syntax: Enter, ArrowDown, ControlOrMeta+K, Alt+Shift+N...
-      const pressMatch = action.label.match(/^Press ((?:(?:ControlOrMeta|Control|Meta|Alt|Shift)\+)*(?:Enter|Escape|Tab|Backspace|Delete|Home|End|PageUp|PageDown|Space|Arrow(?:Up|Down|Left|Right)|F\d{1,2}|[A-Z0-9])) in "/);
+      const pressMatch = action.label.match(PRESS_KEY);
       if (pressMatch?.[1]) {
+        if (pressMatch[1] === 'Enter') lines.push(`    await suggestionsReady(${loc});`);
         lines.push(...waitedAction(`${loc}.press(${JSON.stringify(pressMatch[1])})`, action, '    '));
       } else if (action.elementType === 'checkbox') {
         const method = action.result === 'Unchecked' ? 'uncheck' : 'check';

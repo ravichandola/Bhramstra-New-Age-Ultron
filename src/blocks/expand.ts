@@ -126,7 +126,7 @@ function tabMapper(actions: readonly ActionItem[], hostTab: number | undefined, 
  * The block's variables added to the test's. A name the test already uses for a different value gets a suffix,
  * and the block's inputs follow the new name. Returns the merged list and the renames.
  */
-function mergeVariables(current: readonly TestVariable[], incoming: readonly TestVariable[]): { variables: TestVariable[]; renamed: Map<string, string> } {
+export function mergeVariables(current: readonly TestVariable[], incoming: readonly TestVariable[]): { variables: TestVariable[]; renamed: Map<string, string> } {
   const variables = [...current];
   const renamed = new Map<string, string>();
   for (const v of incoming) {

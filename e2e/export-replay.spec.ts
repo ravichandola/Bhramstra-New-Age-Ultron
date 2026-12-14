@@ -287,8 +287,63 @@ test('a regression spec heals a changed test id through another recorded locator
 });
 
 test('a regression spec with no working fallback still fails on the changed element', async () => {
+  test.setTimeout(90_000); // the spec waits for the missing element until its own 45 s limit
   const spec = buildPlaywrightSpec(redesignSession(), [addToCart([byTestId])], [], { regression: true });
   const result = await runForReport(spec, 'no-heal');
   expect(result.status).not.toBe('passed');
   expect(result.annotations.some((a) => a.type === 'bhramastra-heal')).toBe(false);
+});
+
+// Suggestions arrive late, and Enter opens the highlighted one: without a wait the key press does nothing.
+const SEARCH = `<!doctype html><title>s</title><input data-testid="q" type="search" role="combobox" aria-label="Search" aria-controls="list"><ul id="list" role="listbox"></ul>
+<script>const q=document.querySelector('input'),list=document.getElementById('list');
+q.oninput=()=>setTimeout(()=>{list.innerHTML='<li id="o1" role="option">Result</li>';q.setAttribute('aria-activedescendant','o1')},1500);
+q.onkeydown=(e)=>{if(e.key==='Enter'&&list.children.length)history.pushState({},'','/found')};</script>`;
+// A documentation page with an example password box, whose button is missing.
+const DOCS = `<!doctype html><title>Locators</title><h1>Locators</h1><h3>Sign up</h3><input type="password" aria-label="Password">`;
+const SIGN_IN = `<!doctype html><title>Sign in</title><input type="password" aria-label="Password">`;
+
+async function servePages(pages: Record<string, string>) {
+  const s = createServer((req, res) => { res.setHeader('content-type', 'text/html'); res.end(pages[(req.url ?? '/').split('?')[0]!] ?? ''); });
+  await new Promise<void>((r) => s.listen(0, '127.0.0.1', r));
+  return { server: s, origin: `http://127.0.0.1:${(s.address() as { port: number }).port}` };
+}
+
+test('Enter in a search box waits for late suggestions', async () => {
+  const { server: s, origin } = await servePages({ '/': SEARCH });
+  try {
+    const q = plan([{ kind: 'testId', value: 'q' }]);
+    const at = (step: number, over: Record<string, unknown>): any => ({ id: `a${step}`, sessionId: 's', step, kind: 'click', label: 'x', timestamp: step * 100, selector: '#x', durationMs: 0, result: 'Clicked', locator: q, ...over });
+    const found = checkpoint('c1', 'url_matches', 300, { expectedValue: '/found' });
+    const spec = buildPlaywrightSpec({ ...session, origin }, [at(1, { kind: 'input', inputValue: 'loc', label: 'Enter "loc" in "Search" search box' }), at(2, { label: 'Press Enter in "Search" search box' }), cpAction(3, found)], [found]);
+    const ok = await runExported(spec, 'suggest', { BASE_URL: origin });
+    expect(ok.output).toBe('');
+    // The wait is what makes it pass.
+    const broken = spec.replace(/\n {4}await suggestionsReady\([^\n]*\);/, '');
+    expect(broken).not.toBe(spec);
+    expect((await runExported(broken, 'suggest-nowait', { BASE_URL: origin })).passed).toBe(false);
+  } finally {
+    s.close();
+  }
+});
+
+test('a password box on an ordinary page is not reported as an expired login; a sign-in page is', async () => {
+  test.setTimeout(180_000);
+  const { server: s, origin } = await servePages({ '/docs': DOCS, '/dies': SIGN_IN });
+  try {
+    const gone: any = { id: 'a1', sessionId: 's', step: 1, kind: 'click', label: 'Buy', timestamp: 100, selector: '#x', durationMs: 0, result: 'Clicked', locator: plan([{ kind: 'testId', value: 'buy' }]) };
+    const run = async (route: string, name: string) => {
+      const previous = baseUrl;
+      baseUrl = origin;
+      try {
+        return await runForReport(buildPlaywrightSpec({ ...session, origin, entryRoute: route }, [gone], [], { regression: true }), name);
+      } finally {
+        baseUrl = previous;
+      }
+    };
+    expect((await run('/docs', 'not-expired')).annotations.some((a) => a.type === 'session-expired')).toBe(false);
+    expect((await run('/dies', 'expired')).annotations.some((a) => a.type === 'session-expired')).toBe(true);
+  } finally {
+    s.close();
+  }
 });

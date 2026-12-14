@@ -187,9 +187,28 @@ describe('a login that runs out during a regression run', () => {
     expect(out).toContain('const recordedLogin = false;');
     expect(out).toContain("if (expired) testInfo.annotations.push({ type: 'session-expired'");
   });
+  it('needs the page to look like a sign-in, not only to have a password box, and ignores safety-net failures', () => {
+    const out = buildPlaywrightSpec(session, [act(1, 1000, {})], [], { regression: true });
+    expect(out).toContain('(await looksLikeSignIn());');
+    expect(out).toContain('!recordedLogin && !safetyNetOnly');
+  });
   it('does not blame the login when the recording itself signs in', () => {
     const out = buildPlaywrightSpec(session, [act(1, 1000, { kind: 'input', elementType: 'password', inputValue: '', label: 'Enter password in "Password" field' })], [], { regression: true });
     expect(out).toContain('const recordedLogin = true;');
+  });
+});
+
+describe('Enter in a search box', () => {
+  const enter = act(1, 1000, { label: 'Press Enter in "Search" search box' });
+  it('waits for suggestions before pressing', () => {
+    const out = buildPlaywrightSpec(session, [enter], []);
+    expect(out).toContain('const suggestionsReady = async (field: Locator)');
+    expect(out).toContain('type Locator');
+    expect(out.indexOf('await suggestionsReady(page.getByTestId("b1"));')).toBeLessThan(out.indexOf('.press("Enter")'));
+  });
+  it('adds nothing for other keys or plain clicks', () => {
+    const out = buildPlaywrightSpec(session, [act(1, 1000, { label: 'Press Tab in "Name" field' }), act(2, 2000, {})], []);
+    expect(out).not.toContain('suggestionsReady');
   });
 });
 
