@@ -1,11 +1,13 @@
 import {
-  BarChart3, Database, ToggleRight, FileText, History, KeyRound, Layers, LayoutDashboard, ListChecks, Play, Plug, ScanLine, ShieldCheck, Users, type LucideIcon,
+  BarChart3, Database, FlaskConical, ToggleRight, FileText, History, KeyRound, Layers, LayoutDashboard, ListChecks, Play, Plug, ScanLine, ShieldCheck, Users, type LucideIcon,
 } from 'lucide-react';
 import type { ComponentType } from 'react';
+import type { Services } from '../application/ports';
 import type { PageId, ScreenProps } from '../application/screen';
 import type { FeatureId } from '../shared-kernel/features';
 import { ActivityPage } from '../features/activity/ActivityPage';
 import { FeaturesPage } from '../features/feature-access/FeaturesPage';
+import { FunctionalTestsPage } from '../features/functional-tests/FunctionalTestsPage';
 import { CiTokensPage } from '../features/ci-tokens/CiTokensPage';
 import { ConnectorsPage } from '../features/connectors/ConnectorsPage';
 import { DataRegionPage } from '../features/data-region/DataRegionPage';
@@ -21,15 +23,33 @@ import { TestCaseListPage } from '../features/test-cases/TestCaseListPage';
 
 export type PageGroup = 'Testing' | 'Insights' | 'Manage';
 
+export interface PageEntry {
+  id: PageId;
+  label: string;
+  group?: PageGroup;
+  icon: LucideIcon;
+  adminOnly: boolean;
+  feature?: FeatureId;
+  /** A service the page cannot work without; the page is hidden when it is missing. */
+  requires?: keyof Services;
+  Screen: ComponentType<ScreenProps>;
+}
+
+/** Only under `pnpm admin:dev`: a build drops it (and the page's code) because import.meta.env.DEV is false. */
+const DEV_PAGES: PageEntry[] = import.meta.env.DEV
+  ? [{ id: 'functional', label: 'Functional tests', group: 'Testing', icon: FlaskConical, adminOnly: false, requires: 'functional', Screen: FunctionalTestsPage }]
+  : [];
+
 /**
  * Every page of the sidebar, in its order. A new page is one entry here. `adminOnly` pages manage the workspace;
  * the others show the team's work and are open to every role. The database enforces the same.
  */
-export const PAGES: ReadonlyArray<{ id: PageId; label: string; group?: PageGroup; icon: LucideIcon; adminOnly: boolean; feature?: FeatureId; Screen: ComponentType<ScreenProps> }> = [
+export const PAGES: ReadonlyArray<PageEntry> = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard, adminOnly: true, Screen: OverviewPage },
   { id: 'cases', feature: 'review', label: 'Test cases', group: 'Testing', icon: ListChecks, adminOnly: false, Screen: TestCaseListPage },
   { id: 'suites', feature: 'repository', label: 'Test suites', group: 'Testing', icon: Layers, adminOnly: false, Screen: SuitesPage },
   { id: 'runs', feature: 'runs', label: 'Test runs', group: 'Testing', icon: Play, adminOnly: false, Screen: RunsPage },
+  ...DEV_PAGES,
   { id: 'reports', feature: 'reports', label: 'Reports', group: 'Insights', icon: FileText, adminOnly: false, Screen: ReportsPage },
   { id: 'scans', feature: 'scan', label: 'Scans', group: 'Insights', icon: ScanLine, adminOnly: false, Screen: ScansPage },
   { id: 'metrics', feature: 'metrics', label: 'Team metrics', group: 'Insights', icon: BarChart3, adminOnly: false, Screen: MetricsPage },

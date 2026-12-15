@@ -162,6 +162,26 @@ describe('Admin Console', () => {
     expect(await screen.findByText(/You are a tester in Acme QA/)).toBeInTheDocument();
   });
 
+  it('has no Functional tests page without the local runner (any build, or a dev server in another mode)', async () => {
+    api.myWorkspaces.mockResolvedValue([{ ...acme, role: 'tester' }]);
+    window.location.hash = '#/functional';
+    render(<App services={services} />);
+    expect(await screen.findByRole('link', { name: 'Test cases' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByRole('link', { name: 'Functional tests' })).not.toBeInTheDocument();
+  });
+
+  it('shows Functional tests to any role when the local runner is there', async () => {
+    api.myWorkspaces.mockResolvedValue([{ ...acme, role: 'tester' }]);
+    const functional = {
+      specs: vi.fn().mockResolvedValue([]), runs: vi.fn().mockResolvedValue({ active: null, runs: [] }),
+      progress: vi.fn(), start: vi.fn(), cancel: vi.fn(), reportUrl: vi.fn(),
+    };
+    window.location.hash = '#/functional';
+    render(<App services={{ ...services, functional }} />);
+    expect(await screen.findByRole('link', { name: 'Functional tests' })).toHaveAttribute('aria-current', 'page');
+    expect(await screen.findByRole('heading', { name: 'Functional tests' })).toBeInTheDocument();
+  });
+
   it('lets a tester prepare a suite: add, order, switch off and save', async () => {
     api.myWorkspaces.mockResolvedValue([{ ...acme, role: 'tester' }]);
     api.suites.mockResolvedValue([suiteOf('tc-1')]);
