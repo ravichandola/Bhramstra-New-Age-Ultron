@@ -42,3 +42,8 @@ We do not sell data, use it for advertising or credit decisions, or let people r
 ## Contact
 
 Open an issue at <https://github.com/ravichandola/Bhramstra-New-Age-Ultron/issues>.
+
+## Feature access
+
+Owners and admins of a workspace can switch features off for a person. The workspace stores which features,
+who changed them and when.

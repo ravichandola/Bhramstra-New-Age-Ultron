@@ -15,6 +15,8 @@ import { useSessionStore } from '../../store/useSessionStore';
 import { LoginScreen } from '../../features/auth/LoginScreen';
 import { signInEnabled, useAuthStore } from '../../store/useAuthStore';
 import { useWorkspaceStore } from '../../store/useWorkspaceStore';
+import { useFeatureStore } from '../../store/useFeatureStore';
+import type { FeatureId } from '../../shared/featureCatalog';
 import { useSyncStore } from '../../store/useSyncStore';
 import { backendConfigured } from '../../backend/supabase';
 import { useScanStore } from '../../store/useScanStore';
@@ -23,12 +25,12 @@ import { AgentApprovalPrompt } from '../../features/agent/AgentApprovalPrompt';
 import { useWebRuns } from '../../features/regression/useWebRuns';
 
 const NAV_BASE = [
-  { id: 'overview', label: 'Record', icon: CircleDot },
-  { id: 'review', label: 'Review', icon: ClipboardCheck },
-  { id: 'export', label: 'Export', icon: Download },
-  { id: 'repository', label: 'Repository', icon: Library },
-  { id: 'scan', label: 'Scan', icon: ScanLine },
-  { id: 'metrics', label: 'Metrics', icon: BarChart3 },
+  { id: 'overview', label: 'Record', icon: CircleDot, feature: 'record' },
+  { id: 'review', label: 'Review', icon: ClipboardCheck, feature: 'review' },
+  { id: 'export', label: 'Export', icon: Download, feature: 'export' },
+  { id: 'repository', label: 'Repository', icon: Library, feature: 'repository' },
+  { id: 'scan', label: 'Scan', icon: ScanLine, feature: 'scan' },
+  { id: 'metrics', label: 'Metrics', icon: BarChart3, feature: 'metrics' },
 ] as const;
 
 export function App() {
@@ -51,6 +53,15 @@ export function App() {
   const userId = useAuthStore((state) => (state.status === 'signedIn' ? state.profile?.id : undefined));
   const userName = useAuthStore((state) => state.profile?.name ?? '');
   const activeWorkspace = useWorkspaceStore((state) => state.workspaces.find((w) => w.id === state.activeId));
+
+  const featuresOff = useFeatureStore((state) => state.off);
+  const shown = NAV_BASE.filter((item) => !featuresOff.includes(item.feature satisfies FeatureId));
+  const tabAllowed = shown.some((item) => item.id === activeTab);
+  const firstTab = shown[0]?.id;
+  // A tab that was switched off is left, whatever pointed at it.
+  useEffect(() => {
+    if (!tabAllowed && firstTab) setActiveTab(firstTab);
+  }, [tabAllowed, firstTab, setActiveTab]);
 
   useEffect(() => {
     void hydrateTheme();
@@ -96,6 +107,25 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId, userName, workspaceKey]);
 
+  // Features an admin switched off for this person; asked again when they come back to the panel.
+  const workspaceId = activeWorkspace?.id;
+  useEffect(() => {
+    if (!backendConfigured() || !userId || !workspaceId) {
+      useFeatureStore.getState().clear();
+      return;
+    }
+    const load = () => {
+      if (document.visibilityState === 'visible') void useFeatureStore.getState().load(userId, workspaceId);
+    };
+    load();
+    document.addEventListener('visibilitychange', load);
+    window.addEventListener('focus', load);
+    return () => {
+      document.removeEventListener('visibilitychange', load);
+      window.removeEventListener('focus', load);
+    };
+  }, [userId, workspaceId]);
+
   // Suites asked for in the Admin Console run from here.
   useWebRuns(useSyncStore((state) => state.workspaceId));
 
@@ -108,7 +138,7 @@ export function App() {
     return () => clearInterval(interval);
   }, [sessionStatus, tickTimer]);
 
-  const navItems = NAV_BASE.map((item) => ({
+  const navItems = shown.map(({ feature: _feature, ...item }) => ({
     ...item,
     live: item.id === 'overview' && sessionStatus === 'recording',
     badge: item.id === 'overview' ? actionCount : undefined,
@@ -170,12 +200,13 @@ export function App() {
         aria-labelledby={`tab-${activeTab}`}
         className="panel-scroll page-enter relative flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto overscroll-y-none p-4 [&>*]:shrink-0"
       >
-        {activeTab === 'overview' && <OverviewTab />}
-        {activeTab === 'review' && <ReviewTab />}
-        {activeTab === 'repository' && <TestRepositoryTab />}
-        {activeTab === 'metrics' && <MetricsTab />}
-        {activeTab === 'export' && <ExportTab />}
-        {activeTab === 'scan' && <ScanTab />}
+        {tabAllowed && activeTab === 'overview' && <OverviewTab />}
+        {tabAllowed && activeTab === 'review' && <ReviewTab />}
+        {tabAllowed && activeTab === 'repository' && <TestRepositoryTab />}
+        {tabAllowed && activeTab === 'metrics' && <MetricsTab />}
+        {tabAllowed && activeTab === 'export' && <ExportTab />}
+        {tabAllowed && activeTab === 'scan' && <ScanTab />}
+        {!firstTab && <p role="status" data-testid="no-features" className="m-0 text-center text-[13px] text-muted">Your workspace admin has switched off every tool for you.</p>}
       </main>
 
       <ConfirmHost />

@@ -13,7 +13,7 @@ const MAY_IMPORT: Record<string, string[]> = {
   infrastructure: ['infrastructure', 'application', 'domain', 'shared-kernel'],
   shared: ['shared'],
   features: ['features', 'application', 'domain', 'shared', 'shared-kernel'],
-  app: ['app', 'features', 'application', 'domain', 'shared'],
+  app: ['app', 'features', 'application', 'domain', 'shared', 'shared-kernel'],
 };
 /** Packages a layer must not know about. */
 const BANNED: Record<string, RegExp> = {

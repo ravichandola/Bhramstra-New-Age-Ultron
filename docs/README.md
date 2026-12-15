@@ -32,6 +32,7 @@ flowchart TB
 | See what a team shares | [Supabase backend](./supabase-backend.md) |
 | Run or host the Admin Console | [Admin Console](./admin-console.md) | | Run tests from the Admin Console | [Running tests from the console](./web-runs-design.md) |
 | Connect Jira or AI tools (MCP) | [Connectors](./connectors-design.md) |
+| Switch features on or off per person | [Feature access](./feature-access.md) |
 | Build, test, read CI | [Testing and deployment](./testing-and-deployment.md), [Testing](./testing.md) |
 | Change the look of the UI | [Theme and design tokens](./theming-and-design-tokens.md), [UX rules](./ux-rules.md) |
 
