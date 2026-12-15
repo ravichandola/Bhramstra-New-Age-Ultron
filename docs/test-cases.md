@@ -30,6 +30,30 @@ stateDiagram-v2
 
 On one computer without an account, review uses a typed tester name and the submitter cannot authorize their own case. In a workspace, accounts are real and the database enforces who may review, the number of approvals (0 to 2) and self-approval ([Supabase backend](./supabase-backend.md)).
 
+## Bulk authorize
+
+**Review → Bulk authorize** submits drafts, or authorizes submitted cases, many at a time. It calls the same
+store actions as a single card, so the rules above still apply: on one computer the person who submitted
+cannot authorize, and in a workspace the role, approval and self-approval rules are enforced per case. Cases
+that are refused are listed with the reason.
+
+```mermaid
+flowchart LR
+  L["Pending cases"] --> Q{"Can go in bulk?"}
+  Q -- "no: blocker or 'Needs review'" --> One["Open one by one"]
+  Q -- yes --> S["Select and confirm<br/>against the spec"]
+  S --> A["submit / decide for each"] --> R["Result, with reasons for refusals"]
+```
+
+The one confirmation covers every selected case, so changing the selection clears it. A case whose expected
+result still says "Needs review" is never included. Eligibility is in `src/testcase/bulkReview.ts`; the screen
+is `src/features/review/BulkReviewPanel.tsx`.
+
+In the **Admin Console**, reviewers, admins and the owner get **Test cases → Bulk approve** for the cases
+waiting for review. Each approval is the same database call as on one case, with the revision shown in the
+list, so self-approval, the number of approvals and later changes are enforced per case. The rule is in
+`web/src/domain/bulkApproval.ts`; the screen is `web/src/features/test-cases/BulkApprovePanel.tsx`.
+
 ## Web editor
 
 The Admin Console's **Test cases** page is open to every workspace member; other pages stay for owners and admins. From Review in the panel, **Share draft and open** (local draft) or **Open in web editor** (shared case) goes straight to the case. This needs `WXT_ADMIN_URL` at build time.
