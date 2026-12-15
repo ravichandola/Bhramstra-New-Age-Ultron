@@ -15,6 +15,7 @@ import { useSyncStore } from '../../store/useSyncStore';
 import { canReview, type ShareTarget } from '../../backend/shareTarget';
 import { buildTestCaseMarkdown, buildTestCasePlaywright } from '../../testcase/export';
 import { stepsNeedingAttention } from '../../testcase/generate';
+import { useFeature } from '../../store/useFeatureStore';
 import { BulkReviewPanel } from './BulkReviewPanel';
 import { snapshotRecording } from '../../testcase/recording';
 import type { TestCase, TestCaseStatus, TestCaseStep } from '../../testcase/types';
@@ -774,11 +775,12 @@ export function ReviewTab() {
   // Switching workspace swaps which shared test cases are shown; local ones always show.
   const testCases = allTestCases.filter((t) => !t.workspaceId || t.workspaceId === workspaceId);
   const [bulk, setBulk] = useState(false);
+  const canBulk = useFeature('bulkAuthorize');
   // Review is where a test case waits to be authorized. Once authorized it moves to the Test repository.
   const pending = testCases.filter((t) => t.status !== 'approved');
   const authorized = testCases.length - pending.length;
 
-  if (bulk) return <BulkReviewPanel testCases={testCases} onClose={() => setBulk(false)} />;
+  if (bulk && canBulk) return <BulkReviewPanel testCases={testCases} onClose={() => setBulk(false)} />;
 
   if (testCases.length === 0) {
     return (
@@ -799,7 +801,7 @@ export function ReviewTab() {
           <ClipboardList size={17} className="text-accent-text" aria-hidden="true" /> Test cases
         </h1>
         <div className="flex items-center gap-2">
-          {pending.some((t) => t.status === 'draft' || t.status === 'submitted') && (
+          {canBulk && pending.some((t) => t.status === 'draft' || t.status === 'submitted') && (
             <Button size="small" data-testid="bulk-open" onClick={() => setBulk(true)}>
               <ListChecks size={13} aria-hidden="true" /> Bulk authorize
             </Button>
