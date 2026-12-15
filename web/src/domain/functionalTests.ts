@@ -92,3 +92,82 @@ export function stripAnsi(text: string): string {
   // eslint-disable-next-line no-control-regex -- the escape character is what we remove
   return text.replace(/\u001b\[[0-9;]*[A-Za-z]/g, '');
 }
+
+export const AREA_LABEL: Record<FunctionalArea, string> = {
+  admin: 'Admin Console',
+  extension: 'Extension',
+  cross: 'Across both',
+};
+
+const WORDS: Record<string, string> = { ci: 'CI', mcp: 'MCP' };
+
+/** `admin/ci-tokens.spec.ts` → `CI tokens`. */
+export function specLabel(path: string): string {
+  const name = path.replace(/^.*\//, '').replace(/\.spec\.ts$/, '');
+  const words = name.split('-').filter(Boolean).map((w) => WORDS[w] ?? w);
+  const [first = '', ...rest] = words;
+  return [first.charAt(0).toUpperCase() + first.slice(1), ...rest].join(' ');
+}
+
+export interface SpecGroup {
+  area: FunctionalArea;
+  label: string;
+  specs: FunctionalSpec[];
+}
+
+/** The specs by area, in the suite's order (console, extension, across both), each area sorted by label. */
+export function groupSpecs(specs: readonly FunctionalSpec[]): SpecGroup[] {
+  return FUNCTIONAL_AREAS.map((area) => ({
+    area,
+    label: AREA_LABEL[area],
+    specs: specs.filter((s) => s.area === area).sort((a, b) => a.label.localeCompare(b.label)),
+  })).filter((g) => g.specs.length > 0);
+}
+
+/** Ticks (or unticks) every spec of an area, keeping the rest of the selection. */
+export function toggleArea(selected: readonly string[], area: FunctionalArea, specs: readonly FunctionalSpec[], on: boolean): string[] {
+  const inArea = new Set(specs.filter((s) => s.area === area).map((s) => s.path));
+  const rest = selected.filter((p) => !inArea.has(p));
+  return on ? [...rest, ...inArea] : rest;
+}
+
+/** Whether every spec is ticked. */
+export function isAll(selected: readonly string[], specs: readonly FunctionalSpec[]): boolean {
+  const chosen = new Set(selected);
+  return specs.length > 0 && specs.every((s) => chosen.has(s.path));
+}
+
+/** What to send for a selection: an empty list means every spec. */
+export function specsToRequest(selected: readonly string[], specs: readonly FunctionalSpec[]): string[] {
+  return isAll(selected, specs) ? [] : [...new Set(selected)].sort();
+}
+
+/** How many tests a selection holds. */
+export function testsIn(selected: readonly string[], specs: readonly FunctionalSpec[]): number {
+  const chosen = new Set(selected);
+  return specs.filter((s) => chosen.has(s.path)).reduce((n, s) => n + s.tests, 0);
+}
+
+export const STATUS_LABEL: Record<RunStatus, string> = {
+  preparing: 'Getting ready',
+  running: 'Running',
+  passed: 'Passed',
+  failed: 'Failed',
+  cancelled: 'Cancelled',
+  error: 'Could not run',
+  interrupted: 'Interrupted',
+};
+
+export function isActive(run: Pick<FunctionalRun, 'status'>): boolean {
+  return run.status === 'preparing' || run.status === 'running';
+}
+
+/** One line on where a run is: its step while it gets ready, then its counts. */
+export function progressText(run: FunctionalRun): string {
+  const { total, done, passed, failed, skipped } = run.counts;
+  if (run.status === 'preparing') return run.phaseText ?? 'Getting ready';
+  const counts = [`${passed} passed`, ...(failed ? [`${failed} failed`] : []), ...(skipped ? [`${skipped} skipped`] : [])].join(', ');
+  if (run.status === 'running') return total ? `${done} of ${total} tests · ${counts}` : 'Starting the tests';
+  if (run.status === 'error' || (run.status !== 'passed' && total === 0)) return STATUS_LABEL[run.status];
+  return `${counts} of ${total}`;
+}
