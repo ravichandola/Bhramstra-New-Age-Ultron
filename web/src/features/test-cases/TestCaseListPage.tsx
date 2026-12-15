@@ -1,13 +1,15 @@
-import { Badge, Card, Field, Input, Note, Select, type BadgeTone } from '@bhramastra/ui';
+import { Badge, Button, Card, Field, Input, Note, Select, type BadgeTone } from '@bhramastra/ui';
 import { useMemo, useState } from 'react';
 import type { ScreenProps } from '../../application/screen';
 import { useServices } from '../../application/services';
 import { matchingSteps } from '../../domain/stepSearch';
 import type { TestCaseSummary } from '../../domain/testCase';
+import { canReview } from '../../domain/workspace';
 import { when } from '../../domain/time';
 import { CARD, CARDS, PageHead, ROW } from '../../shared/layout';
 import { ListChecks } from 'lucide-react';
 import { useLoad } from '../../shared/useLoad';
+import { BulkApprovePanel } from './BulkApprovePanel';
 
 const STATUS_LABEL: Record<TestCaseSummary['status'], { text: string; tone: BadgeTone }> = {
   draft: { text: 'Draft', tone: 'accent' },
@@ -22,6 +24,8 @@ export function TestCaseListPage({ workspace }: ScreenProps) {
   const list = useLoad(() => testCases.list(workspace.id), [workspace.id]);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | TestCaseSummary['status']>('all');
+  const [bulk, setBulk] = useState(false);
+  const waiting = list.data?.filter((item) => item.status === 'submitted').length ?? 0;
 
   // Only to look inside flows; without them the steps themselves are still searched.
   const flows = useLoad(() => testCases.blocks(workspace.id).catch(() => []), [workspace.id]);
@@ -69,6 +73,13 @@ export function TestCaseListPage({ workspace }: ScreenProps) {
           </Field>
         </div>
       </section>
+
+      {canReview(workspace.role) && !bulk && waiting > 0 && (
+        <div>
+          <Button data-testid="bulk-approve-open" onClick={() => setBulk(true)}>Bulk approve ({waiting})</Button>
+        </div>
+      )}
+      {bulk && list.data && <BulkApprovePanel workspaceId={workspace.id} testCases={list.data} onDone={list.reload} onClose={() => setBulk(false)} />}
 
       {list.error && <Note tone="error" live="assertive">{list.error}</Note>}
       {!list.error && !list.data && <p className="m-0 text-muted" data-testid="cases-loading">Loading test cases…</p>}

@@ -572,6 +572,28 @@ describe('Admin Console', () => {
     expect(screen.getByTestId('case-row-tc-2')).toBeInTheDocument();
   });
 
+  it('approves several waiting cases, skips undecided ones and reports refusals', async () => {
+    api.myWorkspaces.mockResolvedValue([{ ...acme, role: 'reviewer' }]);
+    const waiting = { status: 'submitted', author: 'Kiran Shah', updatedAt: null, stepCount: 1, revision: 4, steps: [{ action: 'Open', expected: 'Shown' }] };
+    api.workspaceTestCases.mockResolvedValue([
+      { ...waiting, id: 'tc-1', title: 'Pay' },
+      { ...waiting, id: 'tc-2', title: 'Refund' },
+      { ...waiting, id: 'tc-3', title: 'Unknown', steps: [{ action: 'Call', expected: 'Needs review: not documented.' }] },
+    ]);
+    api.reviewSharedTestCase.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('You submitted this test case.'));
+    window.location.hash = '#/cases/w1';
+    const user = userEvent.setup();
+    render(<App services={services} />);
+
+    await user.click(await screen.findByTestId('bulk-approve-open'));
+    expect(screen.getByTestId('bulk-approve-run')).toBeDisabled();
+    await user.click(screen.getByTestId('bulk-approve-checked'));
+    await user.click(screen.getByTestId('bulk-approve-run'));
+
+    expect(await screen.findByTestId('bulk-approve-result')).toHaveTextContent('1 approved, 1 not approved.Refund: You submitted this test case.');
+    expect(api.reviewSharedTestCase.mock.calls).toEqual([['w1', 'tc-1', 'approve', null, 4], ['w1', 'tc-2', 'approve', null, 4]]);
+  });
+
   it('finds test cases by a step, also one inside a flow they run', async () => {
     api.myWorkspaces.mockResolvedValue([{ ...acme, role: 'tester' }]);
     const summary = { status: 'approved', author: 'Kiran Shah', updatedAt: null, revision: 1, stepCount: 2 };
