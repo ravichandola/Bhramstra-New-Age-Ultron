@@ -291,7 +291,8 @@ p[data-tone='success'] {
     white-space: nowrap;
     overflow: hidden;
     /* The closed control follows the chosen text; a floor keeps a filter row from jumping when it changes. */
-    min-width: 9.5rem;
+    /* Never wider than its box: in a narrow toolbar slot a fixed minimum covered the button beside it. */
+    min-width: min(9.5rem, 100%);
   }
   select::picker-icon {
     display: none;

@@ -1,8 +1,8 @@
 import { Note } from '@bhramastra/ui';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Services } from '../application/ports';
 import type { ScreenProps } from '../application/screen';
-import { ServicesProvider } from '../application/services';
+import { ServicesProvider, useServices } from '../application/services';
 import { isAdmin } from '../domain/workspace';
 import { SignInPage } from '../features/auth/SignInPage';
 import { TestCaseDetailPage } from '../features/test-cases/TestCaseDetailPage';
@@ -33,6 +33,21 @@ function Console() {
   const { workspaces, error, reload } = useWorkspaces(me?.id);
   const { page, openCase, openCases, openRun, go } = useRoute();
   const [activeId, setActiveId] = useState<string | null>(() => localStorage.getItem(WS_KEY));
+  const { features } = useServices();
+  /** The switched-off features of the shown workspace, so one workspace's answer is never used for another. */
+  const [access, setAccess] = useState<{ workspaceId: string; off: string[] } | null>(null);
+  const [shownId, setShownId] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (!shownId) return;
+    let stale = false;
+    // A server without the newest migration answers with an error: then everything stays on.
+    features.mine(shownId).catch(() => []).then((off) => {
+      if (!stale) setAccess({ workspaceId: shownId, off });
+    });
+    return () => {
+      stale = true;
+    };
+  }, [features, shownId, page]);
 
   if (me === undefined) return <Centered className="text-muted">Loading…</Centered>;
   if (!me) return <SignInPage />;
@@ -48,6 +63,9 @@ function Console() {
     eligible.find((w) => w.id === activeId) ??
     eligible[0];
 
+  // Remembered during render: the hooks above have to run before the early returns.
+  if (workspace?.id !== shownId) setShownId(workspace?.id);
+
   if (!workspace) return <NoWorkspace workspaces={workspaces} me={me} error={error} onOpenCases={() => go('cases')} />;
 
 
@@ -58,8 +76,11 @@ function Console() {
       window.location.hash = `/cases/${encodeURIComponent(id)}`;
     }
   };
-  const visiblePages = PAGES.filter((p) => !p.adminOnly || isAdmin(workspace.role));
-  const props: ScreenProps = { workspace, me, reloadWorkspaces: reload, go, ...(openRun ? { runId: openRun } : {}) };
+  const off = access?.workspaceId === workspace.id ? access.off : [];
+  const allowed = (feature?: string) => !feature || !off.includes(feature);
+  const visiblePages = PAGES.filter((p) => (!p.adminOnly || isAdmin(workspace.role)) && allowed(p.feature));
+  const blocked = !allowed(openCase ? 'review' : current.feature);
+  const props: ScreenProps = { workspace, me, reloadWorkspaces: reload, go, off, ...(openRun ? { runId: openRun } : {}) };
 
   return (
     <div className="flex min-h-screen max-[860px]:flex-col">
@@ -67,7 +88,9 @@ function Console() {
       <main className="min-w-0 flex-1" key={workspace.id}>
         <PageSection.Provider value={openCase ? 'Testing' : current.group ?? 'Workspace'}>
         <div className="stagger mx-auto flex max-w-[1180px] flex-col gap-5 px-8 pt-8 pb-12 max-[860px]:px-4 max-[860px]:pt-5">
-        {openCase ? (
+        {blocked ? (
+          <Note tone="error" live="assertive">A workspace admin has switched this feature off for you.</Note>
+        ) : openCase ? (
           openCase.workspaceId === workspace.id
             ? <TestCaseDetailPage key={openCase.id} {...props} id={openCase.id} flow={openCase.flow} />
             : <Note tone="error" live="assertive">This test case is in a workspace you do not manage or belong to. Ask a workspace admin for access.</Note>
