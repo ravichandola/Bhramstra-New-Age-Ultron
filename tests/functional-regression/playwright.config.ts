@@ -1,4 +1,5 @@
-import { defineConfig } from '@playwright/test';
+import { resolve, sep } from 'node:path';
+import { defineConfig, type ReporterDescription } from '@playwright/test';
 
 /**
  * Functional and regression suite: end-to-end flows across the Admin Console and the extension, positive and
@@ -14,15 +15,28 @@ if (!process.env.BHRAMASTRA_FUNCTIONAL) {
 
 export const ADMIN_PORT = 5177;
 
+/**
+ * Set by the Admin Console's local runner (web/dev-runner): this run's own folder under .functional-runs/, for its
+ * report, artifacts and a live events file. Without it, the command line works as before.
+ */
+const RUNS_DIR = resolve(import.meta.dirname, '../../.functional-runs');
+const runDir = process.env.FR_RUN_DIR ? resolve(process.env.FR_RUN_DIR) : null;
+if (runDir && !runDir.startsWith(RUNS_DIR + sep)) {
+  throw new Error(`FR_RUN_DIR must be a folder under ${RUNS_DIR}.`);
+}
+const reporter: ReporterDescription[] = runDir
+  ? [['list'], ['html', { open: 'never', outputFolder: resolve(runDir, 'report') }], [resolve(import.meta.dirname, '../../web/dev-runner/eventsReporter.ts')]]
+  : [['list'], ['html', { open: 'never', outputFolder: '../../playwright-report/functional-regression' }]];
+
 export default defineConfig({
   testDir: '.',
-  outputDir: '../../test-results/functional-regression',
+  outputDir: runDir ? resolve(runDir, 'artifacts') : '../../test-results/functional-regression',
   timeout: 60_000,
   expect: { timeout: 15_000 },
   fullyParallel: false,
   retries: 0,
   workers: process.env.FR_WORKERS ? Number(process.env.FR_WORKERS) : 2,
-  reporter: [['list'], ['html', { open: 'never', outputFolder: '../../playwright-report/functional-regression' }]],
+  reporter,
   use: {
     channel: 'chromium',
     headless: !process.env.HEADED,
