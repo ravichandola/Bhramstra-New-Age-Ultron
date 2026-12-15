@@ -1,0 +1,321 @@
+# Low-level design
+
+## 1. Packages and the dependency rule
+
+```mermaid
+flowchart BT
+  Contracts["packages/api-contracts<br/>types + zod"]
+  Core["packages/api-core<br/>engine, ports only"] --> Contracts
+  Node["packages/api-node<br/>undici, guard, keyring"] --> Core
+  Browser["src/apiWorkbench<br/>fetch, session secrets, bridge"] --> Core
+  GW["server/api/gateway"] --> Node
+  WK["server/api/worker"] --> Node
+  CLI["server/api/cli"] --> Node
+  CompR["server/scan (routes)"] --> Node
+  UI["web/src/features/api-workbench"] --> Contracts
+```
+
+Rules, enforced by an architecture test like `web/src/__tests__/architecture.test.ts`:
+
+- `api-contracts` imports only `zod`.
+- `api-core` imports only `api-contracts`. It has no `fetch`, no `node:*`, no `chrome.*`, no Supabase and no React.
+- Nothing imports `server/*` or `src/*` from a package.
+- The web UI uses `api-contracts` types and talks to runners only through its application ports. It never imports
+  `api-core`, so the console bundle carries no engine.
+
+## 2. SOLID applied
+
+| Principle | How it shows up here |
+| --- | --- |
+| **Single responsibility** | One module per job: `compile` (definition → wire request), `resolve` (variables), `auth/*` (one strategy per file), `assert/*` (one assertion type per file), `extract`, `redact`, `runSuite`, `report/*`. The transport only moves bytes; it does not know about assertions. |
+| **Open/closed** | Registries for auth strategies, assertions, importers, exporters, reporters and runners. A new auth type is a new file and one registry line; no existing `switch` changes. |
+| **Liskov substitution** | Every `Transport` and every `Runner` passes the same contract test suite (§4). A runner that cannot do something says so in `capabilities()` instead of throwing at random. |
+| **Interface segregation** | Small ports: `Transport`, `SecretResolver`, `CookieStore`, `Clock`, `EventSink`, `IdSource`, `DestinationGuard`. The engine for a single send needs only three of them. |
+| **Dependency inversion** | The engine depends on the ports. Node, browser and test adapters implement them and are injected at the edge: gateway, worker, CLI, companion, extension. |
+
+## 3. Core types (in `api-contracts`)
+
+```ts
+type KV = { key: string; value: string; enabled: boolean };        // ordered, repeated keys allowed
+
+interface RequestDefinition {
+  id: string; revision: number;
+  method: string; url: string;                                       // may contain {{vars}}
+  query: KV[]; headers: KV[];
+  auth: AuthConfig;                                                  // { type, values } — values are refs or plain
+  body: { kind: 'none' } | { kind: 'raw'; mime: string; text: string }
+      | { kind: 'urlencoded'; fields: KV[] } | { kind: 'multipart'; parts: Part[] }
+      | { kind: 'binary'; fileRef: string };
+  settings: { followRedirects: boolean; maxRedirects: number; timeouts: Timeouts };
+  assertions: AssertionSpec[]; extractions: ExtractionSpec[];
+  source?: { kind: 'postman' | 'openapi' | 'curl' | 'manual'; ref?: string; scripts?: ScriptBlock[] };
+}
+
+interface CompiledRequest { method: string; url: string; headers: [string, string][]; body?: BodySource }
+
+type SecretRef = { secret: string };                                 // never the value
+
+interface Capabilities {
+  runner: 'browser' | 'companion' | 'cloud' | 'cli'; protocol: number;
+  forbiddenHeaders: boolean; redirectHops: boolean; cookieJar: boolean;
+  phaseTiming: boolean; http2: boolean; maxBodyBytes: number; privateNetwork: boolean;
+}
+
+interface ExecutionEvent {
+  executionId: string; seq: number;
+  type: 'accepted' | 'redirect' | 'headers' | 'preview_chunk' | 'timing' | 'assertion' | 'completed' | 'error';
+  data: unknown;                                                     // typed per event type with zod
+}
+```
+
+## 4. Ports (in `api-core`)
+
+```ts
+interface Transport {
+  capabilities(): Capabilities;
+  send(req: CompiledRequest, opts: { signal: AbortSignal; deadlines: Timeouts; onEvent(e: TransportEvent): void }): Promise<RawResponse>;
+}
+interface SecretResolver { resolve(ref: SecretRef): Promise<string | undefined> }
+interface CookieStore { forUrl(url: string): Promise<string | undefined>; store(url: string, setCookies: string[]): Promise<void> }
+interface DestinationGuard { check(url: string): Promise<{ ok: true; pinned?: string } | { ok: false; reason: string }> }
+interface EventSink { emit(e: ExecutionEvent): void }
+interface Clock { now(): number }
+
+interface Runner {                                                    // engine + one set of adapters
+  capabilities(): Capabilities;
+  execute(input: ExecuteInput, sink: EventSink, signal: AbortSignal): Promise<ExecutionResult>;
+}
+```
+
+**Runner contract suite** (`packages/api-testing/src/runnerContract.ts`): one exported function that takes a runner
+factory and the fixture server's address, and checks repeated headers, query order, each body kind, redirect rules,
+cancel before and after sending, deadlines, truncation, redaction and that every unsupported capability is refused
+cleanly. Every runner's tests call it. This is how Liskov substitution is tested, not just promised.
+
+## 5. Variables and precedence
+
+Two profiles, stored on the collection:
+
+| Profile | Highest to lowest |
+| --- | --- |
+| `postman` | run-local (set by extraction or script) > data row > environment > collection > workspace (Postman's "global") |
+| `native` | run-local > data row > environment > collection > workspace |
+
+They differ in what a missing variable does. In `native`, `{{x}}` with no value stops the send with a configuration
+error. In `postman`, an unapproved draft sends the literal text and shows a warning (as Postman does); an approved
+suite stops, like `native`.
+
+Dynamic variables (`{{$guid}}`, `{{$timestamp}}`, `{{$randomInt}}`, and a documented subset of `{{$random*}}`) come
+from a registry. An unknown one is a configuration error. The `Clock` and `IdSource` ports make them deterministic in
+tests.
+
+## 6. Execution pipeline
+
+```mermaid
+flowchart LR
+  A["Definition + environment"] --> B["resolve variables"] --> C["resolve secrets"] --> D["auth strategy"]
+  D --> E["compile"] --> F["capability check"] --> G["destination guard"] --> H["transport.send"]
+  H --> I["redirect policy"] --> J["capture with caps"] --> K["extract"] --> L["assert"] --> M["redact"] --> N["result + events"]
+```
+
+### Execution states
+
+```mermaid
+stateDiagram-v2
+  [*] --> accepted
+  accepted --> config_error: missing var or secret, guard refused, capability missing
+  accepted --> sending
+  sending --> cancelled_before_send: cancel before bytes left
+  sending --> awaiting_response
+  awaiting_response --> receiving: headers
+  awaiting_response --> timeout
+  awaiting_response --> outcome_unknown: connection lost after send
+  receiving --> completed
+  receiving --> cancelled_after_send
+  completed --> [*]
+```
+
+### Error taxonomy
+
+Every result has exactly one `outcome`, and a target status only when a response arrived:
+
+| `outcome` | Meaning | Shown as |
+| --- | --- | --- |
+| `response` | The API answered (any status, also 500) | The status; the tests decide pass or fail |
+| `config_error` | Bhramastra refused before sending | What to fix |
+| `transport_error` | DNS, connect, TLS, reset before a response | Network problem, with the phase |
+| `timeout` | A deadline passed | Which deadline |
+| `cancelled` | User or system stop; `sent: boolean` | Whether the request left |
+| `outcome_unknown` | Sent, then the connection was lost | Not retried; needs a person |
+| `tool_error` | Bhramastra itself failed | Our fault, with the trace ID |
+
+Assertion verdicts are separate: `passed`, `failed`, `not_checked` (could not run). A step passes only if the
+outcome is `response` and every assertion passed.
+
+### Timing
+
+The companion and cloud runners measure through a custom undici `connect` (DNS lookup and socket timing) and
+`diagnostics_channel` (`undici:client:connected`, `undici:request:headers`). A phase on a reused connection is
+reported as `reused`. The browser runner reports `wait`, `ttfb` and `transfer` from its own timestamps, and marks the
+rest `unavailable`.
+
+### Default limits
+
+| Limit | Default | Configurable by |
+| --- | --- | --- |
+| Preview bytes sent to the UI | 2 MB | — |
+| Captured bytes for assertions | 10 MB | Plan |
+| Decompressed size | 50 MB (stop on decompression bomb) | Plan |
+| Kept body | Off; 10 MB when on | Workspace policy |
+| Redirect hops | 10 | Request |
+| Deadlines: connect / headers / total | 10 s / 30 s / 120 s | Request, capped by plan |
+
+## 7. Destination guard (SSRF)
+
+```ts
+// packages/api-node/src/guard.ts — sketch
+export function createGuard(dns: Lookup, policy: GuardPolicy): DestinationGuard {
+  return {
+    async check(raw) {
+      const url = new URL(raw);
+      if (!['http:', 'https:'].includes(url.protocol)) return { ok: false, reason: 'scheme' };
+      const addrs = await dns.lookupAll(url.hostname);             // A + AAAA, one resolution
+      const bad = addrs.find((a) => isBlocked(a));                 // ranges in HLD §6, IPv4-in-IPv6 unwrapped
+      if (bad || addrs.length === 0) return { ok: false, reason: `blocked ${bad ?? 'no address'}` };
+      return { ok: true, pinned: addrs[0] };                       // transport connects to this, keeps Host/SNI
+    },
+  };
+}
+```
+
+The undici `Agent` gets a `connect` function that uses only the pinned address. The redirect policy calls `check`
+again for each hop. The tests (§13) cover decimal, octal and hex IPv4 forms, IPv6 brackets, `localhost.` with a
+trailing dot, and a DNS server that answers differently on the second lookup.
+
+## 8. Importers
+
+| Importer | Library | Notes |
+| --- | --- | --- |
+| Postman v2.1 collection and environment | `postman-collection` (Apache-2.0) | Folders, auth inheritance, disabled items, variables, examples. Scripts are kept, read-only. |
+| OpenAPI 3.0 / 3.1, Swagger 2.0 | `@scalar/openapi-parser` | Uses a resolver that refuses external `$ref` and lists each in the report. Ajv for 3.0 (`nullable`), Ajv2020 for 3.1. |
+| cURL | Own small parser | `-X`, `-H`, `-d`, `--data-*`, `-F`, `-u`, `--compressed`, `-L`. Anything else is reported. |
+
+Every importer returns `ImportPlan { add, update, unchanged, conflicts, report[] }` and writes nothing. Identity
+for re-import: Postman item ID if present, else `method + normalized path + folder path`; OpenAPI uses
+`operationId` if present, else `method + path template`. A renamed or ambiguous item becomes a conflict for the person
+to decide.
+
+Generated drafts from a schema use only what the file says: required fields, types, formats, limits, enums and
+examples. They never invent an ID, an error message or a response field. Anything else becomes a "needs review" note.
+
+## 9. HTTP API of the gateway
+
+All routes take a Supabase JWT, check the workspace role and that the Workbench is on, and answer `application/json`,
+or `application/x-ndjson` for streams.
+
+| Route | Purpose |
+| --- | --- |
+| `POST /v1/workspaces/:ws/executions` | Cloud send; NDJSON `ExecutionEvent` stream. Body: `{ executionId, requestRef \| draft, environmentId }` |
+| `POST /v1/workspaces/:ws/executions/:id/cancel` | Cancel a cloud send |
+| `POST /v1/workspaces/:ws/runs` | Create a run; `Idempotency-Key` header; `202 { runId }` |
+| `GET /v1/workspaces/:ws/runs/:id/events?after=<seq>` | NDJSON of stored events after a cursor; held open up to 25 s for new events |
+| `POST /v1/workspaces/:ws/runs/:id/cancel` | Ask for a stop; the worker stops between steps and aborts I/O |
+| `POST /v1/workspaces/:ws/imports` | Parse in the gateway (large files) and return an `ImportPlan`; nothing is saved |
+
+CRUD for collections, requests, environments and suites goes through Supabase RPCs from the console, as the rest of
+the console does. The gateway exists only for what needs Node: sending, long imports and run events.
+
+## 10. Web console
+
+```
+web/src/features/api-workbench/
+  WorkbenchPage.tsx           route shell, lazy-loaded
+  collections/                tree, drag to reorder
+  editor/                     request tabs, params, headers, auth, body (CodeMirror, lazy)
+  response/                   body (pretty, raw, sandboxed HTML), headers, cookies, timing, tests
+  environments/
+  imports/                    preview, conflicts, report
+  suites/  runs/  evidence/
+web/src/application/          ports: WorkbenchRepository, RunnerGateway (browser | cloud | companion)
+web/src/infrastructure/       supabase repositories, gatewayClient (fetch + NDJSON), extensionBridge
+```
+
+The `RunnerGateway` port hides where a request runs. `extensionBridge` uses `chrome.runtime.connect(extensionId)`
+when the extension answers a `hello` with a matching user and protocol version. `web/csp.ts` gains the gateway origin
+in `connect-src` and `frame-src 'self' blob:` for the sandboxed HTML preview. The Workbench is a separate route chunk,
+and CodeMirror loads with the editor.
+
+## 11. Database
+
+Additive migrations, all tables in `private` and reached through `security definer` RPCs, like the existing
+`run_requests`.
+
+```sql
+alter table public.workspace_settings add column api_workbench boolean not null default false;
+
+-- definitions
+private.api_collections   (workspace_id, id, name, profile text check (profile in ('postman','native')), parent_id, position, ...)
+private.api_requests      (workspace_id, id, collection_id, folder_path, position, head_revision int, lock_version int)
+private.api_request_revisions (workspace_id, request_id, revision, definition jsonb, content_hash, created_by, created_at,
+                               primary key (workspace_id, request_id, revision))
+private.api_environments  (workspace_id, id, name, runner, allowed_hosts text[], head_revision)
+private.api_environment_revisions (..., values jsonb /* plain values and {secret} refs only */)
+private.api_secret_refs   (workspace_id, environment_id, key, vault_secret_id uuid null, scope text)  -- value lives in Vault
+-- specs and suites
+private.api_spec_revisions (workspace_id, id, source_hash, format, report jsonb)
+private.api_operations    (workspace_id, spec_id, method, path_template, operation_id)
+private.api_suites        (workspace_id, id, name, approved_revision int null)
+private.api_suite_revisions (workspace_id, suite_id, revision, steps jsonb, data_ref text, approved_by, approved_at)
+-- runs
+private.api_runs          (workspace_id, id, suite_id, suite_revision, environment_revision, runner, runner_version,
+                           git_commit, state, verdict, idempotency_key, created_by, created_at,
+                           unique (workspace_id, created_by, idempotency_key))
+private.api_run_steps     (workspace_id, run_id, step, attempt, outcome, status int, timings jsonb, verdict,
+                           primary key (workspace_id, run_id, step, attempt))
+private.api_assertion_results (..., run_id, step, attempt, index, verdict, expected jsonb, actual jsonb)
+private.api_run_events    (workspace_id, run_id, seq bigint, type, data jsonb, primary key (workspace_id, run_id, seq))
+private.api_artifacts     (workspace_id, id, run_id, object_key, media_type, sha256, bytes, expires_at, redacted bool)
+private.api_jobs          (id, workspace_id, run_id, kind text check (kind in ('cloud','local')), owner uuid null,
+                           state, available_at, lease_until, attempt, error_class)
+private.api_evidence_links (workspace_id, id, recording_ref, step_ref, operation_id, request_id, run_id,
+                           source, confidence numeric, reason text, reviewed_by)
+private.api_usage         (workspace_id, day date, sends int, run_seconds int, stored_bytes bigint)
+```
+
+Indexes: `api_runs (workspace_id, created_at desc)`, `api_run_steps (workspace_id, run_id)`,
+`api_jobs (kind, state, available_at) where state = 'queued'`.
+
+**Claim** (worker, cloud jobs):
+
+```sql
+update private.api_jobs set state = 'running', lease_until = now() + interval '60 seconds', attempt = attempt + 1
+ where id = (select id from private.api_jobs
+              where kind = 'cloud' and state = 'queued' and available_at <= now()
+              order by available_at for update skip locked limit 1)
+returning *;
+```
+
+Writes from a worker check `lease_until > now()` and the attempt number (a fencing token), so a worker whose lease
+expired cannot overwrite the next one. Local jobs (`kind = 'local'`) are claimed only by `owner = auth.uid()`, as web
+runs are today.
+
+Every RPC begins with `private.require_role(...)` and a check of `workspace_settings.api_workbench`.
+
+## 12. Versions and compatibility
+
+- Every message between console, extension and companion carries `protocol: <integer>`. Each side states the
+  range it accepts. Outside the range, the console shows "update the extension" or "update the companion".
+- Capabilities, not version numbers, decide features.
+- The Git pack has `manifestVersion`. The CLI reads versions N and N−1.
+- Database changes follow expand, then migrate, then contract, across at least one release.
+
+## 13. Testing hooks for this design
+
+| Design element | Test |
+| --- | --- |
+| Dependency rule | Architecture test fails on a forbidden import |
+| Runners interchangeable | Runner contract suite (§4) for browser, companion, cloud and CLI |
+| Guard | Table test over the blocked ranges, encodings and a rebinding DNS fake |
+| Precedence | Property test: for random scopes, the value comes from the highest scope that has it |
+| Redaction | Secret canary values must not appear in any stored row, log line or event |
+| Claim and lease | Two workers, killed mid-step, in PGlite; no double write, no lost run |
