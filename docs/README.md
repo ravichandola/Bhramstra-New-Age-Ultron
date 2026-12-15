@@ -36,6 +36,7 @@ flowchart TB
 | Plan or build the API Workbench | [API Workbench](./Workbench/README.md) |
 | Switch features on or off per person | [Feature access](./feature-access.md) |
 | Build, test, read CI | [Testing and deployment](./testing-and-deployment.md), [Testing](./testing.md) |
+| Build a feature with Claude Code (workflow, agents, `pnpm verify`) | [Agentic workflow](./agentic-workflow.md) |
 | Change the look of the UI | [Theme and design tokens](./theming-and-design-tokens.md), [UX rules](./ux-rules.md) |
 
 ## Repository map

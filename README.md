@@ -57,6 +57,7 @@ The local database is separate from the hosted one. Create an account in the sid
 pnpm dev
 pnpm typecheck
 pnpm test
+pnpm verify   # the checks your changed files need
 ```
 
 The [testing and deployment guide](./docs/testing-and-deployment.md) covers the browser test, build outputs, and loading changes into Chrome.
@@ -72,4 +73,5 @@ Start at the [documentation index](./docs/README.md).
 | [System architecture](./docs/architecture.md) | How the parts fit together |
 | [Companion and installer](./docs/companion.md) | Native messaging, packaging, security |
 | [Releasing](./docs/releasing.md) | Versions, companion release, Chrome Web Store |
+| [Agentic workflow](./docs/agentic-workflow.md) | How Claude Code designs, tests and ships a change here |
 | [Privacy policy](./docs/privacy-policy.md) | What is handled and where it goes |
