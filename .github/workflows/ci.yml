@@ -2,6 +2,10 @@ name: CI
 
 on:
   pull_request:
+    # A change to docs alone builds and tests nothing, so it does not wait for runners.
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
   push:
     branches: [main]
   workflow_dispatch:
@@ -94,18 +98,43 @@ jobs:
         if: always()
         run: pnpm db:stop --no-backup
 
+  # GitHub has few hosted macOS machines and lets one account run only a handful of macOS jobs at once, so with
+  # several open pull requests the macOS installer job sat in the queue for 10 minutes or more. The companion's
+  # JavaScript is the same on every system and Linux and Windows still check it on every pull request; macOS runs
+  # on a pull request only when what differs per system changes (install scripts, installer build, native host),
+  # and always on main and on a manual run.
+  installer-targets:
+    name: Installer targets
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          include='{"os":"ubuntu-latest","target":"linux-x64"},{"os":"windows-latest","target":"win-x64"}'
+          mac='{"os":"macos-latest","target":"darwin-arm64"}'
+          if [ "$EVENT" != "pull_request" ]; then
+            include="$include,$mac"
+          elif git diff --name-only "$BASE" HEAD | grep -qE '^(packaging/|scripts/installer/|server/install/|server/scan/(nativeHost|companionProcess)|package\.json$|pnpm-lock\.yaml$|\.github/workflows/ci\.yml$)'; then
+            include="$include,$mac"
+          else
+            echo "macOS installer skipped: nothing macOS-specific changed. It runs on main." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "matrix={\"include\":[$include]}" >> "$GITHUB_OUTPUT"
+
   companion-installer:
     name: Companion installer (${{ matrix.os }})
+    needs: installer-targets
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            target: linux-x64
-          - os: macos-latest
-            target: darwin-arm64
-          - os: windows-latest
-            target: win-x64
+      matrix: ${{ fromJSON(needs.installer-targets.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
