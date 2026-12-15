@@ -1,6 +1,7 @@
 import { confirmAndDelete } from '../../shared/confirm';
 import { Trash2 } from 'lucide-react';
 import { useEffect, useCallback } from 'react';
+import { useFeature } from '../../store/useFeatureStore';
 import { useAgentStore } from '../../store/useAgentStore';
 import { AgentTesterPanel } from '../agent/AgentTesterPanel';
 import { isTerminalScanStatus } from '../../scan/contracts';
@@ -10,7 +11,9 @@ import { ScanProgressCard } from './ScanProgressCard';
 import { ScanReportView } from './ScanReportView';
 
 export function ScanTab() {
-  const view = useAgentStore((s) => s.view);
+  const picked = useAgentStore((s) => s.view);
+  const canAi = useFeature('aiTester');
+  const view = canAi ? picked : 'audit';
   const setView = useAgentStore((s) => s.setView);
   const mode = useScanStore((s) => s.mode);
   const domainProfileId = useScanStore((s) => s.domainProfileId);
@@ -65,14 +68,14 @@ export function ScanTab() {
 
   return (
     <div className="flex flex-col gap-4" data-testid="scan-tab-view">
-      <div role="group" aria-label="Scan mode" className="grid grid-cols-2 gap-1 rounded-[var(--radius-btn)] border border-line bg-bg p-1">
+      {canAi && <div role="group" aria-label="Scan mode" className="grid grid-cols-2 gap-1 rounded-[var(--radius-btn)] border border-line bg-bg p-1">
         {([['audit', 'Audit', 'scan-view-audit'], ['ai', 'AI Tester', 'scan-view-ai']] as const).map(([id, text, testId]) => (
           <button key={id} type="button" data-testid={testId} aria-pressed={view === id} onClick={() => setView(id)}
             className={`min-h-[44px] rounded-[calc(var(--radius-btn)-2px)] text-[12.5px] font-semibold ${view === id ? 'bg-accent/15 text-text' : 'text-muted hover:text-text'}`}>
             {text}
           </button>
         ))}
-      </div>
+      </div>}
 
       {view === 'ai' ? <AgentTesterPanel /> : (<>
       <div>

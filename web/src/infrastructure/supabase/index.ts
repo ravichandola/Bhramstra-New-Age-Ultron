@@ -4,6 +4,7 @@ import { appConfig } from '../config';
 import { supabaseAuthGateway } from './authGateway';
 import { supabaseCiTokenRepository } from './ciTokenRepository';
 import { supabaseConnectorRepository } from './connectorRepository';
+import { supabaseFeatureRepository } from './featureRepository';
 import { browserClient, type ClientProvider } from './client';
 import { supabaseMemberRepository } from './memberRepository';
 import { supabaseReportRepository } from './reportRepository';
@@ -24,6 +25,7 @@ export function createSupabaseServices(db: ClientProvider = browserClient, confi
     runRequests: supabaseRunRequestRepository(db),
     ciTokens: supabaseCiTokenRepository(db),
     connectors: supabaseConnectorRepository(db),
+    features: supabaseFeatureRepository(db),
     issues: createIssueTracker((body) => db().functions.invoke('jira', { body })),
   };
 }
