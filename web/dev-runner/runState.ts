@@ -86,7 +86,8 @@ export interface Exit {
 
 /** The record once the child has exited. */
 export function finishRun<T extends FunctionalRun>(run: T, exit: Exit, now: Date): T {
-  const reachedTests = run.phase === 'tests';
+  // The begin event (Playwright started its tests) is what moves a run to running.
+  const reachedTests = run.status === 'running';
   let status: RunStatus;
   if (exit.cancelled) status = 'cancelled';
   else if (!reachedTests) status = 'error';
