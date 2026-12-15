@@ -1,6 +1,7 @@
 /**
- * Everything an owner or admin can switch off for one person. A new feature is one entry here; the panel and the
- * console both read this list. Feature ids are stored in the database, so do not rename them.
+ * Everything an owner or admin can switch off for one person. The panel and the console both read this list.
+ * Feature ids are stored in the database, so do not rename them. A new feature is one entry here and its id in a
+ * migration that inserts into private.features; supabase/tests/featureAccess.test.ts checks they match.
  */
 export interface FeatureInfo {
   id: FeatureId;

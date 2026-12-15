@@ -8,6 +8,7 @@
 | `pnpm lint:design` | No new hard-coded colours outside `packages/ui` | Nothing |
 | `pnpm lint:workflow` | Claude agents, skills and `CLAUDE.md` are valid ([Agentic workflow](./agentic-workflow.md)) | Nothing |
 | `pnpm verify` | The checks above that the changed files need, and changed code with no unit test | Nothing |
+| `pnpm test:functional` | Functional and regression journeys, feature by feature, across the Admin Console and the extension ([`tests/functional-regression`](../tests/functional-regression/README.md)). Never in CI | Docker, local Supabase |
 | `pnpm test:visual` | Screenshots of the Admin Console and the side panel (`e2e-visual/`), compared in the Playwright Docker image | Docker, local Supabase |
 
 To click through the app by hand against a local database, use `pnpm start` (see [Testing and deployment](./testing-and-deployment.md#local-development-with-the-database)).
@@ -51,6 +52,14 @@ the database does not need resetting between them.
 
 To run one spec after the first full run: `pnpm exec playwright test -c playwright.backend.config.ts sign-in`.
 After changing extension code, run `pnpm test:e2e:backend` again so the e2e build is fresh.
+
+## Functional regression suite
+
+`pnpm test:functional` runs about 80 end-to-end journeys, positive and negative, through page objects: a feature is
+switched in the console, used in the extension, and checked in both. Every account, workspace and token a test makes
+is deleted afterwards. It runs only when you call it: the script refuses to start when `CI` is set, and it uses the
+local Supabase only. Add `--skip-build` to reuse the last e2e build, `HEADED=1` to watch, or a path to run one spec.
+See [its README](../tests/functional-regression/README.md).
 
 ## Design guardrails
 
