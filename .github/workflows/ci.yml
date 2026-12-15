@@ -2,10 +2,15 @@ name: CI
 
 on:
   pull_request:
-    # A change to docs alone builds and tests nothing, so it does not wait for runners.
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
+    # A change to docs alone builds and tests nothing, so it does not wait for runners. Claude's agents, skills
+    # and CLAUDE.md are Markdown too, but pnpm test lints them (scripts/agentic), so they are added back.
+    # Later patterns win: everything, minus docs and Markdown, plus the Claude workflow files.
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**/*.md'
+      - '.claude/**'
+      - 'CLAUDE.md'
   push:
     branches: [main]
   workflow_dispatch:
