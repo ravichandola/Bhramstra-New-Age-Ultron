@@ -6,6 +6,8 @@
 | `pnpm test:e2e` | Extension E2E (`e2e/`), built extension in `.output/chrome-mv3` | `pnpm build` first |
 | `pnpm test:e2e:backend` | Sign-in, workspaces, Admin Console and access rules (`e2e-backend/`) against a local Supabase | Docker |
 | `pnpm lint:design` | No new hard-coded colours outside `packages/ui` | Nothing |
+| `pnpm lint:workflow` | Claude agents, skills and `CLAUDE.md` are valid ([Agentic workflow](./agentic-workflow.md)) | Nothing |
+| `pnpm verify` | The checks above that the changed files need, and changed code with no unit test | Nothing |
 | `pnpm test:visual` | Screenshots of the Admin Console and the side panel (`e2e-visual/`), compared in the Playwright Docker image | Docker, local Supabase |
 
 To click through the app by hand against a local database, use `pnpm start` (see [Testing and deployment](./testing-and-deployment.md#local-development-with-the-database)).

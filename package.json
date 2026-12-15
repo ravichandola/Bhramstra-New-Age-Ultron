@@ -18,6 +18,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "lint:design": "node scripts/check-design-tokens.mjs",
+    "lint:workflow": "node scripts/agentic/check-workflow.mjs",
+    "verify": "node scripts/agentic/verify.mjs",
     "record:browser": "node scripts/record-browser.mjs",
     "test:e2e": "playwright test",
     "test:e2e:backend": "node scripts/e2e-env.mjs && wxt build --mode e2e && playwright test -c playwright.backend.config.ts",

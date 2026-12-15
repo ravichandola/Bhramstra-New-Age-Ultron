@@ -49,3 +49,7 @@ Thumbs.db
 
 # Temp dir used by e2e/export-replay.spec.ts
 .replay-tmp/
+
+# Claude Code: personal settings and runtime files (shared settings, agents and skills are committed)
+.claude/settings.local.json
+.claude/*.lock
