@@ -1,0 +1,103 @@
+# Decision log
+
+Short architecture decision records. A decision changes only by a new record that replaces it.
+
+| ADR | Decision | Status |
+| --- | --- | --- |
+| 001 | One engine, many runners, ports and adapters | Accepted |
+| 002 | The console talks to the extension directly | Accepted, confirmed by spike S1 |
+| 003 | The browser runner is the default; the companion is for full fidelity | Accepted, confirmed by spikes S2 and S3 |
+| 004 | PostgreSQL is the only queue until measured triggers | Accepted |
+| 005 | Managed containers before Kubernetes | Accepted |
+| 006 | The cloud runner uses a destination guard and an egress firewall | Accepted |
+| 007 | Imported scripts are not run until a microVM sandbox exists | Accepted |
+| 008 | Two variable profiles: `postman` and `native` | Accepted |
+| 009 | Secrets are references; values live in runner-side stores | Accepted |
+| 010 | Immutable revisions; approval pins a revision | Accepted |
+| 011 | Fetch with NDJSON for every stream | Accepted |
+| 012 | The Workbench is enabled per workspace, checked on the server | Accepted |
+
+## ADR-001: One engine, many runners
+
+**Context.** Requests must behave the same in the browser, on the companion, in the cloud and in CI.
+**Decision.** `packages/api-core` holds all behaviour and depends only on ports. Each runner supplies adapters. A
+shared contract suite checks every runner.
+**Consequences.** Behaviour is fixed in one place. Runner differences are explicit capabilities. The engine may use
+only APIs available in both browsers and Node.
+
+## ADR-002: Direct console–extension channel
+
+**Context.** A server relay would carry private bodies through Bhramastra, add a stateful service and add latency.
+The existing web-run queue checks every 5 seconds.
+**Decision.** Add `externally_connectable` for the console origins. The console calls `chrome.runtime.connect`. The
+extension checks origin, user and destination approval. A server relay is kept only for a console opened in a
+browser without the extension.
+**Consequences.** Local sends take milliseconds and stay on the computer. The console origins are set at build time.
+A cross-site scripting bug in the console could drive the bridge, so destination approval in the extension's own UI
+and the console's strict CSP both matter.
+
+## ADR-003: Browser runner by default
+
+**Context.** The extension can already call any host. The companion requires an install.
+**Decision.** The browser runner is the default. The companion runner is offered when a request needs what a browser
+cannot do.
+**Consequences.** Most users install nothing extra. The UI must explain the capability gaps before sending.
+
+## ADR-004: PostgreSQL queue
+
+**Context.** A job is a whole run. The expected load is a few thousand claims a day.
+**Decision.** `private.api_jobs` with `FOR UPDATE SKIP LOCKED`, leases and fencing, behind a `JobQueue` port. No
+Redis.
+**Consequences.** One source of truth, no outbox and no reconciler. Revisit on the triggers in
+[deployment](./08-deployment-and-operations.md#2-stages-and-when-to-move-on).
+
+## ADR-005: Managed containers first
+
+**Context.** Two services, a small team, a need for egress control.
+**Decision.** Azure Container Apps with its own network and an egress firewall for pilot and v1.
+**Consequences.** Less to operate. A move to Kubernetes later keeps the same images.
+
+## ADR-006: Destination guard
+
+**Context.** A hosted runner that sends to user-supplied URLs is an SSRF target.
+**Decision.** Resolve once, check every address against the blocked ranges, connect to the checked address, check
+again on each redirect, and block private ranges again at the network firewall.
+**Consequences.** Hosted requests cannot reach private networks; users with private APIs use the local runners or
+CI.
+
+## ADR-007: No script execution before a sandbox
+
+**Context.** Postman scripts are arbitrary JavaScript from files of unknown origin. Node `vm` is not a boundary.
+**Decision.** Keep and show scripts, flag them, and run none until R4. Then run only a documented `pm.*` subset
+inside a gVisor or Firecracker sandbox with brokered network access.
+**Consequences.** Some imported suites need manual changes in R1–R3. The import report says which.
+
+## ADR-008: Variable profiles
+
+**Context.** Postman's resolution order and its handling of missing variables differ from what a strict native suite
+needs.
+**Decision.** Collections carry `profile: 'postman' | 'native'`. Imports start as `postman`.
+**Consequences.** Imported suites behave as they did in Postman. Native suites fail early on missing values.
+
+## ADR-009: Secrets as references
+
+**Decision.** Definitions and environments store `{ secret: key }`. Values come from extension session memory, the
+companion keyring, Supabase Vault or CI variables, just before sending.
+**Consequences.** Git packs and exports are safe to share. A run on a new runner asks for secrets once.
+
+## ADR-010: Immutable revisions
+
+**Decision.** Every save creates a revision. Runs and approvals point at revisions with a content hash.
+**Consequences.** Results are reproducible and auditable. Storage grows with edits; old unused revisions can be
+pruned later by policy.
+
+## ADR-011: Streams over fetch
+
+**Context.** `EventSource` cannot send `Authorization`.
+**Decision.** NDJSON over `fetch` for sends and run events, with a `seq` cursor for resuming.
+**Consequences.** One client implementation. Proxies in front of the gateway must not buffer these routes.
+
+## ADR-012: Server-side enablement
+
+**Decision.** `workspace_settings.api_workbench`, checked in every RPC and gateway route.
+**Consequences.** Turning the feature off stops all Workbench calls, not only the page. If per-person feature switches land on `main` first, the Workbench adds an `apiWorkbench` entry there too (open question Q6); the workspace setting stays the server-side switch.
