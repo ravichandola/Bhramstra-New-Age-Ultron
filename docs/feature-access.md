@@ -25,8 +25,10 @@ sequenceDiagram
 **This controls what people see; it is not a security boundary.** The database still allows what the person's role allows, and someone working signed out or without a workspace has everything.
 To stop someone changing shared data, change their role or remove them.
 
-Setup: run `supabase/migrations/20261221090000_feature_access.sql` once, then ship the extension and
-console built from the same code. Without it everything stays on.
+Setup: run `supabase/migrations/20261221090000_feature_access.sql` and then `20261223090000_feature_ids.sql`
+once, then ship the extension and console built from the same code. Without them everything stays on.
 
-A new feature is one entry in `src/shared/featureCatalog.ts`, plus hiding it where it is drawn
-(`useFeature(id)` in the extension, `feature` in `web/src/app/pages.ts`).
+A new feature is one entry in `src/shared/featureCatalog.ts`, a migration that adds its id to `private.features`
+(the database refuses ids it does not know), plus hiding it where it is drawn (`useFeature(id)` in the extension,
+`feature` in `web/src/app/pages.ts`). `supabase/tests/featureAccess.test.ts` fails when the catalog and the database
+list differ.
