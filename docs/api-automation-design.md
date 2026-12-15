@@ -81,6 +81,38 @@ Flows need writes to be allowed. The second-user step needs a second account in 
 send no credential and a wrong one. Records a flow created are removed even when a step fails, if the file
 has a delete.
 
+## Expired tokens
+
+Nothing can force a token to expire, so the suite uses a real one that has. The first run keeps its bearer token
+in memory when the token says when it expires (a JWT). A later run, after that time, sends it on each secured
+**read** and expects 401 or 403. Writes never carry it. You can also paste an expired token in setup.
+
+## Running from the Admin Console
+
+**API suites → Run on my computer.** Your open side panel picks the request up within seconds.
+
+```mermaid
+sequenceDiagram
+  actor T as Tester
+  participant C as Admin Console
+  participant DB as Supabase
+  participant P as Your side panel
+  participant API
+  T->>C: Run on my computer
+  C->>DB: request_api_run (ids only)
+  P->>DB: claim_run_request
+  P->>P: load your own copy of the suite and your sign-in
+  P->>API: requests
+  P->>DB: record_api_run, finish_run_request
+  C-->>T: Finished, with the counts
+```
+
+- The panel runs **your own copy** of the suite, never the one stored in the workspace: otherwise someone who
+  replaced a shared suite could point your password at another address.
+- The suite must be on your computer and, for a sign-in with a secret, entered once since Chrome started.
+- Writes are sent only when you tick the box and confirm.
+- Needs migration `20261222090000_api_run_requests.sql`.
+
 ## Team and CI
 
 - **Share with team** (on a suite) stores the suite in the workspace, without secrets. **Get team suites**
@@ -175,8 +207,9 @@ entry in `AUTH_STRATEGIES` (the form is drawn from its `fields`); a new check is
 
 ## Limits
 
-- A run needs the side panel open, or CI. The Admin Console shows runs but does not start API runs.
-- No expired-token case: a token cannot be made to expire on demand.
+- A run needs the side panel open, or CI. A run asked for in the console waits for your panel.
+- The expired-token check needs a JWT bearer token from an earlier run, or one you paste. Opaque tokens, API
+  keys and Basic sign-in have no such check.
 - Cookie-session logins, mutual TLS, request signing (such as AWS SigV4), file uploads and GraphQL are not
   supported. The browser does not let a page set `Cookie` or `Origin`.
 - Response excerpts are kept locally with credential-like fields masked. They can still hold personal data.

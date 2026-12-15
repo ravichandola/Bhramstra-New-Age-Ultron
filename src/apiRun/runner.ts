@@ -22,6 +22,8 @@ export interface RunOptions {
   signal?: AbortSignal;
   onResult?(result: ApiItemResult, done: number, total: number): void;
   strategies?: AuthRegistry;
+  /** The bearer token this run signed in with, so a later run can try it once it has expired. */
+  onToken?(token: string): void;
   /** Differs per run, for values that must be new each time. */
   runTag?: string;
 }
@@ -115,17 +117,22 @@ export async function runSuite(suite: ApiSuite, options: RunOptions): Promise<Ap
   const problem = baseUrlProblem(suite.baseUrl);
   if (problem) throw new Error(problem);
   const given = Object.fromEntries(Object.entries(options.secrets).filter(([, v]) => v !== ''));
-  const mine = Object.fromEntries(Object.entries(given).filter(([k]) => !k.startsWith('other.')));
+  const expiredToken = given['expired.token'];
+  const mine = Object.fromEntries(Object.entries(given).filter(([k]) => !k.startsWith('other.') && !k.startsWith('expired.')));
   const theirs = Object.fromEntries(Object.entries(given).filter(([k]) => k.startsWith('other.')).map(([k, v]) => [k.slice(6), v]));
   const values: Record<string, string> = { $run: options.runTag ?? Date.now().toString(36), ...suite.variables, ...mine };
   const strategy = (options.strategies ?? AUTH_STRATEGIES)[suite.auth.type];
   const signIn = (extra: Record<string, string>): Promise<Signer> =>
     strategy.signIn({ values: { ...suite.auth.values, ...mine, ...extra }, baseUrl: suite.baseUrl, http: options.http, openSignIn: options.openSignIn, redirectUrl: options.redirectUrl });
   const sign = await signIn({});
+  const token = /^Bearer (.+)$/.exec(sign({ method: 'GET', url: suite.baseUrl, headers: {} }).headers.Authorization ?? '')?.[1];
+  if (token) options.onToken?.(token);
   const signOther = options.allowWrites && Object.keys(theirs).length ? await signIn(theirs) : null;
 
   const flows = options.allowWrites && suite.flows !== false ? buildFlows(suite.items, !!signOther) : [];
-  const total = suite.items.length + flows.reduce((n, f) => n + f.steps.length, 0);
+  // Reads only: were an expired token accepted by a write, the write would happen.
+  const expiring = expiredToken && token && expiredToken !== token ? suite.items.filter((i) => i.kind === 'happy' && i.secured && !isWrite(i.method)) : [];
+  const total = suite.items.length + expiring.length + flows.reduce((n, f) => n + f.steps.length, 0);
   const results: ApiItemResult[] = [];
   const report = (result: ApiItemResult) => {
     results.push(result);
@@ -145,7 +152,7 @@ export async function runSuite(suite: ApiSuite, options: RunOptions): Promise<Ap
 
   const send = async (request: HttpRequest) => options.http.send(request, options.signal);
 
-  const call = async ({ item, id, title, values: known, step }: Call): Promise<{ result: ApiItemResult; response?: HttpResponse }> => {
+  const call = async ({ item, id, title, values: known, step }: Call): Promise<{ result: ApiItemResult; response?: HttpResponse; sent?: unknown }> => {
     const skipped = (note: string): { result: ApiItemResult } => ({ result: { itemId: id, title, verdict: 'skipped', request: `${item.method} ${item.path}`, checks: [], note } });
     if (isWrite(item.method) && !options.allowWrites) return skipped('It changes data, and running such cases is switched off.');
     if (item.authMode && suite.auth.type === 'none') return skipped('No sign-in is set up, so refusing one cannot be tested.');
@@ -172,6 +179,7 @@ export async function runSuite(suite: ApiSuite, options: RunOptions): Promise<Ap
       }
       return {
         response,
+        sent: body,
         result: {
           itemId: id, title, verdict: verdictOf(checks), request: shown, status: response.status, ms: response.ms, response: excerpt(response.body), checks,
           ...(learned ? { learned, note: `${response.status} in ${response.ms} ms · baseline of ${learned.length} fields recorded` } : {}),
@@ -194,6 +202,25 @@ export async function runSuite(suite: ApiSuite, options: RunOptions): Promise<Ap
     report(result);
   }
 
+  for (const item of expiring) {
+    if (stopped()) break;
+    const id = `expired:${item.id}`;
+    const title = `${item.method} ${item.path}: an expired token is refused`;
+    const { request, missing } = build(item, suite.baseUrl, { ...seen, ...values }, true);
+    if (missing.length) {
+      report({ itemId: id, title, verdict: 'skipped', request: `${item.method} ${item.path}`, checks: [], note: `No value for ${missing.join(', ')}.` });
+      continue;
+    }
+    const shown = `${request.method} ${request.url}`;
+    try {
+      const response = await send({ ...request, headers: { ...request.headers, Authorization: `Bearer ${expiredToken}` } });
+      const checks = evaluate({ status: '401,403' }, response, undefined);
+      report({ itemId: id, title, verdict: verdictOf(checks), request: shown, status: response.status, ms: response.ms, checks });
+    } catch {
+      report({ itemId: id, title, verdict: 'failed', request: shown, checks: [], note: 'No answer from the server.' });
+    }
+  }
+
   for (const flow of flows) {
     if (stopped()) break;
     await runFlow(flow);
@@ -203,6 +230,8 @@ export async function runSuite(suite: ApiSuite, options: RunOptions): Promise<Ap
   async function runFlow(flow: Flow): Promise<void> {
     const made: string[] = [];
     let current = '';
+    /** What the last create or update really sent: values such as {{$run}} differ from step to step. */
+    let stored: unknown;
     let broken = false;
     for (const [index, step] of flow.steps.entries()) {
       if (stopped()) break;
@@ -213,9 +242,13 @@ export async function runSuite(suite: ApiSuite, options: RunOptions): Promise<Ap
         continue;
       }
       // A second create must be new where uniqueness matters.
-      const known = { ...values, $run: `${values.$run}${index}`, ...(current ? { [flow.idName]: current } : {}) };
+      // Creating again uses the first create's values, so that it really is the same record.
+      const known = { ...values, $run: `${values.$run}${step.creates ? 'f' : index}`, ...(current ? { [flow.idName]: current } : {}) };
       const own = step.creates ? step.item : { ...step.item, pathValues: {} };
-      const { result, response } = await call({ item: own, id, title, values: step.creates && index === 0 ? { ...values, $run: `${values.$run}f` } : known, step });
+      const expected = step.echoes !== undefined && stored !== undefined ? { ...step, echoes: stored } : step;
+      const { result, response, sent } = await call({ item: own, id, title, values: known, step: expected });
+      // The first create and the update are what later reads must show.
+      if (response && response.status < 300 && (index === 0 || (!step.creates && sent !== undefined))) stored = sent;
       if (step.creates && response && response.status < 300) {
         const ids = capturedIds(step.item, response.status, response.body);
         const created = ids[flow.idName] ?? Object.values(ids)[0];

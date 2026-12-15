@@ -153,6 +153,14 @@ describe('flows', () => {
     expect(orders.size).toBe(0);
   });
 
+  it('compares a read with what was really sent, also when the value is new in every step', async () => {
+    const { http } = shop({ leaks: false });
+    const base: ApiSuite = { ...build(), auth: { type: 'bearer', values: {} }, items: build().items.filter((i) => i.kind === 'happy') };
+    const suite = rebaseBodies(base, 'POST /orders', { qty: 1, note: 'n {{$run}}', gift: true, size: 'S' });
+    const results = await runSuite(suite, options(http));
+    expect(results.filter((r) => r.title.startsWith('Flow') && r.verdict !== 'passed')).toEqual([]);
+  });
+
   it('finds that another user can read the record', async () => {
     const { http } = shop({ leaks: true });
     const suite: ApiSuite = { ...build(), auth: { type: 'bearer', values: {} }, items: build().items.filter((i) => i.kind === 'happy') };

@@ -60,7 +60,7 @@ export function RunResults({ run, suite, onSuite }: { run: ApiRun; suite: ApiSui
   const [filter, setFilter] = useState<Verdict | null>(null);
   const shown = [...run.results].sort((a, b) => ORDER.indexOf(a.verdict) - ORDER.indexOf(b.verdict)).filter((r) => !filter || r.verdict === filter);
   return (
-    <div className="flex flex-col gap-2.5" data-testid="api-results">
+    <div className="flex flex-col gap-2.5" data-testid="api-results" data-run={run.id}>
       <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Results by outcome">
         {ORDER.map((v) => (
           <button key={v} type="button" aria-pressed={filter === v} data-testid={`api-count-${v}`} className={`${listCard} flex flex-col items-center p-2 ${filter === v ? '!border-accent' : ''}`} onClick={() => setFilter(filter === v ? null : v)}>

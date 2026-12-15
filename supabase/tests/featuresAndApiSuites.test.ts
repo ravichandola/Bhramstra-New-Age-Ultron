@@ -53,3 +53,28 @@ describe('shared API suites', () => {
     await expect(save(t.asha)).rejects.toThrow(/switched off/);
   });
 });
+
+describe('API runs asked for in the console', () => {
+  const save = () => t.db.as(t.asha, 'select public.save_api_suite($1, $2, $3, $4)', [t.ws, 's1', 'Shop', JSON.stringify({ id: 's1', items: [] })]);
+  const ask = (by: TestUser, writes = false) => t.db.as(by, 'select public.request_api_run($1, $2, $3)', [t.ws, 's1', writes]);
+  const claim = async (user: TestUser, kinds?: string) =>
+    (await t.db.as<{ j: Record<string, unknown> | null }>(user, kinds ? `select public.claim_run_request($1, ${kinds}) as j` : 'select public.claim_run_request($1) as j', [t.ws]))[0]!.j;
+
+  it('are given only to the person who asked, and only to an extension that knows API runs', async () => {
+    await save();
+    await ask(t.asha, true);
+    expect(await claim(t.kiran, "array['ui','api']")).toBeNull();
+    expect(await claim(t.asha)).toBeNull();
+    expect(await claim(t.asha, "array['ui','api']")).toMatchObject({ kind: 'api', suiteId: 's1', allowWrites: true });
+  });
+
+  it('need a shared suite, one at a time, with the feature on', async () => {
+    await expect(ask(t.asha)).rejects.toThrow(/no longer shared/);
+    await save();
+    await ask(t.asha);
+    await expect(ask(t.asha)).rejects.toThrow(/already/);
+    await set(t.ravi, t.kiran, 'apiSuites', false);
+    await expect(ask(t.kiran)).rejects.toThrow(/switched off/);
+    await expect(ask(t.sam)).rejects.toThrow();
+  });
+});

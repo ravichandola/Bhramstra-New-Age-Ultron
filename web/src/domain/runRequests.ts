@@ -9,6 +9,8 @@ export const parallelCount = (wanted: number, tests: number): number =>
 
 export interface RunRequest {
   id: string;
+  /** 'api' for an API suite; absent or 'ui' for an automation suite. */
+  kind?: 'ui' | 'api';
   suiteId: string;
   suiteName: string;
   workers: number;

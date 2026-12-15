@@ -7,6 +7,7 @@ import { useRegressionStore } from '../../store/useRegressionStore';
 import { useSuiteStore } from '../../store/useSuiteStore';
 import { useSyncStore } from '../../store/useSyncStore';
 import { useTestCaseStore } from '../../store/useTestCaseStore';
+import { createApiRunner } from '../apiSuite/webApiRunner';
 import { createPreparer } from './preparer';
 import { createWebRunner, type LocalRunner, type RunQueue } from './webRunner';
 
@@ -60,11 +61,28 @@ export const panelRunner: LocalRunner = {
   stop: () => useRegressionStore.getState().stop(),
 };
 
+/** One queue, two runners: browser tests go to the companion, API suites run in the panel. */
+export function combineRunners(ui: LocalRunner, api: LocalRunner): LocalRunner {
+  let current = ui;
+  return {
+    busy: () => ui.busy() || api.busy(),
+    start: (job) => {
+      current = job.kind === 'api' ? api : ui;
+      return current.start(job);
+    },
+    progress: () => current.progress(),
+    end: () => current.end(),
+    stop: () => current.stop(),
+  };
+}
+
+const localRunner = combineRunners(panelRunner, createApiRunner());
+
 /** While the side panel is open on a workspace, pick up the runs this person asked for in the console. */
 export function useWebRuns(workspaceId: string | null, queue: RunQueue = supabaseRunQueue): void {
   useEffect(() => {
     if (!workspaceId) return;
-    const runner = createWebRunner({ workspaceId, queue, local: panelRunner });
+    const runner = createWebRunner({ workspaceId, queue, local: localRunner });
     void runner.tick();
     const timer = setInterval(() => void runner.tick(), WEB_RUN_POLL_MS);
     return () => clearInterval(timer);

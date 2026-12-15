@@ -12,6 +12,10 @@ export function supabaseRunRequestRepository(db: ClientProvider): RunRequestRepo
       check(await db().rpc('request_suite_run', { p_workspace: workspaceId, p_suite_id: suiteId, p_test_case_ids: testCaseIds, p_workers: workers }));
     },
 
+    async requestApi(workspaceId, suiteId, allowWrites) {
+      check(await db().rpc('request_api_run', { p_workspace: workspaceId, p_suite_id: suiteId, p_allow_writes: allowWrites }));
+    },
+
     async cancel(workspaceId, id) {
       check(await db().rpc('cancel_run_request', { p_workspace: workspaceId, p_id: id }));
     },

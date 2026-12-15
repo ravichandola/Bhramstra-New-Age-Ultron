@@ -8,6 +8,10 @@ export interface QueuedRun {
   suiteId: string;
   suiteName: string;
   workers?: number;
+  /** Absent for an automation suite run by the companion. */
+  kind?: 'ui' | 'api';
+  /** For an API suite: also send the requests that change data. */
+  allowWrites?: boolean;
   /** Null runs the whole suite. */
   testCaseIds: string[] | null;
 }

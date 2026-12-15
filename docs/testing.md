@@ -125,3 +125,17 @@ flowchart LR
   PR --> E2E["Backend E2E and screenshots"]
   PR --> Installer["Companion install: Linux, macOS, Windows"]
 ```
+
+## API suites against a real OAuth provider
+
+`e2e-backend/api-suites.spec.ts` imports a spec, signs in against Keycloak (client credentials, password and
+the sign-in window), runs a suite, shares it, runs it from the console and from the CI command, and switches
+features off. It is skipped when no Keycloak answers on port 8085.
+
+```bash
+docker run -d --name bhramastra-e2e-keycloak -p 127.0.0.1:8085:8080 \
+  -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin \
+  -v "$PWD/e2e-backend/fixtures/bhramastra-realm.json:/opt/keycloak/data/import/bhramastra-realm.json:ro" \
+  quay.io/keycloak/keycloak:26.0 start-dev --import-realm
+pnpm build:server && pnpm test:e2e:backend
+```

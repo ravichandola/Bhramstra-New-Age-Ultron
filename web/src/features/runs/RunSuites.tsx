@@ -68,7 +68,8 @@ export function RunSuites({ workspaceId, onRunEnded }: { workspaceId: string; on
     }
   };
 
-  const requests = queue.data?.requests ?? [];
+  // API suite runs are followed on their own page.
+  const requests = (queue.data?.requests ?? []).filter((r) => r.kind !== 'api');
   const waiting = new Set(requests.filter(isActive).map((r) => r.suiteId));
   const listening = !!queue.data && isListening(queue.data);
   const chosen = suites.data?.find((x) => x.id === open);

@@ -48,6 +48,7 @@ const api = vi.hoisted(() => ({
   setFeature: vi.fn(),
   apiSuites: vi.fn(),
   removeApiSuite: vi.fn(),
+  requestApiRun: vi.fn(),
   cancelRun: vi.fn(),
 }));
 const session = { id: 'u1', email: 'ravi@acme.in', name: 'Ravi Chandola' };
@@ -80,7 +81,7 @@ const services = {
   },
   reports: { runs: api.regressionRuns, runReport: api.runReport, scans: api.scanReports, teamMetrics: api.teamMetrics, fileLink: api.fileLink, fileText: api.fileText },
   suites: { list: api.suites, candidates: api.candidates, create: api.createSuite, save: api.saveSuite, remove: api.removeSuite },
-  runRequests: { queue: api.runQueue, request: api.requestRun, cancel: api.cancelRun },
+  runRequests: { queue: api.runQueue, requestApi: api.requestApiRun, request: api.requestRun, cancel: api.cancelRun },
   ciTokens: { list: api.ciTokens, create: api.createCiToken, revoke: api.revokeCiToken },
   issues: { status: vi.fn().mockRejectedValue(new Error('Jira is not set up')) },
 } as unknown as Services;
@@ -958,6 +959,20 @@ describe('Admin Console', () => {
     expect(await screen.findByText('A workspace admin has switched this feature off for you.')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Scans' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Features' })).toBeInTheDocument();
+  });
+
+  it('asks the side panel to run a shared API suite, and confirms before writes', async () => {
+    const user = userEvent.setup();
+    api.requestApiRun.mockResolvedValue(undefined);
+    api.apiSuites.mockResolvedValue([{ id: 's1', name: 'Shop API', updatedAt: '2026-12-10T00:00:00Z', updatedBy: 'Kiran Shah', suite: { id: 's1', name: 'Shop API', auth: { type: 'none' }, items: [] }, runs: [] }]);
+    window.location.hash = '#/api-suites';
+    render(<App services={services} />);
+    await user.click(await screen.findByRole('button', { name: 'Run Shop API' }));
+    await waitFor(() => expect(api.requestApiRun).toHaveBeenCalledWith('w1', 's1', false));
+    await user.click(screen.getByRole('checkbox'));
+    await user.click(screen.getByRole('button', { name: 'Run Shop API' }));
+    await user.click(await screen.findByRole('button', { name: 'Yes, run' }));
+    await waitFor(() => expect(api.requestApiRun).toHaveBeenLastCalledWith('w1', 's1', true));
   });
 
   it('shows shared API suites with their last run', async () => {

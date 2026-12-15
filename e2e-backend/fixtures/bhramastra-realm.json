@@ -1,0 +1,14 @@
+{
+  "realm": "bhramastra",
+  "enabled": true,
+  "sslRequired": "none",
+  "accessTokenLifespan": 20,
+  "clients": [
+    { "clientId": "bh-m2m", "enabled": true, "publicClient": false, "secret": "m2m-secret", "serviceAccountsEnabled": true, "standardFlowEnabled": false },
+    { "clientId": "bh-app", "enabled": true, "publicClient": true, "standardFlowEnabled": true, "directAccessGrantsEnabled": true, "redirectUris": ["*"], "webOrigins": ["*"] }
+  ],
+  "users": [
+    { "username": "alice", "enabled": true, "email": "alice@e2e.test", "emailVerified": true, "firstName": "Alice", "lastName": "A", "credentials": [{ "type": "password", "value": "alice-pass", "temporary": false }] },
+    { "username": "bob", "enabled": true, "email": "bob@e2e.test", "emailVerified": true, "firstName": "Bob", "lastName": "B", "credentials": [{ "type": "password", "value": "bob-pass", "temporary": false }] }
+  ]
+}

@@ -82,6 +82,15 @@ export function SuiteSetup({ suite, secrets, onSuite, onSecrets }: {
           </div>
         </details>
       )}
+      {strategy.fields.length > 0 && suite.auth.type !== 'apiKey' && suite.auth.type !== 'basic' && (
+        <details>
+          <summary className="flex min-h-[36px] cursor-pointer items-center text-[12.5px] text-text">An expired token (optional)</summary>
+          <div className="flex flex-col gap-2">
+            <p className="m-0 text-[11.5px] text-muted">Checks that reads refuse it. Leave blank: a token from an earlier run is tried once it has expired.</p>
+            <Input name="Expired token" secret value={secrets['expired.token'] ?? ''} onChange={(v) => setSecret('expired.token', v)} />
+          </div>
+        </details>
+      )}
       <label className="flex cursor-pointer items-center gap-2 text-[12.5px] text-text">
         <input type="checkbox" checked={suite.flows !== false} onChange={(e) => onSuite({ ...suite, flows: e.target.checked })} />
         Also run create, read, update and delete journeys

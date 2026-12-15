@@ -99,6 +99,8 @@ export interface RunRequestRepository {
   /** `testCaseIds` null runs the whole suite; `workers` is how many tests go at the same time. */
   request(workspaceId: string, suiteId: string, testCaseIds: string[] | null, workers: number): Promise<void>;
   cancel(workspaceId: string, id: string): Promise<void>;
+  /** Runs a shared API suite from the person's own side panel. */
+  requestApi(workspaceId: string, suiteId: string, allowWrites: boolean): Promise<void>;
 }
 
 export interface CiTokenRepository {

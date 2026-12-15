@@ -26,7 +26,7 @@ export function SuiteDetail({ suite, onBack, http, secretStore = sessionSecrets 
   const lastRun = useApiSuiteStore((s) => s.lastRuns[suite.id]);
   const [secrets, setSecrets] = useState<Record<string, string>>({});
   const [writes, setWrites] = useState(false);
-  const { run, stop, progress, error } = useApiRun(http);
+  const { run, stop, progress, error } = useApiRun(http, secretStore);
   const writeCount = suite.items.filter((i) => isWrite(i.method)).length;
   const urlProblem = baseUrlProblem(suite.baseUrl);
 

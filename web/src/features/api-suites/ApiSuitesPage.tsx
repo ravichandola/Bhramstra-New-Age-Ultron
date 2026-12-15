@@ -1,13 +1,17 @@
 import { Button, Card, Note, Pill } from '@bhramastra/ui';
+import { useEffect, useState } from 'react';
 import type { ScreenProps } from '../../application/screen';
 import { useServices } from '../../application/services';
 import { passRate, type SharedApiSuite } from '../../domain/apiSuites';
+import { isActive, isListening, type RunRequest } from '../../domain/runRequests';
 import { when } from '../../domain/time';
 import { isAdmin } from '../../domain/workspace';
 import { useFeedback } from '../../shared/feedback';
 import { H2, PageHead } from '../../shared/layout';
 import { message, useLoad } from '../../shared/useLoad';
 import { secretEnv, secretKeys, workflowYaml } from '../../shared-kernel/features';
+
+const POLL_MS = 3_000;
 
 const fileName = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'suite';
 
@@ -32,7 +36,39 @@ function Trend({ entry }: { entry: SharedApiSuite }) {
   );
 }
 
-function SuiteCard({ entry, onRemove }: { entry: SharedApiSuite; onRemove?: () => void }) {
+const STATUS: Record<RunRequest['status'], string> = { queued: 'Waiting for your side panel', running: 'Running', finished: 'Finished', error: 'Could not run', cancelled: 'Stopped' };
+
+interface RunControls {
+  /** The newest run of this suite that you asked for. */
+  request?: RunRequest;
+  onRun(allowWrites: boolean): void;
+  onStop(id: string): void;
+}
+
+function RunHere({ name, controls }: { name: string; controls: RunControls }) {
+  const [writes, setWrites] = useState(false);
+  const { request } = controls;
+  const active = !!request && isActive(request);
+  return (
+    <div className="mt-3 flex flex-col gap-2">
+      <label className="flex items-center gap-2 text-[13px]">
+        <input type="checkbox" checked={writes} onChange={(e) => setWrites(e.target.checked)} />
+        Also send requests that change data (test environments only)
+      </label>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button variant="primary" aria-label={`Run ${name}`} disabled={active} onClick={() => controls.onRun(writes)}>Run on my computer</Button>
+        {active && <Button onClick={() => controls.onStop(request.id)}>Stop</Button>}
+        {request && (
+          <span role="status" data-testid="api-run-status" className="text-[13px] text-muted">
+            {[STATUS[request.status], request.status === 'running' && request.total ? `${request.done} of ${request.total}` : null, request.message].filter(Boolean).join(' · ')}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function SuiteCard({ entry, controls, onRemove }: { entry: SharedApiSuite; controls: RunControls; onRemove?: () => void }) {
   const last = entry.runs[0];
   const secrets = secretKeys(entry.suite);
   const base = fileName(entry.name);
@@ -60,6 +96,7 @@ function SuiteCard({ entry, onRemove }: { entry: SharedApiSuite; onRemove?: () =
           )}
         </>
       )}
+      <RunHere name={entry.name} controls={controls} />
       <details className="mt-3 text-[13px]">
         <summary className="cursor-pointer font-semibold text-accent-text">Run it in CI</summary>
         <p className="m-0 my-2 text-muted">
@@ -78,9 +115,38 @@ function SuiteCard({ entry, onRemove }: { entry: SharedApiSuite; onRemove?: () =
 
 /** API suites the team shared from the extension, with their runs. Suites are run by the extension or CI. */
 export function ApiSuitesPage({ workspace }: ScreenProps) {
-  const { apiSuites } = useServices();
+  const { apiSuites, runRequests } = useServices();
   const { confirm, toast } = useFeedback();
   const list = useLoad(() => apiSuites.list(workspace.id), [workspace.id]);
+  const queue = useLoad(() => runRequests.queue(workspace.id), [workspace.id]);
+  const requests = (queue.data?.requests ?? []).filter((r) => r.kind === 'api');
+  const listening = !!queue.data && isListening(queue.data);
+
+  const { reload } = queue;
+  useEffect(() => {
+    const timer = setInterval(() => void reload(), POLL_MS);
+    return () => clearInterval(timer);
+  }, [reload]);
+
+  // A run that just ended has a new entry in the history.
+  const running = requests.filter(isActive).length;
+  const { reload: reloadSuites } = list;
+  useEffect(() => {
+    if (running === 0) void reloadSuites();
+  }, [running, reloadSuites]);
+
+  const act = async (work: () => Promise<void>) => {
+    try {
+      await work();
+    } catch (err) {
+      toast(message(err), 'error');
+    }
+    await reload();
+  };
+  const run = async (entry: SharedApiSuite, writes: boolean) => {
+    if (writes && !(await confirm({ title: 'Send requests that change data?', text: `${entry.name} will create, update and delete records at its base URL.`, confirm: 'Yes, run', kind: 'danger' }))) return;
+    await act(() => runRequests.requestApi(workspace.id, entry.id, writes));
+  };
 
   const remove = async (entry: SharedApiSuite) => {
     if (!(await confirm({ title: `Remove ${entry.name}?`, text: 'The shared suite and its run history are deleted. Copies on people’s computers stay.', confirm: 'Yes, remove', kind: 'danger' }))) return;
@@ -100,7 +166,21 @@ export function ApiSuitesPage({ workspace }: ScreenProps) {
       {list.data?.length === 0 && (
         <Card as="section"><Note>No shared suites yet. In the extension, open Repository → API suites, open a suite and share it with the team.</Note></Card>
       )}
-      {list.data?.map((entry) => <SuiteCard key={entry.id} entry={entry} {...(isAdmin(workspace.role) ? { onRemove: () => void remove(entry) } : {})} />)}
+      {!!list.data?.length && (
+        <Note>
+          Runs happen in your own side panel, with your copy of the suite and the sign-in you typed there.{' '}
+          {listening ? 'Your side panel is connected.' : 'Your side panel is not open: a run waits for it up to 30 minutes.'}
+        </Note>
+      )}
+      {list.data?.map((entry) => {
+        const request = requests.find((r) => r.suiteId === entry.id);
+        const controls: RunControls = {
+          ...(request ? { request } : {}),
+          onRun: (writes) => void run(entry, writes),
+          onStop: (id) => void act(() => runRequests.cancel(workspace.id, id)),
+        };
+        return <SuiteCard key={entry.id} entry={entry} controls={controls} {...(isAdmin(workspace.role) ? { onRemove: () => void remove(entry) } : {})} />;
+      })}
     </>
   );
 }
