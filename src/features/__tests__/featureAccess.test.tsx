@@ -8,6 +8,8 @@ import { useAgentStore } from '../../store/useAgentStore';
 import { useFeatureStore } from '../../store/useFeatureStore';
 import { useSessionStore } from '../../store/useSessionStore';
 import { ScanTab } from '../scan/ScanTab';
+import { ReviewTab } from '../review/ReviewTab';
+import { useTestCaseStore } from '../../store/useTestCaseStore';
 
 const off = (...ids: FeatureId[]) => act(() => useFeatureStore.setState({ off: ids }));
 
@@ -39,6 +41,17 @@ describe('features switched off', () => {
   });
 
 
+
+  it('hide Bulk authorize in Review', () => {
+    useTestCaseStore.setState({ testCases: [{ id: 'tc-1', title: 'Pay', status: 'draft', steps: [] } as never] });
+    const { unmount } = render(<ReviewTab />);
+    expect(screen.getByTestId('bulk-open')).toBeInTheDocument();
+    unmount();
+    off('bulkAuthorize');
+    render(<ReviewTab />);
+    expect(screen.queryByTestId('bulk-open')).not.toBeInTheDocument();
+    useTestCaseStore.setState({ testCases: [] });
+  });
 
   it('hide the AI tester, also when it was the open view', () => {
     useAgentStore.setState({ view: 'ai' });

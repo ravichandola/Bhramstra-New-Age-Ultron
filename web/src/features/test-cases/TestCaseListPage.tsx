@@ -19,7 +19,7 @@ const STATUS_LABEL: Record<TestCaseSummary['status'], { text: string; tone: Badg
 };
 
 /** Searchable workspace test case list for testers, reviewers, admins and owners. */
-export function TestCaseListPage({ workspace }: ScreenProps) {
+export function TestCaseListPage({ workspace, off }: ScreenProps) {
   const { testCases } = useServices();
   const list = useLoad(() => testCases.list(workspace.id), [workspace.id]);
   const [query, setQuery] = useState('');
@@ -74,7 +74,7 @@ export function TestCaseListPage({ workspace }: ScreenProps) {
         </div>
       </section>
 
-      {canReview(workspace.role) && !bulk && waiting > 0 && (
+      {canReview(workspace.role) && !off?.includes('bulkAuthorize') && !bulk && waiting > 0 && (
         <div>
           <Button data-testid="bulk-approve-open" onClick={() => setBulk(true)}>Bulk approve ({waiting})</Button>
         </div>

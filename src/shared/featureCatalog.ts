@@ -11,7 +11,7 @@ export interface FeatureInfo {
 
 export type FeatureId =
   | 'record' | 'review' | 'repository' | 'export' | 'scan' | 'aiTester'
-  | 'metrics' | 'runs' | 'reports' | 'connectors';
+  | 'metrics' | 'runs' | 'reports' | 'connectors' | 'bulkAuthorize';
 
 export const FEATURES: readonly FeatureInfo[] = [
   { id: 'record', label: 'Record', description: 'Record a browser session.', where: 'Extension' },
@@ -23,5 +23,6 @@ export const FEATURES: readonly FeatureInfo[] = [
   { id: 'metrics', label: 'Metrics', description: 'Web Vitals and team metrics.', where: 'Both' },
   { id: 'runs', label: 'Test runs', description: 'Ask for a suite run from the console.', where: 'Admin Console' },
   { id: 'reports', label: 'Run reports', description: 'Reports of finished runs.', where: 'Admin Console' },
+  { id: 'bulkAuthorize', label: 'Bulk authorize', description: 'Authorize or approve many test cases at once.', where: 'Both' },
   { id: 'connectors', label: 'Connectors', description: 'Jira and AI tool connections.', where: 'Admin Console' },
 ];
