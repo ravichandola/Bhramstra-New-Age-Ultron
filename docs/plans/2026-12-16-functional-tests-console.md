@@ -42,8 +42,9 @@ A run goes through these steps:
    time; a second request gets 409.
 2. **Docker.** If it is not running, macOS opens Docker Desktop and the runner waits up to 3 minutes. Other systems
    get a message.
-3. **Supabase.** If `supabase status` fails, the runner runs `supabase start`, then `supabase migration up --local`.
-   The API address must be local, or the run stops.
+3. **Supabase.** If `supabase status` fails, the runner runs `supabase start`, which applies the migrations itself.
+   It does not run `supabase migration up`: a local database with another branch's migrations would fail it. The API
+   address must be local, or the run stops.
 4. **Build.** The extension is built only when the selection has extension or cross-app specs and either the build
    is older than the source or **Rebuild** is ticked. Otherwise the runner passes `--skip-build`.
 5. **Run.** `node scripts/functional.mjs <flags> <spec paths>`, started with an argument array and no shell, in its

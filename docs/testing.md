@@ -61,6 +61,10 @@ is deleted afterwards. It runs only when you call it: the script refuses to star
 local Supabase only. Add `--skip-build` to reuse the last e2e build, `HEADED=1` to watch, or a path to run one spec.
 See [its README](../tests/functional-regression/README.md).
 
+You can also run it from the Admin Console under `pnpm admin:dev`: the **Functional tests** page picks specs, starts
+Docker and Supabase for you, shows each test as it finishes, and keeps the newest 30 runs with their reports
+([Admin Console](admin-console.md#functional-tests-dev-only)).
+
 ## Design guardrails
 
 Colours live only in `packages/ui/src/tokens.css` ([UX rules](./ux-rules.md)). Two checks keep the apps on it.
