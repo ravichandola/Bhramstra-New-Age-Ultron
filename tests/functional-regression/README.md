@@ -20,6 +20,11 @@ FR_WORKERS=4 pnpm test:functional               # more in parallel (default 2)
 The HTML report is in `playwright-report/functional-regression/`. Traces, screenshots and videos of failures are in
 `test-results/functional-regression/` (`pnpm exec playwright show-trace <trace.zip>`).
 
+Every test in the HTML report also has a **What happened** attachment: an ordered plain-language summary of supported
+browser actions and checks, with failed steps marked. Entered values are omitted. The original Playwright steps,
+errors and traces remain available for investigation. Low-level operations without a readable description remain in
+the original steps and may not appear in the summary; existing reports are unchanged until the tests run again.
+
 It runs only against the local stack: `scripts/e2e-env.mjs` and `e2e-backend/support.ts` refuse any Supabase that is not
 localhost, and the Admin Console is started in mode `e2e` on port 5177. The hosted project in `.env` is never used.
 

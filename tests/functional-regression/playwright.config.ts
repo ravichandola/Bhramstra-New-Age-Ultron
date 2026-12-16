@@ -25,8 +25,8 @@ if (runDir && !runDir.startsWith(RUNS_DIR + sep)) {
   throw new Error(`FR_RUN_DIR must be a folder under ${RUNS_DIR}.`);
 }
 const reporter: ReporterDescription[] = runDir
-  ? [['list'], ['html', { open: 'never', outputFolder: resolve(runDir, 'report') }], [resolve(import.meta.dirname, '../../web/dev-runner/eventsReporter.ts')]]
-  : [['list'], ['html', { open: 'never', outputFolder: '../../playwright-report/functional-regression' }]];
+  ? [['list'], [resolve(import.meta.dirname, 'support/readableReporter.ts')], ['html', { open: 'never', outputFolder: resolve(runDir, 'report') }], [resolve(import.meta.dirname, '../../web/dev-runner/eventsReporter.ts')]]
+  : [['list'], [resolve(import.meta.dirname, 'support/readableReporter.ts')], ['html', { open: 'never', outputFolder: '../../playwright-report/functional-regression' }]];
 
 export default defineConfig({
   testDir: '.',
