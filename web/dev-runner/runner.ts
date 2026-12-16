@@ -283,8 +283,8 @@ export class FunctionalRunnerService {
         onOutput: (chunk) => void this.log(slot, chunk),
       });
       slot.child = child;
-      await this.update(slot, { pid: child.pid });
       if (slot.cancelled) this.deps.kill(child.pid, 'SIGINT');
+      await this.update(slot, { pid: child.pid });
 
       let finished = false;
       const exited = child.exited.then((code) => {
