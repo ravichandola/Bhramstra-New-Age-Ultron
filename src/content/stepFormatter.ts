@@ -1,3 +1,5 @@
+import { typedPreview } from '../shared/typedValue';
+import { editingHost } from './editable';
 import { sanitizeDiagnosticText } from '../shared/sanitize';
 
 export type ElementCategory =
@@ -97,7 +99,7 @@ export function classifyElement(el: Element): ElementCategory {
   if (el instanceof HTMLSelectElement || el.getAttribute('aria-haspopup') === 'listbox') {
     return 'dropdown';
   }
-  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || editingHost(el) === el) {
     return 'textbox';
   }
   if (
@@ -160,6 +162,11 @@ function getVisibleText(el: Element): string {
 export function getCleanElementLabel(el: Element, fallback = 'item'): string {
   const aria = el.getAttribute('aria-label')?.trim();
   if (aria) return truncateLabel(aria);
+
+  // An editor's text is what the user typed, never its name: it may be private and changes with every key.
+  if (editingHost(el) === el) {
+    return truncateLabel(el.getAttribute('title')?.trim() || el.getAttribute('data-placeholder')?.trim() || 'Editor');
+  }
 
   const parentButton = el.closest('.a-button');
   if (parentButton) {
@@ -301,12 +308,13 @@ export function formatInputStep(
     };
   }
 
-  const preview = truncateLabel(rawValue, 40);
+  const preview = typedPreview(rawValue);
   return {
     elementType,
     label: `Enter "${preview}" in "${name}" ${elementType}`,
     result: `Entered "${preview}"`,
-    inputValue: preview,
+    // The label is shortened for reading; the value is what the replay types, so it is kept whole.
+    inputValue: rawValue,
   };
 }
 

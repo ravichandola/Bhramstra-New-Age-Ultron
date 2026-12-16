@@ -1,3 +1,4 @@
+import { selectorOf } from '../locators/playwright';
 import type { LocatorOption, LocatorPlan, LocatorStep } from '../locators/types';
 
 /** Step kinds that name an element the way a person sees it, so they survive layout changes. */
@@ -39,9 +40,7 @@ export function stableKey(locator: LocatorPlan | undefined, origin: string, fram
 
 /** A candidate as a selector string, in the format the recorder writes (`captureLocator`). */
 export function candidateSelector(option: LocatorOption): string {
-  return option.steps
-    .map((s) => (s.kind === 'role' ? `role=${s.role}[name=${JSON.stringify(s.name)}]` : s.kind === 'css' ? s.value : `${s.kind}=${JSON.stringify(s.value)}`))
-    .join(' >> ');
+  return selectorOf(option.steps);
 }
 
 const KIND_WORDS: Record<Exclude<LocatorStep['kind'], 'role'>, string> = {
@@ -50,6 +49,7 @@ const KIND_WORDS: Record<Exclude<LocatorStep['kind'], 'role'>, string> = {
   placeholder: 'Placeholder',
   text: 'Text',
   css: 'CSS',
+  row: 'Row with',
 };
 
 /** A candidate in words, for people: `Button named "Sign in"`, `Test ID "login" inside Dialog named "Cart"`. */

@@ -1,3 +1,4 @@
+import { composedParent, deepQueryAll } from '../../shared/deepDom';
 import { classifyRisk } from '../safety';
 import { type AgentSecrets, type ObservedElement, type PageObservation, SECRET_PLACEHOLDERS } from '../types';
 import { registerElement, resetRegistry } from './registry';
@@ -25,14 +26,16 @@ export interface ObserveOptions {
   checkLayout?: boolean;
 }
 
+const isTag = <K extends keyof HTMLElementTagNameMap>(el: Element, tag: K): el is HTMLElementTagNameMap[K] => el.localName === tag;
+
 function clip(text: string, max: number): string {
   const clean = text.replace(/\s+/g, ' ').trim();
   return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
 }
 
 export function isVisible(el: Element, checkLayout = true): boolean {
-  const win = el.ownerDocument.defaultView;
-  for (let node: Element | null = el; node; node = node.parentElement) {
+  for (let node: Element | null = el; node; node = composedParent(node)) {
+    const win = node.ownerDocument.defaultView;
     if (node.hasAttribute('hidden') || node.getAttribute('aria-hidden') === 'true') return false;
     const style = win?.getComputedStyle(node);
     if (style && (style.display === 'none' || style.visibility === 'hidden')) return false;
@@ -43,7 +46,8 @@ export function isVisible(el: Element, checkLayout = true): boolean {
 }
 
 function labelFor(el: Element): string {
-  const doc = el.ownerDocument;
+  // Ids are looked up where the element lives: its shadow root or its document.
+  const doc = el.getRootNode() as Document | ShadowRoot;
   const aria = el.getAttribute('aria-label');
   if (aria) return aria;
   const labelledBy = el.getAttribute('aria-labelledby');
@@ -61,7 +65,7 @@ function labelFor(el: Element): string {
   }
   const wrapping = el.closest('label');
   if (wrapping?.textContent?.trim()) return wrapping.textContent;
-  if (el instanceof HTMLInputElement && ['button', 'submit', 'reset'].includes(el.type) && el.value) return el.value;
+  if (isTag(el, 'input') && ['button', 'submit', 'reset'].includes(el.type) && el.value) return el.value;
   const alt = el.getAttribute('alt') ?? el.querySelector('img[alt]')?.getAttribute('alt');
   const inner = el.textContent?.trim();
   return inner || alt || el.getAttribute('title') || el.getAttribute('placeholder') || el.getAttribute('name') || '';
@@ -70,11 +74,11 @@ function labelFor(el: Element): string {
 function roleOf(el: Element): string {
   const explicit = el.getAttribute('role');
   if (explicit) return explicit;
-  if (el instanceof HTMLAnchorElement) return 'link';
-  if (el instanceof HTMLButtonElement) return 'button';
-  if (el instanceof HTMLSelectElement) return 'select';
-  if (el instanceof HTMLTextAreaElement) return 'textbox';
-  if (el instanceof HTMLInputElement) {
+  if (isTag(el, 'a')) return 'link';
+  if (isTag(el, 'button')) return 'button';
+  if (isTag(el, 'select')) return 'select';
+  if (isTag(el, 'textarea')) return 'textbox';
+  if (isTag(el, 'input')) {
     if (['checkbox', 'radio'].includes(el.type)) return el.type;
     if (['button', 'submit', 'reset'].includes(el.type)) return 'button';
     return 'textbox';
@@ -85,7 +89,7 @@ function roleOf(el: Element): string {
 /** The model must never see a password, nor a value that was typed from a credential placeholder. */
 function safeValue(el: HTMLInputElement | HTMLTextAreaElement, secrets?: AgentSecrets): string | undefined {
   if (!el.value) return undefined;
-  if (el instanceof HTMLInputElement && el.type === 'password') return '••••';
+  if (isTag(el, 'input') && el.type === 'password') return '••••';
   if (secrets?.password && el.value === secrets.password) return SECRET_PLACEHOLDERS.password;
   if (secrets?.username && el.value === secrets.username) return SECRET_PLACEHOLDERS.username;
   return clip(el.value, MAX_VALUE);
@@ -99,27 +103,27 @@ function describe(el: Element, id: number, secrets?: AgentSecrets): ObservedElem
     name: clip(labelFor(el), MAX_NAME),
   };
 
-  if (el instanceof HTMLInputElement) {
+  if (isTag(el, 'input')) {
     info.type = el.type;
     if (el.type === 'checkbox' || el.type === 'radio') info.checked = el.checked;
   }
-  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+  if (isTag(el, 'input') || isTag(el, 'textarea')) {
     const value = safeValue(el, secrets);
     if (value) info.value = value;
     if (el.placeholder) info.placeholder = clip(el.placeholder, MAX_NAME);
   }
-  if (el instanceof HTMLSelectElement) {
+  if (isTag(el, 'select')) {
     info.options = Array.from(el.options).slice(0, 12).map((o) => clip(o.label || o.value, 40));
     const chosen = el.selectedOptions[0];
     if (chosen) info.value = clip(chosen.label || chosen.value, 40);
   }
-  if (el instanceof HTMLAnchorElement && el.getAttribute('href')) info.href = clip(el.href, 120);
+  if (isTag(el, 'a') && el.getAttribute('href')) info.href = clip(el.href, 120);
 
   const control = el as HTMLInputElement;
   if (control.disabled || el.getAttribute('aria-disabled') === 'true') info.disabled = true;
   if (control.required || el.getAttribute('aria-required') === 'true') info.required = true;
   if (
-    (el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement) &&
+    (isTag(el, 'input') || isTag(el, 'select') || isTag(el, 'textarea')) &&
     el.willValidate &&
     !el.validity.valid &&
     el.validationMessage
@@ -129,7 +133,7 @@ function describe(el: Element, id: number, secrets?: AgentSecrets): ObservedElem
     info.invalid = 'marked invalid';
   }
 
-  if (['button', 'link', 'menuitem', 'tab'].includes(info.role) || (el instanceof HTMLInputElement && el.type === 'submit')) {
+  if (['button', 'link', 'menuitem', 'tab'].includes(info.role) || (isTag(el, 'input') && el.type === 'submit')) {
     const risky = classifyRisk(info.name);
     if (risky) info.risky = risky;
   }
@@ -142,7 +146,7 @@ function describe(el: Element, id: number, secrets?: AgentSecrets): ObservedElem
  */
 function contextOf(el: Element, name: string): string | undefined {
   // A field already has its own label; naming its section too only adds noise.
-  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) return undefined;
+  if (isTag(el, 'input') || isTag(el, 'textarea') || isTag(el, 'select')) return undefined;
   let node: Element | null = el.parentElement;
   for (let depth = 0; node && depth < 5; depth += 1, node = node.parentElement) {
     if (node === el.ownerDocument.body || node.matches('main, form, nav, header, footer, [role="main"]')) break;
@@ -164,7 +168,7 @@ function collectContent(doc: Document, skip: Set<string>, checkLayout: boolean):
   const win = doc.defaultView;
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const node of Array.from(doc.querySelectorAll(READABLE))) {
+  for (const node of deepQueryAll(doc, READABLE)) {
     if (out.length >= MAX_CONTENT_ITEMS) break;
     // Only the innermost block, so a card does not repeat the text of its own title.
     if (node.querySelector(READABLE)) continue;
@@ -184,7 +188,7 @@ function collectContent(doc: Document, skip: Set<string>, checkLayout: boolean):
 }
 
 function collectMessages(doc: Document): string[] {
-  const nodes = doc.querySelectorAll('[role="alert"], [role="status"], [aria-live="assertive"], [aria-live="polite"]');
+  const nodes = deepQueryAll(doc, '[role="alert"], [role="status"], [aria-live="assertive"], [aria-live="polite"]');
   const seen = new Set<string>();
   for (const node of Array.from(nodes)) {
     if (!isVisible(node, false)) continue;
@@ -202,7 +206,7 @@ export function observePage(doc: Document, options: ObserveOptions = {}): PageOb
 
   const elements: ObservedElement[] = [];
   let truncated = false;
-  for (const el of Array.from(doc.querySelectorAll(INTERACTIVE))) {
+  for (const el of deepQueryAll(doc, INTERACTIVE)) {
     if (!isVisible(el, checkLayout)) continue;
     // A link wrapping a button (or the reverse) would be listed twice; keep the innermost control.
     if (el.parentElement?.closest(INTERACTIVE) && el.matches('a[href]') && el.querySelector('button, input')) continue;
@@ -218,7 +222,7 @@ export function observePage(doc: Document, options: ObserveOptions = {}): PageOb
     elements.push(info);
   }
 
-  const headings = Array.from(doc.querySelectorAll('h1, h2, h3'))
+  const headings = deepQueryAll(doc, 'h1, h2, h3')
     .filter((h) => isVisible(h, checkLayout))
     .slice(0, 8)
     .map((h) => clip(h.textContent ?? '', MAX_NAME))

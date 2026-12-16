@@ -1,0 +1,83 @@
+# Recorder capture and replay
+
+The recorder turns interactions with a web app into ordered steps for review, export and replay. This guide explains the controls that need extra handling, how replay finds them again, and where capture still needs a manual check. For the full list of replay failure scenarios, see [Automation failure scenarios](./automation-failure-scenarios.md).
+
+## From interaction to replay
+
+```mermaid
+flowchart LR
+  User["Interaction in the app"] --> Capture["Content script captures the action"]
+  Capture --> Locate["Build locator and capture context"]
+  Capture --> Gap["Report a known capture gap"]
+  Locate --> Queue["Background worker queues events"]
+  Gap --> Queue
+  Queue --> Panel["Panel stores and displays steps and gaps"]
+  Panel --> Review["Review steps, warnings and checkpoints"]
+  Review --> Export["Generate Playwright spec"]
+  Export --> Run["Export, companion replay or regression run"]
+```
+
+The worker checks the recording binding before accepting events; the panel drains the queue and stores the session and steps locally. Capture is best effort: the absence of a warning does not prove every action was recorded. See [Data and recording collector](./data-layer-and-collector.md) for the storage and message flow.
+
+## How difficult controls are handled
+
+| Interaction | Capture and replay | What to check |
+| --- | --- | --- |
+| Repeated table or grid rows | A locator can scope a step to `data-row-id`, `row-id`, or a unique row value. `data-testid`, `data-cy`, `data-test` and `data-qa` also help identify elements. | Review fragile locators. If no safe unique row key exists, a positional fallback can select a different row after sorting. |
+| Rich text editor | Typing in a `contenteditable` editor is grouped into an input step. Replay fills its text. | Formatting such as bold and lists is not reproduced. |
+| Open shadow root | The recorder follows the element through the shadow tree and records its locator. | Review the result if the component changes. |
+| Closed shadow root | A click or text-field input is tied to a point on the host. Replay clicks that point; for text it then selects and inserts the value. The locator is flagged. | Review the flagged step. A layout or size change can move the control away from the recorded point. |
+| Press-only option | The recorder remembers an option on press and emits it if the widget removes it before a click arrives. | Check the selected option and step order. |
+| Hover reveal | When a readable CSS hover rule reveals a control, a hover step is captured before the click. | Stylesheets from another origin cannot be inspected. |
+| Virtualized or endless list | When scrolling adds or removes elements, the next step in that container can carry the scroll container and direction. Replay scrolls to find the target. | Check the target row and the generated step if the list behaves differently on replay. |
+| Canvas click | The step includes the clicked point and replay clicks at that position. | Check the result if canvas content or layout changes; canvas drag and drop is not covered. |
+| Plain element without button semantics | A small named element can become a click step when a nearby change or another observable reaction follows. Larger elements may produce a gap instead. | A click without an observable reaction can be missed. Give interactive controls semantic roles or add the step manually. |
+| PDF viewer | A detected PDF produces a capture gap. | Interactions inside the viewer are not recorded; check them manually. |
+
+Row text is considered only when it identifies one row and passes the sensitive-text checks. Dates, amounts, short row numbers, detected emails, phone numbers and tokens are excluded. Other row text, including a person's name, can still be stored as a locator; review it before sharing.
+
+```mermaid
+flowchart TD
+  Action["Action on a repeated control"] --> Stable{"Stable row attribute?"}
+  Stable -->|Yes| Attribute["Scope to row attribute"]
+  Stable -->|No| Unique{"Unique suitable row text?"}
+  Unique -->|Yes| Text["Scope to row text"]
+  Unique -->|No| Fallback["Use fallback locator and flag fragility"]
+  Attribute --> Replay["Find the control inside that row"]
+  Text --> Replay
+  Fallback --> Replay
+```
+
+## Typed values and sharing
+
+The recorder keeps up to 10,000 characters of a non-sensitive typed value locally so replay can use it. Longer values are cut and a capture gap is reported. Step labels show a short preview. Inputs classified as sensitive use parameter references instead of recording the secret as normal text.
+
+```mermaid
+flowchart LR
+  Input["Typed value"] --> Local["Local recording: value up to 10,000 characters"]
+  Local --> Spec["Export or replay: value may be included"]
+  Local --> Team["Team upload: redaction and short preview"]
+  Local --> AI["AI action descriptions: value and preview removed"]
+```
+
+Team upload detects values that look personal or secret and turns them into test-data variables; other typed values are redacted and shortened to a preview. These checks are heuristic: ordinary notes or names may still be sensitive. Review recordings, row locators and exported files before sharing. See [Privacy policy](./privacy-policy.md) and [Data and recording collector](./data-layer-and-collector.md).
+
+## AI tester visibility
+
+The AI tester's page observation walks open shadow roots and same-origin frames and can act on the controls it finds there. The browser blocks this traversal into cross-origin frames, and closed shadow roots are not exposed by this observation path. This is separate from the recorder's point-based handling of closed shadow controls.
+
+## Review and verification
+
+1. Record a representative flow and open **All steps**. Confirm the right control and, for repeated rows, the right record were captured.
+2. Expand **Capture gaps** and inspect flagged or fragile locators before replay. Add checkpoints for outcomes that matter.
+3. Replay against test data and confirm the resulting state, especially for point-based actions and lists whose contents change.
+4. Review sensitive data before exporting or sharing.
+
+For development, the focused unit tests are under `src/content/__tests__/`, `src/locators/__tests__/rowScoping.test.ts`, `src/shared/__tests__/deepDom.test.ts`, and `src/services/__tests__/exportCapture.test.ts`. The functional test `tests/functional-regression/extension/capture.spec.ts` exercises the real extension and companion replay path. It requires the local Docker/Supabase stack; run it with:
+
+```sh
+pnpm exec tsc -p tests/functional-regression/tsconfig.json --noEmit
+pnpm test:functional --project=extension tests/functional-regression/extension/capture.spec.ts
+```
+
+The functional replay test calls the companion replay path; it does not press the panel's Replay button. See [Functional regression tests](../tests/functional-regression/README.md) for setup and cleanup.

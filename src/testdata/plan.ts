@@ -1,3 +1,4 @@
+import { typedForms } from '../shared/typedValue';
 import { hashText } from '../ai/text';
 import type { ActionItem, RecordingSession, TestVariable } from '../types/session';
 import { classifyValue, fieldNameOf, type DataKind } from './classify';
@@ -71,7 +72,7 @@ export function detectTestData(actions: readonly PlanAction[], overrides: Variab
 }
 
 const replaceAll = (text: string, value: string, ref: string) =>
-  text.split(`"${value}"`).join(ref).split(value).join(ref);
+  typedForms(value).reduce((out, form) => out.split(`"${form}"`).join(ref).split(form).join(ref), text);
 
 /** A recorded value and the `TEST_DATA.<name>` reference that stands in for it. */
 export interface ValueRef {

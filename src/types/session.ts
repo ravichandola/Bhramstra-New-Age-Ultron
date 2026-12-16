@@ -195,12 +195,22 @@ export interface ActionItem {
   branch?: Array<{ flag: string; is: boolean }>;
   /** Drag-and-drop: where the dragged element (`selector`/`locator`) was dropped. */
   dropTarget?: DropTarget;
+  /** Where in the element the pointer was (0–1), for canvases and closed components where the point matters. */
+  position?: { x: number; y: number };
+  /** The element appears only after scrolling this list; the replay scrolls until it exists. */
+  scrollReveal?: ScrollReveal;
   /** Native dialogs (alert, confirm, prompt) this step opened, with the answer given while recording. */
   dialogs?: RecordedDialog[];
   /** Browser permissions the page asked for after this step (geolocation, notifications, camera...). */
   permissions?: BrowserPermission[];
   /** Shared element this step acts on (src/elements). The replay uses the element's current locator. */
   elementId?: string;
+}
+
+export interface ScrollReveal {
+  /** The list that was scrolled; absent for the page itself. */
+  container?: string;
+  direction: 'down' | 'up';
 }
 
 export interface DropTarget {

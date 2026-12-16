@@ -1,3 +1,5 @@
+import { PDF_GAP } from '../content/gaps';
+import type { ActionItem } from '../types/session';
 import { createPendingQueue } from '../shared/pendingQueue';
 import type { LocatorPlan } from '../locators/types';
 import { defineBackground } from 'wxt/utils/define-background';
@@ -52,6 +54,8 @@ export interface LiveCapturedActionPayload {
   timestamp: number;
   externalOrigin?: string;
   dropTarget?: DropTarget;
+  position?: ActionItem['position'];
+  scrollReveal?: ActionItem['scrollReveal'];
   /** Set for a step recorded on a sign-in or payment provider's page rather than the app. */
   pageOrigin?: string;
   pageFlow?: 'sign-in' | 'payment';
@@ -483,6 +487,10 @@ export default defineBackground(() => {
     if (cls.kind === 'in-app') {
       await ensureContentScriptAndState(tabId, binding.recordingId);
       const now = Date.now();
+      // A whole tab showing a PDF: the browser's viewer takes no content script, so say what will be missing.
+      if (frameId === 0 && /\.pdf($|\?)/i.test(route) && binding.lastRoute !== route) {
+        await enqueuePendingEvent({ kind: 'gap', recordingId: binding.recordingId, reason: PDF_GAP, route, timestamp: now });
+      }
       if (binding.lastRoute === route) {
         return;
       }

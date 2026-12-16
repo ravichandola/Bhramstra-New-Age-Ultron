@@ -1,6 +1,7 @@
 export type LocatorStep =
   | { kind: 'role'; role: string; name: string }
-  | { kind: 'testId' | 'label' | 'placeholder' | 'text' | 'css'; value: string };
+  /** `row`: the table or grid row that shows this exact text, so a step follows its record when rows move. */
+  | { kind: 'testId' | 'label' | 'placeholder' | 'text' | 'css' | 'row'; value: string };
 export interface LocatorOption {
   id: string;
   steps: LocatorStep[];
