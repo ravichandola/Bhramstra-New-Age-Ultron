@@ -28,30 +28,30 @@ flowchart LR
 
 ## Documents
 
-| # | Document | Read it for |
-| --- | --- | --- |
-| 00 | [Original proposal](./00-original-proposal.md) | The starting point, unchanged |
-| 01 | [Review and corrections](./01-review-and-corrections.md) | What changed from the proposal and why |
-| 02 | [Requirements](./02-requirements.md) | Personas, numbered requirements, NFRs, acceptance criteria, open questions |
-| 03 | [High-level design](./03-architecture-hld.md) | Blocks, runners and capabilities, flows, threat model, capacity |
-| 04 | [Low-level design](./04-design-lld.md) | Packages, SOLID, interfaces, state machines, API, database |
-| 05 | [Development lifecycle](./05-sdlc.md) | Releases, definitions of ready and done, CI, rollout, risks |
-| 06 | [Test strategy](./06-test-strategy-stlc.md) | STLC phases, levels, fixtures, traceability, defects |
-| 07 | [Agent work plan](./07-agent-work-plan.md) | Workstreams, path ownership, waves, briefs, integration |
-| 08 | [Deployment and operations](./08-deployment-and-operations.md) | Hosting stages, images, observability, recovery |
-| 09 | [Decision log](./09-decision-log.md) | ADR-001 to ADR-012 |
+| #   | Document                                                       | Read it for                                                                |
+| --- | -------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| 00  | [Original proposal](./00-original-proposal.md)                 | The starting point, unchanged                                              |
+| 01  | [Review and corrections](./01-review-and-corrections.md)       | What changed from the proposal and why                                     |
+| 02  | [Requirements](./02-requirements.md)                           | Personas, numbered requirements, NFRs, acceptance criteria, open questions |
+| 03  | [High-level design](./03-architecture-hld.md)                  | Blocks, runners and capabilities, flows, threat model, capacity            |
+| 04  | [Low-level design](./04-design-lld.md)                         | Packages, SOLID, interfaces, state machines, API, database                 |
+| 05  | [Development lifecycle](./05-sdlc.md)                          | Releases, definitions of ready and done, CI, rollout, risks                |
+| 06  | [Test strategy](./06-test-strategy-stlc.md)                    | STLC phases, levels, fixtures, traceability, defects                       |
+| 07  | [Agent work plan](./07-agent-work-plan.md)                     | Workstreams, path ownership, waves, briefs, integration                    |
+| 08  | [Deployment and operations](./08-deployment-and-operations.md) | Hosting stages, images, observability, recovery                            |
+| 09  | [Decision log](./09-decision-log.md)                           | ADR-001 to ADR-012                                                         |
 
 **Reading order:** builders read 01 → 02 → 03 → 04 → 07. Testers read 02 → 06. Operators read 03 → 08.
 
 ## Words used here
 
-| Word | Meaning |
-| --- | --- |
-| Definition | A saved request: method, URL, headers, body, auth, checks |
-| Revision | An immutable saved version of a definition, environment or suite |
-| Execution | One send of one request, interactive |
-| Run | One run of a suite, with steps |
-| Runner | Where a request is sent from: Browser, Computer, Cloud or CI |
-| Capability | Something a runner can or cannot do, such as forbidden headers or phase timing |
-| Pack | A suite and its requests as files in Git, for the CLI |
+| Word          | Meaning                                                                              |
+| ------------- | ------------------------------------------------------------------------------------ |
+| Definition    | A saved request: method, URL, headers, body, auth, checks                            |
+| Revision      | An immutable saved version of a definition, environment or suite                     |
+| Execution     | One send of one request, interactive                                                |
+| Run           | One run of a suite, with steps                                                       |
+| Runner        | Where a request is sent from: Browser, Computer, Cloud or CI                         |
+| Capability    | Something a runner can or cannot do, such as forbidden headers or phase timing       |
+| Pack          | A suite and its requests as files in Git, for the CLI                                |
 | Evidence link | A reviewed link between a recorded browser step and an API operation, request or run |
