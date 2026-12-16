@@ -1,6 +1,6 @@
 # Reusing Agent-vayu
 
-Agent-vayu (`/Users/ravichandola/Documents/Agent-vayu`, remote `ravichandola/Agent-vayu`) is the code we already have.
+Agent-vayu (`ravichandola/Agent-vayu`) is the code we already have.
 This page records what it is, what Vaayu reuses from it, what has to be tuned, and what stays out. The rule is
 **reuse and tune, do not rewrite**, wherever the reused code fits the [design](./03-architecture-hld.md).
 
