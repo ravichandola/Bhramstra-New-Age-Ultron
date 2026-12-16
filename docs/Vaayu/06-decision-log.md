@@ -19,6 +19,8 @@ the old one. The old one is not rewritten.
 | V12 | Generated tests use the existing test case review |
 | V13 | Versioned wire contracts |
 | V14 | Reuse Agent-vayu's audio package as the speech worker |
+| V15 | Tell mode is built on the AI Tester |
+| V16 | Exploration may look at the test window; visual findings are only suspected |
 
 ## ADR-V01: One repository, separately deployed service
 
@@ -167,3 +169,30 @@ repositories and the desktop code alongside it; chosen against by the user on 17
 
 **Consequences.** Python joins CI (`pytest`, `ruff`) and hosting (one more container). The "no third-party" STT tier
 comes early. Upstream fixes are merged by hand. Spike S7 reviews the copied code before Phase 2.
+
+## ADR-V15: Tell mode is built on the AI Tester
+
+**Context.** The user wants to speak a step and have it done and recorded. The AI Tester already acts through the DOM
+and leaves a draft test case from what the recorder saw.
+
+**Decision.** A push-to-talk command becomes one instruction to the AI Tester in a test window that stays open. Saved
+blocks and logins replay without a model call. Speech for commands goes to an authenticated endpoint on
+`vaayu-speech` for clips up to 30 seconds. Approval stays a click. Tell mode ships before the rule pipeline.
+
+**Alternatives.** A screen agent (ADR-V02). Transcribing commands in an Edge Function (would not reuse the Python
+adapters). Web Speech only (Hinglish quality and timing not proven; spike S8 compares).
+
+**Consequences.** The speech worker gains a public, authenticated, rate-limited endpoint. The model key for the agent is
+an [open decision](./09-voice-driving-and-exploration.md#7-open-decision).
+
+## ADR-V16: Exploration may look at the test window; visual findings are only suspected
+
+**Context.** The AI Tester reads page structure only, so it cannot see overlap, cut-off text or broken images. Vision
+models are non-deterministic and can report a problem that is not there.
+
+**Decision.** Explore mode takes a masked screenshot of the test window for each new screen state and asks a
+vision-capable model. Its findings are *suspected* until a person confirms them, and never fail a replay. Nothing
+outside the test window is captured.
+
+**Consequences.** Screenshots are a new flow to a model provider: they need consent, a privacy policy line and the
+workspace switch. Use test data.

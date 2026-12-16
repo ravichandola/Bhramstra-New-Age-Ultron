@@ -31,7 +31,8 @@ in `packages/` of this repository ([Workbench HLD](../Workbench/03-architecture-
    `src/` or `web/src/`. An architecture test (like `web/src/__tests__/architecture.test.ts`) fails on any other
    import.
 2. The extension and the console reach Vaayu only through Supabase (RPC, Storage and the `vaayu` Edge Function),
-   never by calling the worker directly. The worker has no public HTTP endpoint.
+   never by calling the worker directly. The worker has no public HTTP endpoint. The one exception is the speech worker's
+   authenticated command endpoint for Tell mode ([ADR-V15](./06-decision-log.md#adr-v15-tell-mode-is-built-on-the-ai-tester)).
 3. Every message and job payload carries `contractVersion` (semver). Consumers accept the same major version and
    ignore unknown fields.
 4. The worker has its own `package.json`, Dockerfile, environment and secrets, and its own CI job that builds the image.
