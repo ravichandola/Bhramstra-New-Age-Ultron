@@ -135,10 +135,12 @@ as rules.
 **Spikes added to Phase 0:** S8, command latency and Hinglish accuracy on short clips (Web Speech against the server
 endpoint). S9, precision of the visual check on 30 seeded and real screens.
 
-## 7. Open decision
+## 7. Model key for Tell and Explore mode
 
-**Whose model key drives Tell and Explore mode?** The AI Tester today uses the person's own key, or Chrome's
-on-device model. Extraction and generation use Bhramastra's keys
-([ADR-V11](./06-decision-log.md#adr-v11-vaayu-needs-a-workspace-bhramastra-holds-the-vendor-keys)). Using the person's
-key ships sooner and costs us nothing, but each tester has to add a key. Recommendation: start with the existing
-connection in the dogfood phase, and add a workspace-key proxy before the closed beta.
+**Decided on 17 December 2026, for now:** Tell and Explore mode use the AI Tester's existing connection, so each tester
+uses their own key (or Chrome's on-device model, which is not relied on for visual checks).
+
+Extraction and generation still use Bhramastra's keys
+([ADR-V11](./06-decision-log.md#adr-v11-vaayu-needs-a-workspace-bhramastra-holds-the-vendor-keys)).
+
+**Before the closed beta:** add a workspace-key proxy, so that customers set nothing up.

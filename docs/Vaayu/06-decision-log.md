@@ -183,7 +183,8 @@ blocks and logins replay without a model call. Speech for commands goes to an au
 adapters). Web Speech only (Hinglish quality and timing not proven; spike S8 compares).
 
 **Consequences.** The speech worker gains a public, authenticated, rate-limited endpoint. The model key for the agent is
-an [open decision](./09-voice-driving-and-exploration.md#7-open-decision).
+[the tester's own for now](./09-voice-driving-and-exploration.md#7-model-key-for-tell-and-explore-mode), with a
+workspace-key proxy before the closed beta.
 
 ## ADR-V16: Exploration may look at the test window; visual findings are only suspected
 
