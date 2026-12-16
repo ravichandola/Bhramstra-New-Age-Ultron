@@ -18,8 +18,9 @@ flowchart LR
   SME["SME records and narrates"] --> Ext["Bhramastra extension<br/>actions, API evidence, audio"]
   Ext --> Dexie[("Dexie<br/>source of truth on the computer")]
   Ext -->|"redacted session dossier, audio"| Supa["Supabase<br/>Postgres + RLS, Storage, Edge Function 'vaayu'"]
-  Supa <-->|"Postgres job queue"| Worker["Vaayu worker (Node)<br/>transcribe · extract · generate"]
-  Worker --> STT["Speech-to-text vendor"]
+  Supa <-->|"Postgres job queue"| Worker["vaayu-worker (Node)<br/>extract · generate"]
+  Supa <-->|"transcribe jobs"| Speech["vaayu-speech (Python)<br/>reused from Agent-vayu"]
+  Speech --> STT["Speech-to-text vendor<br/>or local model"]
   Worker --> LLM["Claude API"]
   Supa --> Console["Admin Console<br/>Understanding Report, rule review, role matrix"]
   Console -->|"approve"| Supa
@@ -37,8 +38,11 @@ flowchart LR
 - **The LLM proposes and code enumerates.** Negative, boundary and role × endpoint × action cases come from
   deterministic code over typed rules.
 - **The approval gate is enforced in the database, not in a prompt.**
-- **Supabase plus one Node worker on a Postgres queue.** There is no Redis, BullMQ, LangGraph, S3/MinIO or
-  Kubernetes, and the worker shares its hosting pattern with the API Workbench workers.
+- **Supabase plus two small workers on one Postgres queue:** `vaayu-worker` (Node) extracts and generates, and
+  `vaayu-speech` (Python) transcribes. There is no Redis, BullMQ, LangGraph, S3/MinIO or Kubernetes, and the workers
+  share their hosting pattern with the API Workbench workers.
+- **Reuse before rewrite.** `vaayu-speech` is built from the audio package of our existing Agent-vayu code (a Freefall
+  0.2.0 clone, MIT), copied and tuned ([reuse plan](./08-agent-vayu-reuse.md)).
 
 ## Documents
 
@@ -49,7 +53,9 @@ flowchart LR
 | 03 | [High-level design](./03-architecture-hld.md) | Repository decision, building blocks, integration styles, end-to-end flows, threat model, cost |
 | 04 | [Low-level design](./04-design-lld.md) | Contracts, database and RLS, extension internals, worker pipelines, algorithms, console |
 | 05 | [Integration plan](./05-integration-plan.md) | Phases 0–4, end-to-end walkthrough, rollout, testing, operations, outcomes and metrics |
-| 06 | [Decision log](./06-decision-log.md) | ADR-V01 to ADR-V13 |
+| 06 | [Decision log](./06-decision-log.md) | ADR-V01 to ADR-V14 |
+| 07 | [Tech stack](./07-tech-stack.md) | What every layer is built with, what is new, what is deliberately left out |
+| 08 | [Reusing Agent-vayu](./08-agent-vayu-reuse.md) | What the existing Agent-vayu code is, what Vaayu copies and tunes, and what stays out |
 
 **Reading order:** decision-makers read this page → 03 §1–2 → 05 §7. Builders read 01 → 02 → 03 → 04 → 05.
 Testers read 02 → 05 §5.

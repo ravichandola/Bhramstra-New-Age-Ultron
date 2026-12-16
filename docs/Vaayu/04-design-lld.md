@@ -17,6 +17,11 @@ services/
     src/pipelines/          transcribe.ts, extract.ts, generate.ts
     src/adapters/           stt/{scribe,sarvam}.ts, llm/claude.ts, supabase.ts
     src/__tests__/architecture.test.ts   imports only vaayu-* packages and npm
+  vaayu-speech/             Python 3.12, own pyproject.toml + Dockerfile (ffmpeg)
+    LICENSE, VENDORED.md    MIT notice; upstream Agent-vayu/Freefall commit + every local change
+    src/vaayu_speech/audio/ copied from Agent-vayu src/freefall/audio (stt, local_speech, vad, utterance, sources)
+    src/vaayu_speech/{queue,storage,policy,redact,contract}.py
+    tests/                  copied audio tests + new tests (timestamps, Scribe, Sarvam, webm input, policy)
 src/
   vaayu/                    narration controller, upload client, dossier builder
   collector/networkTracker.ts   extended: API evidence (recording only)
@@ -234,13 +239,23 @@ loop:
   on non-retryable: state = failed, error code for the UI
 ```
 
-### 5.2 Transcribe
+### 5.2 Transcribe (in `vaayu-speech`)
 
-1. Read chunks from Storage in sequence order and concatenate them (no re-encode for webm/opus).
-2. Pick the adapter from `vaayu_settings.stt_policy` (`india_only` → Sarvam batch). Adapters return
-   `{ words?: {text,startMs,endMs}[], segments: {text,startMs,endMs}[] }`.
-3. `toAbsolute(anchors, offsetMs)` maps every offset to epoch ms. Utterances split on punctuation or on gaps over 700 ms.
-4. Write `narrations` and `transcript_utterances`. Delete the audio when `audio_retention_days = 0`. Otherwise queue it in
+This pipeline runs in the Python speech worker, built from Agent-vayu's `audio` package
+([reuse plan](./08-agent-vayu-reuse.md)). It uses the same queue loop as §5.1 but claims only `kind = 'transcribe'`.
+
+1. Read chunks from Storage in sequence order. ffmpeg decodes webm/opus to 16 kHz mono PCM16 (tuning T4).
+2. `EnergyVAD` splits the audio into utterances of at most 30 s. `heard_speech` drops silent ones before any vendor
+   call (T5).
+3. The reused `egress.check`, tuned to read `vaayu_settings.stt_policy`, picks the adapter: `india_only` → Sarvam batch,
+   `on_device_only` → local ONNX model (`whisper:turbo` or whichever S3 picks), and `any` → the S3 default (T6).
+   Adapters return `Transcript { text, segments: {text,startMs,endMs}[], words?: {text,startMs,endMs}[] }` (T1). When a
+   vendor gives no timestamps, the VAD utterance boundaries become the segment times. `clean_transcript` removes
+   noise tags.
+4. `to_absolute(anchors, offset_ms)` (a Python twin of the `vaayu-core` function, tested against the same fixture
+   file) maps every offset to epoch ms. Utterances split on punctuation or on gaps over 700 ms.
+5. Validate the result against the JSON Schema exported from `vaayu-contracts`, then write `narrations` and
+   `transcript_utterances`. Delete the audio when `audio_retention_days = 0`. Otherwise queue it in
    `private.storage_trash` with a due date.
 
 ### 5.3 Extract

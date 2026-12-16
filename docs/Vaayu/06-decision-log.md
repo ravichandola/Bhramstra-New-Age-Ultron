@@ -18,6 +18,7 @@ the old one. The old one is not rewritten.
 | V11 | Vaayu needs a workspace; Bhramastra holds the vendor keys |
 | V12 | Generated tests use the existing test case review |
 | V13 | Versioned wire contracts |
+| V14 | Reuse Agent-vayu's audio package as the speech worker |
 
 ## ADR-V01: One repository, separately deployed service
 
@@ -69,7 +70,7 @@ and Sarvam (best on conversational Hinglish, India-hosted, about $1 per hour). S
 a live-caption preview only.
 
 **Consequences.** The transcript arrives after Stop, not live. Vendor keys stay server-side. A workspace can force
-an India-hosted vendor.
+an India-hosted vendor. The adapter layer is built from reused code ([ADR-V14](#adr-v14-reuse-agent-vayus-audio-package-as-the-speech-worker)).
 
 ## ADR-V05: Offscreen capture after a one-time permission tab; audio in Dexie until uploaded
 
@@ -147,3 +148,22 @@ version and ignores unknown fields. A mismatch returns `contract_mismatch`, tell
 
 **Consequences.** Old extension builds fail clearly instead of silently. This is also what makes ADR-V01's later split
 cheap.
+
+## ADR-V14: Reuse Agent-vayu's audio package as the speech worker
+
+**Context.** We already have Agent-vayu, an MIT clone of Freefall 0.2.0. About 80% of it is desktop screen control,
+which ADR-V02 keeps out. Its Python `audio` package (about 2k lines with tests) already has multi-vendor STT, local ONNX
+models, an energy VAD, a silence check and transcript cleaning. The user's direction is to reuse and tune, not rewrite.
+
+**Decision.** Copy that package (plus `redact.py` and `safety/egress.py`) into `services/vaayu-speech/` in this
+repository, keeping the MIT notice and recording the upstream commit in `VENDORED.md`. Commit the copy unchanged,
+then tune it in separate commits: timestamps, ElevenLabs Scribe and Sarvam adapters, webm input, VAD splitting,
+`stt_policy`, a Linux image. It runs as a second worker that claims only `transcribe` jobs. Nothing else from
+Agent-vayu is copied.
+
+**Alternatives.** Port the logic to TypeScript (one language, but a rewrite, and the local models would not come along).
+Make Agent-vayu the base of Vaayu (goes against ADR-V02). Keep the worker in a fork of the Agent-vayu repository (two
+repositories and the desktop code alongside it; chosen against by the user on 17 December 2026).
+
+**Consequences.** Python joins CI (`pytest`, `ruff`) and hosting (one more container). The "no third-party" STT tier
+comes early. Upstream fixes are merged by hand. Spike S7 reviews the copied code before Phase 2.

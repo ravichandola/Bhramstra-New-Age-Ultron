@@ -40,6 +40,7 @@ Every phase ends with a gate. If the gate's numbers are not met, stop or redesig
 | S4 | What are baseline precision and recall per provenance channel? | 5–10 real sessions hand-labelled with their rules. One extraction prompt run over them. Precision and recall reported for `observed_api`, `stated`, `inferred`. | Gates, golden set for CI evaluation |
 | S5 | Can API evidence capture run cheaply and safely? | Prototype on 5 real apps. p95 added main-thread time, failures on CSP-strict or bot-guarded sites, size of shapes | ADR-V10, NFR-PERF-01 |
 | S6 | Worker hosting with the Postgres queue, shared with Workbench | One container claims, heartbeats and retries jobs against the local Supabase | ADR-V03 |
+| S7 | Is Agent-vayu's `audio` package safe and sound to copy? | Copied files read in full, their tests pass on Linux without desktop dependencies, security review of vendor calls and model downloads, model-file licences confirmed, Hindi quality of local models measured on the S3 set | ADR-V14, [reuse plan](./08-agent-vayu-reuse.md) |
 
 ### Phase 1: rules from what is already captured (about 6 weeks)
 
@@ -58,7 +59,8 @@ Every phase ends with a gate. If the gate's numbers are not met, stop or redesig
 | --- | --- |
 | Extension | `offscreen` permission. Permission page, offscreen recorder, consent, Narrate toggle, utterances on the timeline with drag-to-reattach, optional captions. |
 | Supabase | Migration `vaayu_narration` (narrations, utterances, questions and conflicts in use, retention for audio) |
-| Worker | `transcribe` pipeline with the S3 winner plus a second adapter. `extract` with 3 passes, questions and conflicts. |
+| Speech worker | `services/vaayu-speech`: copy Agent-vayu's `audio` package unchanged first, then tuning T1–T8 (timestamps, Scribe and Sarvam adapters, webm input, VAD splitting, policy, Linux image, tests). The S3 winner is the default, with a second adapter as fallback. |
+| Worker | `extract` with 3 passes, questions and conflicts |
 | Console | Questions and Conflicts tabs, bulk approve for fully agreed stated or error-backed rules, usage view |
 | Store | `docs/store/permissions.md` (offscreen and microphone justification), store listing, privacy policy (STT vendor, retention), data categories in the developer dashboard |
 
@@ -75,7 +77,8 @@ Every phase ends with a gate. If the gate's numbers are not met, stop or redesig
 ### Phase 4: only on measured need
 
 - pgvector for "is this the same as rule 42?" and for transcript search, when duplicate candidates exceed 10% of the review load.
-- On-device STT (Whisper or Tara in the offscreen document) for `stt_policy = on_device_only`, when a customer requires it.
+- On-device STT *in the browser* (Whisper or Tara in the offscreen document), when a customer will not send audio even to
+  our own servers. The "no third-party" tier, a local ONNX model inside `vaayu-speech`, comes with the reused code in Phase 2.
 - Workspace bring-your-own-key for Claude or STT, stored encrypted like the Jira tokens.
 
 **Out of the roadmap:** screen agents (Freefall, Skydive). Revisit only under the ADR-V02 trigger.

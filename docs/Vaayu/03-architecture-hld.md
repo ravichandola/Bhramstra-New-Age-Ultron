@@ -19,7 +19,7 @@ move to its own repository costs a folder move and a package publish, not a rede
 | Agentic workflow (`/feature-workflow`, architect and reviewer agents, CLAUDE.md rules) | Works as is | Has to be duplicated and kept in sync | Same as B |
 | Independent deploy and scaling | Yes. The worker image builds from `services/vaayu-worker` alone. | Yes | Yes |
 | Separate access control or IP protection | Weaker. Anyone with repo access sees the prompts. | Strong | Strong |
-| Different language (for example Python for on-device ML) | Awkward | Natural | Natural |
+| Different language (for example Python for on-device ML) | Fine for a small service: `services/vaayu-speech` is Python, reused from Agent-vayu, and checks the shared contracts through exported JSON Schema | Natural | Natural |
 | Team size today | One team, one maintainer | Overhead without benefit | Most overhead |
 
 Option A is also the precedent already set by the API Workbench, whose gateway and workers are hosted Node services
@@ -67,9 +67,11 @@ flowchart LR
   MCP --> DB
   EF --> DB
   EF --> ST
-  Worker["Vaayu worker<br/>(managed container)"] -->|"service role, job queue"| DB
+  Worker["vaayu-worker (Node)<br/>extract, generate"] -->|"service role, job queue"| DB
+  Speech["vaayu-speech (Python)<br/>transcribe, reused from Agent-vayu"] -->|"service role, job queue"| DB
   Worker --> ST
-  Worker --> STT["STT vendor<br/>Scribe or Sarvam"]
+  Speech --> ST
+  Speech --> STT["STT vendor (Scribe or Sarvam)<br/>or local ONNX model"]
   Worker --> Claude["Claude API"]
   DB --> Runs["Existing suites, companion, CI"]
 ```
@@ -84,7 +86,8 @@ flowchart LR
 | **Extension UI** | Narration toggle, consent, captions, utterances on the timeline, "Send to Vaayu" after Stop | `src/features/vaayu/` |
 | **Edge Function `vaayu`** | Thin API: checks session, workspace switch, narration policy and quota. Creates signed uploads, enqueues jobs, returns job status. | `supabase/functions/vaayu/` |
 | **Migrations** | Tables, RLS, review functions, the `approved_rules` view, job queue, retention | `supabase/migrations/2026122…_vaayu_*.sql` |
-| **Worker** | Claims jobs, runs transcribe, extract and generate pipelines, calls vendors, writes results through service-role functions | `services/vaayu-worker/` |
+| **Worker** | Claims `extract` and `generate` jobs, calls Claude, writes results through service-role functions | `services/vaayu-worker/` |
+| **Speech worker** | Claims `transcribe` jobs. Built from Agent-vayu's `audio` package (STT adapters, VAD, silence check, local ONNX models), copied and tuned ([reuse plan](./08-agent-vayu-reuse.md)). | `services/vaayu-speech/` (Python) |
 | **Console** | Understanding Report, rule detail and evidence viewer, questions, conflicts, role matrix, Vaayu settings, usage | `web/src/features/understanding/`, `web/src/domain/rules/` |
 | **MCP** | `list_rules`, `get_rule` (approved only) | `supabase/functions/mcp/` |
 
@@ -114,7 +117,7 @@ sequenceDiagram
   participant F as Edge Function vaayu
   participant S as Storage
   participant Q as Job queue
-  participant K as Worker
+  participant K as Speech worker
   participant V as STT vendor
 
   T->>P: Start recording, Narrate on
@@ -201,7 +204,8 @@ linked `rule_test_links` as stale. Review shows "regenerate" for those tests.
 | --- | --- | --- |
 | Postgres, Storage, Edge Functions | The existing Supabase project (Tokyo) | New migrations and one new function |
 | Worker | One managed container (the same provider as the Workbench workers), 1 vCPU / 1 GB to start, 1–3 replicas | Stateless. Scale by replica count. No inbound port. |
-| Secrets | Worker env: `SUPABASE_SERVICE_ROLE_KEY`, `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY` and/or `SARVAM_API_KEY` | Never in the extension, console or repository |
+| Speech worker | One managed container, Python 3.12 slim plus ffmpeg. 2 vCPU / 4 GB if a local ONNX model is enabled, otherwise 1 vCPU / 1 GB. | Stateless. No inbound port. Model files cached on a volume. |
+| Secrets | Worker: `SUPABASE_SERVICE_ROLE_KEY`, `ANTHROPIC_API_KEY`. Speech worker: `SUPABASE_SERVICE_ROLE_KEY`, `ELEVENLABS_API_KEY` and/or `SARVAM_API_KEY`. | Each container holds only its own vendor keys. Never in the extension, console or repository. |
 | Extension | Chrome Web Store. Phase 2 adds `offscreen` permission and two unlisted pages. | Store review and privacy policy update in the same release |
 | Console | Existing static hosting | New pages behind feature id `vaayu` |
 
