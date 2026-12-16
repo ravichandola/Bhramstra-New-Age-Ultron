@@ -677,6 +677,36 @@ const selectRecordedLines = (): string[] => [
   '',
 ];
 
+/** A click whose place inside the element matters (a canvas, a closed component). */
+const clickAtLines = (): string[] => [
+  "const clickAt = async (target: Locator, at: { x: number; y: number }, button: 'left' | 'right' = 'left') => {",
+  '  const box = await target.boundingBox();',
+  '  await target.click({ button, ...(box ? { position: { x: box.width * at.x, y: box.height * at.y } } : {}) });',
+  '};',
+  '',
+];
+
+/** Virtualized and endless lists render a row only when it is scrolled near. */
+const revealLines = (): string[] => [
+  '// Scrolls a list a screen at a time until the element is rendered: the recorded direction first, then back.',
+  "const revealByScrolling = async (list: Locator, target: Locator, direction: 'down' | 'up') => {",
+  "  await target.waitFor({ state: 'attached', timeout: 3000 }).catch(() => {});",
+  "  for (const by of direction === 'down' ? [1, -1] : [-1, 1]) {",
+  '    for (let turn = 0; turn < 50 && (await target.count()) === 0; turn += 1) {',
+  '      const moved = await list.evaluate(async (node, step) => {',
+  '        const box = node === document.documentElement ? (document.scrollingElement ?? node) : node;',
+  '        const before = box.scrollTop;',
+  '        box.scrollTop += step * Math.max(box.clientHeight * 0.8, 100);',
+  '        await new Promise((done) => setTimeout(done, 200));',
+  '        return box.scrollTop !== before;',
+  '      }, by);',
+  '      if (!moved) break;',
+  '    }',
+  '  }',
+  '};',
+  '',
+];
+
 /** Where in the drop zone to release: the recorded point, or its middle for older recordings. */
 function dropPoint(position: { x: number; y: number } | undefined): { x: number; y: number } {
   const ok = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
@@ -991,6 +1021,8 @@ export function buildPlaywrightSpec(
     DATA_HELPERS_AT,
     ...(hasDropdowns ? selectRecordedLines() : []),
     ...(hasDrags ? dragAndDropLines() : []),
+    ...(actions.some((a) => !!a.position) ? clickAtLines() : []),
+    ...(actions.some((a) => !!a.scrollReveal) ? revealLines() : []),
     ...(heals ? healTargetLines() : []),
     ...(hasEnter ? suggestionLines() : []),
     ...(signIn.size > 0 ? signInHelperLines() : []),
@@ -1144,6 +1176,10 @@ export function buildPlaywrightSpec(
         `    }`
       );
     }
+    if (action.scrollReveal) {
+      const list = action.scrollReveal.container ? toPlaywrightLocator(action.scrollReveal.container, action.frameSelector) : toPlaywrightLocator(':root', action.frameSelector);
+      lines.push(`    await revealByScrolling(${list}, ${loc}, '${action.scrollReveal.direction === 'up' ? 'up' : 'down'}');`);
+    }
     const dialogLines = dialogStepLines(action, '    ', promptInputs);
     lines.push(...dialogLines.before);
     const healWith = regression ? healableCandidates(action) : [];
@@ -1171,6 +1207,10 @@ export function buildPlaywrightSpec(
       } else if (action.elementType === 'checkbox') {
         const method = action.result === 'Unchecked' ? 'uncheck' : 'check';
         lines.push(...waitedAction(`${loc}.${method}()`, action, '    '));
+      } else if (action.position) {
+        const at = dropPoint(action.position);
+        const button = /^Right-click\b/.test(action.label) ? ", 'right'" : '';
+        lines.push(...waitedAction(`clickAt(${loc}, { x: ${at.x}, y: ${at.y} }${button})`, action, '    '));
       } else if (/^Double-click\b/.test(action.label)) {
         lines.push(...waitedAction(`${loc}.dblclick()`, action, '    '));
       } else if (/^Right-click\b/.test(action.label)) {

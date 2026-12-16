@@ -2,7 +2,7 @@ import { computeAccessibleName, getRole, isInaccessible } from 'dom-accessibilit
 import { isStableId, looksGenerated, sanitizeDiagnosticText } from '../content/locatorUtils';
 import { editingHost } from '../content/editable';
 import { selectorOf } from './playwright';
-import { isRow, rowHasText, rowKeyCandidates } from './rowKey';
+import { isRow, rowHasText, uniqueRowKey } from './rowKey';
 import type { LocatorOption, LocatorPlan, LocatorStep } from './types';
 
 function elements(root: Document | ShadowRoot | Element): Element[] {
@@ -129,10 +129,10 @@ export function captureLocator(el: Element, documentId: string): LocatorPlan {
   const semantic: LocatorStep | undefined = role && name && safe(name) ? { kind: 'role', role, name } : undefined;
   // Inside a row without an id, name the row by a value in it. This goes before the plain role, which would
   // find whichever record is left when the table is filtered.
-  const row = el.parentElement?.closest('tr, [role="row"]');
-  if (semantic && row && !rowAttribute(row) && !row.getAttribute('data-testid')) {
-    const key = rowKeyCandidates(row, el).find((value) => matchSteps([{ kind: 'row', value }], doc).length === 1);
-    if (key) add([{ kind: 'row', value: key }, semantic], 'Row with this value');
+  const row = el.closest('tr, [role="row"]');
+  if (row && (semantic || row === el) && !rowAttribute(row) && !row.getAttribute('data-testid')) {
+    const key = uniqueRowKey(row, el);
+    if (key) add(row === el || !semantic ? [{ kind: 'row', value: key }] : [{ kind: 'row', value: key }, semantic], 'Row with this value');
   }
   if (semantic) add([semantic], 'Exact role and accessible name');
   if (el.matches('input, textarea, select') && name && safe(name) && (el.hasAttribute('aria-label') || el.hasAttribute('aria-labelledby') || (el as HTMLInputElement).labels?.length)) add([{ kind: 'label', value: name }], 'Associated label');

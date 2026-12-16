@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CANVAS_GAP, CLOSED_SHADOW_GAP, createGapReporter, unrecordableReason } from '../gaps';
+import { CLOSED_SHADOW_GAP, createGapReporter, unrecordableReason } from '../gaps';
 
 const make = (html: string) => {
   document.body.innerHTML = html;
@@ -7,8 +7,7 @@ const make = (html: string) => {
 };
 
 describe('unrecordableReason', () => {
-  it('names canvas clicks and closed web components', () => {
-    expect(unrecordableReason(make('<canvas></canvas>'))).toBe(CANVAS_GAP);
+  it('names closed web components', () => {
     expect(unrecordableReason(make('<pay-button></pay-button>'))).toBe(CLOSED_SHADOW_GAP);
   });
 

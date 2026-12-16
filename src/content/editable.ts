@@ -11,3 +11,6 @@ export function editingHost(target: EventTarget | null): HTMLElement | null {
 export function editorText(el: HTMLElement): string {
   return (el.innerText ?? el.textContent ?? '').replace(/ /g, ' ').replace(/\n+$/, '');
 }
+
+/** The most typed text a step keeps: suites and submissions refuse longer values. */
+export const MAX_TYPED = 10_000;

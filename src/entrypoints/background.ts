@@ -1,3 +1,4 @@
+import type { ActionItem } from '../types/session';
 import { createPendingQueue } from '../shared/pendingQueue';
 import type { LocatorPlan } from '../locators/types';
 import { defineBackground } from 'wxt/utils/define-background';
@@ -52,6 +53,8 @@ export interface LiveCapturedActionPayload {
   timestamp: number;
   externalOrigin?: string;
   dropTarget?: DropTarget;
+  position?: ActionItem['position'];
+  scrollReveal?: ActionItem['scrollReveal'];
   /** Set for a step recorded on a sign-in or payment provider's page rather than the app. */
   pageOrigin?: string;
   pageFlow?: 'sign-in' | 'payment';

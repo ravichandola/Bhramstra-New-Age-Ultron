@@ -46,6 +46,8 @@ interface PendingLiveAction {
     timestamp: number;
     externalOrigin?: string;
     dropTarget?: ActionItem['dropTarget'];
+    position?: ActionItem['position'];
+    scrollReveal?: ActionItem['scrollReveal'];
     pageOrigin?: string;
     pageFlow?: ActionItem['pageFlow'];
   };
@@ -288,6 +290,8 @@ export class LiveSessionService extends MockSessionService {
               result: item.payload.result,
               ...(item.payload.externalOrigin ? { externalOrigin: item.payload.externalOrigin } : {}),
               ...(item.payload.dropTarget ? { dropTarget: item.payload.dropTarget } : {}),
+              ...(item.payload.position ? { position: item.payload.position } : {}),
+              ...(item.payload.scrollReveal ? { scrollReveal: item.payload.scrollReveal } : {}),
               ...(item.payload.pageOrigin ? { pageOrigin: item.payload.pageOrigin } : {}),
               ...(item.payload.pageFlow ? { pageFlow: item.payload.pageFlow } : {}),
             };

@@ -3,8 +3,12 @@ import type { LocatorPlan, LocatorStep } from '../locators/types';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 import { resolveTarget } from '../content/locators';
 import { buildUniqueCssPath, sanitizeDiagnosticText } from '../content/locatorUtils';
-import { editingHost, editorText } from '../content/editable';
-import { createGapReporter, MISSED_CLICK_GAP, unrecordableReason } from '../content/gaps';
+import { composedTargets, findClickable, insideClosedRoots, pointIn } from '../content/clickTarget';
+import { collectHoverRules, hoverTriggerFor, type HoverRule } from '../content/hoverReveal';
+import { createPressTracker, OPTION_LIKE } from '../content/pressTracker';
+import { createScrollTracker } from '../content/scrollReveal';
+import { editingHost, editorText, MAX_TYPED } from '../content/editable';
+import { createGapReporter, LONG_VALUE_GAP, MISSED_CLICK_GAP, unrecordableReason } from '../content/gaps';
 import { diffSnapshots, takeSnapshot, waitForQuiet, type PageSnapshot } from '../content/outcome';
 import {
   applyFrameContext,
@@ -31,7 +35,7 @@ import { PAGE_EVENT, PAGE_HOOKS_SWITCH, type PageHookEvent } from '../collector/
 import { classifyValue } from '../testdata/classify';
 import { VITALS_COLLECTOR_CHANNEL } from '../collector/vitalsCollector';
 import type { VitalsEvent } from '../features/metrics/webVitalsTypes';
-import type { ActionKind, ActionPageEvent, CheckpointKind, DropTarget } from '../types/session';
+import type { ActionKind, ActionPageEvent, CheckpointKind, DropTarget, ScrollReveal } from '../types/session';
 
 /** The page counts as settled after this long without DOM changes; a hard cap avoids waiting forever. */
 const OUTCOME_QUIET_MS = 350;
@@ -64,6 +68,8 @@ export interface LiveCapturedPayload {
   timestamp: number;
   externalOrigin?: string;
   dropTarget?: DropTarget;
+  position?: { x: number; y: number };
+  scrollReveal?: ScrollReveal;
 }
 
 export default defineContentScript({
@@ -153,8 +159,22 @@ export default defineContentScript({
     }
 
     const locatorDocumentId = crypto.randomUUID();
+    /** The element of the latest locator: the step about to be sent is about it. */
+    let pickedElement: Element | null = null;
     function pickSelector(el: Element): LocatorPlan {
+      pickedElement = el;
       return captureLocator(el, locatorDocumentId);
+    }
+    const scrolls = createScrollTracker();
+    /** Set when the step about to be sent needs the clicked point. */
+    let pickedPosition: { x: number; y: number } | undefined;
+
+    function scrollRevealFor(el: Element): ScrollReveal | undefined {
+      const revealed = scrolls.claim(el);
+      if (!revealed) return undefined;
+      const { container, direction } = revealed;
+      if (container === document.documentElement || container === document.body) return { direction };
+      return { direction, container: buildUniqueCssPath(container) ?? undefined };
     }
 
     function resolveFrameContext(): { frameLabel?: string; frameSelector?: string } {
@@ -216,6 +236,10 @@ export default defineContentScript({
     ): void {
       if (!activeRecordingId) return;
       actionCount += 1;
+      const scrollReveal = kind !== 'navigation' && pickedElement ? scrollRevealFor(pickedElement) : undefined;
+      const position = pickedPosition;
+      pickedElement = null;
+      pickedPosition = undefined;
       const frameCtx = resolveFrameContext();
       const formatted = applyFrameContext(
         { elementType, label, result, inputValue },
@@ -239,6 +263,8 @@ export default defineContentScript({
         timestamp: Date.now(),
         ...(externalOrigin ? { externalOrigin } : {}),
         ...(dropTarget ? { dropTarget } : {}),
+        ...(position ? { position } : {}),
+        ...(scrollReveal ? { scrollReveal } : {}),
       };
       // Close earlier observations at the current state; it is also this action's starting point.
       const baseline = takeSnapshot();
@@ -382,9 +408,15 @@ export default defineContentScript({
 
     function flushPendingInput(): void {
       if (!pendingInput) return;
-      const { element, value, startedAt } = pendingInput;
+      const { element, startedAt } = pendingInput;
+      let { value } = pendingInput;
       pendingInput = null;
+      if (editingHost(element) === element) value = editorText(element);
       if (!value || !activeRecordingId) return;
+      if (value.length > MAX_TYPED) {
+        value = value.slice(0, MAX_TYPED);
+        reportGap(activeRecordingId, LONG_VALUE_GAP);
+      }
 
       paramCounter += 1;
       const paramRef = `PARAM_${paramCounter}`;
@@ -399,75 +431,6 @@ export default defineContentScript({
         Date.now() - startedAt,
         step.inputValue
       );
-    }
-
-    function findClickableElement(rawTarget: Element): Element | null {
-      const suggestion = rawTarget.closest(
-        '[role="option"], .s-suggestion, [data-component-type="s-suggestion"], .autocomplete-suggestion, [data-testid*="suggestion"]'
-      );
-      if (
-        suggestion &&
-        !(suggestion instanceof HTMLInputElement || suggestion instanceof HTMLTextAreaElement)
-      ) {
-        return suggestion;
-      }
-
-      if (
-        rawTarget instanceof HTMLInputElement &&
-        rawTarget.type !== 'submit' &&
-        rawTarget.type !== 'button'
-      ) {
-        return null;
-      }
-      if (rawTarget instanceof HTMLTextAreaElement || rawTarget instanceof HTMLSelectElement) {
-        return null;
-      }
-
-      const semantic = rawTarget.closest(
-        'button, a, [role="button"], [role="link"], [role="menuitem"], [role="tab"], [role="checkbox"], [role="radio"], [role="switch"], summary, input[type="submit"], input[type="button"]'
-      );
-      if (semantic) return semantic;
-
-      // Ignore clicks on <label> tied to a form control so checkbox/radio/input aren't double-recorded
-      const labelEl = rawTarget.closest('label');
-      if (labelEl && (labelEl.control || labelEl.querySelector('input, select, textarea'))) {
-        return null;
-      }
-
-      const buttonWrapper = rawTarget.closest('.a-button');
-      if (buttonWrapper) {
-        const innerControl = buttonWrapper.querySelector(
-          'input[type="submit"], input[type="button"], button, a'
-        );
-        return innerControl ?? buttonWrapper;
-      }
-
-      const actionAttrTarget = rawTarget.closest(
-        '[data-action], [onclick], [tabindex]:not([tabindex="-1"])'
-      );
-      if (
-        actionAttrTarget &&
-        actionAttrTarget !== document.body &&
-        actionAttrTarget !== document.documentElement
-      ) {
-        return actionAttrTarget;
-      }
-
-      const maxArea = window.innerWidth * window.innerHeight * 0.6;
-      let cursorEl: Element | null = rawTarget;
-      for (let depth = 0; depth < 4 && cursorEl; depth += 1) {
-        if (cursorEl === document.body || cursorEl === document.documentElement) {
-          break;
-        }
-        if (window.getComputedStyle(cursorEl).cursor === 'pointer') {
-          const rect = cursorEl.getBoundingClientRect();
-          if (rect.width * rect.height <= maxArea) {
-            return cursorEl;
-          }
-        }
-        cursorEl = cursorEl.parentElement;
-      }
-      return null;
     }
 
     const reportGap = createGapReporter((recordingId, reason) => {
@@ -489,6 +452,51 @@ export default defineContentScript({
         if (diffSnapshots(baseline, takeSnapshot())) reportGap(recordingId, MISSED_CLICK_GAP);
       });
     }
+
+    /** Playwright cannot reach into a closed root, so the step clicks its host at the same point. */
+    function recordClosedClick(host: Element, inner: Element, e: MouseEvent): void {
+      flushPendingInput();
+      const step = formatClickStep(inner);
+      const locator = pickSelector(host);
+      pickedPosition = pointIn(host, e.clientX, e.clientY);
+      emitAction('click', step.elementType, step.label, { ...locator, unsupported: 'Inside a closed shadow root: replays as a click at the recorded point on its host.' }, step.result);
+    }
+
+    let hoverRules: { sheets: number; rules: HoverRule[] } | null = null;
+    function recordHoverReveal(actionable: Element): void {
+      const sheets = document.styleSheets;
+      if (!sheets?.length) return;
+      if (hoverRules?.sheets !== sheets.length) hoverRules = { sheets: sheets.length, rules: collectHoverRules(sheets) };
+      const trigger = hoverTriggerFor(actionable, hoverRules.rules);
+      if (!trigger || trigger === lastHoveredEl) return;
+      lastHoveredEl = trigger;
+      const step = formatHoverStep(trigger);
+      emitAction('hover', step.elementType, step.label, pickSelector(trigger), step.result);
+    }
+
+    const pressed = createPressTracker<{ step: ReturnType<typeof formatClickStep>; locator: LocatorPlan }>(({ step, locator }) => {
+      emitAction('click', step.elementType, step.label, locator, step.result);
+    });
+    document.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (!activeRecordingId || pickerMode || e.button !== 0) return;
+        const option = composedTargets(e.composedPath()).find((el) => el.matches(OPTION_LIKE));
+        // Captured now: the widget may remove the option before any click.
+        if (option) pressed.press(option, () => ({ step: formatClickStep(option), locator: captureLocator(option, locatorDocumentId) }));
+      },
+      true
+    );
+    document.addEventListener('pointerup', () => pressed.release(), true);
+    document.addEventListener(
+      'scroll',
+      (e) => {
+        if (!activeRecordingId) return;
+        const container = e.target instanceof Element ? e.target : document.documentElement;
+        scrolls.scrolled(container);
+      },
+      true
+    );
 
     function findHoverTrigger(rawTarget: Element): Element | null {
       const direct = rawTarget.closest(
@@ -535,7 +543,8 @@ export default defineContentScript({
         }
         pendingInput = {
           element,
-          value: editor ? editorText(editor) : (element as HTMLInputElement).value,
+          // An editor is read when the step is written: reading its text on every key forces a layout.
+          value: editor ? '' : (element as HTMLInputElement).value,
           startedAt: pendingInput?.element === element ? pendingInput.startedAt : Date.now(),
         };
       },
@@ -686,13 +695,23 @@ export default defineContentScript({
         }
 
         if (!activeRecordingId || Date.now() < suppressClickUntil) return;
-        const unrecordable = unrecordableReason(rawTarget);
-        if (unrecordable) reportGap(activeRecordingId, unrecordable);
-        const actionable = findClickableElement(rawTarget);
-        if (!actionable) {
-          if (!unrecordable) watchMissedClick(rawTarget);
+        // A closed shadow root shows only its host; the extension may look inside to name what was clicked.
+        const openOrClosed = (el: Element) => (el instanceof HTMLElement ? chrome.dom?.openOrClosedShadowRoot?.(el) : null);
+        const deep = insideClosedRoots(composedTargets(e.composedPath()), e.clientX, e.clientY, openOrClosed);
+        const found = findClickable(deep.targets);
+        pressed.clicked(found);
+        if (deep.host) {
+          recordClosedClick(deep.host, found ?? deep.targets[0]!, e);
           return;
         }
+        const actionable = found;
+        if (!actionable) {
+          const unrecordable = unrecordableReason(rawTarget);
+          if (unrecordable) reportGap(activeRecordingId, unrecordable);
+          else watchMissedClick(rawTarget);
+          return;
+        }
+        recordHoverReveal(actionable);
 
         flushPendingInput();
         // The 2nd click of a double-click arrives with detail === 2. The 1st click was
@@ -708,11 +727,13 @@ export default defineContentScript({
           !startsDownload &&
           actionable.closest('a[target="_blank"]') !== null &&
           !(e.metaKey || e.ctrlKey || e.shiftKey);
+        const locator = pickSelector(actionable);
+        if (actionable.localName === 'canvas' && e.detail > 0) pickedPosition = pointIn(actionable, e.clientX, e.clientY);
         emitAction(
           'click',
           step.elementType,
           step.label,
-          pickSelector(actionable),
+          locator,
           startsDownload ? `${step.result} (starts a download)` : opensNewTab ? `${step.result} (opens in new tab)` : step.result,
           0,
           undefined,
@@ -835,7 +856,7 @@ export default defineContentScript({
         const rawTarget = e.composedPath()[0] ?? e.target;
         if (!(rawTarget instanceof Element)) return;
         flushPendingInput();
-        const target = findClickableElement(rawTarget) ?? rawTarget;
+        const target = findClickable(composedTargets(e.composedPath())) ?? rawTarget;
         const step = formatContextClickStep(target);
         emitAction('click', step.elementType, step.label, pickSelector(target), step.result);
       },
@@ -871,6 +892,7 @@ export default defineContentScript({
           }
           pendingHoverEl = null;
           lastHoveredEl = null;
+          scrolls.reset();
         }
         sendResponse({ ok: true });
         return true;
