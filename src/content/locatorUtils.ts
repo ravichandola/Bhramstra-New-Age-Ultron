@@ -1,4 +1,7 @@
 import { computeAccessibleName, getRole } from 'dom-accessibility-api';
+import { sanitizeDiagnosticText } from '../shared/typedValue';
+
+export { sanitizeDiagnosticText };
 /** Prefixes UI libraries and CSS-in-JS tools put on ids they generate per render or per build. */
 const GENERATED_PREFIX = /^(ember|yui_|ext-gen|mui-|radix-|headlessui-|react-select-|react-aria|downshift-|rc-[a-z]+-|css-|sc-|jsx-|emotion-|chakra-|mantine-|ng-|cdk-|mat-[a-z-]*-\d|tippy-|popper-|__)/i;
 
@@ -23,17 +26,6 @@ export function isStableId(id: string): boolean {
   // `btn-83fj2`, `Button_root__a8Fj2`: a word plus a generated suffix is regenerated on every load or build.
   if (id.split(/[-_:.]+/).some(looksGenerated)) return false;
   return true;
-}
-
-export function sanitizeDiagnosticText(text: string): string {
-  return text.replace(/https?:\/\/[^\s?#]+(\?[^\s#]*)?(#[^\s]*)?/gi, (match) => {
-    try {
-      const u = new URL(match);
-      return `${u.origin}${u.pathname}`;
-    } catch {
-      return '[redacted-url]';
-    }
-  });
 }
 
 export function getAccessibleName(el: Element): string {

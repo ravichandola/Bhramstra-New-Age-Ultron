@@ -1,3 +1,4 @@
+import { typedForms } from '../shared/typedValue';
 import type { ActionItem } from '../types/session';
 
 /** Text helpers shared by every AI feature: input redaction, fingerprinting and output cleaning. */
@@ -7,7 +8,7 @@ export type DescribableAction = Pick<ActionItem, 'kind' | 'label' | 'elementType
 /** The recorded label may embed what the user typed; typed values never reach a model. */
 export function redactedText(action: Pick<ActionItem, 'label' | 'inputValue'>): string {
   const value = action.inputValue?.trim();
-  return value ? action.label.split(value).join('<value>') : action.label;
+  return value ? typedForms(value).reduce((label, form) => label.split(form).join('<value>'), action.label) : action.label;
 }
 
 export function describeAction(action: DescribableAction): string {

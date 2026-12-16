@@ -1,3 +1,4 @@
+import { typedPreview } from '../shared/typedValue';
 import { editingHost } from './editable';
 import { sanitizeDiagnosticText } from '../shared/sanitize';
 
@@ -307,7 +308,7 @@ export function formatInputStep(
     };
   }
 
-  const preview = truncateLabel(rawValue, 40);
+  const preview = typedPreview(rawValue);
   return {
     elementType,
     label: `Enter "${preview}" in "${name}" ${elementType}`,

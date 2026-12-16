@@ -1,3 +1,4 @@
+import { typedPreview } from '../shared/typedValue';
 import type { SharedElement } from '../elements/types';
 import type { LocatorStep } from '../locators/types';
 import { redactSensitiveText, redactTypedValue } from '../regression/redact';
@@ -66,7 +67,8 @@ export function redactRecordingForUpload(recording: TestCaseRecording): TestCase
   const variables = detectTestData(recording.actions);
   const refs = variableValueRefs(recording.actions, variables);
   const actions = applyTestData(recording.actions, variables).map((a) => {
-    const typed = a.inputValue && !a.dataRef ? redactTypedValue({ label: a.label, elementType: a.elementType }, a.inputValue) : a.inputValue;
+    // Masked first, then cut: free text such as a message or a note leaves the computer only as its preview.
+    const typed = a.inputValue && !a.dataRef ? typedPreview(redactTypedValue({ label: a.label, elementType: a.elementType }, a.inputValue)) : a.inputValue;
     return {
       ...a,
       label: text(a.label, refs),
