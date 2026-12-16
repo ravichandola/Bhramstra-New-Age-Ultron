@@ -19,6 +19,12 @@ describe('exported replay of the new captures', () => {
     expect(spec(action({ scrollReveal: { direction: 'up' } }))).toContain('revealByScrolling(page.locator(":root")');
   });
 
+  it('types into a closed component by clicking its point first', () => {
+    const out = spec(action({ kind: 'input', label: 'Enter "Pune" in "City" text box', inputValue: 'Pune', position: { x: 0.5, y: 0.5 } }));
+    expect(out).toContain('typeAt(page.locator("#chart"), { x: 0.5, y: 0.5 }, "Pune")');
+    expect(out).toContain('keyboard.insertText');
+  });
+
   it('adds neither helper to an ordinary recording', () => {
     const plain = spec(action({}));
     expect(plain).not.toContain('clickAt');

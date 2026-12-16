@@ -5,10 +5,11 @@ import { resolveTarget } from '../content/locators';
 import { buildUniqueCssPath, sanitizeDiagnosticText } from '../content/locatorUtils';
 import { composedTargets, findClickable, insideClosedRoots, pointIn } from '../content/clickTarget';
 import { collectHoverRules, hoverTriggerFor, type HoverRule } from '../content/hoverReveal';
+import { createInferredClicks, looksLikeControl } from '../content/inferredClick';
 import { createPressTracker, OPTION_LIKE } from '../content/pressTracker';
 import { createScrollTracker } from '../content/scrollReveal';
 import { editingHost, editorText, MAX_TYPED } from '../content/editable';
-import { createGapReporter, LONG_VALUE_GAP, MISSED_CLICK_GAP, unrecordableReason } from '../content/gaps';
+import { createGapReporter, LONG_VALUE_GAP, MISSED_CLICK_GAP, PDF_GAP, showsPdf, unrecordableReason } from '../content/gaps';
 import { diffSnapshots, takeSnapshot, waitForQuiet, type PageSnapshot } from '../content/outcome';
 import {
   applyFrameContext,
@@ -130,6 +131,8 @@ export default defineContentScript({
     }
     let pendingInput: {
       element: HTMLElement;
+      /** The closed component holding the field, which is all a replay can reach. */
+      host?: Element;
       value: string;
       startedAt: number;
     } | null = null;
@@ -235,7 +238,6 @@ export default defineContentScript({
       dropTarget?: DropTarget
     ): void {
       if (!activeRecordingId) return;
-      actionCount += 1;
       const scrollReveal = kind !== 'navigation' && pickedElement ? scrollRevealFor(pickedElement) : undefined;
       const position = pickedPosition;
       pickedElement = null;
@@ -408,7 +410,7 @@ export default defineContentScript({
 
     function flushPendingInput(): void {
       if (!pendingInput) return;
-      const { element, startedAt } = pendingInput;
+      const { element, startedAt, host } = pendingInput;
       let { value } = pendingInput;
       pendingInput = null;
       if (editingHost(element) === element) value = editorText(element);
@@ -422,11 +424,17 @@ export default defineContentScript({
       const paramRef = `PARAM_${paramCounter}`;
       const sensitive = isSensitiveInput(element);
       const step = formatInputStep(element, value, sensitive, paramRef);
+      let locator = pickSelector(host ?? element);
+      if (host) {
+        locator = { ...locator, unsupported: 'Inside a closed shadow root: replays by clicking the recorded point on its host and typing.' };
+        const box = element.getBoundingClientRect();
+        pickedPosition = pointIn(host, box.left + box.width / 2, box.top + box.height / 2);
+      }
       emitAction(
         'input',
         step.elementType,
         step.label,
-        pickSelector(element),
+        locator,
         step.result,
         Date.now() - startedAt,
         step.inputValue
@@ -438,19 +446,63 @@ export default defineContentScript({
         .sendMessage({ type: 'BHRAMASTRA_CONTENT_GAP', recordingId, reason, route: location.pathname || '/' })
         .catch(() => {});
     });
-    let actionCount = 0;
+    const inferred = createInferredClicks();
+    /** Writes what is still waiting (a removed option, a click whose effect is being watched) before a later step. */
+    function settlePending(): void {
+      pressed.flush();
+      inferred.flush();
+    }
 
-    /** A click we do not record still matters when the page changes because of it: say so instead of staying silent. */
-    function watchMissedClick(target: Element): void {
+    /**
+     * A click on something that is neither button nor link is a step when the page reacts to it. A block too big or
+     * too wordy to be a control is not recorded; if the page changes, a coverage gap says so.
+     */
+    function watchPlainClick(target: Element): void {
       const recordingId = activeRecordingId;
-      // While an earlier step is still settling, a change on the page may be its doing.
-      if (!recordingId || pendingOutcomes.size > 0 || editingHost(target) || target.closest('input, textarea, select, label')) return;
+      if (!recordingId || editingHost(target) || target.closest('input, textarea, select, label')) return;
+      const control = looksLikeControl(target);
+      const clickedAt = Date.now();
+      // While an earlier step is still settling, a change elsewhere or a request may be its doing.
+      const busy = pendingOutcomes.size > 0;
       const baseline = takeSnapshot();
-      const seen = actionCount;
-      void waitForQuiet(document, { quietMs: OUTCOME_QUIET_MS, minMs: OUTCOME_MIN_MS, maxMs: OUTCOME_MAX_MS }).done.then(() => {
-        if (activeRecordingId !== recordingId || actionCount !== seen) return;
-        if (diffSnapshots(baseline, takeSnapshot())) reportGap(recordingId, MISSED_CLICK_GAP);
-      });
+      const step = formatClickStep(target);
+      const locator = control ? captureLocator(target, locatorDocumentId) : null;
+      const pageChanged = () => !busy && (hasRequestSince(clickedAt) || diffSnapshots(baseline, takeSnapshot()) !== null);
+      inferred.watch(
+        target,
+        () => {
+          if (activeRecordingId !== recordingId) return;
+          if (!locator) return reportGap(recordingId, MISSED_CLICK_GAP);
+          pickedElement = target;
+          emitAction('click', step.elementType, step.label, locator, step.result);
+        },
+        pageChanged
+      );
+    }
+
+    /** Events inside a closed shadow root stop at its host, so typing there is heard on the root itself. */
+    const heardRoots = new WeakSet<ShadowRoot>();
+    function listenInClosedRoot(host: Element): void {
+      const root = host instanceof HTMLElement ? chrome.dom?.openOrClosedShadowRoot?.(host) : null;
+      if (!root || root.mode !== 'closed' || heardRoots.has(root)) return;
+      heardRoots.add(root);
+      root.addEventListener('input', (e) => {
+        const field = e.target;
+        if (!activeRecordingId || !(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return;
+        if (field instanceof HTMLInputElement && ['checkbox', 'radio', 'file'].includes(field.type)) return;
+        settlePending();
+        if (pendingInput && pendingInput.element !== field) flushPendingInput();
+        pendingInput = { element: field, host, value: field.value, startedAt: pendingInput?.element === field ? pendingInput.startedAt : Date.now() };
+      }, true);
+      root.addEventListener('focusout', () => flushPendingInput(), true);
+    }
+    document.addEventListener('focusin', (e) => {
+      const first = e.composedPath()[0];
+      if (activeRecordingId && first instanceof Element) listenInClosedRoot(first);
+    }, true);
+
+    function reportPdf(): void {
+      if (activeRecordingId && showsPdf(document)) reportGap(activeRecordingId, PDF_GAP);
     }
 
     /** Playwright cannot reach into a closed root, so the step clicks its host at the same point. */
@@ -481,7 +533,7 @@ export default defineContentScript({
       'pointerdown',
       (e) => {
         if (!activeRecordingId || pickerMode || e.button !== 0) return;
-        pressed.flush();
+        settlePending();
         const option = composedTargets(e.composedPath()).find((el) => el.matches(OPTION_LIKE));
         // Captured now: the widget may remove the option before any click.
         if (option) pressed.press(option, () => ({ step: formatClickStep(option), locator: captureLocator(option, locatorDocumentId) }));
@@ -533,7 +585,7 @@ export default defineContentScript({
         if (!element) {
           return;
         }
-        pressed.flush();
+        settlePending();
         if (
           target instanceof HTMLInputElement &&
           (target.type === 'checkbox' || target.type === 'radio' || target.type === 'file')
@@ -613,7 +665,7 @@ export default defineContentScript({
         const target = rawTarget instanceof Element ? rawTarget : document.body;
         const key = shortcutFor(e, target);
         if (!key) return;
-        pressed.flush();
+        settlePending();
         // Shift+Enter in an editor is a line break, which the typed text already holds.
         if (key === 'Enter' && e.shiftKey && editingHost(target)) return;
         flushPendingInput();
@@ -703,8 +755,12 @@ export default defineContentScript({
         const deep = insideClosedRoots(composedTargets(e.composedPath()), e.clientX, e.clientY, openOrClosed);
         const found = findClickable(deep.targets);
         pressed.clicked(found);
-        pressed.flush();
+        settlePending();
+        reportPdf();
         if (deep.host) {
+          listenInClosedRoot(deep.host);
+          // Clicking into a field is not a step; what is typed there is.
+          if (!found && deep.targets[0]!.matches('input, textarea')) return;
           recordClosedClick(deep.host, found ?? deep.targets[0]!, e);
           return;
         }
@@ -712,7 +768,7 @@ export default defineContentScript({
         if (!actionable) {
           const unrecordable = unrecordableReason(rawTarget);
           if (unrecordable) reportGap(activeRecordingId, unrecordable);
-          else watchMissedClick(rawTarget);
+          else watchPlainClick(rawTarget);
           return;
         }
         recordHoverReveal(actionable);
@@ -875,6 +931,7 @@ export default defineContentScript({
     chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       if (msg?.type === 'BHRAMASTRA_FLUSH_OUTCOMES') {
         // Sent just before Pause/Stop so the last step's outcome is not lost.
+        settlePending();
         flushPendingInput();
         void finalizeAllOutcomes().then(() => sendResponse({ ok: true }));
         return true;
@@ -884,6 +941,7 @@ export default defineContentScript({
         switchPageHooks(activeRecordingId !== null);
         if (activeRecordingId) {
           flushPendingVitals(activeRecordingId);
+          reportPdf();
         } else {
           for (const pending of pendingOutcomes.values()) pending.cancel();
           pendingOutcomes.clear();
@@ -897,6 +955,7 @@ export default defineContentScript({
           pendingHoverEl = null;
           lastHoveredEl = null;
           scrolls.reset();
+          inferred.reset();
         }
         sendResponse({ ok: true });
         return true;
@@ -1125,6 +1184,7 @@ export default defineContentScript({
         ) {
           activeRecordingId = (res as { recordingId: string }).recordingId;
           switchPageHooks(true);
+          reportPdf();
           flushPendingVitals(activeRecordingId);
         }
       })

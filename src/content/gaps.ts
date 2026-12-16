@@ -1,5 +1,12 @@
 export const CLOSED_SHADOW_GAP = 'A click inside a component with a closed shadow root could not be recorded.';
 export const MISSED_CLICK_GAP = 'A click changed the page but was not recorded: the element has no button or link semantics.';
+export const PDF_GAP = 'This page shows a PDF. Clicks and typing inside the PDF viewer cannot be recorded; check that part by hand.';
+
+const PDF_VIEWERS = 'embed[type="application/pdf"], object[type="application/pdf"], embed[src$=".pdf" i], object[data$=".pdf" i], iframe[src$=".pdf" i]';
+
+export function showsPdf(doc: Document): boolean {
+  return doc.contentType === 'application/pdf' || doc.querySelector(PDF_VIEWERS) !== null;
+}
 
 export const LONG_VALUE_GAP = 'Very long typed text was cut to 10,000 characters: the replay types only that much.';
 

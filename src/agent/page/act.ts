@@ -10,6 +10,8 @@ export interface ActContext {
   win?: Window;
 }
 
+const isTag = <K extends keyof HTMLElementTagNameMap>(el: Element, tag: K): el is HTMLElementTagNameMap[K] => el.localName === tag;
+
 const result = (status: ActResultStatus, message: string): ActionResult => ({
   ok: status === 'done' || status === 'noop',
   status,
@@ -36,12 +38,14 @@ export function fillSecrets(text: string, secrets?: AgentSecrets): string {
 }
 
 function fire(el: Element, type: string, init: EventInit = {}): void {
-  el.dispatchEvent(new Event(type, { bubbles: true, cancelable: true, ...init }));
+  el.dispatchEvent(new Event(type, { bubbles: true, cancelable: true, composed: true, ...init }));
 }
 
 /** React and friends track the value through the native setter, so a plain `el.value =` is invisible to them. */
 function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
-  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  // The setter of the element's own window: a field in a frame has another one.
+  const view = (el.ownerDocument.defaultView ?? window) as Window & typeof globalThis;
+  const proto = isTag(el, 'textarea') ? view.HTMLTextAreaElement.prototype : view.HTMLInputElement.prototype;
   const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
   if (setter) setter.call(el, value);
   else el.value = value;
@@ -68,8 +72,8 @@ function doClick(el: Element, ctx: ActContext, id: number): ActionResult {
 function doType(el: Element, action: AgentAction, ctx: ActContext): ActionResult {
   const raw = action.text ?? '';
   const text = fillSecrets(raw, ctx.secrets);
-  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
-    if (el instanceof HTMLInputElement && ['checkbox', 'radio', 'file', 'button', 'submit'].includes(el.type)) {
+  if (isTag(el, 'input') || isTag(el, 'textarea')) {
+    if (isTag(el, 'input') && ['checkbox', 'radio', 'file', 'button', 'submit'].includes(el.type)) {
       return result('failed', `This ${el.type} control cannot be typed into. Use click.`);
     }
     if (el.disabled || el.readOnly) return result('failed', 'This field is disabled or read-only.');
@@ -80,18 +84,19 @@ function doType(el: Element, action: AgentAction, ctx: ActContext): ActionResult
     el.blur();
     return result('done', `Typed "${raw.slice(0, 40)}" into the field.`);
   }
-  if (el instanceof HTMLElement && el.isContentEditable) {
-    el.focus();
-    el.textContent = text;
-    fire(el, 'input');
-    el.blur();
+  const editor = el as HTMLElement;
+  if (editor.isContentEditable) {
+    editor.focus();
+    editor.textContent = text;
+    fire(editor, 'input');
+    editor.blur();
     return result('done', `Typed "${raw.slice(0, 40)}" into the editor.`);
   }
   return result('failed', 'This element is not a text field.');
 }
 
 function doSelect(el: Element, action: AgentAction): ActionResult {
-  if (!(el instanceof HTMLSelectElement)) return result('failed', 'This element is not a dropdown.');
+  if (!(isTag(el, 'select'))) return result('failed', 'This element is not a dropdown.');
   const wanted = (action.text ?? '').trim().toLowerCase();
   const option = Array.from(el.options).find(
     (o) => o.value.toLowerCase() === wanted || (o.label || o.text).trim().toLowerCase() === wanted
@@ -107,11 +112,11 @@ function doPress(doc: Document, el: Element | undefined, action: AgentAction): A
   const key = (action.text ?? '').trim();
   if (!key) return result('failed', 'No key given.');
   const target = el ?? doc.activeElement ?? doc.body;
-  const down = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+  const down = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, composed: true });
   const allowed = target.dispatchEvent(down);
-  target.dispatchEvent(new KeyboardEvent('keyup', { key, bubbles: true, cancelable: true }));
+  target.dispatchEvent(new KeyboardEvent('keyup', { key, bubbles: true, cancelable: true, composed: true }));
   // A synthetic Enter does not submit forms on its own, so do what the browser would do.
-  if (key === 'Enter' && allowed && target instanceof HTMLInputElement && target.form) {
+  if (key === 'Enter' && allowed && isTag(target, 'input') && target.form) {
     target.form.requestSubmit?.();
   }
   return result('done', `Pressed ${key}.`);

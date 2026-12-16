@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { CLOSED_SHADOW_GAP, MISSED_CLICK_GAP } from '../../content/gaps';
+import { CLOSED_SHADOW_GAP, MISSED_CLICK_GAP, PDF_GAP } from '../../content/gaps';
 
 vi.mock('wxt/utils/define-content-script', () => ({ defineContentScript: (d: { main: () => void }) => d }));
 
@@ -133,12 +133,58 @@ describe('unrecorded clicks', () => {
     expect(actions()).toEqual([]);
   });
 
-  it('warns when the click changes the page', async () => {
+  const approve = (id: string) => document.getElementById(id)!.addEventListener('click', () => {
+    document.body.insertAdjacentHTML('beforeend', '<div role="dialog" style="opacity:1">Approved</div>');
+  });
+
+  it('records a plain div as a step when the page reacts to it', async () => {
     document.body.innerHTML = '<div id="d">Approve</div>';
-    document.getElementById('d')!.addEventListener('click', () => {
-      document.body.insertAdjacentHTML('beforeend', '<div role="dialog" style="opacity:1">Approved</div>');
-    });
+    approve('d');
     click('d');
-    await vi.waitFor(() => expect(gaps()).toEqual([MISSED_CLICK_GAP]), { timeout: 6000 });
+    await vi.waitFor(() => expect(actions()).toHaveLength(1), { timeout: 3000 });
+    expect(actions()[0]!.label).toContain('Approve');
+    expect(gaps()).toEqual([]);
   }, 10_000);
+
+  it('records it when only its own look changes', async () => {
+    document.body.innerHTML = '<div id="d">Filter</div>';
+    document.getElementById('d')!.addEventListener('click', (e) => (e.target as Element).classList.add('on'));
+    click('d');
+    await vi.waitFor(() => expect(actions()).toHaveLength(1), { timeout: 3000 });
+  }, 10_000);
+
+  it('warns, without a step, when a big block of text changes the page', async () => {
+    // The dialog of the step above must not count as already open.
+    await new Promise((resolve) => setTimeout(resolve, 5600));
+    document.body.innerHTML = `<div id="d">${'long text '.repeat(20)}</div>`;
+    approve('d');
+    click('d');
+    await vi.waitFor(() => expect(gaps()).toEqual([MISSED_CLICK_GAP]), { timeout: 3000 });
+    expect(actions()).toEqual([]);
+  }, 10_000);
+});
+
+describe('closed shadow fields and PDFs', () => {
+  it('records typing inside a closed shadow root on its host', async () => {
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    sent.length = 0;
+    document.body.innerHTML = '<div id="h"></div>';
+    const host = document.getElementById('h')!;
+    const root = host.attachShadow({ mode: 'closed' });
+    root.innerHTML = '<input aria-label="City">';
+    Object.assign(chrome, { dom: { openOrClosedShadowRoot: (el: Element) => (el === host ? root : null) } });
+    host.dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true }));
+    const field = root.querySelector('input')!;
+    field.value = 'Pune';
+    field.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    field.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    Object.assign(chrome, { dom: undefined });
+    expect(actions()).toEqual([expect.objectContaining({ kind: 'input', inputValue: 'Pune', position: expect.anything(), locator: expect.objectContaining({ unsupported: expect.stringContaining('closed shadow') }) })]);
+  });
+
+  it('says when the page shows a PDF', () => {
+    document.body.innerHTML = '<embed type="application/pdf"><button id="b">Next</button>';
+    click('b');
+    expect(gaps()).toEqual([PDF_GAP]);
+  });
 });

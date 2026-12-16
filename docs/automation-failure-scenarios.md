@@ -15,7 +15,7 @@ The same handling applies to the panel export (Export and Review tabs), the regr
 | A popup closes, or the order of windows changes | The spec keeps its own list of tabs, so it does not depend on the order the browser reports. If a step belongs to a tab the replay already closed, it uses the newest open tab. | Nothing |
 | The element is in an iframe or an open shadow root | The locator records the frame chain and the shadow host. | Nothing |
 | Card fields from Stripe, Razorpay or Braintree, or an embedded sign-in widget (an iframe of another origin) | The recorder cannot see its own `<iframe>` from inside, but it can read the parent's frame list. The frame is named as the n-th iframe whose address starts with its origin, or by its name when that has no digits. Playwright's `frameLocator` replays it. | Use the provider's test card |
-| Closed shadow roots | A click inside is named after the inner element and replayed as a click on the outer element at the same point. The step is flagged in the export. Typing inside a closed root is not recorded. | Review the flagged step |
+| Closed shadow roots | Clicks and typing in text fields are replayed by clicking the recorded point on the host. The step is flagged because changes in layout can move the target. | Review the flagged step |
 
 ## Dialogs, downloads, permissions
 
@@ -46,7 +46,8 @@ The dialog and permission hooks wrap `alert`, `confirm`, `prompt` and the permis
 | Test attributes | `data-testid`, `data-cy`, `data-test` and `data-qa` are used. | Nothing |
 | Typing in a rich text editor (`contenteditable`) | Recorded as one text step and replayed with `fill()`. Formatting (bold, lists) is not replayed. | Nothing |
 | A click on a canvas | Recorded with the clicked point and replayed at the same place in the canvas. | Nothing |
-| A click that changes the page, on an element with no button or link meaning | It is not recorded; a coverage gap is listed. | Give the element a role, or add the step by hand |
+| A click on an element with no button or link meaning | A small named element is recorded when a nearby change or another observed reaction follows. Larger elements can produce a coverage gap instead; clicks with no observable reaction may be missed. | Give the element a role or add a missing step by hand |
+| A PDF viewer | The recorder reports a coverage gap; interactions inside the viewer are not captured. | Check the PDF by hand |
 | A menu or list option that disappears on press | The option is recorded from the press. | Nothing |
 | A button that CSS shows only on hover | A hover step is recorded before the click. Stylesheets of another origin cannot be read. | Nothing |
 | A row in a virtualized or endless list | When scrolling added or removed rows, the replay scrolls that list until the element exists. | Nothing |

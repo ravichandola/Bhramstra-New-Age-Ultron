@@ -686,6 +686,16 @@ const clickAtLines = (): string[] => [
   '',
 ];
 
+/** A field inside a closed component: click it at its point, then type as a person would. */
+const typeAtLines = (): string[] => [
+  'const typeAt = async (target: Locator, at: { x: number; y: number }, value: string) => {',
+  '  await clickAt(target, at);',
+  "  await target.page().keyboard.press('ControlOrMeta+A');",
+  '  await target.page().keyboard.insertText(value);',
+  '};',
+  '',
+];
+
 /** Virtualized and endless lists render a row only when it is scrolled near. */
 const revealLines = (): string[] => [
   '// Scrolls a list a screen at a time until the element is rendered: the recorded direction first, then back.',
@@ -1022,6 +1032,7 @@ export function buildPlaywrightSpec(
     ...(hasDropdowns ? selectRecordedLines() : []),
     ...(hasDrags ? dragAndDropLines() : []),
     ...(actions.some((a) => !!a.position) ? clickAtLines() : []),
+    ...(actions.some((a) => !!a.position && a.kind === 'input') ? typeAtLines() : []),
     ...(actions.some((a) => !!a.scrollReveal) ? revealLines() : []),
     ...(heals ? healTargetLines() : []),
     ...(hasEnter ? suggestionLines() : []),
@@ -1233,6 +1244,8 @@ export function buildPlaywrightSpec(
         lines.push(...waitedAction(`${loc}.click()`, action, '    '));
       }
     } else if (action.kind === 'input') {
+      const at = action.position ? dropPoint(action.position) : null;
+      const fill = (value: string) => (at ? `typeAt(${loc}, { x: ${at.x}, y: ${at.y} }, ${value})` : `${loc}.fill(${value})`);
       if (action.elementType === 'file') {
         uploadCounter += 1;
         const name = `UPLOAD_${uploadCounter}`;
@@ -1241,14 +1254,14 @@ export function buildPlaywrightSpec(
       } else if (action.elementType === 'dropdown' && action.inputValue) {
         lines.push(`    await selectRecorded(${loc}, ${fromRow(action, typedExpression(action, data))});`);
       } else if (action.dataRef) {
-        lines.push(`    await ${loc}.fill(${fromRow(action, `TEST_DATA.${action.dataRef}`)});`);
+        lines.push(`    await ${fill(fromRow(action, `TEST_DATA.${action.dataRef}`))};`);
       } else if (action.inputValue) {
-        lines.push(`    await ${loc}.fill(${fromRow(action, typedExpression(action, data))});`);
+        lines.push(`    await ${fill(fromRow(action, typedExpression(action, data)))};`);
       } else {
         inputCounter += 1;
         runtimeInputs.push(`PARAM_${inputCounter}: value for "${action.label.replace(/\s+/g, ' ')}"`);
         const runPassword = regression && isPasswordStep(action) ? ' ?? process.env.BH_STEP_PASS' : '';
-        lines.push(`    await ${loc}.fill(process.env.PARAM_${inputCounter}${runPassword} ?? '');`);
+        lines.push(`    await ${fill(`process.env.PARAM_${inputCounter}${runPassword} ?? ''`)};`);
       }
     } else if (action.kind === 'navigation') {
       const navRoute = navigationRoute(action);
