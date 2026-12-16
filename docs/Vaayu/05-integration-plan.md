@@ -7,16 +7,27 @@ gantt
   dateFormat YYYY-MM-DD
   title Vaayu delivery (estimates, one team)
   section Phase 0
-  Spikes S1-S6                     :p0, 2027-01-04, 3w
+  Spikes S1-S9                     :p0, 2027-01-04, 3w
+  section Phase T
+  Tell mode                        :pt, after p0, 5w
+  section Phase E1
+  Visual checks                    :pe1, after pt, 3w
   section Phase 1
-  Rules from what is captured      :p1, after p0, 6w
+  Rules from what is captured      :p1, after pe1, 6w
   section Phase 2
   Narration                        :p2, after p1, 6w
   section Phase 3
   Multi-layer generation           :p3, after p2, 6w
+  section Phase E2
+  Rule-guided exploration          :pe2, after p3, 3w
   section Phase 4
-  Only on measured need            :p4, after p3, 4w
+  Only on measured need            :p4, after pe2, 4w
 ```
+
+The order is **0 → T → E1 → 1 → 2 → 3 → E2 → 4**. Phases T, E1 and E2 (speak and it happens, visual and
+rule-guided exploration) are described in [voice driving and exploration](./09-voice-driving-and-exploration.md#6-delivery).
+Because T and E1 come first, the speech worker and the copied Agent-vayu code (spike S7) are needed from Phase T,
+not Phase 2.
 
 Every phase ends with a gate. If the gate's numbers are not met, stop or redesign before starting the next phase.
 

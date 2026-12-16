@@ -29,6 +29,9 @@ Each use case comes from the report and research notes. "Phase" says when it shi
 | UC-11 | **AI tools read rules.** A developer asks Claude "what are the rules for folders?" through the existing MCP connector, which gets a `list_rules` tool (approved rules only). | 3 | Connectors design |
 | UC-12 | **OS-level surface.** A flow crosses a native passkey sheet or a desktop app. *Not supported.* It is recorded as a known gap and counts towards the ADR-V02 revisit trigger. | — | Screen vs DOM §4 |
 
+Tell and Explore mode add UC-13 to UC-15 and the `VY-TEL` and `VY-EXP` requirements:
+[voice driving and exploration](./09-voice-driving-and-exploration.md).
+
 ## 3. Functional requirements
 
 Priorities: **Must** ships in the named phase, **Should** ships if the phase allows it, and **Could** is later.

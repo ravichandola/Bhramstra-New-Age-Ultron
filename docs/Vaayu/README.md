@@ -9,6 +9,10 @@ The name comes from the Skydive idea: you talk, and the machine acts. The resear
 of that idea. **Vaayu listens and reasons, while Bhramastra's DOM and CDP layer does all the acting.** Vaayu never
 streams the screen and never drives the operating system ([ADR-V02](./06-decision-log.md#adr-v02-vaayu-is-not-a-screen-agent)).
 
+**Three ways of working.** *Narrate:* you work and talk, and Vaayu learns the rules. *Tell:* you speak a step and
+Bhramastra does it and records it. *Explore:* it walks the app and reports what looks wrong. Tell and Explore reuse
+the AI Tester and are built first ([09](./09-voice-driving-and-exploration.md)).
+
 **Status:** design, ready for Phase 0 spikes (17 December 2026). Nothing in this folder is built yet.
 
 ## The plan in one view
@@ -53,9 +57,10 @@ flowchart LR
 | 03 | [High-level design](./03-architecture-hld.md) | Repository decision, building blocks, integration styles, end-to-end flows, threat model, cost |
 | 04 | [Low-level design](./04-design-lld.md) | Contracts, database and RLS, extension internals, worker pipelines, algorithms, console |
 | 05 | [Integration plan](./05-integration-plan.md) | Phases 0–4, end-to-end walkthrough, rollout, testing, operations, outcomes and metrics |
-| 06 | [Decision log](./06-decision-log.md) | ADR-V01 to ADR-V14 |
+| 06 | [Decision log](./06-decision-log.md) | ADR-V01 to ADR-V16 |
 | 07 | [Tech stack](./07-tech-stack.md) | What every layer is built with, what is new, what is deliberately left out |
 | 08 | [Reusing Agent-vayu](./08-agent-vayu-reuse.md) | What the existing Agent-vayu code is, what Vaayu copies and tunes, and what stays out |
+| 09 | [Voice driving and exploratory testing](./09-voice-driving-and-exploration.md) | Tell mode (speak and it happens) and Explore mode (walks the app and looks at each screen) |
 
 **Reading order:** decision-makers read this page → 03 §1–2 → 05 §7. Builders read 01 → 02 → 03 → 04 → 05.
 Testers read 02 → 05 §5.
