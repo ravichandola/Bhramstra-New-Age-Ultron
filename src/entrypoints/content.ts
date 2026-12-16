@@ -3,6 +3,8 @@ import type { LocatorPlan, LocatorStep } from '../locators/types';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 import { resolveTarget } from '../content/locators';
 import { buildUniqueCssPath, sanitizeDiagnosticText } from '../content/locatorUtils';
+import { editingHost, editorText } from '../content/editable';
+import { createGapReporter, MISSED_CLICK_GAP, unrecordableReason } from '../content/gaps';
 import { diffSnapshots, takeSnapshot, waitForQuiet, type PageSnapshot } from '../content/outcome';
 import {
   applyFrameContext,
@@ -121,7 +123,7 @@ export default defineContentScript({
       });
     }
     let pendingInput: {
-      element: HTMLInputElement | HTMLTextAreaElement;
+      element: HTMLElement;
       value: string;
       startedAt: number;
     } | null = null;
@@ -138,7 +140,8 @@ export default defineContentScript({
 
     function isSensitiveInput(el: Element): boolean {
       if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
-        return false;
+        const hints = ['name', 'id', 'aria-label', 'data-testid', 'data-placeholder'].map((key) => el.getAttribute(key) ?? '').join(' ').toLowerCase();
+        return editingHost(el) === el && /(password|passcode|otp|\bpin\b|cvv|cvc|card|ssn|secret|token)/.test(hints);
       }
       if (el instanceof HTMLInputElement) {
         if (el.type === 'password') return true;
@@ -212,6 +215,7 @@ export default defineContentScript({
       dropTarget?: DropTarget
     ): void {
       if (!activeRecordingId) return;
+      actionCount += 1;
       const frameCtx = resolveFrameContext();
       const formatted = applyFrameContext(
         { elementType, label, result, inputValue },
@@ -466,6 +470,26 @@ export default defineContentScript({
       return null;
     }
 
+    const reportGap = createGapReporter((recordingId, reason) => {
+      chrome.runtime
+        .sendMessage({ type: 'BHRAMASTRA_CONTENT_GAP', recordingId, reason, route: location.pathname || '/' })
+        .catch(() => {});
+    });
+    let actionCount = 0;
+
+    /** A click we do not record still matters when the page changes because of it: say so instead of staying silent. */
+    function watchMissedClick(target: Element): void {
+      const recordingId = activeRecordingId;
+      // While an earlier step is still settling, a change on the page may be its doing.
+      if (!recordingId || pendingOutcomes.size > 0 || editingHost(target) || target.closest('input, textarea, select, label')) return;
+      const baseline = takeSnapshot();
+      const seen = actionCount;
+      void waitForQuiet(document, { quietMs: OUTCOME_QUIET_MS, minMs: OUTCOME_MIN_MS, maxMs: OUTCOME_MAX_MS }).done.then(() => {
+        if (activeRecordingId !== recordingId || actionCount !== seen) return;
+        if (diffSnapshots(baseline, takeSnapshot())) reportGap(recordingId, MISSED_CLICK_GAP);
+      });
+    }
+
     function findHoverTrigger(rawTarget: Element): Element | null {
       const direct = rawTarget.closest(
         '[aria-haspopup="menu"], [aria-haspopup="true"], [aria-expanded], [role="menuitem"], [data-nav-role="signin"], [data-hover-menu]'
@@ -495,7 +519,9 @@ export default defineContentScript({
       (e) => {
         if (!activeRecordingId) return;
         const target = e.composedPath()[0] ?? e.target;
-        if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) {
+        const editor = editingHost(target);
+        const element = editor ?? (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement ? target : null);
+        if (!element) {
           return;
         }
         if (
@@ -504,13 +530,13 @@ export default defineContentScript({
         ) {
           return;
         }
-        if (pendingInput && pendingInput.element !== target) {
+        if (pendingInput && pendingInput.element !== element) {
           flushPendingInput();
         }
         pendingInput = {
-          element: target,
-          value: target.value,
-          startedAt: pendingInput?.element === target ? pendingInput.startedAt : Date.now(),
+          element,
+          value: editor ? editorText(editor) : (element as HTMLInputElement).value,
+          startedAt: pendingInput?.element === element ? pendingInput.startedAt : Date.now(),
         };
       },
       true
@@ -576,6 +602,8 @@ export default defineContentScript({
         const target = rawTarget instanceof Element ? rawTarget : document.body;
         const key = shortcutFor(e, target);
         if (!key) return;
+        // Shift+Enter in an editor is a line break, which the typed text already holds.
+        if (key === 'Enter' && e.shiftKey && editingHost(target)) return;
         flushPendingInput();
         const step = formatKeyStep(target, key);
         emitAction('click', step.elementType, step.label, pickSelector(target), step.result);
@@ -658,8 +686,13 @@ export default defineContentScript({
         }
 
         if (!activeRecordingId || Date.now() < suppressClickUntil) return;
+        const unrecordable = unrecordableReason(rawTarget);
+        if (unrecordable) reportGap(activeRecordingId, unrecordable);
         const actionable = findClickableElement(rawTarget);
-        if (!actionable) return;
+        if (!actionable) {
+          if (!unrecordable) watchMissedClick(rawTarget);
+          return;
+        }
 
         flushPendingInput();
         // The 2nd click of a double-click arrives with detail === 2. The 1st click was

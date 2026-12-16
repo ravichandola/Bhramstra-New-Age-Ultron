@@ -15,7 +15,7 @@ The same handling applies to the panel export (Export and Review tabs), the regr
 | A popup closes, or the order of windows changes | The spec keeps its own list of tabs, so it does not depend on the order the browser reports. If a step belongs to a tab the replay already closed, it uses the newest open tab. | Nothing |
 | The element is in an iframe or an open shadow root | The locator records the frame chain and the shadow host. | Nothing |
 | Card fields from Stripe, Razorpay or Braintree, or an embedded sign-in widget (an iframe of another origin) | The recorder cannot see its own `<iframe>` from inside, but it can read the parent's frame list. The frame is named as the n-th iframe whose address starts with its origin, or by its name when that has no digits. Playwright's `frameLocator` replays it. | Use the provider's test card |
-| Closed shadow roots | The step is flagged for review in the export. | Review the flagged step |
+| Closed shadow roots | The recorder cannot see inside them. A click on a closed web component is listed as a coverage gap; other closed roots can still record only the outer element, with no warning. | Check those steps by hand |
 
 ## Dialogs, downloads, permissions
 
@@ -42,7 +42,10 @@ The dialog and permission hooks wrap `alert`, `confirm`, `prompt` and the permis
 | --- | --- | --- |
 | IDs or classes are generated on each load (`btn-83fj2`, `css-1x2y3z`, `Button_root__a8Fj2`, `headlessui-menu-3`) | IDs like these are treated as unstable and are not used as locators. Test IDs and `name` attributes that look generated are marked fragile. | Nothing |
 | A locator's text holds data (an order number, date or amount) | The locator is marked fragile, and a stable alternative is used if one exists. The export warning says why the locator is fragile. | Add a `data-testid` if the warning stays |
-| The same text appears on several elements | The locator is scoped to its row, dialog or form. If it still matches several elements, the step is flagged. | Review the flagged step |
+| The same text appears on several elements | The locator is scoped to its dialog, form or row. A row is named by its `data-row-id` or `row-id`, or else by a value only that row shows (row header, order number, email, name), so sorting does not change which record is used. Dates, amounts and row numbers are never used. If nothing tells the rows apart, the locator falls back to the position and is marked fragile. | Add a `data-row-id` if a step stays fragile |
+| Test attributes | `data-testid`, `data-cy`, `data-test` and `data-qa` are used. | Nothing |
+| Typing in a rich text editor (`contenteditable`) | Recorded as one text step and replayed with `fill()`. Formatting (bold, lists) is not replayed. | Nothing |
+| A click on a canvas, or one that changes the page but is on an element with no button or link meaning | A coverage gap is listed. A canvas click is replayed at the centre of the canvas, not at the clicked point. | Check the step by hand, or give the element a role |
 | Drag and drop | HTML5 drag and drop is recorded as one step and replayed with `dragTo()`. | Nothing |
 | Drag and drop on a kanban board or sortable list that follows the mouse (dnd-kit, react-beautiful-dnd, SortableJS fallback) | A press on something draggable, a move of more than 8 px and a release elsewhere is recorded as one drag step, with the point in the drop zone where it was released (top half or bottom half decides the order). The replay presses, moves a few pixels so the library starts the drag, travels in small steps and releases at that point. Selecting text and typing are not drags. | Nothing |
 | A keyboard shortcut (Ctrl/Cmd/Alt + key) | It is recorded as `ControlOrMeta+K`, so a shortcut recorded on a Mac also replays on Linux CI. Copy, paste, select all and undo inside a text field are not recorded, because the typed value already covers them. | Nothing |

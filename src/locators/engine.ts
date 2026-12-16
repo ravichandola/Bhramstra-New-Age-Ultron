@@ -1,6 +1,8 @@
 import { computeAccessibleName, getRole, isInaccessible } from 'dom-accessibility-api';
 import { isStableId, looksGenerated, sanitizeDiagnosticText } from '../content/locatorUtils';
+import { editingHost } from '../content/editable';
 import { selectorOf } from './playwright';
+import { isRow, rowHasText, rowKeyCandidates } from './rowKey';
 import type { LocatorOption, LocatorPlan, LocatorStep } from './types';
 
 function elements(root: Document | ShadowRoot | Element): Element[] {
@@ -21,6 +23,17 @@ export const DATA_DEPENDENT_REASON = 'Matches text that holds data (a number, da
 const GENERATED_TEST_ID_REASON = 'Test ID looks generated per render; it may change on the next load';
 const generatedValue = (value: string) => /\d{4,}/.test(value) || value.split(/[-_:.]+/).some(looksGenerated);
 const attr = (key: string, value: string) => `[${key}="${CSS.escape(value)}"]`;
+/** Test attributes besides `data-testid`, which Playwright's getByTestId() does not read. */
+const TEST_ATTRIBUTES = ['data-cy', 'data-test', 'data-qa'];
+
+/** The row's own id attribute. A bare short number is the row's position (AG Grid's default), not the record. */
+function rowAttribute(el: Element): LocatorStep | undefined {
+  for (const key of ['data-row-id', 'row-id']) {
+    const value = el.getAttribute(key);
+    if (value && safe(value) && !(key === 'row-id' && /^\d{1,3}$/.test(value))) return { kind: 'css', value: attr(key, value) };
+  }
+  return undefined;
+}
 
 export function matchSteps(steps: LocatorStep[], doc: Document = document): Element[] {
   let roots: (Document | Element)[] = [doc];
@@ -29,6 +42,7 @@ export function matchSteps(steps: LocatorStep[], doc: Document = document): Elem
       const pool = elements(root);
       return pool.filter((el) => {
         if (step.kind === 'css') { try { return el.matches(step.value); } catch { return false; } }
+        if (step.kind === 'row') return isRow(el) && rowHasText(el, step.value);
         if (step.kind === 'testId') return el.getAttribute('data-testid') === step.value;
         if (step.kind === 'role') return getRole(el) === step.role && !isInaccessible(el) && computeAccessibleName(el) === step.name;
         if (step.kind === 'placeholder') return el.getAttribute('placeholder') === step.value;
@@ -106,24 +120,37 @@ export function captureLocator(el: Element, documentId: string): LocatorPlan {
   };
   const testId = el.getAttribute('data-testid');
   if (testId && safe(testId)) add([{ kind: 'testId', value: testId }], 'Explicit test ID');
+  for (const key of TEST_ATTRIBUTES) {
+    const value = el.getAttribute(key);
+    if (value && safe(value)) add([{ kind: 'css', value: attr(key, value) }], generatedValue(value) ? GENERATED_TEST_ID_REASON : 'Explicit test attribute', generatedValue(value));
+  }
   const role = getRole(el);
   const name = computeAccessibleName(el);
   const semantic: LocatorStep | undefined = role && name && safe(name) ? { kind: 'role', role, name } : undefined;
+  // Inside a row without an id, name the row by a value in it. This goes before the plain role, which would
+  // find whichever record is left when the table is filtered.
+  const row = el.parentElement?.closest('tr, [role="row"]');
+  if (semantic && row && !rowAttribute(row) && !row.getAttribute('data-testid')) {
+    const key = rowKeyCandidates(row, el).find((value) => matchSteps([{ kind: 'row', value }], doc).length === 1);
+    if (key) add([{ kind: 'row', value: key }, semantic], 'Row with this value');
+  }
   if (semantic) add([semantic], 'Exact role and accessible name');
   if (el.matches('input, textarea, select') && name && safe(name) && (el.hasAttribute('aria-label') || el.hasAttribute('aria-labelledby') || (el as HTMLInputElement).labels?.length)) add([{ kind: 'label', value: name }], 'Associated label');
   const placeholder = el.getAttribute('placeholder');
   if (placeholder && safe(placeholder)) add([{ kind: 'placeholder', value: placeholder }], 'Exact placeholder');
   const text = normalize(el.textContent ?? '');
-  if (!el.matches('input, textarea, select') && text && text.length <= 120 && safe(text)) add([{ kind: 'text', value: text }], 'Exact visible text');
+  if (!el.matches('input, textarea, select') && !editingHost(el) && text && text.length <= 120 && safe(text)) add([{ kind: 'text', value: text }], 'Exact visible text');
   let ancestor = el.parentElement;
   while (ancestor && ancestor !== doc.documentElement) {
     let scope: LocatorStep | undefined;
-    const rowId = ancestor.getAttribute('data-row-id');
+    const rowScope = rowAttribute(ancestor);
     const scopeTestId = ancestor.getAttribute('data-testid');
     const ancestorRole = getRole(ancestor);
     const ancestorName = computeAccessibleName(ancestor);
-    if (rowId && safe(rowId)) scope = { kind: 'css', value: attr('data-row-id', rowId) };
+    const testAttribute = TEST_ATTRIBUTES.find((key) => ancestor!.hasAttribute(key) && safe(ancestor!.getAttribute(key)!));
+    if (rowScope) scope = rowScope;
     else if (scopeTestId && safe(scopeTestId)) scope = { kind: 'testId', value: scopeTestId };
+    else if (testAttribute && !generatedValue(ancestor.getAttribute(testAttribute)!)) scope = { kind: 'css', value: attr(testAttribute, ancestor.getAttribute(testAttribute)!) };
     else if (['dialog', 'form', 'region'].includes(ancestorRole ?? '') && ancestorName && safe(ancestorName)) scope = { kind: 'role', role: ancestorRole!, name: ancestorName };
     if (scope && semantic) add([scope, semantic], 'Scoped to a named container or stable row');
     ancestor = ancestor.parentElement;
