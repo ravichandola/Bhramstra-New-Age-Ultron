@@ -34,6 +34,7 @@ flowchart TB
 | Run tests from the Admin Console | [Running tests from the console](./web-runs-design.md) |
 | Connect Jira or AI tools (MCP) | [Connectors](./connectors-design.md) |
 | Plan or build the API Workbench | [API Workbench](./Workbench/README.md) |
+| Plan Vaayu: narrated recordings to reviewed rules to tests | [Vaayu integration plan](./Vaayu/README.md) |
 | Switch features on or off per person | [Feature access](./feature-access.md) |
 | Build, test, read CI | [Testing and deployment](./testing-and-deployment.md), [Testing](./testing.md) |
 | Build a feature with Claude Code (workflow, agents, `pnpm verify`) | [Agentic workflow](./agentic-workflow.md) |
