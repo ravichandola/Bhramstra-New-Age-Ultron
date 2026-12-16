@@ -33,3 +33,17 @@ describe('createPressTracker', () => {
     expect(stays.onRemoved).not.toHaveBeenCalled();
   });
 });
+
+describe('flush', () => {
+  it('writes the removed option at once, before a later step, and only once', () => {
+    const { onRemoved, element, tracker } = setup();
+    tracker.flush();
+    expect(onRemoved).not.toHaveBeenCalled();
+    element.remove();
+    tracker.release();
+    tracker.flush();
+    expect(onRemoved).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(300);
+    expect(onRemoved).toHaveBeenCalledTimes(1);
+  });
+});

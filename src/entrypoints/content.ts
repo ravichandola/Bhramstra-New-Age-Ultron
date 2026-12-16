@@ -481,6 +481,7 @@ export default defineContentScript({
       'pointerdown',
       (e) => {
         if (!activeRecordingId || pickerMode || e.button !== 0) return;
+        pressed.flush();
         const option = composedTargets(e.composedPath()).find((el) => el.matches(OPTION_LIKE));
         // Captured now: the widget may remove the option before any click.
         if (option) pressed.press(option, () => ({ step: formatClickStep(option), locator: captureLocator(option, locatorDocumentId) }));
@@ -532,6 +533,7 @@ export default defineContentScript({
         if (!element) {
           return;
         }
+        pressed.flush();
         if (
           target instanceof HTMLInputElement &&
           (target.type === 'checkbox' || target.type === 'radio' || target.type === 'file')
@@ -611,6 +613,7 @@ export default defineContentScript({
         const target = rawTarget instanceof Element ? rawTarget : document.body;
         const key = shortcutFor(e, target);
         if (!key) return;
+        pressed.flush();
         // Shift+Enter in an editor is a line break, which the typed text already holds.
         if (key === 'Enter' && e.shiftKey && editingHost(target)) return;
         flushPendingInput();
@@ -700,6 +703,7 @@ export default defineContentScript({
         const deep = insideClosedRoots(composedTargets(e.composedPath()), e.clientX, e.clientY, openOrClosed);
         const found = findClickable(deep.targets);
         pressed.clicked(found);
+        pressed.flush();
         if (deep.host) {
           recordClosedClick(deep.host, found ?? deep.targets[0]!, e);
           return;

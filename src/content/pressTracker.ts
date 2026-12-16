@@ -7,7 +7,15 @@ export const OPTION_LIKE = '[role="option"], [role="menuitem"], [role="menuitemc
  */
 export function createPressTracker<T>(onRemoved: (captured: T) => void, delayMs = 300) {
   let pressed: { element: Element; captured: T } | null = null;
+  /** Hands over the pressed option if it has left the page. Called before any later step, to keep their order. */
+  const flush = (): void => {
+    const held = pressed;
+    if (!held || held.element.isConnected) return;
+    pressed = null;
+    onRemoved(held.captured);
+  };
   return {
+    flush,
     press(element: Element, capture: () => T): void {
       pressed = { element, captured: capture() };
     },
@@ -19,8 +27,8 @@ export function createPressTracker<T>(onRemoved: (captured: T) => void, delayMs 
       if (!held) return;
       setTimeout(() => {
         if (pressed !== held) return;
+        flush();
         pressed = null;
-        if (!held.element.isConnected) onRemoved(held.captured);
       }, delayMs);
     },
   };

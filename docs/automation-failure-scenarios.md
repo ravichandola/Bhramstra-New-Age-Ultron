@@ -15,7 +15,7 @@ The same handling applies to the panel export (Export and Review tabs), the regr
 | A popup closes, or the order of windows changes | The spec keeps its own list of tabs, so it does not depend on the order the browser reports. If a step belongs to a tab the replay already closed, it uses the newest open tab. | Nothing |
 | The element is in an iframe or an open shadow root | The locator records the frame chain and the shadow host. | Nothing |
 | Card fields from Stripe, Razorpay or Braintree, or an embedded sign-in widget (an iframe of another origin) | The recorder cannot see its own `<iframe>` from inside, but it can read the parent's frame list. The frame is named as the n-th iframe whose address starts with its origin, or by its name when that has no digits. Playwright's `frameLocator` replays it. | Use the provider's test card |
-| Closed shadow roots | The recorder cannot see inside them. A click on a closed web component is listed as a coverage gap; other closed roots can still record only the outer element, with no warning. | Check those steps by hand |
+| Closed shadow roots | A click inside is named after the inner element and replayed as a click on the outer element at the same point. The step is flagged in the export. Typing inside a closed root is not recorded. | Review the flagged step |
 
 ## Dialogs, downloads, permissions
 
@@ -45,7 +45,12 @@ The dialog and permission hooks wrap `alert`, `confirm`, `prompt` and the permis
 | The same text appears on several elements | The locator is scoped to its dialog, form or row. A row is named by its `data-row-id` or `row-id`, or else by a value only that row shows (row header, order number, email, name), so sorting does not change which record is used. Dates, amounts and row numbers are never used. If nothing tells the rows apart, the locator falls back to the position and is marked fragile. | Add a `data-row-id` if a step stays fragile |
 | Test attributes | `data-testid`, `data-cy`, `data-test` and `data-qa` are used. | Nothing |
 | Typing in a rich text editor (`contenteditable`) | Recorded as one text step and replayed with `fill()`. Formatting (bold, lists) is not replayed. | Nothing |
-| A click on a canvas, or one that changes the page but is on an element with no button or link meaning | A coverage gap is listed. A canvas click is replayed at the centre of the canvas, not at the clicked point. | Check the step by hand, or give the element a role |
+| A click on a canvas | Recorded with the clicked point and replayed at the same place in the canvas. | Nothing |
+| A click that changes the page, on an element with no button or link meaning | It is not recorded; a coverage gap is listed. | Give the element a role, or add the step by hand |
+| A menu or list option that disappears on press | The option is recorded from the press. | Nothing |
+| A button that CSS shows only on hover | A hover step is recorded before the click. Stylesheets of another origin cannot be read. | Nothing |
+| A row in a virtualized or endless list | When scrolling added or removed rows, the replay scrolls that list until the element exists. | Nothing |
+| Very long typed text | The first 10,000 characters are kept and a coverage gap is listed. Team sync uploads only a 40 character preview of typed text. | Nothing |
 | Drag and drop | HTML5 drag and drop is recorded as one step and replayed with `dragTo()`. | Nothing |
 | Drag and drop on a kanban board or sortable list that follows the mouse (dnd-kit, react-beautiful-dnd, SortableJS fallback) | A press on something draggable, a move of more than 8 px and a release elsewhere is recorded as one drag step, with the point in the drop zone where it was released (top half or bottom half decides the order). The replay presses, moves a few pixels so the library starts the drag, travels in small steps and releases at that point. Selecting text and typing are not drags. | Nothing |
 | A keyboard shortcut (Ctrl/Cmd/Alt + key) | It is recorded as `ControlOrMeta+K`, so a shortcut recorded on a Mac also replays on Linux CI. Copy, paste, select all and undo inside a text field are not recorded, because the typed value already covers them. | Nothing |
