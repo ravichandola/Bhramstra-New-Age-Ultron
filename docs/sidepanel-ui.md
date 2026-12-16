@@ -35,7 +35,7 @@ With a workspace open, submitted test cases, suites, runs, finished scans, envir
 2. Optionally add or select a **Current page** label, such as “Checkout”. You can change it during the recording. It tags captured steps and checkpoints.
 3. Click **Start recording** and interact with the web app. The timeline displays the latest eight actions. **All steps** shows the complete list.
 4. Use **Pause** to stop capturing temporarily, **Resume** to continue, and **Stop** to finish the session. Paused time is excluded from active duration.
-5. Expand **Capture gaps** to review events the collector could only partially cover, such as a route leaving the allowed origin or a file selection.
+5. Expand **Capture gaps** to review events the collector could only partially cover, such as a route leaving the allowed origin, a PDF viewer or a file selection. Review flagged locators and the steps themselves too: a missing warning does not guarantee every interaction was captured. See [Recorder capture and replay](./recorder-capture-and-replay.md).
 
 The Environment and Current page selectors provide labels. Starting a recording resolves the target from the browser window. Starting another recording replaces existing session data, so export the current session first if you need it later. [Overview view](../src/features/overview/OverviewTab.tsx) · [Environment selector](../src/features/overview/EnvironmentSelector.tsx) · [Live session service](../src/services/liveSessionService.ts)
 

@@ -25,6 +25,7 @@ flowchart TB
 | Understand the performance metrics | [Web Vitals](./web-vitals.md) |
 | Understand how the extension runs | [System architecture](./architecture.md) |
 | Trace a captured action or the data model | [Data and recording collector](./data-layer-and-collector.md) |
+| Understand difficult controls, capture gaps and replay | [Recorder capture and replay](./recorder-capture-and-replay.md) |
 | Work on the companion or its installer | [Companion and installer](./companion.md) |
 | Publish a version | [Releasing](./releasing.md), [store listing](./store/listing.md), [permissions](./store/permissions.md) |
 | Know what data is handled | [Privacy policy](./privacy-policy.md) |
