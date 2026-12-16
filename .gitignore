@@ -53,3 +53,6 @@ Thumbs.db
 # Claude Code: personal settings and runtime files (shared settings, agents and skills are committed)
 .claude/settings.local.json
 .claude/*.lock
+
+# Functional test runs started from the Admin Console (pnpm admin:dev)
+.functional-runs/

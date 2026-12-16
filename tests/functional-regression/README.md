@@ -23,6 +23,20 @@ The HTML report is in `playwright-report/functional-regression/`. Traces, screen
 It runs only against the local stack: `scripts/e2e-env.mjs` and `e2e-backend/support.ts` refuse any Supabase that is not
 localhost, and the Admin Console is started in mode `e2e` on port 5177. The hosted project in `.env` is never used.
 
+### From the Admin Console
+
+Under `pnpm admin:dev`, the console's **Functional tests** page runs the same suite: tick specs, press Run, and watch
+each test finish. It starts Docker and the local Supabase if needed and skips the extension build when it is fresh
+(see [Admin Console](../../docs/admin-console.md#functional-tests-dev-only)).
+
+Each run from the console gets its own folder, `.functional-runs/<run id>/` (git-ignored), with `run.json`,
+`tests.ndjson` (one line per test event), `log.txt`, `report/` and `artifacts/`. The newest 30 are kept. This works
+through `FR_RUN_DIR`: when it is set, the config writes the report and artifacts there and adds
+`web/dev-runner/eventsReporter.ts`. Without it, the command line works as above.
+
+Do not run the suite from the console and the command line at the same time: both use the same local database and
+the same e2e build.
+
 ## What it covers
 
 | Project | Folder | Covers |

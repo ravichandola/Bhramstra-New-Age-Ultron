@@ -50,6 +50,41 @@ The app in `web/src/` is layered. Each layer imports only from the ones below it
 
 To try the production build, run `pnpm admin:build` and then `pnpm admin:preview`. The build goes to `dist-admin/`.
 
+## Functional tests (dev only)
+
+Under `pnpm admin:dev`, the sidebar has **Functional tests** (Testing group, `#/functional`). It runs the
+[functional regression suite](../tests/functional-regression/README.md) on your computer:
+
+1. Tick spec files, a whole area, or **Select all**. Optionally pick `@positive` or `@negative`, **Watch the browsers**
+   or **Rebuild the extension**.
+2. Press **Run**. The runner starts Docker Desktop (macOS) and the local Supabase if they are not running, builds the
+   extension only when the selection needs it and the build is stale, then runs the tests.
+3. Each test shows as it finishes. When the run ends you get the failures and **Open report**.
+
+Reports gets a section, **Functional tests (this computer)**, with the 10 newest runs. Runs are kept in
+`.functional-runs/<run id>/` (git-ignored); only the newest 30 are kept. Closing the tab does not stop a run.
+
+It never reaches the hosted console. The runner is a Vite plugin in `web/dev-runner/` that is on only for `vite` in
+mode `development`, and off in a build, in `vite preview`, in CI, under `--host`, and in the suite's own console.
+`pnpm admin:build` fails if any runner code reaches `dist-admin/`. Every API request needs a token that is made fresh
+at each dev server start, a local `Host` header and a same-origin request. The design is in
+[the plan](plans/2026-12-16-functional-tests-console.md).
+
+### Check it by hand
+
+There is no E2E test for this page (it would need Docker inside Docker). After changing `web/dev-runner/` or the page:
+
+1. `pnpm admin:dev`, sign in, open **Functional tests**. The specs are listed by area.
+2. Run one admin spec. The rows turn green or red as tests finish, and **Open report** opens the Playwright report.
+3. Start a run, close the tab, open the page again: the run is still shown and still going.
+4. Start a run and press **Cancel**: it ends as Cancelled within a few seconds, and no Playwright process is left
+   (`pgrep -f playwright`).
+5. Restart the dev server during a run: the page says "The dev server restarted. Reload this page.", and after a
+   reload the run is shown as Interrupted.
+6. Open Reports: the newest runs are listed, with their report links.
+7. `pnpm admin:build`, then `grep -r __functional dist-admin` finds nothing.
+8. `curl -i http://localhost:5174/__functional/api/specs` (no token) gets 403.
+
 ## Set up the database and functions
 
 Run the files in `supabase/migrations` in the Supabase SQL Editor, in name order, each once. To have old data removed daily, turn on **pg_cron** (Database → Extensions) first. Afterwards check that Storage has a private bucket named `workspace`.
@@ -171,4 +206,6 @@ Supabase Auth's own invite email (`auth.admin.inviteUserByEmail`) was considered
 | "The email service refused to send the invites (status 403)" | The sender's domain is not verified in Resend, or you are sending from `onboarding@resend.dev` to someone other than yourself. Verify your domain and set `INVITE_FROM`. |
 | Every email attempt fails with "Invalid JWT" or status 401 | Your project uses the new JWT signing keys. Deploy with `supabase functions deploy send-invites --no-verify-jwt`; the function still checks the token itself. |
 | The invited person does not see the invite in the extension | They must sign in with exactly the address you invited. Check the address under Pending invites; revoke and invite the right one if needed. |
+| "The dev server restarted. Reload this page." on Functional tests | The token changes at each dev server start. Reload the page. |
+| Functional tests is missing from the sidebar | It exists only under `pnpm admin:dev`, not with `--host`, `CI` set, or a build. |
 | "Open Admin Console" is missing in the extension | Set `WXT_ADMIN_URL` in `.env`, rebuild the extension, and check you are the owner or an admin of a workspace. |

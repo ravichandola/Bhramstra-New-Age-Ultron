@@ -33,7 +33,8 @@ function Console() {
   const { workspaces, error, reload } = useWorkspaces(me?.id);
   const { page, openCase, openCases, openRun, go } = useRoute();
   const [activeId, setActiveId] = useState<string | null>(() => localStorage.getItem(WS_KEY));
-  const { features } = useServices();
+  const services = useServices();
+  const { features } = services;
   /** The switched-off features of the shown workspace, so one workspace's answer is never used for another. */
   const [access, setAccess] = useState<{ workspaceId: string; off: string[] } | null>(null);
   const [shownId, setShownId] = useState<string | undefined>(undefined);
@@ -54,8 +55,11 @@ function Console() {
   if (!workspaces) return <Centered className="text-muted">Loading your workspaces…</Centered>;
 
   // Where someone who manages nothing lands: the overview is for admins, so they get the test cases.
-  const landing = page === 'overview' && !openCase && !workspaces.some((w) => isAdmin(w.role));
-  const current = PAGES.find((p) => p.id === (landing ? 'cases' : page))!;
+  // A page whose service is missing (Functional tests outside `pnpm admin:dev`) is not there.
+  const present = (p: (typeof PAGES)[number]) => !p.requires || !!services[p.requires];
+  const wanted = PAGES.find((p) => p.id === page && present(p))?.id ?? 'overview';
+  const landing = wanted === 'overview' && !openCase && !workspaces.some((w) => isAdmin(w.role));
+  const current = PAGES.find((p) => p.id === (landing ? 'cases' : wanted))!;
   const eligible = current.adminOnly && !openCase && !openCases ? workspaces.filter((w) => isAdmin(w.role)) : workspaces;
   const requestedWorkspaceId = openCase?.workspaceId ?? openCases?.workspaceId;
   const workspace =
@@ -78,7 +82,7 @@ function Console() {
   };
   const off = access?.workspaceId === workspace.id ? access.off : [];
   const allowed = (feature?: string) => !feature || !off.includes(feature);
-  const visiblePages = PAGES.filter((p) => (!p.adminOnly || isAdmin(workspace.role)) && allowed(p.feature));
+  const visiblePages = PAGES.filter((p) => (!p.adminOnly || isAdmin(workspace.role)) && allowed(p.feature) && present(p));
   const blocked = !allowed(openCase ? 'review' : current.feature);
   const props: ScreenProps = { workspace, me, reloadWorkspaces: reload, go, off, ...(openRun ? { runId: openRun } : {}) };
 

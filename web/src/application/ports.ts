@@ -2,6 +2,7 @@ import type { FeatureId } from '../shared-kernel/features';
 import type { IssueTracker } from '../shared-kernel/issues';
 import type { LogEntry } from '../domain/activity';
 import type { ConnectorSettings, JiraAppInfo, JiraIssueLink, JiraIssueTypeOption, JiraProjectOption, McpTokenInfo } from '../domain/connectors';
+import type { FunctionalRun, FunctionalSpec, StartFunctionalRun, TestEvent } from '../domain/functionalTests';
 import type { EmailResult, PendingInvite } from '../domain/invites';
 import type { RunQueueView } from '../domain/runRequests';
 import type { SharedSuite, SuiteCandidate } from '../domain/suite';
@@ -142,6 +143,29 @@ export interface FeatureRepository {
   set(workspaceId: string, userId: string, feature: FeatureId, enabled: boolean): Promise<void>;
 }
 
+export type FunctionalRunnerErrorKind = 'busy' | 'invalid' | 'forbidden' | 'offline' | 'failed';
+
+/** Why the local test runner refused or failed; `active` names the run that is going when it is busy. */
+export class FunctionalRunnerError extends Error {
+  constructor(readonly kind: FunctionalRunnerErrorKind, message: string, readonly active?: string) {
+    super(message);
+  }
+}
+
+/**
+ * The functional regression suite's runner on this computer, served by `pnpm admin:dev` only
+ * (docs/plans/2026-12-16-functional-tests-console.md).
+ */
+export interface FunctionalRunner {
+  specs(): Promise<FunctionalSpec[]>;
+  runs(limit?: number): Promise<{ active: string | null; runs: FunctionalRun[] }>;
+  /** A run and the test events after `after`; null when the run is gone. */
+  progress(id: string, after: number): Promise<{ run: FunctionalRun; events: TestEvent[]; next: number } | null>;
+  start(request: StartFunctionalRun): Promise<FunctionalRun>;
+  cancel(id: string): Promise<void>;
+  reportUrl(id: string): string;
+}
+
 export interface Services {
   config: AppConfig;
   auth: AuthGateway;
@@ -155,4 +179,6 @@ export interface Services {
   connectors: ConnectorRepository;
   issues: IssueTracker;
   features: FeatureRepository;
+  /** Only under `pnpm admin:dev`: runs the functional tests on this computer. */
+  functional?: FunctionalRunner;
 }

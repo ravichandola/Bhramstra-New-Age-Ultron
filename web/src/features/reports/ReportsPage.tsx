@@ -5,11 +5,12 @@ import { useServices } from '../../application/services';
 import { when } from '../../domain/time';
 import { PageHead } from '../../shared/layout';
 import { useLoad } from '../../shared/useLoad';
+import { LocalRunsSection } from '../functional-tests/LocalRunsSection';
 import { RunReportView } from './RunReportView';
 
 /** The full report of one run: the newest, or the one named in the address. */
 export function ReportsPage({ workspace, runId }: ScreenProps) {
-  const { reports, members } = useServices();
+  const { reports, members, functional } = useServices();
   const runs = useLoad(() => reports.runs(workspace.id, 100), [workspace.id]);
   const team = useLoad(() => members.list(workspace.id), [workspace.id]);
   const names = useMemo(() => new Map((team.data ?? []).map((p) => [p.userId, p.name])), [team.data]);
@@ -32,6 +33,8 @@ export function ReportsPage({ workspace, runId }: ScreenProps) {
         </Field>
       )}
       {selected && <RunReportView key={selected} workspace={workspace} runId={selected} names={names} />}
+      {/* Only under `pnpm admin:dev`; a build drops it. */}
+      {import.meta.env.DEV && functional && <LocalRunsSection runner={functional} />}
     </>
   );
 }

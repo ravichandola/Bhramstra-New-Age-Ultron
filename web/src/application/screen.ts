@@ -1,6 +1,6 @@
 import type { Me, Workspace } from '../domain/workspace';
 
-export type PageId = 'overview' | 'cases' | 'members' | 'suites' | 'runs' | 'reports' | 'scans' | 'metrics' | 'ci' | 'connectors' | 'rules' | 'data' | 'activity' | 'features';
+export type PageId = 'overview' | 'cases' | 'members' | 'suites' | 'runs' | 'reports' | 'scans' | 'metrics' | 'ci' | 'connectors' | 'rules' | 'data' | 'activity' | 'features' | 'functional';
 
 /** What every screen gets: the open workspace, your role in it, and a way to reload the workspace list. */
 export interface ScreenProps {
