@@ -444,10 +444,16 @@ export class LiveSessionService extends MockSessionService {
     return super.setSessionPage(sessionId, pageName);
   }
 
+  async getCaptureTabId(): Promise<number | undefined> {
+    const stored = (await chrome.storage.local.get(LIVE_CAPTURE_KEY))[LIVE_CAPTURE_KEY] as { tabId?: unknown } | undefined;
+    return typeof stored?.tabId === 'number' ? stored.tabId : undefined;
+  }
+
   override async startSession(
     target: TargetApp,
     pageName?: string,
-    pinnedTabId?: number
+    pinnedTabId?: number,
+    continuesFrom?: RecordingSession['continuesFrom']
   ): Promise<SessionSnapshot> {
     const tab = await resolveTargetTab(pinnedTabId);
     const tabId = tab.id!;
@@ -469,6 +475,7 @@ export class LiveSessionService extends MockSessionService {
       entryRoute: formatNavigationRoute(tabUrl),
       currentPageName: normalizedPage,
       pages: normalizedPage ? [normalizedPage] : [],
+      ...(continuesFrom ? { continuesFrom } : {}),
       status: 'recording',
       collector: 'Capturing',
       startedAt: now,

@@ -13,6 +13,10 @@ import { EnvironmentSelector } from './EnvironmentSelector';
 import { PageSelector } from './PageSelector';
 import { SessionDetailsCard } from './SessionDetailsCard';
 import { SavedStrip } from './NextStepCard';
+import { RecordingLimitBanner } from './RecordingLimitBanner';
+import { MAX_RUN_STEPS } from '../../regression/limits';
+import { LEGACY_MAX_STEPS, LONG_RECORDINGS_CAPABILITY, stepCapFor } from '../../regression/longRecordings';
+import { getDefaultScanService } from '../../services/scanService';
 
 export function OverviewTab() {
   const targets = useSessionStore((state) => state.targets);
@@ -35,6 +39,7 @@ export function OverviewTab() {
   const pauseRecording = useSessionStore((state) => state.pauseRecording);
   const resumeRecording = useSessionStore((state) => state.resumeRecording);
   const stopRecording = useSessionStore((state) => state.stopRecording);
+  const splitRecording = useSessionStore((state) => state.splitRecording);
 
   const selectedTarget =
     targets.find((target) => target.id === selectedTargetId) ?? null;
@@ -45,6 +50,8 @@ export function OverviewTab() {
   const hasFinished = session?.status === 'stopped' && (actions.length > 0 || checkpoints.length > 0);
   const phase: Phase = isLive ? 'live' : hasFinished ? 'finished' : 'idle';
   const [open, toggle] = usePhaseSections(phase, actions.length);
+  const items = actions.length + checkpoints.length;
+  const companion = useCompanionStepCap(isLive && items >= LEGACY_MAX_STEPS * 0.8);
 
   if (isLive && session) {
     return (
@@ -113,6 +120,7 @@ export function OverviewTab() {
         />
 
         <ExternalOriginBanner gaps={session.gaps} />
+        <RecordingLimitBanner items={items} maxSteps={companion.maxSteps} companionOutdated={companion.outdated} disabled={isBusy} onSplit={() => void splitRecording()} />
         <AddCheckpoint />
         <RecordSections phase="live" open={open} onToggle={toggle} actions={actions} checkpoints={checkpoints} gaps={session.gaps} />
       </div>
@@ -187,6 +195,29 @@ export function OverviewTab() {
       </section>
     </div>
   );
+}
+
+/** What the companion lets a test case hold. Asked once, and only when a recording is long enough for it to matter. */
+function useCompanionStepCap(enabled: boolean): { maxSteps: number; outdated: boolean } {
+  const [cap, setCap] = useState<{ maxSteps: number; outdated: boolean } | null>(null);
+  useEffect(() => {
+    if (!enabled || cap) return;
+    let live = true;
+    void getDefaultScanService()
+      .checkCompanionHealth()
+      .then((health) => {
+        // A companion that does not answer is not blamed: the limit is then the one the extension itself knows.
+        const next = health.ok
+          ? { maxSteps: stepCapFor(health.capabilities), outdated: !health.capabilities?.includes(LONG_RECORDINGS_CAPABILITY) }
+          : { maxSteps: MAX_RUN_STEPS, outdated: false };
+        if (live) setCap(next);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [enabled, cap]);
+  return cap ?? { maxSteps: MAX_RUN_STEPS, outdated: false };
 }
 
 type Phase = 'idle' | 'live' | 'finished';

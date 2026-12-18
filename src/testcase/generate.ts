@@ -6,6 +6,10 @@ import type { ActionItem, ActionOutcome, CheckpointItem, RecordingSession } from
 import type { TestCase, TestCaseStep } from './types';
 
 /** Bump when generated wording or filtering improves, so untouched drafts are rebuilt. */
+const PART_RE = / \(part (\d+)\)$/;
+/** Which part a title names: 1 for a title without a suffix. */
+const partNumber = (title: string): number => Number(PART_RE.exec(title)?.[1] ?? 1);
+
 export const GENERATOR_VERSION = 2;
 
 const ROUTE_RE = /→\s*(\S+)/;
@@ -155,12 +159,16 @@ export function generateTestCase(
   }
 
   const label = session.currentPageName || session.targetLabel;
+  const prev = session.continuesFrom;
+  const part = prev ? partNumber(prev.title) + 1 : 0;
   return {
     id: session.id,
     sessionId: session.id,
-    title: `${label}: ${readableRoute(session.entryRoute, 40)} journey`,
+    title: prev ? `${prev.title.replace(PART_RE, '')} (part ${part})` : `${label}: ${readableRoute(session.entryRoute, 40)} journey`,
     objective: `Confirm the recorded ${label} journey behaves as observed.`,
-    preconditions: `App is reachable at ${session.baseUrl ?? session.origin}; start from ${readableRoute(session.entryRoute)}.`,
+    preconditions: prev
+      ? `Continues after ${prev.title}; starts in a fresh browser, signed in only.`
+      : `App is reachable at ${session.baseUrl ?? session.origin}; start from ${readableRoute(session.entryRoute)}.`,
     steps,
     status: 'draft',
     generatedAt: now,
