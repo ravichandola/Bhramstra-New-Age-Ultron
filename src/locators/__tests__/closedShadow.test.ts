@@ -82,4 +82,23 @@ describe('closed shadow roots', () => {
     expect(isSolid({ ...base, selectedId: 'c', candidates: [{ ...option, matchCount: 2, fragile: false }] })).toBe(false);
     expect(isSolid({ ...base, selectedId: '', candidates: [] })).toBe(false);
   });
+
+  it('counts a duplicate in a closed root for a light-DOM element', () => {
+    document.body.innerHTML = '<button id="t">Pay now</button>';
+    host(document.body, 'pay-widget', '<button>Pay now</button>');
+    const plan = captureLocator(document.getElementById('t')!, 'doc', { shadowRootOf: resolver });
+    expect(plan.candidates.find((c) => c.steps.length === 1 && c.steps[0]!.kind === 'role')?.matchCount).toBe(2);
+    expect(plan.closedShadow).toBeUndefined();
+  });
+
+  it('asks the resolver at most once per element on a large page', () => {
+    document.body.innerHTML = `<main>${'<div><span>x</span><button>Go</button></div>'.repeat(1500)}</main>`;
+    host(document.body, 'pay-widget', '<button>Pay now</button>');
+    const seen = new Map<Element, number>();
+    const counting: ShadowRootOf = (el) => { seen.set(el, (seen.get(el) ?? 0) + 1); return resolver(el); };
+    const started = performance.now();
+    captureLocator(document.querySelector('button')!, 'doc', { shadowRootOf: counting });
+    expect(Math.max(...seen.values())).toBe(1);
+    expect(performance.now() - started).toBeLessThan(5000);
+  });
 });

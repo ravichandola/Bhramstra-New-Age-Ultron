@@ -1,4 +1,5 @@
-import { captureLocator, isSolid, matchSteps, type ShadowRootOf } from '../locators/engine';
+import { captureLocator, isSolid, matchSteps } from '../locators/engine';
+import { domShadowRootOf } from '../locators/domShadowRoot';
 import type { LocatorPlan, LocatorStep } from '../locators/types';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 import { resolveTarget } from '../content/locators';
@@ -167,7 +168,7 @@ export default defineContentScript({
     /** The element of the latest locator: the step about to be sent is about it. */
     let pickedElement: Element | null = null;
     /** Reads closed shadow roots too (`chrome.dom`), so locators count and reach elements inside them. */
-    const shadowRootOf: ShadowRootOf = (el) => (el instanceof HTMLElement ? chrome.dom?.openOrClosedShadowRoot?.(el) : null) ?? el.shadowRoot;
+    const shadowRootOf = domShadowRootOf;
     function pickSelector(el: Element): LocatorPlan {
       pickedElement = el;
       return captureLocator(el, locatorDocumentId, { shadowRootOf });
@@ -412,6 +413,9 @@ export default defineContentScript({
       }
     }
 
+    /** The host-point fallback targets the host, which may itself sit in a closed root; the point step needs no opened roots. */
+    const withoutClosedShadow = ({ closedShadow: _closed, ...plan }: LocatorPlan): LocatorPlan => plan;
+
     function flushPendingInput(): void {
       if (!pendingInput) return;
       const { element, startedAt, host } = pendingInput;
@@ -431,7 +435,7 @@ export default defineContentScript({
       let locator = pickSelector(element);
       // A real locator inside the closed root replays by role and name; without one, the host and its point stand in.
       if (host && !isSolid(locator)) {
-        locator = { ...pickSelector(host), unsupported: 'Inside a closed shadow root: replays by clicking the recorded point on its host and typing.' };
+        locator = { ...withoutClosedShadow(pickSelector(host)), unsupported: 'Inside a closed shadow root: replays by clicking the recorded point on its host and typing.' };
         const box = element.getBoundingClientRect();
         pickedPosition = pointIn(host, box.left + box.width / 2, box.top + box.height / 2);
       }
@@ -471,7 +475,7 @@ export default defineContentScript({
       const busy = pendingOutcomes.size > 0;
       const baseline = takeSnapshot();
       const step = formatClickStep(target);
-      const locator = control ? captureLocator(target, locatorDocumentId) : null;
+      const locator = control ? captureLocator(target, locatorDocumentId, { shadowRootOf }) : null;
       const pageChanged = () => !busy && (hasRequestSince(clickedAt) || diffSnapshots(baseline, takeSnapshot()) !== null);
       inferred.watch(
         target,
@@ -522,7 +526,7 @@ export default defineContentScript({
       }
       const locator = pickSelector(host);
       pickedPosition = pointIn(host, e.clientX, e.clientY);
-      emitAction('click', step.elementType, step.label, { ...locator, unsupported: 'Inside a closed shadow root: replays as a click at the recorded point on its host.' }, step.result);
+      emitAction('click', step.elementType, step.label, { ...withoutClosedShadow(locator), unsupported: 'Inside a closed shadow root: replays as a click at the recorded point on its host.' }, step.result);
     }
 
     let hoverRules: { sheets: number; rules: HoverRule[] } | null = null;
@@ -547,7 +551,7 @@ export default defineContentScript({
         settlePending();
         const option = composedTargets(e.composedPath()).find((el) => el.matches(OPTION_LIKE));
         // Captured now: the widget may remove the option before any click.
-        if (option) pressed.press(option, () => ({ step: formatClickStep(option), locator: captureLocator(option, locatorDocumentId) }));
+        if (option) pressed.press(option, () => ({ step: formatClickStep(option), locator: captureLocator(option, locatorDocumentId, { shadowRootOf }) }));
       },
       true
     );

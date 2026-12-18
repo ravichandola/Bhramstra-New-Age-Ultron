@@ -9,6 +9,19 @@ import type { LocatorOption, LocatorPlan, LocatorStep } from './types';
 export type ShadowRootOf = (el: Element) => ShadowRoot | null;
 const openRootOf: ShadowRootOf = (el) => el.shadowRoot;
 
+const memoized = new WeakSet<ShadowRootOf>();
+/** A resolver that asks once per element for the length of one walk, however many times the walk revisits it. */
+function memoize(shadowRootOf: ShadowRootOf): ShadowRootOf {
+  if (shadowRootOf === openRootOf || memoized.has(shadowRootOf)) return shadowRootOf;
+  const cache = new Map<Element, ShadowRoot | null>();
+  const wrapped: ShadowRootOf = (el) => {
+    if (!cache.has(el)) cache.set(el, shadowRootOf(el));
+    return cache.get(el) ?? null;
+  };
+  memoized.add(wrapped);
+  return wrapped;
+}
+
 const BUILT_IN_HOSTS = new Set(['article', 'aside', 'blockquote', 'body', 'div', 'footer', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'main', 'nav', 'p', 'section', 'span']);
 /** Whether the spec lets this element have a shadow root: a custom element, or one of the built-ins that may. */
 export function canHostShadow(el: Element): boolean {
@@ -74,7 +87,8 @@ function rowAttribute(el: Element): LocatorStep | undefined {
   return undefined;
 }
 
-export function matchSteps(steps: LocatorStep[], doc: Document = document, shadowRootOf: ShadowRootOf = openRootOf): Element[] {
+export function matchSteps(steps: LocatorStep[], doc: Document = document, resolver: ShadowRootOf = openRootOf): Element[] {
+  const shadowRootOf = memoize(resolver);
   let roots: (Document | Element)[] = [doc];
   for (const step of steps) {
     roots = [...new Set(roots.flatMap((root) => {
@@ -161,7 +175,7 @@ function inClosedRoot(el: Element): boolean {
 }
 
 export function captureLocator(el: Element, documentId: string, options: { shadowRootOf?: ShadowRootOf } = {}): LocatorPlan {
-  const shadowRootOf = options.shadowRootOf ?? openRootOf;
+  const shadowRootOf = memoize(options.shadowRootOf ?? openRootOf);
   const doc = el.ownerDocument;
   const candidates: LocatorOption[] = [];
   let volatile = false;

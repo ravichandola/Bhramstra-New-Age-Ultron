@@ -36,7 +36,7 @@ const REDESIGNED = `<!doctype html><title>t</title>
 <button data-testid="add-v2">Add to cart</button>
 <div role="alert" aria-label="Saved" style="display:none">Saved</div>
 <script>document.querySelector('button').onclick=()=>{document.querySelector('[role=alert]').style.display='block'};</script>`;
-// A closed component whose button sits elsewhere on every load, so a recorded point would miss it.
+// A closed component placed away from the page's top, so a point recorded at another size would miss it.
 const CLOSED = `<!doctype html><title>closed</title><p data-testid="out">idle</p>
 <pay-widget id="w" style="position:absolute;left:30px;top:200px"></pay-widget>
 <script>

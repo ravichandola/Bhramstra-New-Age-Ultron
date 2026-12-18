@@ -1,4 +1,5 @@
 import { captureLocator } from '../locators/engine';
+import { domShadowRootOf } from '../locators/domShadowRoot';
 import { buildUniqueCssPath, looksGenerated, sanitizeDiagnosticText } from '../content/locatorUtils';
 import type { PickedTable } from '../types/session';
 import { tableRuntime } from './runtime';
@@ -307,7 +308,7 @@ export function pickedTableFor(
 
   const declared = parseInt(root.getAttribute('aria-rowcount') || '', 10);
   const inner = Array.from(root.querySelectorAll('*')).some(isScrollable);
-  const locator = captureLocator(root, extra.documentId ?? crypto.randomUUID());
+  const locator = captureLocator(root, extra.documentId ?? crypto.randomUUID(), { shadowRootOf: domShadowRootOf });
   // Other tables on the page with the same columns: a check that finds its table by columns needs to know which one.
   const wanted = columns.filter((c) => c.name || c.key).map((c) => ({ name: c.name, ...(c.key ? { key: c.key } : {}) }));
   const same = wanted.length > 0 && root.ownerDocument.body ? runtime.tablesWithColumns(root.ownerDocument.body, wanted).whole : [];

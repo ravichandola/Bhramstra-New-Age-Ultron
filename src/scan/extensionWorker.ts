@@ -757,12 +757,13 @@ async function handleClearAllScans(): Promise<ScanWorkerResponse> {
 }
 
 /**
- * A companion older than this extension cannot run table checks: it would skip them or fail a suite late.
- * Refuse before anything starts, when the payload has one and the companion's health does not list the capability.
+ * A companion older than this extension cannot run table checks or steps inside closed components: it would skip
+ * them or fail a suite late. Refuse before anything starts, when the payload needs one and the companion's health
+ * does not list its capability.
  * A companion that is not running is started first; one that still does not answer is refused, because its
  * capabilities are unknown.
  */
-async function refuseTableChecks(payload: unknown): Promise<ScanWorkerResponse | null> {
+async function refuseMissingCapabilities(payload: unknown): Promise<ScanWorkerResponse | null> {
   const needs = [
     ...(hasTableCheck(payload) ? [{ capability: TABLE_CHECKS_CAPABILITY, message: TABLE_CHECKS_OUTDATED_MESSAGE, what: 'table checks' }] : []),
     ...(hasClosedShadowStep(payload) ? [{ capability: CLOSED_SHADOW_CAPABILITY, message: CLOSED_SHADOW_OUTDATED_MESSAGE, what: 'steps inside closed components' }] : []),
@@ -785,7 +786,7 @@ async function refuseTableChecks(payload: unknown): Promise<ScanWorkerResponse |
 }
 
 async function handleReplay(payload: ReplayPayload): Promise<ScanWorkerResponse> {
-  const refused = await refuseTableChecks(payload);
+  const refused = await refuseMissingCapabilities(payload);
   if (refused) return refused;
   const body = JSON.stringify(payload);
   const post = () =>
@@ -848,7 +849,7 @@ const failureOf = (res: { status: number; error?: string }, fallback: string): S
       };
 
 async function handleSuiteStart(payload: unknown): Promise<ScanWorkerResponse> {
-  const refused = await refuseTableChecks(payload);
+  const refused = await refuseMissingCapabilities(payload);
   if (refused) return refused;
   const body = JSON.stringify(payload);
   const { res, failure } = await companionWithLaunch(
