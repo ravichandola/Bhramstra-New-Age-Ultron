@@ -1,14 +1,16 @@
 import { useFeedback } from '../../shared/feedback';
 import { Badge, Button, Card, Field, Input, Note, Select } from '@bhramastra/ui';
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Copy, Table2, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Copy, FileText, Table2, Trash2 } from 'lucide-react';
 import { useState, type DragEvent } from 'react';
 import { stepKind, type DraftContent } from '../../domain/testCase';
+import { newPdfCheckStep } from '../../domain/pdfChecks';
 import { newTableCheckStep, tablesFromRecording } from '../../domain/tableChecks';
 import {
   branchLabel, CHECKPOINT_KIND_LABELS, selectableKinds, deleteStep, duplicateStep, insertStep, isBlockStep, kindNeedsValue, moveStep, withAssertion,
   type CheckpointKind, type ReusableBlock,
 } from '../../shared-kernel/testCases';
 import { StepWaitField } from './StepWaitField';
+import { PdfCheckEditor } from './PdfCheckEditor';
 import { TableCheckEditor } from './TableCheckEditor';
 import type { StepEditing } from './stepEditing';
 
@@ -27,6 +29,11 @@ export function StepList({ draft, blocks, onOpenFlow, selectedStep, onSelect, on
   const onAddTableCheck = () => {
     if (!chosenTable) return;
     const step = newTableCheckStep(draft, chosenTable);
+    onChangeSteps((steps) => insertStep(steps, step, { ref: null }));
+    onSelect(step.id);
+  };
+  const onAddPdfCheck = () => {
+    const step = newPdfCheckStep(draft);
     onChangeSteps((steps) => insertStep(steps, step, { ref: null }));
     onSelect(step.id);
   };
@@ -59,6 +66,11 @@ export function StepList({ draft, blocks, onOpenFlow, selectedStep, onSelect, on
           </Button>
         </div>
       )}
+      <div>
+        <Button size="small" data-testid="add-pdf-check-btn" onClick={onAddPdfCheck}>
+          <FileText size={14} aria-hidden="true" /> Add PDF check
+        </Button>
+      </div>
       <ol className="m-0 flex list-none flex-col gap-3 p-0">
         {draft.steps.map((s, i) => {
           const sid = s.id ?? `step-${i}`;
@@ -218,6 +230,7 @@ export function StepList({ draft, blocks, onOpenFlow, selectedStep, onSelect, on
                       </Select>
                     </Field>
                     {s.assertion === 'table' && <div className="basis-full"><TableCheckEditor step={s} index={i} onChangeStep={onChangeStep} /></div>}
+                    {s.assertion === 'pdf' && <div className="basis-full"><PdfCheckEditor step={s} index={i} onChangeStep={onChangeStep} /></div>}
                     {s.assertion && s.assertion !== 'table' && kindNeedsValue(s.assertion) && (
                       <Field label="Check value" id={`step-assert-val-${i}`} className="min-w-[180px] flex-1">
                         <Input

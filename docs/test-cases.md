@@ -70,6 +70,10 @@ A step with a table check shows its check in the step list. Select the step to c
 
 **Add table check** appears above the steps when the draft already has a table step. It adds a check on a table the recording captured, and the new step runs in its place in the order without needing a recorded action. The console cannot read a live page, so adding a check for a table that was never recorded as a table check is not possible: record one table check in the side panel first. See [Table and grid checks](./recorder-capture-and-replay.md#table-and-grid-checks).
 
+### PDF checks in the editor
+
+A step with a PDF check shows its check in the step list. Select the step to change what to look for (text, number of pages, file name), whether the PDF is downloaded or open in a tab, and an optional name pattern. A check that cannot run (empty text, a pattern that does not compile or that repeats a repeated group) blocks review and says why. **Add PDF check** is always there: the console needs no recording for it, because the PDF is only read when the test runs. See [PDF checks](./recorder-capture-and-replay.md#pdf-checks).
+
 ## Revisions
 
 Editing an approved case starts a new revision under the same id. The approved version is kept as a snapshot, so suites, the companion and CI keep running it until the new revision is approved (`resolveApprovedTestCase` in `src/testcase/published.ts`).

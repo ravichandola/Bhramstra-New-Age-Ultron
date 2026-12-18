@@ -1,3 +1,4 @@
+import { describePdfCheck } from '../pdf/describe';
 import { describeTableCheck } from '../tables/describe';
 import { CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../shared/checkpointKinds';
 import { isAutomatedCheck } from './checks';
@@ -125,8 +126,9 @@ export function generateTestCase(
         action: `Verify ${cp.pageName ? `on ${cp.pageName}: ` : ''}${CHECKPOINT_KIND_LABELS[cp.kind].toLowerCase()}`,
         expected: cp.expectedValue,
         assertion: cp.kind,
-        assertValue: cp.kind === 'table' && cp.table ? describeTableCheck(cp.table) : kindNeedsValue(cp.kind) ? cp.expectedValue : '',
+        assertValue: cp.kind === 'table' && cp.table ? describeTableCheck(cp.table) : cp.kind === 'pdf' && cp.pdf ? describePdfCheck(cp.pdf) : kindNeedsValue(cp.kind) ? cp.expectedValue : '',
         ...(cp.kind === 'table' && cp.table ? { table: cp.table } : {}),
+        ...(cp.kind === 'pdf' && cp.pdf ? { pdf: cp.pdf } : {}),
         target: cp.selector,
         ...(cp.frameSelector ? { frameSelector: cp.frameSelector } : {}),
         observed: cp.actualValue,
@@ -184,8 +186,10 @@ export function submitBlocker(testCase: TestCase): string | null {
   if (included.length === 0) return 'Keep at least one step.';
   if (included.some((s) => !s.expected.trim())) return 'Every kept step needs an expected result.';
   if (!testCase.title.trim()) return 'Give the test case a title.';
-  const noValue = included.find((s) => s.assertion && s.assertion !== 'table' && kindNeedsValue(s.assertion) && !s.assertValue.trim());
+  const noValue = included.find((s) => s.assertion && s.assertion !== 'table' && s.assertion !== 'pdf' && kindNeedsValue(s.assertion) && !s.assertValue.trim());
   if (noValue) return `Step ${noValue.step}: the automated check needs a value, or set the check to None.`;
+  const badPdf = included.find((s) => s.assertion === 'pdf' && !isAutomatedCheck(s));
+  if (badPdf) return `Step ${badPdf.step}: the PDF check is incomplete, or set the check to None.`;
   const badTable = included.find((s) => s.assertion === 'table' && !isAutomatedCheck(s));
   if (badTable) return `Step ${badTable.step}: the table check is incomplete, or set the check to None.`;
   if (!testCase.authorChecked) return 'Confirm you checked the expected results against the spec.';

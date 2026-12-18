@@ -60,6 +60,8 @@ flowchart LR
 
 To check a table or grid, switch **Element** to **Table** at the top of the form. **Pick table** lets you click anywhere in the table; **Pick header and a row** is for tables the panel cannot read by itself (click a header cell, then a cell of one row). Then choose the check (row count, row exists or missing, cell value, column rule, column sorted), the row key column and value, and the expected value. The form warns when the rows read are the page only, when the row is found by number, or when a typed value looks personal. See [Table and grid checks](./recorder-capture-and-replay.md#table-and-grid-checks).
 
+To check a PDF, switch **Element** to **PDF**. Choose what to check (text, number of pages or file name), and whether the PDF is open in the recorded tab or a downloaded file. For a downloaded file, choose it with **Choose the downloaded file**: it is read on this computer and not downloaded again. See [PDF checks](./recorder-capture-and-replay.md#pdf-checks).
+
 Use **Pick element** for element checks, then select the element in the target page. The panel fills a selector and can suggest an expected value. Review the recorded result in the checkpoint list. The current live checkpoint message targets the top frame. [Checkpoint composer](../src/features/overview/CheckpointComposer.tsx) · [Checkpoint evaluator](../src/entrypoints/content.ts)
 
 ## Review the captured steps

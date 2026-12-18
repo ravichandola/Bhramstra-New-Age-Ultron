@@ -19,6 +19,8 @@ flowchart TB
 | Review and edit test cases, on the web too | [Test cases](./test-cases.md) |
 | Maintain tests: elements, blocks, data rows, healing | [Test maintenance](./test-maintenance.md) |
 | Run suites and read the report | [Regression suite](./regression-suite.md) |
+| Run large suites nightly on CI with shards | [Nightly regression with a CI project](./infrastructure/nightly-cloud-regression.md) |
+| Design scheduled pipelines for your CI provider or private server | [Scheduled regression pipelines](./infrastructure/scheduled-regression-pipelines.md) |
 | Understand why a recorded test fails on the next run | [Automation failure scenarios](./automation-failure-scenarios.md) |
 | Run a Quick or Deep audit | [Exploratory Scan](./exploratory-scan-implementation.md) |
 | See how the resilience passes judge a page | [Deep scan resilience](./scan-resilience.md) |
@@ -27,8 +29,10 @@ flowchart TB
 | Trace a captured action or the data model | [Data and recording collector](./data-layer-and-collector.md) |
 | Understand difficult controls, capture gaps and replay | [Recorder capture and replay](./recorder-capture-and-replay.md) |
 | Work on the companion or its installer | [Companion and installer](./companion.md) |
+| Understand companion architecture, performance and future improvements | [The Bhramastra Companion](./infrastructure/companion-complete-guide.md) |
 | Publish a version | [Releasing](./releasing.md), [store listing](./store/listing.md), [permissions](./store/permissions.md) |
 | Know what data is handled | [Privacy policy](./privacy-policy.md) |
+| Samajhna ki database local aur production mein kaise alag hai, migrations kaise lagti hain | [Database: local aur production](./infrastructure/database-local-and-production.md) |
 | Set up sign-in | [Sign-in](./sign-in.md) |
 | See what a team shares | [Supabase backend](./supabase-backend.md) |
 | Run or host the Admin Console | [Admin Console](./admin-console.md) |
@@ -37,6 +41,7 @@ flowchart TB
 | Plan or build the API Workbench | [API Workbench](./Workbench/README.md) |
 | Plan Vaayu: narrated recordings to reviewed rules to tests | [Vaayu integration plan](./Vaayu/README.md) |
 | Check data in a table or grid (design) | [Table and grid data checks](./plans/2026-12-18-table-data-checks.md) |
+| Check what a PDF contains (design) | [PDF checks](./plans/2026-12-18-pdf-checks.md) |
 | Record every click on custom controls (design) | [Never lose a click](./plans/2026-12-18-never-lose-a-click.md) |
 | Switch features on or off per person | [Feature access](./feature-access.md) |
 | Build, test, read CI | [Testing and deployment](./testing-and-deployment.md), [Testing](./testing.md) |

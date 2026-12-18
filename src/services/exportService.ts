@@ -1,4 +1,6 @@
 import { healCandidates, renderBodyLocator, renderLocator } from '../locators/playwright';
+import { pdfCheckLines, pdfHelperLines, PDF_TRACK_LINE } from '../pdf/playwright';
+import { validatePdfSpec } from '../pdf/validate';
 import { tableCheckLines, tableHelperLines } from '../tables/playwright';
 import { validateTableSpec } from '../tables/validate';
 import { flowKindOf, VOLATILE_RETURN_PARAM } from '../shared/flowProviders';
@@ -8,6 +10,8 @@ import { HEAL_ANNOTATION } from '../regression/heal';
 import { PII_LABEL, redactSensitiveText, redactTypedValue, SENSITIVE_LABEL } from '../regression/redact';
 import { clampDetail, MAX_STEP_DETAILS, STEP_DETAILS_ANNOTATION, type StepDetail } from '../regression/stepDetail';
 import { captureLines, dynamicDataHelperLines, findCaptures, signupValues, valueExpression, type DynamicData } from './dynamicData';
+import { basicAuthLines, isBasicAuthStep } from '../shared/basicAuth';
+import { historyNavigationOfLabel } from '../shared/historyNavigation';
 import { brandFooter, brandHeader, escapeHtml, htmlDocument } from '../exporters/brandHtml';
 import type {
   ActionItem,
@@ -270,6 +274,11 @@ function checkpointLines(cp: CheckpointItem, indent: string, data?: DynamicData)
   if (cp.status === 'fail') {
     lines.push(`${indent}// NOTE: this checkpoint FAILED when recorded (${cp.actualValue.replace(/\s+/g, ' ')}).`);
   }
+  if (cp.kind === 'pdf') {
+    if (cp.pdf && validatePdfSpec(cp.pdf).length === 0) lines.push(...pdfCheckLines(cp.pdf, indent));
+    else lines.push(`${indent}throw new Error('Unsupported check: this PDF check has no valid details, so it cannot run.');`);
+    return lines;
+  }
   if (cp.kind === 'url_matches') {
     // The recorded value is a literal path/query, so escape it before building a RegExp.
     lines.push(`${indent}await expect(page).toHaveURL(new RegExp(${JSON.stringify(escapeRegExp(cp.expectedValue))}));`);
@@ -416,12 +425,12 @@ const signInHelperLines = (): string[] => [
 ];
 
 /** A navigation shortly after a click/keypress was caused by it: wait for it, don't reload. */
-function isCausedByPreviousStep(prev: ActionItem | undefined, nav: ActionItem): boolean {
+function isCausedByPreviousStep(prev: ActionItem | undefined, nav: ActionItem, windowMs = 5000): boolean {
   return (
     !!prev &&
     (prev.kind === 'click' || prev.kind === 'input') &&
     nav.timestamp - prev.timestamp >= 0 &&
-    nav.timestamp - prev.timestamp < 5000
+    nav.timestamp - prev.timestamp < windowMs
   );
 }
 
@@ -966,6 +975,7 @@ function waitLonger(body: string[], sec: number, regression: boolean): string[] 
     ...body.map((line) => `  ${line
       .replace(/\bawait expect\(/g, `await expect.configure({ timeout: ${ms} })(`)
       .replace(/^(\s*await checkTable\(.*), 5000\);$/, `$1, ${ms});`)
+      .replace(/^(\s*await checkPdf\(.*), 15000\);$/, `$1, ${ms});`)
       .replace("state: 'visible', timeout: 5000", `state: 'visible', timeout: ${ms}`)}`),
     '    } finally {',
     `      page.context().setDefaultTimeout(${action});`,
@@ -994,6 +1004,7 @@ export function buildPlaywrightSpec(
   const heals = regression && steps.some((a) => healableCandidates(a).length > 0);
   const hasEnter = steps.some(pressesEnter);
   const hasTables = checkpoints.some((c) => c.kind === 'table');
+  const hasPdfs = checkpoints.some((c) => c.kind === 'pdf');
   const needsLocatorType = hasDropdowns || hasDrags || heals || hasEnter || hasTables;
   const captures = findCaptures(steps);
   /** Optional steps written so far: action id -> the spec variable that says whether it appeared. */
@@ -1025,7 +1036,7 @@ export function buildPlaywrightSpec(
   const lines: string[] = [
     regression
       ? `import { test, expect, type Dialog, ${needsLocatorType ? 'type Locator, ' : ''}type Page } from '@playwright/test';\nimport { ${driven ? 'existsSync, readFileSync, ' : ''}writeFileSync } from 'node:fs';`
-      : `import { test, expect${hasDialogs ? ', type Dialog' : ''}${needsLocatorType ? ', type Locator' : ''}${signIn.size > 0 ? ', type Page' : ''} } from '@playwright/test';${driven ? "\nimport { existsSync, readFileSync } from 'node:fs';" : ''}`,
+      : `import { test, expect${hasDialogs ? ', type Dialog' : ''}${needsLocatorType ? ', type Locator' : ''}${signIn.size > 0 || hasPdfs ? ', type Page' : ''} } from '@playwright/test';${driven ? "\nimport { existsSync, readFileSync } from 'node:fs';" : ''}`,
     '',
     `const BASE_URL = process.env.BASE_URL ?? ${JSON.stringify(baseOrigin)};`,
     '',
@@ -1037,6 +1048,7 @@ export function buildPlaywrightSpec(
     '',
     ...browserContextLines(session),
     ...permissionLines(actions),
+    ...basicAuthLines(actions),
     // The test signs in itself: a saved login would skip past its form. No trace, which would hold the password.
     ...(regression && typesOwnPassword(actions) ? [`test.use({ storageState: { cookies: [], origins: [] }, trace: 'off' });`, ''] : []),
     DATA_HELPERS_AT,
@@ -1047,6 +1059,7 @@ export function buildPlaywrightSpec(
     ...(actions.some((a) => !!a.scrollReveal) ? revealLines() : []),
     ...(heals ? healTargetLines() : []),
     ...(hasTables ? tableHelperLines() : []),
+    ...(hasPdfs ? pdfHelperLines() : []),
     ...(hasEnter ? suggestionLines() : []),
     ...(signIn.size > 0 ? signInHelperLines() : []),
     ...testDataLines(session, data),
@@ -1070,6 +1083,7 @@ export function buildPlaywrightSpec(
         ]
       : hasDialogs ? dialogHandlerLines(false) : []),
     ...consentHandlerLines(),
+    ...(hasPdfs ? [PDF_TRACK_LINE] : []),
     // The first step's longer wait covers the page it starts on too.
     `  await page.goto(\`\${BASE_URL}${inTemplate(session.entryRoute)}\`${steps[0]?.timeoutSec ? `, { timeout: ${steps[0].timeoutSec * 1000} }` : ''});`,
     '',
@@ -1275,12 +1289,21 @@ export function buildPlaywrightSpec(
         const runPassword = regression && isPasswordStep(action) ? ' ?? process.env.BH_STEP_PASS' : '';
         lines.push(`    await ${fill(`process.env.PARAM_${inputCounter}${runPassword} ?? ''`)};`);
       }
+    } else if (action.kind === 'navigation' && isBasicAuthStep(action)) {
+      lines.push('    // The app asked for a browser sign-in dialog; httpCredentials (BASIC_AUTH_USER, BASIC_AUTH_PASS) answers it.');
     } else if (action.kind === 'navigation') {
       const navRoute = navigationRoute(action);
       const prev = previousOnPath(steps, index);
+      const history = historyNavigationOfLabel(action.label);
       // Back from a sign-in or payment provider: the provider decides when, and the address carries a fresh code.
       const returning = !!prev && (!!prev.pageOrigin || (!!prev.externalOrigin && !!flowKindOf(prev.externalOrigin)));
-      if (navRoute && (isCausedByPreviousStep(prev, action) || returning || hasVolatileParams(navRoute))) {
+      // A Back or Reload a moment after a click is what the click did (a page's own Back button, location.reload()): wait for it.
+      const pageCaused = !!history && isCausedByPreviousStep(prev, action, 1000);
+      if (history && !pageCaused) {
+        // The browser's own Back, Forward or Reload: never "caused by" the click before it, so a quick Back does not wait for a URL it already has.
+        lines.push(`    await page.${history === 'back' ? 'goBack' : history === 'forward' ? 'goForward' : 'reload'}();`);
+        if (navRoute && history !== 'reload') lines.push(`    await page.waitForURL(${urlMatcher(navRoute)});`);
+      } else if (navRoute && (isCausedByPreviousStep(prev, action, 5000) || returning || hasVolatileParams(navRoute))) {
         // Caused by the previous step: wait for it instead of reloading the page.
         const after = prev ? signIn.get(prev.id) : undefined;
         lines.push(`    await page.waitForURL(${urlMatcher(navRoute)}${returning ? ', { timeout: 60000 }' : ''})${after ? '.catch(async (error) => { await assertSignInNotBlocked(page); throw error; })' : ''};`);

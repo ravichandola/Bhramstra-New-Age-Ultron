@@ -44,6 +44,16 @@ afterEach(async () => {
 });
 
 describe('content script capture', () => {
+  it('does not record the Enter that confirms an IME candidate', () => {
+    document.body.innerHTML = '<input id="q" aria-label="Search">';
+    const press = (init: KeyboardEventInit) => document.getElementById('q')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true, ...init }));
+    press({ isComposing: true });
+    press({ keyCode: 229 });
+    expect(actions()).toEqual([]);
+    press({});
+    expect(actions()).toHaveLength(1);
+  });
+
   it('records typing in a rich text editor as one input step', () => {
     document.body.innerHTML = '<div id="e" contenteditable="true" aria-label="Reply"></div>';
     type('e', 'hello world');

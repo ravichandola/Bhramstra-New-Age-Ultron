@@ -1,3 +1,4 @@
+import { checkPdfNow } from '../pdf/read';
 import { CHECKPOINT_KIND_LABELS } from '../shared/checkpointKinds';
 import type { LocatorPlan } from '../locators/types';
 import { ExtensionCollectorInjector } from '../collector/extensionInjector';
@@ -621,7 +622,13 @@ export class LiveSessionService extends MockSessionService {
     let actualValue = expected || 'Matched';
 
     const tabId = await getBoundTabId();
-    if (tabId !== null) {
+    if (input.kind === 'pdf' && input.pdf) {
+      // Read here in the panel, never in the page or the worker: the file the tester chose, or the tab's own address.
+      const tabUrl = tabId !== null ? (await chrome.tabs.get(tabId).catch(() => undefined))?.url : undefined;
+      const result = await checkPdfNow(input.pdf, { file: input.pdfFile, tabUrl });
+      status = result.status;
+      actualValue = result.message;
+    } else if (tabId !== null) {
       try {
         const selected = input.locator?.candidates.find(
           (candidate) => candidate.id === input.locator?.selectedId
@@ -663,6 +670,7 @@ export class LiveSessionService extends MockSessionService {
       actualValue,
       status,
       ...(input.table ? { table: input.table } : {}),
+      ...(input.pdf ? { pdf: input.pdf } : {}),
       ...(input.kind === 'hidden' ? { requireExists: input.requireExists !== false } : {}),
       createdAt: Date.now(),
     };
