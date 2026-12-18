@@ -150,6 +150,23 @@ test('pass, fail and flaky tests run in one Playwright run and are reported sepa
   expect(zip.includes(Buffer.from('report.html'))).toBe(true);
 });
 
+test('a 300-step test case that takes over 60 s runs to the end, because its time budget grows with its length', async () => {
+  test.setTimeout(240_000);
+  // Three steps wait 25 s each, so the run needs about 80 s: more than the 60 s every test used to get.
+  const base = authorizedTestCase('long300', appUrl, { title: 'Journey long300' });
+  const click = base.recording!.actions[0]!;
+  const actions = Array.from({ length: 300 }, (_, i) => ({ ...click, id: `long300-${i}`, step: i + 1, timestamp: i + 1, ...(i % 100 === 50 ? { pauseSec: 25 } : {}) }));
+  const long = { ...base, recording: { ...base.recording!, actions }, steps: actions.map((a, i) => ({ ...base.steps[0]!, id: `s${i}`, actionId: a.id, step: i + 1 })) };
+  const started = await api('/v1/suites', { suiteId: 'default-suite', items: [{ testCase: long }] });
+  expect(started.status).toBe(202);
+  const { runId } = (await started.json()) as { runId: string };
+  const all = await events(runId);
+  const result = all.flatMap((e) => (e.type === 'test-end' ? [e.result] : []))[0]!;
+  expect(result).toMatchObject({ status: 'passed', attempts: 1 });
+  expect(result.durationMs).toBeGreaterThan(60_000);
+  expect(all.at(-1)).toMatchObject({ type: 'run-end', outcome: 'completed', summary: { total: 1, passed: 1 } });
+});
+
 test('failure screenshots hide password fields', async ({ page }) => {
   const started = await api('/v1/suites', { suiteId: 'default-suite', items: [tc('mask1', '/mask')] });
   const { runId } = (await started.json()) as { runId: string };

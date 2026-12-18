@@ -41,6 +41,7 @@ flowchart TB
 | Plan or build the API Workbench | [API Workbench](./Workbench/README.md) |
 | Plan Vaayu: narrated recordings to reviewed rules to tests | [Vaayu integration plan](./Vaayu/README.md) |
 | Check data in a table or grid (design) | [Table and grid data checks](./plans/2026-12-18-table-data-checks.md) |
+| Long recordings and test cases (design) | [Long recordings without hard walls](./plans/2026-12-18-long-recordings.md) |
 | Check what a PDF contains (design) | [PDF checks](./plans/2026-12-18-pdf-checks.md) |
 | Record every click on custom controls (design) | [Never lose a click](./plans/2026-12-18-never-lose-a-click.md) |
 | Switch features on or off per person | [Feature access](./feature-access.md) |

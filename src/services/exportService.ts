@@ -1,4 +1,5 @@
 import { healCandidates, renderBodyLocator, renderLocator } from '../locators/playwright';
+import { BASE_BUDGET_MS, runBudgetMs } from '../regression/limits';
 import { pdfCheckLines, pdfHelperLines, PDF_TRACK_LINE } from '../pdf/playwright';
 import { validatePdfSpec } from '../pdf/validate';
 import { tableCheckLines, tableHelperLines } from '../tables/playwright';
@@ -1092,8 +1093,8 @@ export function buildPlaywrightSpec(
     driven
       ? `test(\`${inTemplate(options.title ?? testTitle(session))}\${DATA_ROWS.length > 1 ? \` (data row \${rowIndex + 1})\` : ''}\`, ${testTagOption(session)}async ({ page }) => {`
       : `test(${JSON.stringify(options.title ?? testTitle(session))}, ${testTagOption(session)}async ({ page }) => {`,
-    ...(steps.some((a) => a.timeoutSec || a.pauseSec)
-      ? [`  // Room for the steps that wait or may take longer.`, `  test.setTimeout(${60_000 + steps.reduce((sum, a) => sum + (a.timeoutSec ?? 0) + (a.pauseSec ?? 0), 0) * 1000});`]
+    ...(runBudgetMs(steps) > BASE_BUDGET_MS
+      ? [`  // Room for a long test, and for the steps that wait or may take longer.`, `  test.setTimeout(${runBudgetMs(steps)});`]
       : []),
     ...(regression
       ? [

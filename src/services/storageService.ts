@@ -294,7 +294,10 @@ export async function clearUserPreferences(): Promise<void> {
   }
   if (hasChromeStorage()) {
     try {
-      await chrome.storage.local.remove([...keys, 'bhramastra:liveCapture', 'bhramastra:pendingLiveEvents']);
+      // The pending list is a meta value plus chunks under `<key>:<n>`: remove every one, or old events could return.
+      const stored = await chrome.storage.local.get(null);
+      const chunks = Object.keys(stored).filter((k) => k.startsWith('bhramastra:pendingLiveEvents:'));
+      await chrome.storage.local.remove([...keys, 'bhramastra:liveCapture', 'bhramastra:pendingLiveEvents', ...chunks]);
     } catch {
       // Ignore storage error
     }

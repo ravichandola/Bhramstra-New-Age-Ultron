@@ -1,5 +1,6 @@
 import { PDF_GAP } from '../content/gaps';
 import type { ActionItem } from '../types/session';
+import { createLostEvents } from '../shared/lostEvents';
 import { createPendingQueue } from '../shared/pendingQueue';
 import type { LocatorPlan } from '../locators/types';
 import { defineBackground } from 'wxt/utils/define-background';
@@ -85,13 +86,23 @@ let queue: ReturnType<typeof createPendingQueue<PendingLiveEvent>> | null = null
 /** Created on first use: `chrome` does not exist while the build inspects this file. */
 const pendingQueue = {
   get q() {
-    return (queue ??= createPendingQueue<PendingLiveEvent>(chrome.storage.local, PENDING_EVENTS_KEY));
+    return (queue ??= createPendingQueue<PendingLiveEvent>(chrome.storage.local, PENDING_EVENTS_KEY, () => void lostEvents.record()));
   },
   append: (e: PendingLiveEvent) => pendingQueue.q.append(e),
   take: () => pendingQueue.q.take(),
   clear: () => pendingQueue.q.clear(),
 };
-const enqueuePendingEvent = (event: PendingLiveEvent): Promise<void> => pendingQueue.append(event).catch(() => {});
+/** Steps that could not be saved are counted here, and the panel turns the count into a gap. */
+let lost: ReturnType<typeof createLostEvents> | null = null;
+const lostEvents = {
+  get l() {
+    return (lost ??= createLostEvents(chrome.storage.session, chrome.action));
+  },
+  record: () => lostEvents.l.record(),
+  peek: () => lostEvents.l.peek(),
+  acknowledge: (n: number) => lostEvents.l.acknowledge(n),
+};
+const enqueuePendingEvent = (event: PendingLiveEvent): Promise<void> => pendingQueue.append(event).catch(() => lostEvents.record());
 
 async function getBinding(): Promise<LiveCaptureBinding | null> {
   try {
@@ -274,8 +285,15 @@ export default defineBackground(() => {
           return;
         }
 
+        case 'BHRAMASTRA_ACK_LOST': {
+          if (typeof message.count === 'number' && message.count > 0) await lostEvents.acknowledge(message.count);
+          sendResponse({ ok: true });
+          return;
+        }
+
         case 'BHRAMASTRA_TAKE_PENDING': {
-          sendResponse({ ok: true, events: await pendingQueue.take() });
+          const events = await pendingQueue.take();
+          sendResponse({ ok: true, events, lostEvents: await lostEvents.peek() });
           return;
         }
 

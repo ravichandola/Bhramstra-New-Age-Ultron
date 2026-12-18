@@ -23,6 +23,7 @@ import type {
   StoredVitalsEvent,
   TargetApp,
 } from '../types/session';
+import { LOST_EVENTS_KEY, lostStepsReason } from '../shared/lostEvents';
 import { MockSessionService } from './mockSessionService';
 
 const LIVE_CAPTURE_KEY = 'bhramastra:liveCapture';
@@ -227,9 +228,10 @@ export class LiveSessionService extends MockSessionService {
         // here let an event that arrived in between be erased, which dropped most of a fast agent's clicks.
         const reply = (await chrome.runtime
           .sendMessage({ type: 'BHRAMASTRA_TAKE_PENDING' })
-          .catch(() => null)) as { events?: PendingLiveEvent[] } | null;
+          .catch(() => null)) as { events?: PendingLiveEvent[]; lostEvents?: number } | null;
         const queue = Array.isArray(reply?.events) ? reply.events : [];
-        if (queue.length === 0) return;
+        const lost = typeof reply?.lostEvents === 'number' && reply.lostEvents > 0 ? reply.lostEvents : 0;
+        if (queue.length === 0 && lost === 0) return;
 
         const sessions = await db.sessions.orderBy('startedAt').reverse().toArray();
         const session = expectedSessionId
@@ -241,6 +243,7 @@ export class LiveSessionService extends MockSessionService {
           .where('sessionId')
           .equals(session.id)
           .count();
+        let lostToAcknowledge = 0;
         let nextGaps = [...session.gaps];
         let gapsChanged = false;
         let vitalsChanged = false;
@@ -401,6 +404,15 @@ export class LiveSessionService extends MockSessionService {
           }
         }
 
+        if (lost > 0) {
+          // Steps the background could not save: say so in the recording, so the gap is never silent.
+          const gap: CaptureGap = { id: createId(), reason: lostStepsReason(lost), route: session.entryRoute, timestamp: Date.now() };
+          nextGaps = [...nextGaps, gap];
+          gapsChanged = true;
+          onUpdate?.({ gap });
+          lostToAcknowledge = lost;
+        }
+
         let updatedSession = gapsChanged ? { ...session, gaps: nextGaps } : session;
         if (vitalsChanged) {
           const [allActions, allVitals] = await Promise.all([
@@ -419,6 +431,8 @@ export class LiveSessionService extends MockSessionService {
         if (gapsChanged || vitalsChanged) {
           await db.sessions.put(updatedSession);
         }
+        // The gap is saved: the background may forget those steps and clear its badge.
+        if (lostToAcknowledge > 0) await chrome.runtime.sendMessage({ type: 'BHRAMASTRA_ACK_LOST', count: lostToAcknowledge }).catch(() => undefined);
       })
       .catch(() => {});
     return this.drainLock;
@@ -437,10 +451,16 @@ export class LiveSessionService extends MockSessionService {
     return super.setSessionPage(sessionId, pageName);
   }
 
+  async getCaptureTabId(): Promise<number | undefined> {
+    const stored = (await chrome.storage.local.get(LIVE_CAPTURE_KEY))[LIVE_CAPTURE_KEY] as { tabId?: unknown } | undefined;
+    return typeof stored?.tabId === 'number' ? stored.tabId : undefined;
+  }
+
   override async startSession(
     target: TargetApp,
     pageName?: string,
-    pinnedTabId?: number
+    pinnedTabId?: number,
+    continuesFrom?: RecordingSession['continuesFrom']
   ): Promise<SessionSnapshot> {
     const tab = await resolveTargetTab(pinnedTabId);
     const tabId = tab.id!;
@@ -462,6 +482,7 @@ export class LiveSessionService extends MockSessionService {
       entryRoute: formatNavigationRoute(tabUrl),
       currentPageName: normalizedPage,
       pages: normalizedPage ? [normalizedPage] : [],
+      ...(continuesFrom ? { continuesFrom } : {}),
       status: 'recording',
       collector: 'Capturing',
       startedAt: now,
@@ -715,7 +736,10 @@ export class LiveSessionService extends MockSessionService {
       changes: Record<string, chrome.storage.StorageChange>,
       areaName: string
     ) => {
-      if (areaName !== 'local' || !changes[PENDING_EVENTS_KEY]) return;
+      // Events were queued, or the background lost some and the count changed.
+      const queued = areaName === 'local' && Boolean(changes[PENDING_EVENTS_KEY]);
+      const lost = areaName === 'session' && Boolean(changes[LOST_EVENTS_KEY]);
+      if (!queued && !lost) return;
       void this.drainPendingEvents(sessionId, onUpdate);
     };
 

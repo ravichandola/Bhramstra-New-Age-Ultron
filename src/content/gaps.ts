@@ -14,7 +14,7 @@ export function showsPdf(doc: Document): boolean {
   return Array.from(doc.querySelectorAll(PDF_VIEWERS)).some((el) => !isViewerPage(el.getAttribute('src') ?? el.getAttribute('data')));
 }
 
-export const LONG_VALUE_GAP = 'Very long typed text was cut to 10,000 characters: the replay types only that much.';
+export const LONG_VALUE_GAP = 'Very long typed text was cut to 100,000 characters: the replay types only that much.';
 
 /** Why a click on `el` cannot be replayed as recorded, or null when nothing is known to be wrong. */
 export function unrecordableReason(el: Element): string | null {

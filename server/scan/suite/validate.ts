@@ -1,4 +1,5 @@
 import { MAX_WORKERS, type SuiteAuth, type SuiteRunRequest } from '../../../src/regression/protocol.ts';
+import { MAX_RECORDING_ITEMS, MAX_TEXT, MAX_TYPED, MAX_RUN_STEPS, tooManyItemsMessage, tooManyStepsMessage } from '../../../src/regression/limits.ts';
 import { normalizeBaseUrl } from '../../../src/regression/suite.ts';
 import { ELEMENT_CHECKPOINT_KINDS } from '../../../src/shared/checkpointKinds.ts';
 import { validatePdfSpec } from '../../../src/pdf/validate.ts';
@@ -7,9 +8,8 @@ import type { TestCase } from '../../../src/testcase/types.ts';
 import { PROFILE_RE } from './auth.ts';
 
 export const MAX_SUITE_ITEMS = 200;
-export const MAX_STEPS_PER_TEST = 500;
-export const MAX_ITEMS_PER_RECORDING = 2000;
-const MAX_TEXT = 20_000;
+export const MAX_STEPS_PER_TEST = MAX_RUN_STEPS;
+export const MAX_ITEMS_PER_RECORDING = MAX_RECORDING_ITEMS;
 const ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
 /** A test case, or one data row's run of it (`<test case id>::<row id>`, see src/testcase/dataSets.ts). */
 const TEST_CASE_ID_RE = /^[A-Za-z0-9_-]{1,100}(?:::[A-Za-z0-9_-]{1,100})?$/;
@@ -29,7 +29,7 @@ function validAction(a: unknown): boolean {
   if (!isObj(a)) return false;
   return (
     isStr(a.id, 200) && isNum(a.step) && isNum(a.timestamp) && typeof a.kind === 'string' && ACTION_KINDS.has(a.kind) &&
-    isStr(a.label) && isStr(a.selector) && isStr(a.result) && optStr(a.frameSelector) && optStr(a.inputValue) &&
+    isStr(a.label) && isStr(a.selector) && isStr(a.result) && optStr(a.frameSelector) && optStr(a.inputValue, MAX_TYPED) &&
     optStr(a.elementType, 100) && optStr(a.aiLabel) && optStr(a.pageName, 500) && optObj(a.locator) && optObj(a.outcome) &&
     validWaits(a.waits)
   );
@@ -82,7 +82,8 @@ export function validateTestCase(raw: unknown): Validated<TestCase> {
   if (typeof raw.id !== 'string' || !TEST_CASE_ID_RE.test(raw.id)) return bad('Test case id is missing or invalid.');
   if (!isStr(raw.title, 500)) return bad('Test case title is missing.');
   if (raw.status !== 'approved') return bad(`"${String(raw.title).slice(0, 80)}" is not authorized, so it cannot run.`);
-  if (!Array.isArray(raw.steps) || raw.steps.length === 0 || raw.steps.length > MAX_STEPS_PER_TEST || !raw.steps.every(validStep)) {
+  if (Array.isArray(raw.steps) && raw.steps.length > MAX_STEPS_PER_TEST) return bad(tooManyStepsMessage(raw.title, raw.steps.length, MAX_STEPS_PER_TEST));
+  if (!Array.isArray(raw.steps) || raw.steps.length === 0 || !raw.steps.every(validStep)) {
     return bad(`"${raw.title.slice(0, 80)}" has invalid steps.`);
   }
   const rec = raw.recording;
@@ -92,7 +93,9 @@ export function validateTestCase(raw: unknown): Validated<TestCase> {
     return bad(`"${raw.title.slice(0, 80)}" has an invalid recording session.`);
   }
   if (!Array.isArray(rec.actions) || !Array.isArray(rec.checkpoints)) return bad(`"${raw.title.slice(0, 80)}" has an invalid recording.`);
-  if (rec.actions.length + rec.checkpoints.length > MAX_ITEMS_PER_RECORDING) return bad(`"${raw.title.slice(0, 80)}" has too many recorded steps.`);
+  if (rec.actions.length + rec.checkpoints.length > MAX_ITEMS_PER_RECORDING) {
+    return bad(tooManyItemsMessage(raw.title, rec.actions.length + rec.checkpoints.length));
+  }
   if (!rec.actions.every(validAction) || !rec.checkpoints.every(validCheckpoint)) return bad(`"${raw.title.slice(0, 80)}" has an invalid recorded step.`);
   return { ok: true, value: raw as unknown as TestCase };
 }

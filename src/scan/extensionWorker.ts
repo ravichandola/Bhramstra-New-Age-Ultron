@@ -53,6 +53,7 @@ import {
   updateScanRunMonotonic,
 } from '../storage/scanStore';
 import { companionInstallCommand } from '../companion/installCommand';
+import { LONG_RECORDINGS_CAPABILITY, LONG_RECORDINGS_OUTDATED_MESSAGE, needsLongRecordings } from '../regression/longRecordings';
 import { CLOSED_SHADOW_CAPABILITY, CLOSED_SHADOW_OUTDATED_MESSAGE, hasClosedShadowStep } from '../locators/closedShadowCapability';
 import { hasPdfCheck, PDF_CHECKS_CAPABILITY, PDF_CHECKS_OUTDATED_MESSAGE } from '../pdf/capability';
 import { hasTableCheck, TABLE_CHECKS_CAPABILITY, TABLE_CHECKS_OUTDATED_MESSAGE } from '../tables/capability';
@@ -769,6 +770,7 @@ async function refuseMissingCapabilities(payload: unknown): Promise<ScanWorkerRe
     ...(hasTableCheck(payload) ? [{ capability: TABLE_CHECKS_CAPABILITY, message: TABLE_CHECKS_OUTDATED_MESSAGE, what: 'table checks' }] : []),
     ...(hasClosedShadowStep(payload) ? [{ capability: CLOSED_SHADOW_CAPABILITY, message: CLOSED_SHADOW_OUTDATED_MESSAGE, what: 'steps inside closed components' }] : []),
     ...(hasPdfCheck(payload) ? [{ capability: PDF_CHECKS_CAPABILITY, message: PDF_CHECKS_OUTDATED_MESSAGE, what: 'PDF checks' }] : []),
+    ...(needsLongRecordings(payload) ? [{ capability: LONG_RECORDINGS_CAPABILITY, message: LONG_RECORDINGS_OUTDATED_MESSAGE, what: 'a long test case' }] : []),
   ];
   if (needs.length === 0) return null;
   await refreshStaleCompanion();
@@ -787,12 +789,30 @@ async function refuseMissingCapabilities(payload: unknown): Promise<ScanWorkerRe
   return lacking ? { ok: false, code: 'companion_outdated', error: lacking.message } : null;
 }
 
+/** The header only this worker sends: a long replay may answer with a job id. An older panel never asks, so never gets one. */
+const REPLAY_ASYNC_HEADER = { 'X-Bhramastra-Replay-Async': '1' };
+
+/** One short look at a replay job. The panel asks again every couple of seconds, so no single message is long. */
+async function handleReplayGet(jobId: string): Promise<ScanWorkerResponse> {
+  const res = await fetchCompanionJson<{ status: 'running' | 'done' | 'failed'; result?: ReplayResult; error?: string }>(`/v1/replays/${jobId}`, { method: 'GET' }, 10_000);
+  if (res.status === 404) return { ok: false, code: 'replay_interrupted', error: 'Replay was interrupted' };
+  if (!res.ok || !res.data) return { ok: false, code: 'companion_unavailable', error: res.error ?? 'Lost contact with the companion during the replay.' };
+  if (res.data.status === 'done' && res.data.result) return { ok: true, replay: { ...res.data.result, jobId } };
+  if (res.data.status === 'failed') return { ok: false, code: 'companion_unavailable', error: res.data.error ?? 'Replay failed.' };
+  return { ok: true, replayJobId: jobId };
+}
+
+async function handleReplayCancel(jobId: string): Promise<ScanWorkerResponse> {
+  await fetchCompanionJson(`/v1/replays/${jobId}`, { method: 'DELETE' }, 10_000);
+  return { ok: true };
+}
+
 async function handleReplay(payload: ReplayPayload): Promise<ScanWorkerResponse> {
   const refused = await refuseMissingCapabilities(payload);
   if (refused) return refused;
   const body = JSON.stringify(payload);
   const post = () =>
-    fetchCompanionJson<ReplayResult>('/v1/replays', { method: 'POST', body }, 100_000);
+    fetchCompanionJson<ReplayResult & { jobId?: string }>('/v1/replays', { method: 'POST', body, headers: REPLAY_ASYNC_HEADER }, 100_000);
   let res = await post();
   if (!res.ok && (res.networkError || res.status === 0 || res.status === 401)) {
     const launched = await ensureCompanionViaNativeHost();
@@ -805,6 +825,8 @@ async function handleReplay(payload: ReplayPayload): Promise<ScanWorkerResponse>
       };
     }
   }
+  // A long replay runs on the companion as a job; the panel polls it with short messages.
+  if (res.ok && res.data?.jobId) return { ok: true, replayJobId: res.data.jobId };
   if (res.ok && res.data) return { ok: true, replay: res.data };
   return {
     ok: false,
@@ -990,6 +1012,10 @@ export async function dispatchScanPanelMessage(
     }
     case 'BHRAMASTRA_SCAN_REPLAY':
       return handleReplay(msg.payload);
+    case 'BHRAMASTRA_SCAN_REPLAY_GET':
+      return handleReplayGet(msg.jobId);
+    case 'BHRAMASTRA_SCAN_REPLAY_CANCEL':
+      return handleReplayCancel(msg.jobId);
     case 'BHRAMASTRA_SCAN_SUITE_START':
       return handleSuiteStart(msg.payload);
     case 'BHRAMASTRA_SCAN_AUTH':

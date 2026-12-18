@@ -1,5 +1,6 @@
 import { isBlockStep } from '../blocks/model';
 import type { ReusableBlock } from '../blocks/types';
+import { MAX_RUN_STEPS, tooManyStepsMessage } from '../regression/limits';
 import { CHECKPOINT_KINDS, kindNeedsValue } from '../shared/checkpointKinds';
 import { validatePdfSpec } from '../pdf/validate';
 import { validateTableSpec } from '../tables/validate';
@@ -268,6 +269,20 @@ export function validateTestCase(
   const stepIds = new Set(tc.steps.map((s) => s.id));
   if (tc.dataSets?.length) {
     issues.push(...validateDataSets(tc.dataSets, stepIds, actionIds));
+  }
+
+  // The companion counts steps after reusable blocks are inlined, so count them the same way.
+  const runSteps = includedSteps.reduce((sum, s) => {
+    const block = isBlockStep(s) ? blocks?.find((b) => b.id === s.blockId) : undefined;
+    return sum + (block ? block.steps.filter((x) => x.included).length : 1);
+  }, 0);
+  if (runSteps > MAX_RUN_STEPS) {
+    issues.push({
+      id: 'case-too-long',
+      severity: 'readiness',
+      message: tooManyStepsMessage(tc.title || 'This test case', runSteps),
+      target: { kind: 'steps' },
+    });
   }
 
   const needsRecording = includedSteps.some((s) => Boolean(s.actionId) || isBlockStep(s));

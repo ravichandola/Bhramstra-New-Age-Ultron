@@ -49,6 +49,8 @@ export interface RecordingSession {
   entryRoute: string;
   currentPageName?: string;
   pages?: string[];
+  /** Set when this recording carries on from another that got too long (Split here). */
+  continuesFrom?: { sessionId: string; title: string };
   status: SessionStatus;
   collector: CollectorState;
   startedAt: number;

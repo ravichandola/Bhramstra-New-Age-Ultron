@@ -1,6 +1,9 @@
 // src/locators/playwright.ts
 var COUNT = String.raw`[(\[]?\d{1,3}\+?[)\]]?`;
 
+// src/regression/limits.ts
+var MAX_BUDGET_MS = 30 * 6e4;
+
 // src/pdf/types.ts
 var PDF_LIMITS = { bytes: 25 * 1024 * 1024, pages: 500, characters: 1e6 };
 

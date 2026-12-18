@@ -32,6 +32,17 @@ describe('exported replay of the new captures', () => {
   });
 });
 
+describe('time for a long test', () => {
+  const many = (n: number) => Array.from({ length: n }, (_, i) => action({ id: `a${i}`, step: i + 1, timestamp: (i + 1) * 1000 }));
+  it('leaves a short test at the default time', () => {
+    expect(buildPlaywrightSpec(session, many(20), [])).not.toContain('test.setTimeout');
+  });
+  it('gives a long test a budget that grows with its length', () => {
+    expect(buildPlaywrightSpec(session, many(120), [])).toContain('test.setTimeout(260000);');
+    expect(buildPlaywrightSpec(session, many(2000), [])).toContain('test.setTimeout(1800000);');
+  });
+});
+
 describe('closed components', () => {
   const plan = (closedShadow?: true) => ({
     version: 1 as const, selector: 'role=button[name="Pay now"]', selectedId: 'c0', frames: [], documentId: 'd', closedShadow,
