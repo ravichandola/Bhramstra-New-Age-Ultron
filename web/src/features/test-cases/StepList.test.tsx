@@ -75,3 +75,12 @@ describe('StepList table checks', () => {
     expect(screen.queryByTestId('table-check-editor-0')).toBeNull();
   });
 });
+
+describe('StepList unsure clicks', () => {
+  it('marks a click the recorder was unsure about, read only', () => {
+    render(<Harness steps={[base({ unsureClick: true, optional: true }), base({ id: 'b' })]} />);
+    expect(screen.getByTestId('step-unsure-0')).toHaveTextContent('Unsure click');
+    expect(screen.queryByTestId('step-unsure-1')).toBeNull();
+    expect(screen.queryByRole('button', { name: /keep/i })).toBeNull();
+  });
+});
