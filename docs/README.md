@@ -81,10 +81,10 @@ flowchart LR
 | [src/scan](../src/scan) and [server/scan](../server/scan) | Shared audit rules, Chrome Quick runner, Playwright Deep runner, and local companion |
 | [src/store](../src/store) and [src/services](../src/services) | Zustand session state, live and demo services, timer, preferences, and export generation |
 | [src/types/session.ts](../src/types/session.ts) and [src/storage/db.ts](../src/storage/db.ts) | Session types and the active Dexie schema |
-| [src/content](../src/content) and [src/shared](../src/shared) | Locator, action formatting, and URL helpers. These folders also contain code from the earlier collector. |
+| [src/content](../src/content) and [src/shared](../src/shared) | Locator, action formatting, and URL helpers. `src/shared/types.ts` is left over from the earlier collector. |
 | [src/styles](../src/styles) and [public/icons](../public/icons) | Panel CSS and Chrome toolbar assets |
 | [e2e](../e2e) and tests under `src/` | Active Playwright and Vitest suites |
-| [src/storage/journeyStore.ts](../src/storage/journeyStore.ts), [src/exporters](../src/exporters), and [tests](../tests) | Earlier collector's separate storage and export code, and reference tests |
+| [src/storage/journeyStore.ts](../src/storage/journeyStore.ts), [src/exporters/json.ts](../src/exporters/json.ts), [src/exporters/markdown.ts](../src/exporters/markdown.ts), and [tests](../tests) | Earlier collector's storage and export code and its old specs. Nothing live uses them. `src/exporters/brandHtml.ts` is live |
 | [wxt.config.ts](../wxt.config.ts) and [package.json](../package.json) | Extension manifest configuration, build tooling, and commands |
 
 ## Technology
