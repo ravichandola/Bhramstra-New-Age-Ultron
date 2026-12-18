@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { originPrefix } from '../../locators/playwright';
 import type { LocatorPlan } from '../../locators/types';
 import { buildRegressionSpec } from '../../regression/spec';
 import { pipeline } from '../../testcase/prepare';
@@ -29,6 +30,13 @@ describe('stableKey', () => {
     const other = { ...signInPlan('another-page-load'), selectedId: 'candidate-2' };
     expect(stableKey(signInPlan(), 'shop.test')).toBe(stableKey(other, 'shop.test'));
     expect(stableKey(signInPlan(), 'shop.test')).toContain('testId:login');
+  });
+
+  it('is the same for a frame recorded with the older origin match and with today\'s', () => {
+    const old = { ...signInPlan(), frames: ['iframe[src^="https://pay.test"] >> nth=1'] };
+    const current = { ...signInPlan(), frames: [`${originPrefix('https://pay.test')} >> nth=1`] };
+    expect(stableKey(old, 'shop.test')).toBe(stableKey(current, 'shop.test'));
+    expect(stableKey({ ...old, frames: ['iframe[src^="https://pay.test"] >> nth=0'] }, 'shop.test')).not.toBe(stableKey(current, 'shop.test'));
   });
 
   it('differs by app and by frame', () => {

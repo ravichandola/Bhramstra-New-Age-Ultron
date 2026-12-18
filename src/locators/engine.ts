@@ -1,7 +1,7 @@
 import { computeAccessibleName, getRole, isInaccessible } from 'dom-accessibility-api';
 import { isStableId, looksGenerated, sanitizeDiagnosticText } from '../content/locatorUtils';
 import { editingHost } from '../content/editable';
-import { counterNameRegex, selectorOf } from './playwright';
+import { counterNameRegex, originPrefix, selectorOf } from './playwright';
 import { isRow, rowHasText, uniqueRowKey } from './rowKey';
 import type { LocatorOption, LocatorPlan, LocatorStep } from './types';
 
@@ -58,7 +58,7 @@ const safe = (value: string) => sanitizeDiagnosticText(value) === value;
 /** Text that holds record data (an order number, a date, an amount) and so changes with the data, not the UI. A bare year ("Plan 2025") is a name, not data. */
 const DATA_IN_TEXT = /(?!(?:19|20)\d{2}(?!\d))\d{4,}|\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b|\b\d{4}-\d{2}-\d{2}\b|[$€£₹]\s?\d|\d[\d,]*\.\d{2}\b/;
 /** An email address: it names a person or an account, so it goes when the data does. */
-const EMAIL_IN_TEXT = /[^\s@]+@[^\s@]+\.[^\s@]{2,}/;
+const EMAIL_IN_TEXT = /[^\s@]@[^\s@]+\.[A-Za-z]{2,}/;
 const holdsData = (text: string) => DATA_IN_TEXT.test(text) || EMAIL_IN_TEXT.test(text);
 /** A small count at the start or end of a name: "0 Warenkorb", "Cart (3)", "3 items", "99+ Alerts". Not one inside it. */
 const COUNT = String.raw`[(\[]?\d{1,3}\+?[)\]]?`;
@@ -130,9 +130,6 @@ function shadowScope(el: Element): LocatorStep[] {
   if (root instanceof ShadowRoot) return [...shadowScope(root.host), { kind: 'css', value: cssPath(root.host) }];
   return [];
 }
-
-/** Matches a frame whose address starts with exactly this origin, not a longer host or port (`https://a.test` is not `https://a.test:8443`). */
-const originPrefix = (origin: string) => `iframe:is([src="${origin}"], [src^="${origin}/"], [src^="${origin}?"], [src^="${origin}#"])`;
 
 /**
  * Selector for the <iframe> that holds `win`, written from inside it when the parent is another origin. A frame

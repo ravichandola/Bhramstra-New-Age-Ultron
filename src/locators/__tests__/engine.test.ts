@@ -137,14 +137,18 @@ describe('text that holds data is fragile', () => {
     expect(byReason(capture(`<button data-pick>${name}</button>`), DATA_DEPENDENT_REASON)).toBeUndefined();
   });
 
+  it('does not read a version or a file name as an email address', () => {
+    expect(byReason(capture('<button data-pick>Install pkg@1.0.0</button>'), DATA_DEPENDENT_REASON)).toBeUndefined();
+  });
+
   it('flags a number of five digits that starts like a year', () => {
     expect(byReason(capture('<button data-pick>Order 20251</button>'), DATA_DEPENDENT_REASON)?.fragile).toBe(true);
   });
 
   it('flags an email address in an attribute value too, and selects a stable candidate instead', () => {
     const plan = capture('<button data-pick aria-label="me@example.com" data-testid="account-menu">Account</button>');
-    expect(plan.candidates.filter((c) => c.reason === DATA_DEPENDENT_REASON || c.steps.some((st) => st.kind === 'css' && st.value.includes('example')))
-      .every((c) => c.fragile)).toBe(true);
+    const attribute = plan.candidates.find((c) => c.steps.some((st) => st.kind === 'css' && st.value.includes('aria-label')));
+    expect(attribute).toMatchObject({ fragile: true, reason: DATA_DEPENDENT_REASON });
     expect(selected(plan).steps).toEqual([{ kind: 'testId', value: 'account-menu' }]);
   });
 });
