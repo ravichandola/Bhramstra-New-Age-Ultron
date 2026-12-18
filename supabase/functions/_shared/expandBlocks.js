@@ -10,10 +10,11 @@ var CHECKPOINT_KIND_LABELS = {
   text_contains: "Text contains",
   url_matches: "URL matches",
   count: "Item count",
-  table: "Table check"
+  table: "Table check",
+  pdf: "PDF check"
 };
 var CHECKPOINT_KINDS = Object.keys(CHECKPOINT_KIND_LABELS);
-var ELEMENT_CHECKPOINT_KINDS = CHECKPOINT_KINDS.filter((k) => k !== "table");
+var ELEMENT_CHECKPOINT_KINDS = CHECKPOINT_KINDS.filter((k) => k !== "table" && k !== "pdf");
 
 // src/testcase/branches.ts
 var hasBranching = (steps) => steps.some((s) => s.decision || s.branch);
@@ -51,6 +52,9 @@ function activeSteps(steps) {
   return hasBranching(steps) ? fromTree(keep(toTree(steps))) : steps.filter((s) => s.included);
 }
 
+// src/pdf/types.ts
+var PDF_LIMITS = { bytes: 25 * 1024 * 1024, pages: 500, characters: 1e6 };
+
 // src/regression/redact.ts
 var SENSITIVE_LABEL = /\b(password|passcode|passwd|pwd|secret|token|api[-_ ]?key|otp|one[- ]time|verification code|cvv|cvc|pin|ssn)\b/i;
 var EMAIL_LABEL = /\be-?mail\b/i;
@@ -74,7 +78,7 @@ var isBlockStep = (step) => !!step.blockId;
 function stepsAsUsed(steps, use) {
   const [only] = steps;
   if (!only || steps.length > 1 || !use.blockId?.startsWith("lib-")) return [...steps];
-  const check = { assertion: use.assertion, assertValue: use.assertValue, target: use.target, frameSelector: use.frameSelector, table: use.table };
+  const check = { assertion: use.assertion, assertValue: use.assertValue, target: use.target, frameSelector: use.frameSelector, table: use.table, pdf: use.pdf };
   const own = use.ownCheck ? { action: use.action, expected: use.expected, optional: use.optional, timeoutSec: use.timeoutSec, waitFixed: use.waitFixed, ...check } : { action: use.action, expected: use.expected, ...use.assertion ? check : {}, ...use.optional ? { optional: true } : {} };
   return [{ ...only, ...own }];
 }

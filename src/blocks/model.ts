@@ -36,7 +36,7 @@ function freshStepId(tc: Pick<TestCase, 'steps'>, blockId: string): string {
 export function stepsAsUsed(steps: readonly TestCaseStep[], use: TestCaseStep): TestCaseStep[] {
   const [only] = steps;
   if (!only || steps.length > 1 || !use.blockId?.startsWith('lib-')) return [...steps];
-  const check = { assertion: use.assertion, assertValue: use.assertValue, target: use.target, frameSelector: use.frameSelector, table: use.table };
+  const check = { assertion: use.assertion, assertValue: use.assertValue, target: use.target, frameSelector: use.frameSelector, table: use.table, pdf: use.pdf };
   // Library steps added before `ownCheck` carry no check of their own: only what was set on them counts.
   const own = use.ownCheck
     ? { action: use.action, expected: use.expected, optional: use.optional, timeoutSec: use.timeoutSec, waitFixed: use.waitFixed, ...check }
