@@ -49,6 +49,7 @@ interface PendingLiveAction {
     timestamp: number;
     externalOrigin?: string;
     dropTarget?: ActionItem['dropTarget'];
+    gesture?: ActionItem['gesture'];
     position?: ActionItem['position'];
     inferred?: ActionItem['inferred'];
     scrollReveal?: ActionItem['scrollReveal'];
@@ -296,6 +297,7 @@ export class LiveSessionService extends MockSessionService {
               result: item.payload.result,
               ...(item.payload.externalOrigin ? { externalOrigin: item.payload.externalOrigin } : {}),
               ...(item.payload.dropTarget ? { dropTarget: item.payload.dropTarget } : {}),
+              ...(item.payload.gesture ? { gesture: item.payload.gesture } : {}),
               ...(item.payload.position ? { position: item.payload.position } : {}),
               ...(item.payload.inferred ? { inferred: item.payload.inferred } : {}),
               ...(item.payload.scrollReveal ? { scrollReveal: item.payload.scrollReveal } : {}),

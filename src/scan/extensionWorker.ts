@@ -53,6 +53,7 @@ import {
   updateScanRunMonotonic,
 } from '../storage/scanStore';
 import { companionInstallCommand } from '../companion/installCommand';
+import { GESTURE_CAPABILITY, GESTURE_OUTDATED_MESSAGE, hasGesture } from '../gestures/capability';
 import { LONG_RECORDINGS_CAPABILITY, LONG_RECORDINGS_OUTDATED_MESSAGE, needsLongRecordings } from '../regression/longRecordings';
 import { CLOSED_SHADOW_CAPABILITY, CLOSED_SHADOW_OUTDATED_MESSAGE, hasClosedShadowStep } from '../locators/closedShadowCapability';
 import { hasPdfCheck, PDF_CHECKS_CAPABILITY, PDF_CHECKS_OUTDATED_MESSAGE } from '../pdf/capability';
@@ -771,6 +772,7 @@ async function refuseMissingCapabilities(payload: unknown): Promise<ScanWorkerRe
     ...(hasClosedShadowStep(payload) ? [{ capability: CLOSED_SHADOW_CAPABILITY, message: CLOSED_SHADOW_OUTDATED_MESSAGE, what: 'steps inside closed components' }] : []),
     ...(hasPdfCheck(payload) ? [{ capability: PDF_CHECKS_CAPABILITY, message: PDF_CHECKS_OUTDATED_MESSAGE, what: 'PDF checks' }] : []),
     ...(needsLongRecordings(payload) ? [{ capability: LONG_RECORDINGS_CAPABILITY, message: LONG_RECORDINGS_OUTDATED_MESSAGE, what: 'a long test case' }] : []),
+    ...(hasGesture(payload) ? [{ capability: GESTURE_CAPABILITY, message: GESTURE_OUTDATED_MESSAGE, what: 'canvas gestures' }] : []),
   ];
   if (needs.length === 0) return null;
   await refreshStaleCompanion();

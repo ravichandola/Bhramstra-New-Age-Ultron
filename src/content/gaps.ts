@@ -1,5 +1,6 @@
 export const CLOSED_SHADOW_GAP = 'A click inside a component with a closed shadow root could not be recorded.';
 export const MISSED_CLICK_GAP = 'A click changed the page but was not recorded: the element has no button or link semantics.';
+export const GESTURE_GAP = 'A multi-touch, right-button or middle-button gesture on a canvas or chart cannot be recorded; check that part by hand.';
 export const PDF_GAP = 'This page shows a PDF. Clicks and typing inside the PDF viewer cannot be recorded. Add a PDF check to test its content.';
 
 export const PRINT_GAP = 'The page opened the print dialog. Printing is not recorded and not replayed; check it by hand.';

@@ -13,7 +13,10 @@ import { RECORDER_PREFS_KEY, parseRecorderPrefs, readRecorderPrefs, unsureClicks
 import { createPressTracker, OPTION_LIKE } from '../content/pressTracker';
 import { createScrollTracker } from '../content/scrollReveal';
 import { editingHost, editorText, MAX_TYPED } from '../content/editable';
-import { createGapReporter, LONG_VALUE_GAP, MISSED_CLICK_GAP, PDF_GAP, PRINT_GAP, showsPdf, unrecordableReason } from '../content/gaps';
+import { createGestureRecorder, createWheelMerger } from '../content/gestureCapture';
+import { DRAG_HANDLE, gestureSurfaceFor, looksPersonal } from '../content/gestureSurface';
+import type { PointerGesture } from '../gestures/types';
+import { createGapReporter, GESTURE_GAP, LONG_VALUE_GAP, MISSED_CLICK_GAP, PDF_GAP, PRINT_GAP, showsPdf, unrecordableReason } from '../content/gaps';
 import { evaluateTableCheck, startTablePicker } from '../content/tableChecks';
 import { diffSnapshots, takeSnapshot, waitForQuiet, type PageSnapshot } from '../content/outcome';
 import {
@@ -24,6 +27,7 @@ import {
   formatHoverStep,
   formatInputStep,
   formatDragStep,
+  formatGestureStep,
   formatKeyStep,
   formatSelectStep,
   formatUploadStep,
@@ -257,7 +261,8 @@ export default defineContentScript({
       externalOrigin?: string,
       dropTarget?: DropTarget,
       inferredClick?: InferredClick,
-      early?: EarlyAction
+      early?: EarlyAction,
+      gesture?: PointerGesture
     ): void {
       if (!activeRecordingId) return;
       const scrollReveal = kind !== 'navigation' && pickedElement ? scrollRevealFor(pickedElement) : undefined;
@@ -287,6 +292,7 @@ export default defineContentScript({
         timestamp: Date.now(),
         ...(externalOrigin ? { externalOrigin } : {}),
         ...(dropTarget ? { dropTarget } : {}),
+        ...(gesture ? { gesture } : {}),
         ...(position ? { position } : {}),
         ...(inferredClick ? { inferred: inferredClick } : {}),
         ...(scrollReveal ? { scrollReveal } : {}),
@@ -919,7 +925,6 @@ export default defineContentScript({
     // HTML5 drags (draggable=true) replay with dragTo(); libraries that follow the pointer instead (dnd-kit,
     // react-beautiful-dnd, SortableJS fallback, kanban boards) replay with a real press, move and release.
     const DROP_ZONE = '[data-testid], [data-rbd-droppable-id], [data-droppable], [role], [aria-label], [id], li, td, section';
-    const DRAG_HANDLE = '[draggable="true"], [data-rbd-drag-handle-draggable-id], [data-rbd-draggable-id], [aria-roledescription], [data-dnd-kit], [data-sortable], [data-draggable], .drag-handle, .sortable-handle, [class*="draggable" i], [class*="sortable" i]';
     let dragSource: Element | null = null;
     /** A drag just finished: the click the browser may fire on a common ancestor is not a step. */
     let suppressClickUntil = 0;
@@ -1023,6 +1028,77 @@ export default defineContentScript({
       true
     );
 
+    // A drag, stroke or long press on a canvas, chart or other pointer surface is one step with its path. It wins
+    // over the drag branch above, so the browser's click at the release point is not recorded as well.
+    const gestures = createGestureRecorder();
+    const emitGesture = (surface: Element, gesture: PointerGesture) => {
+      const step = formatGestureStep(surface, gesture);
+      const end = gesture.type === 'path' ? gesture.path[gesture.path.length - 1]! : gesture.at;
+      flushPendingInput();
+      const locator = pickSelector(surface);
+      pickedPosition = { x: end[0], y: end[1] };
+      emitAction('click', step.elementType, step.label, locator, step.result, 0, undefined, undefined, undefined, undefined, undefined, gesture);
+    };
+    const wheels = createWheelMerger((surface, gesture) => {
+      if (activeRecordingId) emitGesture(surface, gesture);
+    });
+    let otherPointer: { id: number; x: number; y: number } | null = null;
+    document.addEventListener(
+      'pointerdown',
+      (e) => {
+        gestures.cancel();
+        wheels.flush();
+        otherPointer = null;
+        if (!activeRecordingId || pickerMode) return;
+        const rawTarget = e.composedPath()[0] ?? e.target;
+        if (!(rawTarget instanceof Element) || rawTarget.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
+        const surface = gestureSurfaceFor(composedTargets(e.composedPath()));
+        if (!surface) return;
+        if (!e.isPrimary) {
+          reportGap(activeRecordingId, GESTURE_GAP);
+          return;
+        }
+        if (e.button === 1) otherPointer = { id: e.pointerId, x: e.clientX, y: e.clientY };
+        if (e.button !== 0) return;
+        pointerDrag = null;
+        gestures.start(e, surface);
+      },
+      true
+    );
+    document.addEventListener(
+      'pointermove',
+      (e) => {
+        if (gestures.active()) gestures.move(e);
+        else if (otherPointer && e.pointerId === otherPointer.id && e.buttons !== 0 && Math.hypot(e.clientX - otherPointer.x, e.clientY - otherPointer.y) > 8 && activeRecordingId) {
+          otherPointer = null;
+          reportGap(activeRecordingId, GESTURE_GAP);
+        }
+      },
+      true
+    );
+    document.addEventListener(
+      'pointerup',
+      (e) => {
+        otherPointer = null;
+        if (!gestures.active()) return;
+        const done = gestures.end(e);
+        if (!done || !activeRecordingId || pickerMode) return;
+        suppressClickUntil = Date.now() + 400;
+        emitGesture(done.surface, looksPersonal(done.surface) ? { ...done.gesture, personal: true } : done.gesture);
+      },
+      true
+    );
+    document.addEventListener('pointercancel', () => { gestures.cancel(); otherPointer = null; }, true);
+    document.addEventListener(
+      'wheel',
+      (e) => {
+        if (!activeRecordingId || pickerMode) return;
+        const surface = gestureSurfaceFor(composedTargets(e.composedPath()));
+        if (surface) wheels.add(e, surface);
+      },
+      { capture: true, passive: true }
+    );
+
     document.addEventListener(
       'contextmenu',
       (e) => {
@@ -1038,6 +1114,8 @@ export default defineContentScript({
     );
 
     window.addEventListener('pagehide', () => {
+      gestures.cancel();
+      wheels.reset();
       flushPendingInput();
       void finalizeAllOutcomes();
     });
@@ -1061,6 +1139,8 @@ export default defineContentScript({
           pendingOutcomes.clear();
           pendingVitalsBuffer.length = 0;
           pendingInput = null;
+          gestures.cancel();
+          wheels.reset();
           pickerMode = false;
           if (hoverTimer !== null) {
             window.clearTimeout(hoverTimer);

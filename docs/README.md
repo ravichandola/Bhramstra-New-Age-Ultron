@@ -44,6 +44,7 @@ flowchart TB
 | Long recordings and test cases (design) | [Long recordings without hard walls](./plans/2026-12-18-long-recordings.md) |
 | Check what a PDF contains (design) | [PDF checks](./plans/2026-12-18-pdf-checks.md) |
 | Record every click on custom controls (design) | [Never lose a click](./plans/2026-12-18-never-lose-a-click.md) |
+| Record and replay drawing, drag and zoom on a canvas or chart (design) | [Canvas gestures](./plans/2026-12-18-canvas-gestures.md), [Recorder capture and replay](./recorder-capture-and-replay.md#canvas-chart-and-pointer-surface-gestures) |
 | Switch features on or off per person | [Feature access](./feature-access.md) |
 | Build, test, read CI | [Testing and deployment](./testing-and-deployment.md), [Testing](./testing.md) |
 | Build a feature with Claude Code (workflow, agents, `pnpm verify`) | [Agentic workflow](./agentic-workflow.md) |

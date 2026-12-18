@@ -12,6 +12,8 @@ Only while you record, scan or run tests: the addresses of pages, the elements y
 
 Values that look like passwords, one-time codes and card numbers are replaced before they are saved in steps. This detection is not perfect: check exports before sharing them, and use test data rather than real personal data.
 
+A stroke drawn on a canvas, such as a signature, is kept with the step on this computer. When a case is shared with the team, a stroke on something that looks like a signature pad is replaced by a plain line.
+
 Table checks keep the values the tester chose (a row key, an expected value or pattern, column names). The table contents read while choosing are not stored. When a case is shared with the team, values that look personal (emails, phone numbers, long numbers, tokens) are replaced in the check and in its summary.
 
 PDF checks read the PDF on this computer; only the expected values are shared. The PDF's text is never stored or uploaded, and is not sent to AI descriptions. When a case is shared with the team, expected values that look personal are replaced in the check and in its summary.

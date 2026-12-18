@@ -354,3 +354,84 @@ test('recording follows the app to its sign-in provider and back', async () => {
     provider.close();
   }
 });
+
+// Canvas gestures: a stroke on a map and on a signature pad is recorded as one step with its path, the signature is
+// marked personal, and the replay helper draws the same stroke at another window size.
+const PADS = `<!doctype html><title>pads</title><body style="margin:0">
+<canvas id="map" aria-label="Map" style="display:block;width:60vw;height:40vh;border:1px solid"></canvas>
+<p>Signature</p><canvas id="sig" aria-label="Signature" style="display:block;width:50vw;height:20vh;border:1px solid"></canvas>
+<p id="out">-</p>
+<script>
+for (const c of document.querySelectorAll('canvas')) {
+  let down = false, last = null;
+  c.addEventListener('pointerdown', (e) => { down = true; });
+  c.addEventListener('pointermove', (e) => { if (down) last = e; });
+  window.addEventListener('pointerup', (e) => {
+    if (!down) return; down = false; const r = c.getBoundingClientRect();
+    document.getElementById('out').textContent = c.id + ' ' + ((e.clientX - r.left) / r.width).toFixed(1) + ',' + ((e.clientY - r.top) / r.height).toFixed(1);
+  });
+}
+</script>`;
+
+async function drag(page: import('@playwright/test').Page, id: string, from: [number, number], to: [number, number]) {
+  const box = (await page.locator(`#${id}`).boundingBox())!;
+  await page.mouse.move(box.x + box.width * from[0], box.y + box.height * from[1]);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * to[0], box.y + box.height * to[1], { steps: 12 });
+  await page.mouse.up();
+}
+
+test('a stroke on a canvas is one step with a path; a signature is personal; the helper replays it at another size', async () => {
+  const server = http.createServer((_req, res) => { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(PADS); });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const context = await chromium.launchPersistentContext('', {
+    headless: false,
+    args: [`--disable-extensions-except=${EXTENSION_PATH}`, `--load-extension=${EXTENSION_PATH}`],
+  });
+  try {
+    let [sw] = context.serviceWorkers();
+    if (!sw) sw = await context.waitForEvent('serviceworker');
+    const page = await context.newPage();
+    await page.goto(`${origin}/`);
+    const tabId = await sw.evaluate(async (o) => (await chrome.tabs.query({ url: `${o}/*` }))[0]!.id!, origin);
+    await sw.evaluate(
+      async ({ key, tabId, origin }) => {
+        await chrome.storage.local.set({ [key]: { recordingId: 'rec1', tabId, sessionTabIds: [tabId], allowedOrigin: origin, status: 'recording', startedAt: 1 } });
+      },
+      { key: LIVE_KEY, tabId, origin }
+    );
+    await page.reload();
+    await page.waitForTimeout(500);
+    await drag(page, 'map', [0.2, 0.3], [0.8, 0.7]);
+    await expect(page.locator('#out')).toHaveText('map 0.8,0.7');
+    await drag(page, 'sig', [0.2, 0.5], [0.7, 0.2]);
+    const actions = async () => ((await sw.evaluate(async (key) => ((await chrome.storage.local.get(key))[key] as any[] | undefined) ?? [], PENDING_KEY)))
+      .filter((e) => e.kind === 'action' && e.payload.kind === 'click').map((e) => e.payload);
+    await expect.poll(async () => (await actions()).length, { timeout: 5000 }).toBe(2);
+    const [map, sig] = await actions();
+    expect(map.gesture.type).toBe('path');
+    expect(map.gesture.path[0].slice(0, 2)).toEqual([0.2, 0.3]);
+    expect(map.gesture.path.at(-1).slice(0, 2)).toEqual([0.8, 0.7]);
+    expect(map.gesture.personal).toBeUndefined();
+    expect(map.position).toEqual({ x: 0.8, y: 0.7 });
+    expect(sig.gesture.personal).toBe(true);
+
+    // The replay helper, written into a spec by the exporter, at a different window size.
+    const { gestureCall, gestureHelperLines } = await import('../src/services/gestureLines');
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bhr-gesture-')), 'helpers.ts');
+    fs.writeFileSync(file, ["import type { Locator } from '@playwright/test';", ...gestureHelperLines([map.gesture]), 'export { replayGesture };'].join('\n'));
+    const { replayGesture } = await import(file);
+    expect(gestureCall('loc', map.gesture)).toContain('replayGesture(loc,');
+    const replay = await context.newPage();
+    await replay.setViewportSize({ width: 700, height: 500 });
+    await replay.goto(`${origin}/`);
+    await replayGesture(replay.locator('#map'), map.gesture);
+    await expect(replay.locator('#out')).toHaveText('map 0.8,0.7');
+  } finally {
+    await context.close();
+    server.close();
+  }
+});

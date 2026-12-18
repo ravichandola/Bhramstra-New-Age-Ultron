@@ -76,6 +76,12 @@ describe('table checks need a companion that supports them', () => {
     expect(String(fetchMock.mock.calls[0]![0])).toBe(`${BASE}/v1/suites`);
   });
 
+  it('refuses a replay with a gesture on a companion that lacks pointer-gestures', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { ok: true, capabilities: ['table-checks'] }));
+    const res = await send({ type: 'BHRAMASTRA_SCAN_REPLAY', payload: { session: {}, actions: [{ kind: 'click', gesture: { type: 'path' } }], checkpoints: [] } });
+    expect(res).toMatchObject({ ok: false, code: 'companion_outdated', error: 'Update the companion to replay canvas gestures' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
   it('refuses a replay with a closed-component step on a companion without closed-shadow', async () => {
     fetchMock.mockResolvedValueOnce(json(200, { ok: true, capabilities: ['table-checks'] }));
     const res = await send({ type: 'BHRAMASTRA_SCAN_REPLAY', payload: { session: {}, actions: [{ locator: { closedShadow: true } }], checkpoints: [] } });

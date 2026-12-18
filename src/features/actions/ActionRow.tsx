@@ -1,3 +1,4 @@
+import { GestureReview } from './GestureReview';
 import { Badge } from '@bhramastra/ui';
 import { LocatorReview } from './LocatorReview';
 import {
@@ -134,6 +135,7 @@ export function ActionRow({ action, expanded, onToggle }: ActionRowProps) {
           </dd>
           <dt className="text-muted">Locator</dt>
           <dd className="m-0 min-w-0"><LocatorReview action={action} /></dd>
+          {action.gesture && <><dt className="text-muted">Gesture</dt><dd className="m-0 min-w-0"><GestureReview action={action} /></dd></>}
           <dt className="text-muted">Duration</dt>
           <dd className="m-0 font-mono text-text">{action.durationMs} ms</dd>
           <dt className="text-muted">Result</dt>

@@ -1,4 +1,5 @@
 import { healCandidates, renderBodyLocator, renderLocator } from '../locators/playwright';
+import { gestureCall, gestureHelperLines, replayableGesture } from './gestureLines';
 import { BASE_BUDGET_MS, runBudgetMs } from '../regression/limits';
 import { pdfCheckLines, pdfHelperLines, PDF_TRACK_LINE } from '../pdf/playwright';
 import { validatePdfSpec } from '../pdf/validate';
@@ -1020,13 +1021,14 @@ export function buildPlaywrightSpec(
   const hasDialogs = actions.some((a) => (a.dialogs?.length ?? 0) > 0);
   const hasDropdowns = actions.some((a) => a.kind === 'input' && a.elementType === 'dropdown' && !!a.inputValue);
   const hasDrags = actions.some((a) => !!a.dropTarget);
+  const gestures = actions.flatMap((a) => (a.kind === 'click' && replayableGesture(a.gesture) ? [a.gesture!] : []));
   const DATA_HELPERS_AT = '// @@data-helpers@@';
   const steps = collapseDoubleClicks(actions);
   const heals = regression && steps.some((a) => healableCandidates(a).length > 0);
   const hasEnter = steps.some(pressesEnter);
   const hasTables = checkpoints.some((c) => c.kind === 'table');
   const hasPdfs = checkpoints.some((c) => c.kind === 'pdf');
-  const needsLocatorType = hasDropdowns || hasDrags || heals || hasEnter || hasTables;
+  const needsLocatorType = hasDropdowns || hasDrags || gestures.length > 0 || heals || hasEnter || hasTables;
   const captures = findCaptures(steps);
   /** Optional steps written so far: action id -> the spec variable that says whether it appeared. */
   const optionalFlags = new Map<string, string>();
@@ -1076,6 +1078,7 @@ export function buildPlaywrightSpec(
     DATA_HELPERS_AT,
     ...(hasDropdowns ? selectRecordedLines() : []),
     ...(hasDrags ? dragAndDropLines() : []),
+    ...gestureHelperLines(gestures),
     ...(actions.some((a) => !!a.position) ? clickAtLines() : []),
     ...(actions.some((a) => !!a.position && a.kind === 'input') ? typeAtLines() : []),
     ...(actions.some((a) => !!a.scrollReveal) ? revealLines() : []),
@@ -1257,6 +1260,8 @@ export function buildPlaywrightSpec(
       const at = dropPoint(action.dropTarget.position);
       const mode = action.dropTarget.mode === 'mouse' ? 'mouse' : 'html5';
       lines.push(...waitedAction(`dragAndDrop(${loc}, ${target}, { x: ${at.x}, y: ${at.y} }, '${mode}')`, action, '    '));
+    } else if (action.kind === 'click' && replayableGesture(action.gesture)) {
+      lines.push(...waitedAction(gestureCall(loc, replayableGesture(action.gesture)!), action, '    '));
     } else if (action.kind === 'click') {
       // A recorded key in Playwright's press() syntax: Enter, ArrowDown, ControlOrMeta+K, Alt+Shift+N...
       const pressMatch = action.label.match(PRESS_KEY);

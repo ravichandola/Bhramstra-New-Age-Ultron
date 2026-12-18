@@ -102,6 +102,20 @@ describe('table checks', () => {
   });
 });
 
+describe('canvas gestures', () => {
+  const gesture = { type: 'path', path: [[0, 0, 0], [1, 1, 100]], box: { width: 300, height: 100 }, holdMs: 0, durationMs: 100 };
+  const withGesture = (g: unknown) => {
+    const tc = authorizedTestCase('a');
+    return { ...tc, recording: { ...tc.recording!, actions: [{ ...tc.recording!.actions[0], gesture: g }] } };
+  };
+  it('accepts a valid gesture and refuses a malformed one', () => {
+    expect(validateTestCase(withGesture(gesture)).ok).toBe(true);
+    expect(validateTestCase(withGesture({ ...gesture, path: [[Number.NaN, 0, 0]] })).ok).toBe(false);
+    expect(validateTestCase(withGesture({ ...gesture, type: 'eval' })).ok).toBe(false);
+    expect(validateTestCase(withGesture('x')).ok).toBe(false);
+  });
+});
+
 describe('validateTestCase limits', () => {
   const tc = authorizedTestCase('lim');
   const stepsOf = (n: number) => Array.from({ length: n }, (_, i) => ({ ...tc.steps[0], id: `s${i}`, step: i + 1 }));

@@ -7,6 +7,7 @@ import {
   branchLabel, CHECKPOINT_KIND_LABELS, ELEMENT_CHECKPOINT_KINDS, conditionText, deleteStep, kindNeedsValue, moveStep, moveToPlace, withCondition,
   type CheckpointKind, type Condition, type TestCaseRecording,
 } from '../../shared-kernel/testCases';
+import { GestureSummary } from './GestureSummary';
 import { StepWaitField } from './StepWaitField';
 import { PdfCheckEditor } from './PdfCheckEditor';
 import { TableCheckEditor } from './TableCheckEditor';
@@ -137,6 +138,7 @@ export function StepInspector({ steps, step, recording, onSelect, onChangeSteps,
             </Field>
             {step.assertion === 'table' && <TableCheckEditor step={step} index={index} onChangeStep={onChangeStep} />}
             {step.assertion === 'pdf' && <PdfCheckEditor step={step} index={index} onChangeStep={onChangeStep} />}
+            <GestureSummary gesture={recording?.actions.find((a) => a.id === step.actionId)?.gesture} />
             {!step.actionId && !step.blockId && <Note>This step has no recorded action, so automation does not perform it.</Note>}
               {(step.actionId || step.blockId) && <p className="m-0 text-[12px] text-muted">The words do not change what is clicked or typed. For that, record the step again.</p>}
             </>
