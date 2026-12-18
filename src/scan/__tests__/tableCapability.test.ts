@@ -52,6 +52,24 @@ describe('table checks need a companion that supports them', () => {
     expect(String(fetchMock.mock.calls[1]![0])).toBe(`${BASE}/v1/suites`);
   });
 
+  it('starts a companion that is not running and checks it again before sending the replay', async () => {
+    const sendNativeMessage = vi.fn().mockResolvedValue({ ok: true, baseUrl: BASE, pairingToken: 't2' });
+    (chrome.runtime as unknown as Record<string, unknown>).sendNativeMessage = sendNativeMessage;
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    fetchMock.mockResolvedValueOnce(json(200, { ok: true, protocolVersion: 1 }));
+    const res = await send(replayWith('table'));
+    expect(res).toMatchObject({ ok: false, code: 'companion_outdated' });
+    expect(sendNativeMessage).toHaveBeenCalled();
+    expect(fetchMock.mock.calls.map((c) => String(c[0]))).not.toContain(`${BASE}/v1/replays`);
+  });
+
+  it('refuses a table replay when the companion cannot be reached or started', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    const res = await send(replayWith('table'));
+    expect(res).toMatchObject({ ok: false, code: 'companion_unavailable' });
+    expect(fetchMock.mock.calls.map((c) => String(c[0]))).not.toContain(`${BASE}/v1/replays`);
+  });
+
   it('does not ask for health when nothing in the run is a table check', async () => {
     fetchMock.mockResolvedValueOnce(json(202, { runId: 'run-12345678', tests: [] }));
     await send(suiteWith('visible'));

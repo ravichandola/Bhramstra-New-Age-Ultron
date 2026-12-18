@@ -758,13 +758,23 @@ async function handleClearAllScans(): Promise<ScanWorkerResponse> {
 /**
  * A companion older than this extension cannot run table checks: it would skip them or fail a suite late.
  * Refuse before anything starts, when the payload has one and the companion's health does not list the capability.
- * A companion that does not answer is left to the normal start-and-retry path.
+ * A companion that is not running is started first; one that still does not answer is refused, because its
+ * capabilities are unknown.
  */
 async function refuseTableChecks(payload: unknown): Promise<ScanWorkerResponse | null> {
   if (!hasTableCheck(payload)) return null;
   await refreshStaleCompanion();
-  const res = await fetchCompanionJson<CompanionHealth>('/v1/health', { method: 'GET' }, 2000);
-  if (!res.ok || !res.data) return null;
+  const health = () => fetchCompanionJson<CompanionHealth>('/v1/health', { method: 'GET' }, 2000);
+  let res = await health();
+  if (!res.ok) {
+    // Not running (after a reboot, say): start it, then ask again. Whatever the launcher installs may be an old
+    // build, so it is the second answer that counts.
+    const launched = await ensureCompanionViaNativeHost();
+    if (launched.ok) res = await health();
+  }
+  if (!res.ok || !res.data) {
+    return { ok: false, code: 'companion_unavailable', error: 'The local companion did not answer, so table checks cannot be confirmed to run. Start it and try again.' };
+  }
   if (res.data.capabilities?.includes(TABLE_CHECKS_CAPABILITY)) return null;
   return { ok: false, code: 'companion_outdated', error: TABLE_CHECKS_OUTDATED_MESSAGE };
 }
