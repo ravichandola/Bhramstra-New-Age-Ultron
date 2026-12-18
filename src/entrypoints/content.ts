@@ -1,4 +1,4 @@
-import { captureLocator, matchSteps } from '../locators/engine';
+import { captureLocator, isSolid, matchSteps, type ShadowRootOf } from '../locators/engine';
 import type { LocatorPlan, LocatorStep } from '../locators/types';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 import { resolveTarget } from '../content/locators';
@@ -166,9 +166,11 @@ export default defineContentScript({
     const locatorDocumentId = crypto.randomUUID();
     /** The element of the latest locator: the step about to be sent is about it. */
     let pickedElement: Element | null = null;
+    /** Reads closed shadow roots too (`chrome.dom`), so locators count and reach elements inside them. */
+    const shadowRootOf: ShadowRootOf = (el) => (el instanceof HTMLElement ? chrome.dom?.openOrClosedShadowRoot?.(el) : null) ?? el.shadowRoot;
     function pickSelector(el: Element): LocatorPlan {
       pickedElement = el;
-      return captureLocator(el, locatorDocumentId);
+      return captureLocator(el, locatorDocumentId, { shadowRootOf });
     }
     const scrolls = createScrollTracker();
     /** Set when the step about to be sent needs the clicked point. */
@@ -426,9 +428,10 @@ export default defineContentScript({
       const paramRef = `PARAM_${paramCounter}`;
       const sensitive = isSensitiveInput(element);
       const step = formatInputStep(element, value, sensitive, paramRef);
-      let locator = pickSelector(host ?? element);
-      if (host) {
-        locator = { ...locator, unsupported: 'Inside a closed shadow root: replays by clicking the recorded point on its host and typing.' };
+      let locator = pickSelector(element);
+      // A real locator inside the closed root replays by role and name; without one, the host and its point stand in.
+      if (host && !isSolid(locator)) {
+        locator = { ...pickSelector(host), unsupported: 'Inside a closed shadow root: replays by clicking the recorded point on its host and typing.' };
         const box = element.getBoundingClientRect();
         pickedPosition = pointIn(host, box.left + box.width / 2, box.top + box.height / 2);
       }
@@ -507,10 +510,16 @@ export default defineContentScript({
       if (activeRecordingId && showsPdf(document)) reportGap(activeRecordingId, PDF_GAP);
     }
 
-    /** Playwright cannot reach into a closed root, so the step clicks its host at the same point. */
+    /** A click inside a closed root is recorded by its own locator when that is solid; otherwise it clicks the host at the same point. */
     function recordClosedClick(host: Element, inner: Element, e: MouseEvent): void {
       flushPendingInput();
       const step = formatClickStep(inner);
+      const own = pickSelector(inner);
+      // A role and name inside the closed root replay by locator, whatever the layout does.
+      if (isSolid(own)) {
+        emitAction('click', step.elementType, step.label, own, step.result);
+        return;
+      }
       const locator = pickSelector(host);
       pickedPosition = pointIn(host, e.clientX, e.clientY);
       emitAction('click', step.elementType, step.label, { ...locator, unsupported: 'Inside a closed shadow root: replays as a click at the recorded point on its host.' }, step.result);
@@ -1040,7 +1049,7 @@ export default defineContentScript({
         let el: Element | null = null;
         if (steps && steps.length > 0) {
           try {
-            el = matchSteps(steps)[0] ?? null;
+            el = matchSteps(steps, document, shadowRootOf)[0] ?? null;
           } catch {
             el = null;
           }
@@ -1135,7 +1144,7 @@ export default defineContentScript({
           return true;
         }
         try {
-          const matches = matchSteps(msg.steps);
+          const matches = matchSteps(msg.steps, document, shadowRootOf);
           for (const el of matches.slice(0, 20)) {
             const box = el.getBoundingClientRect();
             const overlay = document.createElement('div');

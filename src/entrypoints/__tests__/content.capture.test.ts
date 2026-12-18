@@ -77,17 +77,34 @@ describe('content script capture', () => {
     expect(actions()[0]!.label).toContain('Submit order');
   });
 
-  it('clicks the host, at the point, for a closed shadow root', () => {
+  const closedHost = (inner: string) => {
     document.body.innerHTML = '<div id="h"></div>';
     const host = document.getElementById('h')!;
     const root = host.attachShadow({ mode: 'closed' });
-    root.innerHTML = '<button>Pay now</button>';
-    root.elementFromPoint = () => root.querySelector('button');
-    Object.assign(chrome, { dom: { openOrClosedShadowRoot: (el: Element) => (el === host ? root : null) } });
+    root.innerHTML = inner;
+    root.elementFromPoint = () => root.querySelector('button, input');
+    return { host, root };
+  };
+  const withDom = (host: Element, root: ShadowRoot) => Object.assign(chrome, { dom: { openOrClosedShadowRoot: (el: Element) => (el === host ? root : null) } });
+
+  it('records a named control in a closed shadow root by role and name, with no point', () => {
+    const { host, root } = closedHost('<button>Pay now</button>');
+    withDom(host, root);
+    host.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 50, clientY: 10 }));
+    Object.assign(chrome, { dom: undefined });
+    const [action] = actions();
+    expect(action).toMatchObject({ kind: 'click', locator: { closedShadow: true, selector: 'role=button[name="Pay now"]' } });
+    expect(action!.position).toBeUndefined();
+    expect(action!.locator?.unsupported).toBeUndefined();
+    expect(action!.label).toContain('Pay now');
+  });
+
+  it('falls back to the host and the point when the inner control has no name', () => {
+    const { host, root } = closedHost('<button><svg></svg></button>');
+    withDom(host, root);
     host.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 50, clientY: 10 }));
     Object.assign(chrome, { dom: undefined });
     expect(actions()).toEqual([expect.objectContaining({ kind: 'click', position: { x: 0.5, y: 0.5 }, locator: expect.objectContaining({ unsupported: expect.stringContaining('closed shadow') }) })]);
-    expect(actions()[0]!.label).toContain('Pay now');
   });
 
   it('records an option that is removed on press', async () => {
@@ -165,7 +182,7 @@ describe('unrecorded clicks', () => {
 });
 
 describe('closed shadow fields and PDFs', () => {
-  it('records typing inside a closed shadow root on its host', async () => {
+  it('records typing inside a closed shadow root by its own locator', async () => {
     await new Promise((resolve) => setTimeout(resolve, 700));
     sent.length = 0;
     document.body.innerHTML = '<div id="h"></div>';
@@ -179,7 +196,27 @@ describe('closed shadow fields and PDFs', () => {
     field.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
     field.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
     Object.assign(chrome, { dom: undefined });
-    expect(actions()).toEqual([expect.objectContaining({ kind: 'input', inputValue: 'Pune', position: expect.anything(), locator: expect.objectContaining({ unsupported: expect.stringContaining('closed shadow') }) })]);
+    const [action] = actions();
+    expect(action).toMatchObject({ kind: 'input', inputValue: 'Pune', locator: { closedShadow: true } });
+    expect(action!.position).toBeUndefined();
+    expect(action!.locator?.unsupported).toBeUndefined();
+  });
+
+  it('types into an unnamed closed-root field by the host and the point', async () => {
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    sent.length = 0;
+    document.body.innerHTML = '<div id="h"></div>';
+    const host = document.getElementById('h')!;
+    const root = host.attachShadow({ mode: 'closed' });
+    root.innerHTML = '<input>';
+    Object.assign(chrome, { dom: { openOrClosedShadowRoot: (el: Element) => (el === host ? root : null) } });
+    host.dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true }));
+    const field = root.querySelector('input')!;
+    field.value = 'Pune';
+    field.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    field.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    Object.assign(chrome, { dom: undefined });
+    expect(actions()).toEqual([expect.objectContaining({ kind: 'input', position: expect.anything(), locator: expect.objectContaining({ unsupported: expect.stringContaining('closed shadow') }) })]);
   });
 
   it('says when the page shows a PDF', () => {
