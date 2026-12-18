@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { channelOptions } from './browserChannel.ts';
+import { MAX_RECORDING_ITEMS, runBudgetMs } from '../../src/regression/limits.ts';
 import { buildPlaywrightSpec } from '../../src/services/exportService.ts';
 import type { ActionItem, CheckpointItem, RecordingSession } from '../../src/types/session.ts';
 
@@ -24,8 +25,19 @@ export interface ReplayResult {
   error?: string;
 }
 
-export const REPLAY_TIMEOUT_MS = 90_000;
-export const MAX_REPLAY_ITEMS = 2000;
+/** What the process gets beyond the test's own budget, for starting the browser and writing the report. */
+export const REPLAY_GRACE_MS = 30_000;
+export const MAX_REPLAY_ITEMS = MAX_RECORDING_ITEMS;
+
+/** The time a replay may take: the budget the generated spec gives its test, plus a grace period for the process. */
+export function replayTimeoutMs(req: ReplayRequest): number {
+  return replayBudgetMs(req) + REPLAY_GRACE_MS;
+}
+
+/** The test's own time budget (the same one the exported spec sets). */
+export function replayBudgetMs(req: ReplayRequest): number {
+  return runBudgetMs([...req.actions, ...req.checkpoints]);
+}
 
 /** Structural check only: the companion builds the spec itself, it never executes caller-supplied code. */
 export function validateReplayRequest(raw: unknown): ReplayRequest | null {
@@ -104,7 +116,7 @@ export async function runReplay(
     writeFileSync(join(dir, 'exported.spec.ts'), buildPlaywrightSpec(req.session, req.actions, req.checkpoints));
     writeFileSync(
       join(dir, 'playwright.config.ts'),
-      `import { defineConfig } from '@playwright/test'; export default defineConfig({ testDir: '.', timeout: 60000, retries: 0, use: ${JSON.stringify({ headless: opts.headless ?? true, ...channelOptions() })} });`
+      `import { defineConfig } from '@playwright/test'; export default defineConfig({ testDir: '.', timeout: ${replayBudgetMs(req)}, retries: 0, use: ${JSON.stringify({ headless: opts.headless ?? true, ...channelOptions() })} });`
     );
     const env: NodeJS.ProcessEnv = { ...process.env };
     if (opts.storageStatePath) env.AUTH_STATE_PATH = opts.storageStatePath;
@@ -112,7 +124,7 @@ export async function runReplay(
       execFile(
         process.execPath,
         [join(root, 'node_modules', '@playwright', 'test', 'cli.js'), 'test', '--config', join(dir, 'playwright.config.ts'), '--reporter=json'],
-        { cwd: dir, env, timeout: REPLAY_TIMEOUT_MS, maxBuffer: 8 * 1024 * 1024, signal: opts.signal },
+        { cwd: dir, env, timeout: replayTimeoutMs(req), maxBuffer: 8 * 1024 * 1024, signal: opts.signal },
         (err, so, se) => done({ stdout: so, stderr: se, code: err ? ((err as { code?: number }).code ?? 1) : 0 })
       );
     });
