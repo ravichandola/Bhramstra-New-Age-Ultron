@@ -19,6 +19,8 @@ flowchart TB
 | Review and edit test cases, on the web too | [Test cases](./test-cases.md) |
 | Maintain tests: elements, blocks, data rows, healing | [Test maintenance](./test-maintenance.md) |
 | Run suites and read the report | [Regression suite](./regression-suite.md) |
+| Run large suites nightly on CI with shards | [Nightly regression with a CI project](./infrastructure/nightly-cloud-regression.md) |
+| Design scheduled pipelines for your CI provider or private server | [Scheduled regression pipelines](./infrastructure/scheduled-regression-pipelines.md) |
 | Understand why a recorded test fails on the next run | [Automation failure scenarios](./automation-failure-scenarios.md) |
 | Run a Quick or Deep audit | [Exploratory Scan](./exploratory-scan-implementation.md) |
 | See how the resilience passes judge a page | [Deep scan resilience](./scan-resilience.md) |
@@ -27,6 +29,7 @@ flowchart TB
 | Trace a captured action or the data model | [Data and recording collector](./data-layer-and-collector.md) |
 | Understand difficult controls, capture gaps and replay | [Recorder capture and replay](./recorder-capture-and-replay.md) |
 | Work on the companion or its installer | [Companion and installer](./companion.md) |
+| Understand companion architecture, performance and future improvements | [The Bhramastra Companion](./infrastructure/companion-complete-guide.md) |
 | Publish a version | [Releasing](./releasing.md), [store listing](./store/listing.md), [permissions](./store/permissions.md) |
 | Know what data is handled | [Privacy policy](./privacy-policy.md) |
 | Set up sign-in | [Sign-in](./sign-in.md) |
