@@ -63,9 +63,12 @@ export function blankRow(by: RowRef['by'], columns: ColumnRef[]): RowRef {
 /** The spec with its check replaced. A new check type starts from the blank one, so the shape is always valid. */
 export function applyChange(spec: TableSpec, patch: Partial<TableCheck>): TableSpec {
   const next = patch.type && patch.type !== spec.check.type ? { ...blankCheck(patch.type, spec.columns), ...patch } : { ...spec.check, ...patch };
-  const fragile = (next.type === 'row' || next.type === 'cell') && next.row.by === 'index' ? true : undefined;
-  const { fragile: _old, ...rest } = spec;
-  return { ...rest, ...(fragile ? { fragile } : spec.fragile && !('row' in spec.check) ? { fragile: spec.fragile } : {}), check: next as TableCheck };
+  const byIndex = (c: TableCheck) => 'row' in c && c.row.by === 'index';
+  // A position-based row makes the check fragile; a table that was fragile for another reason (no header) stays so.
+  const wasFragileForRow = byIndex(spec.check);
+  const { fragile: was, ...rest } = spec;
+  const fragile = byIndex(next as TableCheck) || (was && !wasFragileForRow);
+  return { ...rest, ...(fragile ? { fragile: true } : {}), check: next as TableCheck };
 }
 
 /** What is wrong with the check, in plain words; empty when it can run. */
