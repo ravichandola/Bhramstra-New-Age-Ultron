@@ -135,6 +135,7 @@ pnpm scan:companion
 
 ## Known limits
 
+- The `/v1/health` capabilities are `table-checks` and `long-recordings`. A companion without the second keeps the panel to 500 steps, 20,000 characters per typed value and 90 s per replay. Long replays run as polled jobs (`/v1/replays/:id`), kept in memory: a companion restart ends them, and the panel says "Replay was interrupted".
 - Checked end to end on macOS (Apple silicon). Linux and Windows are covered by the CI smoke test, which starts the host directly, not through Chrome. On Windows, confirm once with real Chrome that the companion keeps running after the host exits.
 - Linux on ARM has no package.
 - A browser installed outside its usual folder is not detected.

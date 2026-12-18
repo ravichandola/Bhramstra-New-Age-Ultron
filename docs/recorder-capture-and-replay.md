@@ -52,11 +52,11 @@ flowchart TD
 
 ## Typed values and sharing
 
-The recorder keeps up to 10,000 characters of a non-sensitive typed value locally so replay can use it. Longer values are cut and a capture gap is reported. Step labels show a short preview. Inputs classified as sensitive use parameter references instead of recording the secret as normal text.
+The recorder keeps up to 100,000 characters of a non-sensitive typed value locally so replay can use it. Longer values are cut and a capture gap is reported. Step labels show a short preview. Inputs classified as sensitive use parameter references instead of recording the secret as normal text.
 
 ```mermaid
 flowchart LR
-  Input["Typed value"] --> Local["Local recording: value up to 10,000 characters"]
+  Input["Typed value"] --> Local["Local recording: value up to 100,000 characters"]
   Local --> Spec["Export or replay: value may be included"]
   Local --> Team["Team upload: redaction and short preview"]
   Local --> AI["AI action descriptions: value and preview removed"]
@@ -115,3 +115,22 @@ pnpm test:functional --project=extension tests/functional-regression/extension/c
 ```
 
 The functional replay test calls the companion replay path; it does not press the panel's Replay button. See [Functional regression tests](../tests/functional-regression/README.md) for setup and cleanup.
+
+
+## Long recordings
+
+One limits module, `src/regression/limits.ts`, holds every number below; the panel, the companion and the validators import it.
+
+| Limit | Value | When it is hit |
+| --- | --- | --- |
+| Steps in one test case (after blocks are inlined) | 2,000 | The suite and the replay refuse it and name the count. Review shows a readiness issue. |
+| Actions plus checkpoints in one recording | 2,000 | Same. |
+| Typed text kept per value | 100,000 characters | Longer text is cut and a capture gap says so. |
+| Time per test | 60 s, plus 2 s for each step past 20, plus the steps' own waits; at most 30 min | The generated spec calls `test.setTimeout(...)`, so export, suite, CI zip and replay all get it. |
+| Replay request | 24 MB | The companion answers 413 with a message. |
+
+While recording, a banner appears at 80% of the step limit with **Split here**. It stops this recording (it keeps its own test case) and starts part 2 on the same tab at the page it is on, titled "... (part 2)", with the precondition "Continues after <part 1>; starts in a fresh browser, signed in only". In-app state, such as a full cart, is not carried over.
+
+The companion reports the `long-recordings` capability in `/v1/health`. Without it the panel keeps to 500 steps, 20,000 characters and 90 s and says "Update the companion to run long test cases". A replay whose time budget is over 90 s runs as a job: `POST /v1/replays` answers `202 {jobId}`, the worker polls `GET /v1/replays/:id` every 2 s and keeps the id in session storage, so a restarted worker carries on. A companion that restarted no longer knows the job, and the panel says "Replay was interrupted".
+
+Measured with `scripts/bench-long-replay.ts` (clicks on a local page, headless Chromium): 100, 500, 1,000 and 2,000 steps ran in 4, 18, 35 and 68 s, and the companion process stayed under 75 MB. Time grows linearly. Real recordings with healing and waits take longer per step, which is what the time budget is for.

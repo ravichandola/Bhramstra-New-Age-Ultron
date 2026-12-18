@@ -53,7 +53,8 @@ All routes need the pairing token.
 
 | Route | Purpose |
 | --- | --- |
-| `POST /v1/replays` | Replay one recording |
+| `POST /v1/replays` | Replay one recording. A replay with a time budget over 90 s answers `202 {jobId}` |
+| `GET /v1/replays/:id`, `DELETE /v1/replays/:id` | Poll or cancel a replay job (404 once the companion has restarted) |
 | `POST /v1/suites` | Start a run; one at a time |
 | `GET /v1/runs/:id` and its report and artifact routes | Status, reports, screenshots |
 | `POST /v1/runs/:id/stop` | Stop |
@@ -62,6 +63,7 @@ Exact request shapes are in `server/scan/suite/routes.ts` and `validate.ts`.
 
 ## Limits
 
+- **Length.** A test case can have up to 2,000 steps after reusable blocks are inlined, and a recording up to 2,000 actions plus checkpoints. A suite has up to 200 test cases; one suite request is up to 24 MB, and so is a replay request. Each refusal names the limit and the count. A test gets 60 s, plus 2 s per step past 20, plus its steps' own waits, up to 30 min; a suite run still ends after 60 min. Details and the benchmark: [Recorder capture and replay](./recorder-capture-and-replay.md#long-recordings).
 - The recorder does not yet capture which API calls and loaders follow an action. The spec generator can wait on them, but recordings do not supply them, so specs rely on Playwright's auto-waiting and a bounded network-idle wait. Use a per-step wait for slow steps.
 - Tests run one after another in the companion; `serial` mode exists in the model but every test is isolated.
 - Real Google, Microsoft and GitHub sign-in have not been verified in automated runs.

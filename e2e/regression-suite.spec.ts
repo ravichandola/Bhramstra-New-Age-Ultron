@@ -150,6 +150,22 @@ test('pass, fail and flaky tests run in one Playwright run and are reported sepa
   expect(zip.includes(Buffer.from('report.html'))).toBe(true);
 });
 
+test('a 300-step test case runs to the end, with the time its length needs', async () => {
+  // Before the time budget a test this long hit the 60 s default. The page answers each click at once, so 300 steps still fit
+  // the default here; what the run proves is that the budget, the validators and the report all accept a long case.
+  const base = authorizedTestCase('long300', appUrl, { title: 'Journey long300' });
+  const click = base.recording!.actions[0]!;
+  const actions = Array.from({ length: 300 }, (_, i) => ({ ...click, id: `long300-${i}`, step: i + 1, timestamp: i + 1 }));
+  const long = { ...base, recording: { ...base.recording!, actions }, steps: actions.map((a, i) => ({ ...base.steps[0]!, id: `s${i}`, actionId: a.id, step: i + 1 })) };
+  const started = await api('/v1/suites', { suiteId: 'default-suite', items: [{ testCase: long }] });
+  expect(started.status).toBe(202);
+  const { runId } = (await started.json()) as { runId: string };
+  const all = await events(runId);
+  const result = all.flatMap((e) => (e.type === 'test-end' ? [e.result] : []))[0]!;
+  expect(result).toMatchObject({ status: 'passed', attempts: 1 });
+  expect(all.at(-1)).toMatchObject({ type: 'run-end', outcome: 'completed', summary: { total: 1, passed: 1 } });
+});
+
 test('failure screenshots hide password fields', async ({ page }) => {
   const started = await api('/v1/suites', { suiteId: 'default-suite', items: [tc('mask1', '/mask')] });
   const { runId } = (await started.json()) as { runId: string };
