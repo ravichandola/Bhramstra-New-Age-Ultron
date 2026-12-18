@@ -969,13 +969,24 @@ export default defineContentScript({
         return true;
       }
 
+      if (msg?.type === 'BHRAMASTRA_CANCEL_TABLE_PICKER') {
+        stopTablePicker?.();
+        stopTablePicker = null;
+        pickerMode = false;
+        sendResponse({ ok: true });
+        return true;
+      }
+
       if (msg?.type === 'BHRAMASTRA_ENTER_TABLE_PICKER') {
         stopTablePicker?.();
+        // The recorder must not log the hover or click that points at a table, as it does not for the element picker.
+        pickerMode = true;
         stopTablePicker = startTablePicker({
           manual: msg.manual === true,
           documentId: locatorDocumentId,
           onDone: (result) => {
             stopTablePicker = null;
+            pickerMode = false;
             chrome.runtime.sendMessage({ type: 'BHRAMASTRA_TABLE_PICKED', ...result }).catch(() => {});
           },
         });

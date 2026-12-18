@@ -584,7 +584,9 @@ export class LiveSessionService extends MockSessionService {
         chrome.runtime.onMessage.removeListener(listener);
         finish();
       };
-      const timer = setTimeout(() => done(() => reject(new Error('No table picked'))), 15_000);
+      // Whatever ends the wait, the picker in the page is switched off: one left on would swallow the next real click.
+      const cancel = () => { chrome.tabs.sendMessage(tabId, { type: 'BHRAMASTRA_CANCEL_TABLE_PICKER' }).catch(() => {}); };
+      const timer = setTimeout(() => done(() => { cancel(); reject(new Error('No table picked')); }), 15_000);
       const listener = (
         msg: { type?: string; picked?: PickedTable; error?: string },
         sender?: chrome.runtime.MessageSender

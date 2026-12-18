@@ -37,7 +37,8 @@ describe('evaluateTableCheck', () => {
   it('waits for a busy table, then fails with the runtime message', async () => {
     mount(INVOICES.replace('<table id="t"', '<table id="t" aria-busy="true"'));
     const quick = await evaluateTableCheck({ table: cell, selector: '#t' }, { waitMs: 30, pollMs: 5 });
-    expect(quick.status).toBe('pass'); // data is readable, so the check passes even while busy
+    // A busy grid may still show stale rows: a pass on them is not trusted, so the wait runs out and the check fails.
+    expect(quick.status).toBe('fail');
     const rc = specFor({ type: 'rowCount', cmp: 'eq', value: 9 });
     const slow = await evaluateTableCheck({ table: rc, selector: '#t' }, { waitMs: 30, pollMs: 5 });
     expect(slow.status).toBe('fail');

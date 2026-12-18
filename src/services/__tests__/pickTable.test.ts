@@ -49,6 +49,7 @@ describe('LiveSessionService.pickTable', () => {
     await vi.advanceTimersByTimeAsync(15_001);
     await assertion;
     expect(listeners).toHaveLength(0);
+    expect(sendMessage).toHaveBeenCalledWith(7, { type: 'BHRAMASTRA_CANCEL_TABLE_PICKER' });
   });
 
   it('rejects when the page cannot be reached', async () => {
