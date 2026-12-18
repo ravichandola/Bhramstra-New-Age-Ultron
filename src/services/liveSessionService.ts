@@ -16,6 +16,7 @@ import type {
   MockStreamUpdate,
   NewCheckpointInput,
   PickedElement,
+  PickedTable,
   RecordingSession,
   SessionSnapshot,
   StoredVitalsEvent,
@@ -571,6 +572,40 @@ export class LiveSessionService extends MockSessionService {
     });
   }
 
+  override async pickTable(options?: { manual?: boolean }): Promise<PickedTable> {
+    const tabId = (await getBoundTabId()) ?? (await resolveTargetTab()).id!;
+    // Never falls back to mock data: a table the tester did not pick must not become a check.
+    return new Promise<PickedTable>((resolve, reject) => {
+      let settled = false;
+      const done = (finish: () => void) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        chrome.runtime.onMessage.removeListener(listener);
+        finish();
+      };
+      const timer = setTimeout(() => done(() => reject(new Error('No table picked'))), 15_000);
+      const listener = (
+        msg: { type?: string; picked?: PickedTable; error?: string },
+        sender?: chrome.runtime.MessageSender
+      ) => {
+        if (msg?.type !== 'BHRAMASTRA_TABLE_PICKED') return;
+        if (msg.picked) {
+          const picked = msg.picked;
+          done(() =>
+            resolve({ ...picked, sourceTabId: sender?.tab?.id ?? tabId, sourceFrameId: sender?.frameId ?? 0 })
+          );
+        } else {
+          done(() => reject(new Error(msg.error || 'No table picked')));
+        }
+      };
+      chrome.runtime.onMessage.addListener(listener);
+      chrome.tabs
+        .sendMessage(tabId, { type: 'BHRAMASTRA_ENTER_TABLE_PICKER', ...(options?.manual ? { manual: true } : {}) })
+        .catch(() => done(() => reject(new Error('No table picked'))));
+    });
+  }
+
   override async addCheckpoint(
     input: NewCheckpointInput
   ): Promise<CheckpointItem> {
@@ -596,6 +631,7 @@ export class LiveSessionService extends MockSessionService {
             steps: selected?.steps,
             expectedValue: expected,
             requireExists: input.requireExists,
+            ...(input.kind === 'table' && input.table ? { table: input.table } : {}),
           },
           { frameId: input.sourceFrameId ?? 0 }
         )) as { status?: CheckpointItem['status']; actualValue?: string } | undefined;
@@ -622,6 +658,7 @@ export class LiveSessionService extends MockSessionService {
       expectedValue: expected || CHECKPOINT_KIND_LABELS[input.kind],
       actualValue,
       status,
+      ...(input.table ? { table: input.table } : {}),
       ...(input.kind === 'hidden' ? { requireExists: input.requireExists !== false } : {}),
       createdAt: Date.now(),
     };

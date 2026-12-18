@@ -1,5 +1,5 @@
-import type { LocatorPlan } from '../locators/types';
-import type { TableSpec } from '../tables/types';
+import type { LocatorPlan, LocatorStep } from '../locators/types';
+import type { ColumnRef, TableSource, TableSpec } from '../tables/types';
 import type {
   StepVitalsRecord,
   VitalsCollectorConfig,
@@ -302,6 +302,50 @@ export interface PickedElement {
   label: string;
   sampleText: string;
   currentUrl: string;
+}
+
+/**
+ * A table the tester clicked, as the content script read it. Sent to the side panel in memory; `samples` holds
+ * cell values and is never stored.
+ */
+export interface PickedTable {
+  selector: string;
+  locator?: LocatorPlan;
+  sourceTabId?: number;
+  sourceFrameId?: number;
+  source: TableSource;
+  /** Structural and manual tables: selectors relative to the table root. */
+  layout?: TableSpec['layout'];
+  columns: ColumnRef[];
+  /** At most 200 rows by 20 columns, 80 characters per cell. Memory only. */
+  samples: string[][];
+  /** The row and column (0-based) the tester clicked, when it was a cell. */
+  clicked?: { row: number; col: number };
+  partial: { ariaRowCount?: number; virtualized: boolean; paginated: boolean };
+  locale: string;
+  warnings: string[];
+}
+
+/** Panel to content script: start picking a table. `manual` asks for a header row click, then a data row click. */
+export interface EnterTablePickerMessage {
+  type: 'BHRAMASTRA_ENTER_TABLE_PICKER';
+  manual?: boolean;
+}
+
+/** Content script to panel: the table the tester picked, or why none was. */
+export type TablePickedMessage =
+  | { type: 'BHRAMASTRA_TABLE_PICKED'; picked: PickedTable; error?: undefined }
+  | { type: 'BHRAMASTRA_TABLE_PICKED'; error: string; picked?: undefined };
+
+/** Panel to content script: evaluate a checkpoint now. `table` is read only when `kind` is `table`. */
+export interface EvaluateCheckpointMessage {
+  type: 'BHRAMASTRA_EVALUATE_CHECKPOINT';
+  kind: CheckpointKind;
+  selector: string;
+  steps?: LocatorStep[];
+  expectedValue: string;
+  requireExists?: boolean;
+  table?: TableSpec;
 }
 
 export interface NewCheckpointInput {
