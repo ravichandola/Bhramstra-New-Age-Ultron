@@ -122,3 +122,14 @@ describe('validateTestCase limits', () => {
     expect(!r.ok && r.error).toContain('2000');
   });
 });
+
+describe('typed text', () => {
+  const withValue = (n: number) => {
+    const tc = authorizedTestCase('typed');
+    return { ...tc, recording: { ...tc.recording!, actions: [{ ...tc.recording!.actions[0], kind: 'input', inputValue: 'x'.repeat(n) }] } };
+  };
+  it('accepts a typed value of exactly 100,000 characters and refuses one more', () => {
+    expect(validateTestCase(withValue(100_000)).ok).toBe(true);
+    expect(validateTestCase(withValue(100_001)).ok).toBe(false);
+  });
+});
