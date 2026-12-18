@@ -159,7 +159,8 @@ function getVisibleText(el: Element): string {
   return clone.textContent?.trim() ?? '';
 }
 
-export function getCleanElementLabel(el: Element, fallback = 'item'): string {
+/** The element's own name from its attributes, label or text; null when nothing names it. */
+export function findElementLabel(el: Element): string | null {
   const aria = el.getAttribute('aria-label')?.trim();
   if (aria) return truncateLabel(aria);
 
@@ -222,44 +223,63 @@ export function getCleanElementLabel(el: Element, fallback = 'item'): string {
   const idAttr = el.getAttribute('id')?.trim();
   if (idAttr) return truncateLabel(`#${idAttr}`);
 
-  return describeUnnamed(el) ?? fallback;
+  return null;
+}
+
+export function getCleanElementLabel(el: Element, fallback = 'item'): string {
+  return findElementLabel(el) ?? fallback;
 }
 
 /** A landmark or group that names where an unnamed control sits: "Hauptnavigation", "Cart". */
 function surroundingName(el: Element): string | null {
+  const root = el.getRootNode() as Document | ShadowRoot;
   let node = el.parentElement;
   for (let depth = 0; node && depth < 6; depth += 1, node = node.parentElement) {
     const aria = node.getAttribute('aria-label')?.trim();
     if (aria) return truncateLabel(aria);
-    const labelledBy = node.getAttribute('aria-labelledby');
-    const text = labelledBy ? document.getElementById(labelledBy.split(/\s+/)[0]!)?.textContent?.trim() : '';
+    const labelledBy = node.getAttribute('aria-labelledby')?.split(/\s+/)[0];
+    const text = labelledBy ? root.getElementById?.(labelledBy)?.textContent?.trim() : '';
     if (text) return truncateLabel(text);
   }
   return null;
 }
 
+/** A path segment that is a record id, not a page name: digits, a UUID or a long mixed token. */
+const looksLikeId = (segment: string) => /^\d+$/.test(segment) || /^[0-9a-f]{8}-[0-9a-f-]{20,}$/i.test(segment) || (segment.length >= 8 && /\d/.test(segment) && /[A-Za-z]/.test(segment));
+
+export type UnnamedHint = { kind: 'link'; path: string } | { kind: 'area'; area: string };
+
 /**
- * Something that tells an unnamed control apart: where a link goes, or the named area it sits in. Null when there
- * is nothing; the step then says it is unnamed instead of repeating the element type as if it were its name.
+ * Something that tells an unnamed control apart: where a link goes (no query, record ids as "…"), or the named
+ * area it sits in. Null when there is nothing.
  */
-export function describeUnnamed(el: Element): string | null {
-  const link = el.closest('a[href]');
-  const href = link?.getAttribute('href')?.trim();
+export function describeUnnamed(el: Element): UnnamedHint | null {
+  const href = el.closest('a[href]')?.getAttribute('href')?.trim();
   if (href && !href.startsWith('#') && !href.startsWith('javascript:')) {
     try {
       const path = new URL(href, el.ownerDocument.baseURI).pathname;
-      if (path && path !== '/') return truncateLabel(path);
+      if (path && path !== '/') return { kind: 'link', path: truncateLabel(path.split('/').map((p) => (looksLikeId(p) ? '…' : p)).join('/')) };
     } catch {
       // Not a readable address: try the surrounding area.
     }
   }
   const area = surroundingName(el);
-  return area ? `${area} area` : null;
+  return area ? { kind: 'area', area } : null;
 }
 
-/** "unnamed button (needs review)": the honest label when nothing names the element. */
-const isUnnamed = (name: string, elementType: string) => name === elementType;
-const subjectOf = (name: string, elementType: string) => (isUnnamed(name, elementType) ? `unnamed ${elementType} (needs review)` : `"${name}" ${elementType}`);
+/** What a click-like step says about its element: its name, or where it is, or that it has no name. */
+function subjectOf(el: Element, elementType: string): { subject: string; name: string | null } {
+  const name = findElementLabel(el);
+  if (name) return { subject: `"${name}" ${elementType}`, name };
+  const hint = describeUnnamed(el);
+  if (hint?.kind === 'link') return { subject: `${elementType} linking to ${hint.path}`, name: null };
+  if (hint?.kind === 'area') return { subject: `${elementType} in "${hint.area}"`, name: null };
+  return { subject: `unnamed ${elementType} (needs review)`, name: null };
+}
+
+/** "Clicked button "Save"" for a named element, "Clicked button in "Cart"" when it has no name. */
+const resultOf = (past: string, elementType: string, s: { subject: string; name: string | null }) =>
+  s.name ? `${past} ${elementType} "${s.name}"` : `${past} ${s.subject.replace(/ \(needs review\)$/, '')}`;
 
 export function formatClickStep(el: Element, checkedState?: boolean): FormattedStep {
   const category = classifyElement(el);
@@ -288,30 +308,31 @@ export function formatClickStep(el: Element, checkedState?: boolean): FormattedS
       result: `Selected "${name}"`,
     };
   }
+  const target = subjectOf(el, elementType);
   return {
     elementType,
-    label: `Click on ${subjectOf(name, elementType)}`,
-    result: isUnnamed(name, elementType) ? `Clicked unnamed ${elementType}` : `Clicked ${elementType} "${name}"`,
+    label: `Click on ${target.subject}`,
+    result: resultOf('Clicked', elementType, target),
   };
 }
 
 export function formatDoubleClickStep(el: Element): FormattedStep {
   const elementType = CATEGORY_DISPLAY_NAME[classifyElement(el)];
-  const name = getCleanElementLabel(el, elementType);
+  const target = subjectOf(el, elementType);
   return {
     elementType,
-    label: `Double-click on ${subjectOf(name, elementType)}`,
-    result: isUnnamed(name, elementType) ? `Double-clicked unnamed ${elementType}` : `Double-clicked ${elementType} "${name}"`,
+    label: `Double-click on ${target.subject}`,
+    result: resultOf('Double-clicked', elementType, target),
   };
 }
 
 export function formatContextClickStep(el: Element): FormattedStep {
   const elementType = CATEGORY_DISPLAY_NAME[classifyElement(el)];
-  const name = getCleanElementLabel(el, elementType);
+  const target = subjectOf(el, elementType);
   return {
     elementType,
-    label: `Right-click on ${subjectOf(name, elementType)}`,
-    result: isUnnamed(name, elementType) ? `Right-clicked unnamed ${elementType}` : `Right-clicked ${elementType} "${name}"`,
+    label: `Right-click on ${target.subject}`,
+    result: resultOf('Right-clicked', elementType, target),
   };
 }
 
@@ -371,11 +392,11 @@ export function formatSelectStep(
 export function formatHoverStep(el: Element): FormattedStep {
   const category = classifyElement(el);
   const elementType = category === 'element' || category === 'link' ? 'menu' : CATEGORY_DISPLAY_NAME[category];
-  const name = getCleanElementLabel(el, elementType);
+  const target = subjectOf(el, elementType);
   return {
     elementType,
-    label: `Hover on ${subjectOf(name, elementType)}`,
-    result: isUnnamed(name, elementType) ? `Hovered unnamed ${elementType}` : `Hovered ${elementType} "${name}"`,
+    label: `Hover on ${target.subject}`,
+    result: resultOf('Hovered', elementType, target),
   };
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeUnnamed, formatClickStep, formatContextClickStep, formatDoubleClickStep, formatHoverStep } from '../stepFormatter';
+import { describeUnnamed, findElementLabel, formatClickStep, formatContextClickStep, formatDoubleClickStep, formatHoverStep, formatInputStep } from '../stepFormatter';
 
 const render = (html: string) => {
   document.body.innerHTML = html;
@@ -7,51 +7,63 @@ const render = (html: string) => {
 };
 
 describe('steps for elements with no name', () => {
-  it('names an icon-only link by where it goes', () => {
+  it('says where an icon-only link goes, without the query', () => {
     const el = render('<a data-t href="https://shop.example/warenkorb/?x=1"><svg></svg></a>');
-    expect(describeUnnamed(el)).toBe('/warenkorb/');
-    expect(formatClickStep(el).label).toBe('Click on "/warenkorb/" link');
+    expect(describeUnnamed(el)).toEqual({ kind: 'link', path: '/warenkorb/' });
+    const click = formatClickStep(el);
+    expect(click.label).toBe('Click on link linking to /warenkorb/');
+    expect(click.result).toBe('Clicked link linking to /warenkorb/');
   });
 
   it('finds the link around an unnamed icon inside it', () => {
-    const el = render('<a href="/cart"><span data-t></span></a>');
-    expect(describeUnnamed(el)).toBe('/cart');
+    expect(describeUnnamed(render('<a href="/cart"><span data-t></span></a>'))).toEqual({ kind: 'link', path: '/cart' });
   });
 
-  it('names an unnamed button by the labelled area around it', () => {
+  it('keeps record ids out of the label', () => {
+    expect(describeUnnamed(render('<a data-t href="/orders/48213/invoice"></a>'))).toEqual({ kind: 'link', path: '/orders/…/invoice' });
+    expect(describeUnnamed(render('<a data-t href="/reset/Ab3xK9qLm2"></a>'))).toEqual({ kind: 'link', path: '/reset/…' });
+    expect(describeUnnamed(render('<a data-t href="/u/3f2b8c1e-9d4a-4e7b-8a21-5c6d7e8f9a0b/edit"></a>'))).toEqual({ kind: 'link', path: '/u/…/edit' });
+    expect(describeUnnamed(render('<a data-t href="/settings/profile"></a>'))).toEqual({ kind: 'link', path: '/settings/profile' });
+  });
+
+  it('says which labelled area an unnamed button sits in, as a place and not as its name', () => {
     const el = render('<nav aria-label="Hauptnavigation"><div><button data-t></button></div></nav>');
-    expect(formatClickStep(el).label).toBe('Click on "Hauptnavigation area" button');
-    expect(formatHoverStep(el).label).toBe('Hover on "Hauptnavigation area" button');
+    expect(formatClickStep(el).label).toBe('Click on button in "Hauptnavigation"');
+    expect(formatHoverStep(el).label).toBe('Hover on button in "Hauptnavigation"');
+    expect(formatClickStep(el).result).toBe('Clicked button in "Hauptnavigation"');
   });
 
   it('uses an area named through aria-labelledby', () => {
     const el = render('<h2 id="h">Warenkorb</h2><section aria-labelledby="h"><button data-t></button></section>');
-    expect(describeUnnamed(el)).toBe('Warenkorb area');
+    expect(describeUnnamed(el)).toEqual({ kind: 'area', area: 'Warenkorb' });
   });
 
   it('says so when nothing names the element, instead of calling a button "button"', () => {
     const el = render('<div><button data-t></button></div>');
     expect(describeUnnamed(el)).toBeNull();
-    const click = formatClickStep(el);
-    expect(click.label).toBe('Click on unnamed button (needs review)');
-    expect(click.result).toBe('Clicked unnamed button');
+    expect(findElementLabel(el)).toBeNull();
+    expect(formatClickStep(el).label).toBe('Click on unnamed button (needs review)');
+    expect(formatClickStep(el).result).toBe('Clicked unnamed button');
     expect(formatHoverStep(el).label).toBe('Hover on unnamed button (needs review)');
     expect(formatDoubleClickStep(el).label).toBe('Double-click on unnamed button (needs review)');
     expect(formatContextClickStep(el).label).toBe('Right-click on unnamed button (needs review)');
   });
 
-  it('skips a link to the same page or a script', () => {
-    expect(describeUnnamed(render('<a data-t href="#top"></a>'))).toBeNull();
-    expect(describeUnnamed(render('<a data-t href="javascript:void(0)"></a>'))).toBeNull();
-    expect(describeUnnamed(render('<a data-t href="/"></a>'))).toBeNull();
+  it('skips a link to the same page, a script or the home page', () => {
+    for (const href of ['#top', 'javascript:void(0)', '/']) expect(describeUnnamed(render(`<a data-t href="${href}"></a>`))).toBeNull();
   });
 
-  it('keeps using an element id when there is one', () => {
-    expect(formatClickStep(render('<button id="cart-btn" data-t></button>')).label).toBe('Click on "#cart-btn" button');
+  it('does not take a real name that equals the element type for no name', () => {
+    expect(formatHoverStep(render('<div data-t aria-label="menu" aria-haspopup="menu"></div>')).label).toBe('Hover on "menu" menu');
   });
 
-  it('leaves named elements as they were', () => {
-    const el = render('<button data-t aria-label="Open cart"></button>');
-    expect(formatClickStep(el).label).toBe('Click on "Open cart" button');
+  it('keeps using an element id when there is one, and named elements as they were', () => {
+    expect(formatClickStep(render('<button data-t id="cart-btn"></button>')).label).toBe('Click on "#cart-btn" button');
+    expect(formatClickStep(render('<button data-t aria-label="Open cart"></button>')).label).toBe('Click on "Open cart" button');
+  });
+
+  it('leaves the area out of the name of a field inside it', () => {
+    const field = render('<form aria-label="Checkout"><input data-t type="text"></form>');
+    expect(formatInputStep(field, 'x', false).label).not.toContain('Checkout');
   });
 });

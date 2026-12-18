@@ -1,3 +1,6 @@
+// src/locators/playwright.ts
+var COUNT = String.raw`[(\[]?\d{1,3}\+?[)\]]?`;
+
 // src/shared/checkpointKinds.ts
 var CHECKPOINT_KIND_LABELS = {
   visible: "Visible",

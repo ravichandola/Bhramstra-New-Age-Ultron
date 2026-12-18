@@ -6,7 +6,7 @@ const STABLE_KINDS: ReadonlySet<LocatorStep['kind']> = new Set(['testId', 'role'
 /** Lower is preferred: a test id is the most deliberate identity, a placeholder the least. */
 const RANK: Record<string, number> = { testId: 0, role: 1, label: 2, placeholder: 3 };
 
-const stepKey = (s: LocatorStep) => (s.kind === 'role' ? `role:${s.role}:${s.name}${s.exact === false ? ':contains' : ''}` : `${s.kind}:${s.value}`);
+const stepKey = (s: LocatorStep) => (s.kind === 'role' ? `role:${s.role}:${s.name}${s.counter ? ':counter' : ''}` : `${s.kind}:${s.value}`);
 
 /** A candidate that identifies one element by stable steps only (no CSS, no text, not fragile). */
 function isStable(option: LocatorOption): boolean {
