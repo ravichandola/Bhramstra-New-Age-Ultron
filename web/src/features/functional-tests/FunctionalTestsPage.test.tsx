@@ -67,7 +67,8 @@ describe('FunctionalTestsPage', () => {
     expect(screen.getByRole('group', { name: 'Across both' })).toBeInTheDocument();
     expect(screen.getByText('Select all (20 tests)')).toBeInTheDocument();
     expect(screen.getByTestId('ft-run')).toBeDisabled();
-    expect(screen.getByText('No runs yet. Choose tests and press Run.')).toBeInTheDocument();
+    await user().click(screen.getByRole('tab', { name: /History/ }));
+    expect(await screen.findByText('No runs yet. Choose tests and press Run.')).toBeInTheDocument();
   });
 
   it('ticks an area, runs it, shows each test as it finishes, and the result with its report', async () => {
@@ -147,10 +148,14 @@ describe('FunctionalTestsPage', () => {
     fake.runs.mockResolvedValue({ active: '20261216T101530Z-abc123', runs: [run()] });
     fake.progress.mockResolvedValue({ run: run(), events: [], next: 0 });
     renderPage();
+    // A run in progress opens the Results tab; the choices are one tab away.
+    expect(await screen.findByTestId('ft-cancel')).toBeInTheDocument();
+    await u.click(screen.getByRole('tab', { name: /Select tests/ }));
     await u.click(await screen.findByTestId('ft-spec-cross/team.spec.ts'));
     expect(screen.getByTestId('ft-run')).toBeDisabled();
     expect(screen.getByText('A run is going. Wait for it, or cancel it.')).toBeInTheDocument();
 
+    await u.click(screen.getByRole('tab', { name: /Results/ }));
     await u.click(await screen.findByTestId('ft-cancel'));
     const dialog = await screen.findByRole('alertdialog');
     await u.click(within(dialog).getByRole('button', { name: /^Cancel$/ }));
@@ -184,6 +189,7 @@ describe('FunctionalTestsPage', () => {
     fake.runs.mockResolvedValue({ active: null, runs: [run({ status: 'passed', hasReport: true }), older] });
     fake.progress.mockImplementation(async (id: string) => ({ run: id === older.id ? older : run({ status: 'passed' }), events: [], next: 0 }));
     renderPage();
+    await u.click(await screen.findByRole('tab', { name: /History/ }));
     const list = await screen.findByTestId('ft-history-list');
     expect(within(list).getAllByRole('listitem')).toHaveLength(2);
     expect(within(list).getByText('1 file')).toBeInTheDocument();
