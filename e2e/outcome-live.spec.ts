@@ -2,10 +2,10 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect, test } from '@playwright/test';
+import { pendingEvents, clearPendingEvents } from './pendingEvents';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const EXTENSION_PATH = path.resolve(__dirname, '../dist');
-const PENDING_KEY = 'bhramastra:pendingLiveEvents';
 const LIVE_KEY = 'bhramastra:liveCapture';
 
 async function serve(handler: (url: string) => string) {
@@ -51,7 +51,7 @@ test('outcome from a cross-origin iframe is flushed on demand and a slow respons
     await page.waitForTimeout(500);
 
     const pending = () =>
-      sw.evaluate(async (key) => ((await chrome.storage.local.get(key))[key] as any[] | undefined) ?? [], PENDING_KEY);
+      pendingEvents(sw);
     const outcomes = async () => (await pending()).filter((e) => e.kind === 'outcome');
 
     // 1) Slow response: the message appears ~1.2s after the click, later than the old fixed 700ms wait.
@@ -60,7 +60,7 @@ test('outcome from a cross-origin iframe is flushed on demand and a slow respons
     expect((await outcomes())[0].outcome.appeared).toEqual([expect.objectContaining({ role: 'alert', text: 'Saved' })]);
 
     // 2) Stop right after a click: ask every frame to flush, like the panel does before Stop.
-    await sw.evaluate(async (key) => chrome.storage.local.set({ [key]: [] }), PENDING_KEY);
+    await clearPendingEvents(sw);
     await page.reload();
     await frame.locator('#go').waitFor();
     await page.waitForTimeout(500);

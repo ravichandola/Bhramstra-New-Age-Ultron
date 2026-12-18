@@ -2,10 +2,10 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect, test } from '@playwright/test';
+import { pendingEvents } from './pendingEvents';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const EXTENSION_PATH = path.resolve(__dirname, '../dist');
-const PENDING_KEY = 'bhramastra:pendingLiveEvents';
 const LIVE_KEY = 'bhramastra:liveCapture';
 
 type Handler = (url: string) => string | undefined;
@@ -57,7 +57,7 @@ test('extension captures page, frame and nested-frame departures from the app or
       { key: LIVE_KEY, tabId, origin: app.origin }
     );
     const pending = async () =>
-      sw.evaluate(async (key) => ((await chrome.storage.local.get(key))[key] as any[] | undefined) ?? [], PENDING_KEY);
+      pendingEvents(sw);
     const externals = async () => (await pending()).filter((e) => e.kind === 'external');
 
     // 1) Nested frame: app -> /mid (same origin) -> external /leaf

@@ -2,12 +2,12 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect, test } from '@playwright/test';
+import { pendingEvents } from './pendingEvents';
 
 // Live extension: every trusted click on a custom control becomes a step, and blank areas, selections and drags do
 // not. Needs `pnpm build` (loads ../dist). The page has 8 meaningful gestures and 4 kinds of noise.
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const EXTENSION_PATH = path.resolve(__dirname, '../dist');
-const PENDING_KEY = 'bhramastra:pendingLiveEvents';
 const LIVE_KEY = 'bhramastra:liveCapture';
 const LONG = 'This is a long paragraph of text that nobody would call a control, and a person may select it by dragging across it. '.repeat(2);
 
@@ -73,7 +73,7 @@ test('records the 8 meaningful gestures with their confidence and none of the no
     await page.mouse.move(drag.x + 120, drag.y + 60, { steps: 6 });
     await page.mouse.up();
 
-    const pending = () => sw.evaluate(async (key) => ((await chrome.storage.local.get(key))[key] as any[] | undefined) ?? [], PENDING_KEY);
+    const pending = () => pendingEvents(sw);
     // A double-click is a click then a double-click step (the exporter collapses the pair), so 8 gestures make 9 steps.
     await expect.poll(async () => (await pending()).filter((e) => e.kind === 'action' && e.payload.kind === 'click').length, { timeout: 8000 }).toBeGreaterThanOrEqual(9);
     await page.waitForTimeout(500);

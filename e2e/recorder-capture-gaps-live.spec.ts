@@ -2,6 +2,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect, test } from '@playwright/test';
+import { pendingEvents } from './pendingEvents';
 
 // Live extension: captures that need a real browser (closed shadow roots through chrome.dom, :hover rules,
 // press-only options, lists that render while scrolling). Needs `pnpm build` (loads ../dist).
@@ -56,7 +57,7 @@ test('closed shadow, press-only option, hover reveal, table row, rich text and a
     await page.locator('#list').evaluate((el) => { el.scrollTop = 500; });
     await page.locator('#row9').click();
 
-    const actions = async () => (await sw.evaluate(async () => ((await chrome.storage.local.get('bhramastra:pendingLiveEvents'))['bhramastra:pendingLiveEvents'] as any[] | undefined) ?? []))
+    const actions = async () => (await pendingEvents(sw))
       .filter((e) => e.kind === 'action').map((e) => e.payload);
     await expect.poll(async () => (await actions()).some((a) => a.label.includes('Row 9')), { timeout: 5000 }).toBe(true);
     const all = await actions();

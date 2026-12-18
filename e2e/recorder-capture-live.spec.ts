@@ -3,12 +3,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect, test } from '@playwright/test';
 import { KANBAN } from './fixtures-kanban';
+import { pendingEvents } from './pendingEvents';
 
 // Live extension: what the recorder captures beyond plain clicks. Native dialogs are recorded with the user's answer, and the page keeps its own
 // alert/confirm whenever Bhramastra is not recording. Needs `pnpm build` (loads ../dist).
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const EXTENSION_PATH = path.resolve(__dirname, '../dist');
-const PENDING_KEY = 'bhramastra:pendingLiveEvents';
 const LIVE_KEY = 'bhramastra:liveCapture';
 
 const PAGE = `<!doctype html><title>dialogs</title><button id="del">Delete</button><p id="out">-</p>
@@ -44,7 +44,7 @@ test('a confirm answered with Cancel is recorded on its step; outside a recordin
     page.once('dialog', (d) => void d.dismiss());
     await page.click('#del');
     await expect(page.locator('#out')).toHaveText('kept');
-    const pending = () => sw.evaluate(async (key) => ((await chrome.storage.local.get(key))[key] as any[] | undefined) ?? [], PENDING_KEY);
+    const pending = () => pendingEvents(sw);
     await expect.poll(async () => (await pending()).filter((e) => e.kind === 'actionEvent').length, { timeout: 5000 }).toBe(1);
     const events = await pending();
     const click = events.find((e) => e.kind === 'action' && e.payload.kind === 'click');
@@ -96,7 +96,7 @@ test('a drag and drop and a Cmd/Ctrl shortcut are recorded as replayable steps',
     await page.getByTestId('card').dragTo(page.getByTestId('done'));
     await page.locator('#out').click();
     await page.keyboard.press('ControlOrMeta+K');
-    const actions = async () => ((await sw.evaluate(async (key) => ((await chrome.storage.local.get(key))[key] as any[] | undefined) ?? [], PENDING_KEY)))
+    const actions = async () => ((await pendingEvents(sw)))
       .filter((e) => e.kind === 'action').map((e) => e.payload);
     await expect.poll(async () => (await actions()).some((a) => /^Press ControlOrMeta\+K in "/.test(a.label)), { timeout: 5000 }).toBe(true);
     const drag = (await actions()).find((a) => a.dropTarget);
@@ -148,7 +148,7 @@ test('a drag on a board that follows the mouse is recorded with its drop point; 
     await page.mouse.up();
     await page.waitForTimeout(500);
 
-    const actions = ((await sw.evaluate(async (key) => ((await chrome.storage.local.get(key))[key] as any[] | undefined) ?? [], PENDING_KEY)))
+    const actions = ((await pendingEvents(sw)))
       .filter((e) => e.kind === 'action').map((e) => e.payload);
     const drags = actions.filter((a) => a.dropTarget);
     expect(drags).toHaveLength(1);
@@ -193,7 +193,7 @@ test('typing into a card field inside a cross-origin payment frame records a rep
     const card = page.frameLocator('iframe').getByLabel('Card number');
     await card.fill('4242 4242 4242 4242');
     await page.getByRole('button', { name: 'Pay' }).click();
-    const actions = async () => ((await sw.evaluate(async (key) => ((await chrome.storage.local.get(key))[key] as any[] | undefined) ?? [], PENDING_KEY)))
+    const actions = async () => ((await pendingEvents(sw)))
       .filter((e) => e.kind === 'action').map((e) => e.payload);
     await expect.poll(async () => (await actions()).some((a) => a.kind === 'input'), { timeout: 5000 }).toBe(true);
     const typed = (await actions()).find((a) => a.kind === 'input');
@@ -234,7 +234,7 @@ test('clicks inside srcdoc and script-made about:blank frames are recorded with 
     await page.waitForTimeout(800);
     await page.frameLocator('#docframe').getByRole('button', { name: 'Inside srcdoc' }).click();
     await page.frameLocator('#blankframe').getByRole('button', { name: 'Inside blank' }).click();
-    const actions = async () => ((await sw.evaluate(async (key) => ((await chrome.storage.local.get(key))[key] as any[] | undefined) ?? [], PENDING_KEY)))
+    const actions = async () => ((await pendingEvents(sw)))
       .filter((e) => e.kind === 'action').map((e) => e.payload);
     await expect.poll(async () => (await actions()).length, { timeout: 5000 }).toBeGreaterThanOrEqual(2);
     const all = await actions();
@@ -284,7 +284,7 @@ test('the browser Back, Forward and Reload buttons are recorded as such', async 
     await page.getByRole('button', { name: 'Back by page' }).click();
     await page.waitForURL(`${origin}/`);
     await page.waitForTimeout(800);
-    const labels = async () => ((await sw.evaluate(async (key) => ((await chrome.storage.local.get(key))[key] as any[] | undefined) ?? [], PENDING_KEY)))
+    const labels = async () => ((await pendingEvents(sw)))
       .filter((e) => e.kind === 'action' && e.payload.kind === 'navigation').map((e) => e.payload.label as string);
     await expect.poll(async () => (await labels()).includes('Reload'), { timeout: 5000 }).toBe(true);
     const all = await labels();
@@ -339,7 +339,7 @@ test('recording follows the app to its sign-in provider and back', async () => {
     await page.locator('#msg').waitFor();
     await page.waitForTimeout(800);
     await page.getByRole('button', { name: 'Open orders' }).click();
-    const actions = async () => ((await sw.evaluate(async (key) => ((await chrome.storage.local.get(key))[key] as any[] | undefined) ?? [], PENDING_KEY)))
+    const actions = async () => ((await pendingEvents(sw)))
       .filter((e) => e.kind === 'action').map((e) => e.payload);
     await expect.poll(async () => (await actions()).some((a) => a.label.includes('Open orders')), { timeout: 5000 }).toBe(true);
     const all = await actions();
@@ -406,7 +406,7 @@ test('a stroke on a canvas is one step with a path; a signature is personal; the
     await drag(page, 'map', [0.2, 0.3], [0.8, 0.7]);
     await expect(page.locator('#out')).toHaveText('map 0.8,0.7');
     await drag(page, 'sig', [0.2, 0.5], [0.7, 0.2]);
-    const actions = async () => ((await sw.evaluate(async (key) => ((await chrome.storage.local.get(key))[key] as any[] | undefined) ?? [], PENDING_KEY)))
+    const actions = async () => ((await pendingEvents(sw)))
       .filter((e) => e.kind === 'action' && e.payload.kind === 'click').map((e) => e.payload);
     await expect.poll(async () => (await actions()).length, { timeout: 5000 }).toBe(2);
     const [map, sig] = await actions();
