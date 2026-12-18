@@ -22,6 +22,7 @@ import type {
   StoredVitalsEvent,
   TargetApp,
 } from '../types/session';
+import { lostStepsReason } from '../shared/lostEvents';
 import { MockSessionService } from './mockSessionService';
 
 const LIVE_CAPTURE_KEY = 'bhramastra:liveCapture';
@@ -225,9 +226,10 @@ export class LiveSessionService extends MockSessionService {
         // here let an event that arrived in between be erased, which dropped most of a fast agent's clicks.
         const reply = (await chrome.runtime
           .sendMessage({ type: 'BHRAMASTRA_TAKE_PENDING' })
-          .catch(() => null)) as { events?: PendingLiveEvent[] } | null;
+          .catch(() => null)) as { events?: PendingLiveEvent[]; lostEvents?: number } | null;
         const queue = Array.isArray(reply?.events) ? reply.events : [];
-        if (queue.length === 0) return;
+        const lost = typeof reply?.lostEvents === 'number' && reply.lostEvents > 0 ? reply.lostEvents : 0;
+        if (queue.length === 0 && lost === 0) return;
 
         const sessions = await db.sessions.orderBy('startedAt').reverse().toArray();
         const session = expectedSessionId
@@ -396,6 +398,14 @@ export class LiveSessionService extends MockSessionService {
             await db.vitalsEvents.put(stored);
             vitalsChanged = true;
           }
+        }
+
+        if (lost > 0) {
+          // Steps the background could not save: say so in the recording, so the gap is never silent.
+          const gap: CaptureGap = { id: createId(), reason: lostStepsReason(lost), route: session.entryRoute, timestamp: Date.now() };
+          nextGaps = [...nextGaps, gap];
+          gapsChanged = true;
+          onUpdate?.({ gap });
         }
 
         let updatedSession = gapsChanged ? { ...session, gaps: nextGaps } : session;
