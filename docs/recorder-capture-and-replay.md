@@ -62,6 +62,36 @@ flowchart LR
 
 Team upload detects values that look personal or secret and turns them into test-data variables; other typed values are redacted and shortened to a preview. These checks are heuristic: ordinary notes or names may still be sensitive. Review recordings, row locators and exported files before sharing. See [Privacy policy](./privacy-policy.md) and [Data and recording collector](./data-layer-and-collector.md).
 
+## Table and grid checks
+
+A table check says something about the data in a table, such as "the row for INV-001 shows Paid", "every Status says Active", "INV-009 is gone" or "Amount is sorted high to low". Add one in the side panel with **Add checkpoint > Table** ([Side panel guide](./sidepanel-ui.md#add-a-checkpoint)).
+
+**What can be checked**
+
+| Check | Example |
+| --- | --- |
+| Row count | The table has 12 rows (equal, more, fewer, at least, at most). |
+| Row exists, row missing | A row where Invoice is INV-001 is there, or is gone. |
+| Cell value | In the row where Invoice is INV-001, Status equals, contains or matches a value, or is a number in a range, or is empty. |
+| Column rule | In every row, some rows or no rows, Status equals Active. |
+| Column sorted | Amount runs ascending or descending, read as text, number or date. |
+
+**How a row is found.** By a business value in a key column, never by position, so the check survives sorting and new rows. The panel suggests a column whose values are unique and stable. A value that looks like an email, phone number, token, date, amount or short number is not offered as a key. If no column fits, it offers a row attribute (`data-row-id`, `row-id`, `data-row-key`, `data-id`), and last the row number, which is marked fragile because it breaks when rows move. Columns are matched on replay by their key (`col-id`, `data-field`, `mat-column-X`), then by header name, ignoring case and sort arrows.
+
+**Which tables are read.** Native `<table>` (colspan and rowspan are expanded), ARIA `role=table`, `grid` and `treegrid` (AG Grid, MUI DataGrid and similar), and tables made of divs or CSS grid (Angular Material `mat-table`, PrimeNG, ngx-datatable, TanStack Table, Ant Design, Bootstrap). A div or CSS-grid table is found by its shape, and the selectors found are stored, so replay never guesses. When no table is found where you click, the panel says "Couldn't read a table here" and offers **Pick header and a row**: click a header cell, then a data cell of one row.
+
+Limits: 5,000 rows, 100 columns and 500 characters per cell. A cell with one form control reads its value; an icon-only cell reads its `aria-label` or `title`. A single cell that spans every column ("No data") is not a row.
+
+**Virtualised and paginated grids.** A grid that draws only the rows near the screen, or splits its rows over pages, shows part of its data. Row exists, row missing and cell checks scroll the grid's own scroll container from top to bottom to find the row (80% of a screen per step, at most 200 steps or 10 seconds) and put the scroll position back. Row count uses `aria-rowcount` when the grid sets it. Row count without it, column rules and sorted checks see only the rows on the page. They are stored with `scope: 'rendered'`, and the panel, the exported comment and the report say "rows on the page only". Bhramastra never clicks through pagination.
+
+**What is stored and what is not.** Stored: the column names, the row key value, the expected values or patterns, the locale used to read numbers, and the result message (300 characters at most). Not stored: the table's data. Sample values read while you choose stay in the panel. A value you type that looks personal shows a warning, stays on this computer and is replaced when the case is shared with the team, so the shared check fails: prefer a pattern or another column ([Typed values and sharing](#typed-values-and-sharing)).
+
+**Where it runs.** The live check in the panel, exported Playwright, companion replay and suite runs all use the same reader (`src/tables/runtime.ts`). The panel and exports call `runAsync`, which scrolls; `run` is the synchronous version and does not. An export holds the reader once as a `checkTable` helper and one `await checkTable(locator, spec, timeout)` call per check. A companion without the `table-checks` capability cannot run these checks: the panel says "Update the companion to run table checks". A check on a table still loading (`aria-busy` or a progress bar) is tried again until the time limit.
+
+**Failure messages** name the row, column and values, for example `No row where Invoice = "INV-001" (12 rows read; on the page only)`, `Column "Status" not found. Columns now: Invoice, Amount`, `2 rows have Invoice = INV-001; choose a column that names one row`, `not a number: "n/a"` and `more than 5,000 rows; narrow the table`. On a failed export run the failing cell is scrolled into view and outlined. See [failure scenarios](./automation-failure-scenarios.md#data).
+
+The end-to-end test `e2e/table-checks-live.spec.ts` runs each kind of table in Chromium and checks that the live result and the exported helper agree ([Testing](./testing.md)). Design: [Table and grid data checks](./plans/2026-12-18-table-data-checks.md).
+
 ## AI tester visibility
 
 The AI tester's page observation walks open shadow roots and same-origin frames and can act on the controls it finds there. The browser blocks this traversal into cross-origin frames, and closed shadow roots are not exposed by this observation path. This is separate from the recorder's point-based handling of closed shadow controls.

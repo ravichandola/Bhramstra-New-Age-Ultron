@@ -64,6 +64,12 @@ The Admin Console's **Test cases** page is open to every workspace member; other
 - Saving uses a revision number: if someone else saved first, your edits stay on screen with a reload option.
 - Validation separates problems that block review (no title, no included step, no expected result or check, broken references) from gaps in automation (a step with no recorded action). The database checks the first group again on submit.
 
+### Table checks in the editor
+
+A step with a table check shows its check in the step list. Select the step to change the check, the row, the column and the expected values, in the same fields as the side panel. A check that cannot run (an empty column name, a pattern that does not compile) blocks review and says why.
+
+**Add table check** appears above the steps when the draft already has a table step. It adds a check on a table the recording captured, and the new step runs in its place in the order without needing a recorded action. The console cannot read a live page, so adding a check for a table that was never recorded as a table check is not possible: record one table check in the side panel first. See [Table and grid checks](./recorder-capture-and-replay.md#table-and-grid-checks).
+
 ## Revisions
 
 Editing an approved case starts a new revision under the same id. The approved version is kept as a snapshot, so suites, the companion and CI keep running it until the new revision is approved (`resolveApprovedTestCase` in `src/testcase/published.ts`).

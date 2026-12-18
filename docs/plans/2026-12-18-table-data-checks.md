@@ -1,6 +1,6 @@
 # Table and grid data checks: design
 
-Size: L · Status: proposed (waiting for approval)
+Size: L · Status: implemented (slices 1-12)
 
 ## Problem
 
@@ -232,6 +232,17 @@ Change: `src/types/session.ts`, `src/testcase/{types,generate,export,validate}.t
 10. **Console:** shared-kernel exports, `domain/tableChecks.ts`, `TableCheckEditor` in StepList and StepInspector, **Add table check**.
 11. **Virtualisation:** partial detection, `scope: 'rendered'` labels, scrolling in replay; tests with a simulated virtual list.
 12. **E2E and docs.**
+
+## Deviations from the design
+
+What the implementation did differently from the text above:
+
+- `runAsync` is the entry point for the live check and for exports; `run` is synchronous and does not scroll. The exported helper calls `runAsync`.
+- The two-click manual pick relies on a heuristic to find the lowest common ancestor of the clicked header and row. It can choose a wrapper that is too wide or too narrow on unusual markup; the panel shows the columns it found so the tester can see this.
+- `src/tables/form.ts` has its own `looksPersonal` (email, phone, card, token) for expected values, instead of reusing the `rowKey.ts` filter.
+- `src/locators/rowKey.ts` now exports `VOLATILE` and `looksLikeIdentifier`, which `suggest.ts` reuses.
+- `redactSensitiveText` does not catch phone numbers written with spaces, so such a value is caught by `looksPersonal` only when it matches that pattern.
+- **Add table check** in the console shows only when the draft already has a table step (a table recorded in the extension), as decision 3 said, and the control is a button above the step list.
 
 ## Decisions for the user
 

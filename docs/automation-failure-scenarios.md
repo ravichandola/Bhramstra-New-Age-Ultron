@@ -69,6 +69,17 @@ The dialog and permission hooks wrap `alert`, `confirm`, `prompt` and the permis
 | The same test needs to run with other data | The spec runs once per row of a CSV or JSON file (`DATA_FILE`). The columns are the field names you saw while recording. An empty cell keeps the recorded value. Text checks that show a typed value use the row's value. In a CI project each spec comes with `data/<test>.csv`, which already contains one row of recorded values. | Add rows to the CSV |
 | Data handled automatically (relative dates, sign-up values, generated IDs) | These cells start empty in the CSV, so the automatic handling stays on. | Nothing |
 
+### Table checks
+
+| Failure | What happens now | You do |
+| --- | --- | --- |
+| A column was renamed or removed | The check fails with `Column "Status" not found. Columns now: …`. It never falls back to the column's position. | Update the check to the new header |
+| The row is not in the table | `No row where Invoice = "INV-001" (12 rows read)`. In a grid that scrolls, the whole grid is searched first. In a paged grid, only the current page is read and the message says so. | Check the data, or make the key fit the page |
+| Two rows have the same key | The check fails: `2 rows have Invoice = INV-001; choose a column that names one row`. | Pick a column that is unique |
+| The table is still loading | A busy table, or one with no rows yet, is read again until the time limit (5 seconds or the step's wait), then fails with the last message. | Raise the step's wait |
+| The table locator matches nothing or several tables | `Table not found`, or `The table locator matched N elements`. | Re-pick the table |
+| A cell is not a number | A number match or number sort fails with `not a number: "…"`. | Use a text match, or fix the data |
+
 ## Environment
 
 | Failure | What happens now | You do |
