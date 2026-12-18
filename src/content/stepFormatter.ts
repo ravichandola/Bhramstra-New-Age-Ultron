@@ -159,7 +159,8 @@ function getVisibleText(el: Element): string {
   return clone.textContent?.trim() ?? '';
 }
 
-export function getCleanElementLabel(el: Element, fallback = 'item'): string {
+/** The element's own name from its attributes, label or text; null when nothing names it. */
+export function findElementLabel(el: Element): string | null {
   const aria = el.getAttribute('aria-label')?.trim();
   if (aria) return truncateLabel(aria);
 
@@ -222,69 +223,128 @@ export function getCleanElementLabel(el: Element, fallback = 'item'): string {
   const idAttr = el.getAttribute('id')?.trim();
   if (idAttr) return truncateLabel(`#${idAttr}`);
 
-  return fallback;
+  return null;
 }
+
+export function getCleanElementLabel(el: Element, fallback = 'item'): string {
+  return findElementLabel(el) ?? fallback;
+}
+
+/** A landmark or group that names where an unnamed control sits: "Hauptnavigation", "Cart". */
+function surroundingName(el: Element): string | null {
+  const root = el.getRootNode() as Document | ShadowRoot;
+  let node = el.parentElement;
+  for (let depth = 0; node && depth < 6; depth += 1, node = node.parentElement) {
+    const aria = node.getAttribute('aria-label')?.trim();
+    if (aria) return truncateLabel(aria);
+    const labelledBy = node.getAttribute('aria-labelledby')?.split(/\s+/)[0];
+    const text = labelledBy ? root.getElementById?.(labelledBy)?.textContent?.trim() : '';
+    if (text) return truncateLabel(text);
+  }
+  return null;
+}
+
+/** A path segment that is a record id, not a page name: digits, a UUID or a long mixed token. */
+const looksLikeId = (segment: string) => /^\d+$/.test(segment) || /^[0-9a-f]{8}-[0-9a-f-]{20,}$/i.test(segment) || (segment.length >= 8 && /\d/.test(segment) && /[A-Za-z]/.test(segment));
+
+export type UnnamedHint = { kind: 'link'; path: string } | { kind: 'area'; area: string };
+
+/**
+ * Something that tells an unnamed control apart: where a link goes (no query, record ids as "…"), or the named
+ * area it sits in. Null when there is nothing.
+ */
+export function describeUnnamed(el: Element): UnnamedHint | null {
+  const href = el.closest('a[href]')?.getAttribute('href')?.trim();
+  if (href && !href.startsWith('#') && !href.startsWith('javascript:')) {
+    try {
+      const path = new URL(href, el.ownerDocument.baseURI).pathname;
+      if (path && path !== '/') return { kind: 'link', path: truncateLabel(path.split('/').map((p) => (looksLikeId(p) ? '…' : p)).join('/')) };
+    } catch {
+      // Not a readable address: try the surrounding area.
+    }
+  }
+  const area = surroundingName(el);
+  return area ? { kind: 'area', area } : null;
+}
+
+/** What a click-like step says about its element: its name, or where it is, or that it has no name. */
+function subjectOf(el: Element, elementType: string): { subject: string; name: string | null } {
+  const name = findElementLabel(el);
+  if (name) return { subject: `"${name}" ${elementType}`, name };
+  const hint = describeUnnamed(el);
+  if (hint?.kind === 'link') return { subject: `${elementType} linking to ${hint.path}`, name: null };
+  if (hint?.kind === 'area') return { subject: `${elementType} in "${hint.area}"`, name: null };
+  return { subject: `unnamed ${elementType} (needs review)`, name: null };
+}
+
+/** "Clicked button "Save"" for a named element, "Clicked button in "Cart"" when it has no name. */
+const resultOf = (past: string, elementType: string, s: { subject: string; name: string | null }) =>
+  s.name ? `${past} ${elementType} "${s.name}"` : `${past} ${s.subject.replace(/ \(needs review\)$/, '')}`;
+
+/** `"Email" text box`, or `unnamed text box (needs review)` when nothing names the field. */
+const plainSubject = (name: string | null, elementType: string) => (name ? `"${name}" ${elementType}` : `unnamed ${elementType} (needs review)`);
 
 export function formatClickStep(el: Element, checkedState?: boolean): FormattedStep {
   const category = classifyElement(el);
   const elementType = CATEGORY_DISPLAY_NAME[category];
-  const name = getCleanElementLabel(el, elementType);
+  const name = findElementLabel(el);
 
   if (category === 'suggestion') {
     return {
       elementType,
-      label: `Select "${name}" from search suggestions`,
-      result: `Suggestion "${name}" selected`,
+      label: name ? `Select "${name}" from search suggestions` : 'Select unnamed suggestion (needs review) from search suggestions',
+      result: name ? `Suggestion "${name}" selected` : 'Unnamed suggestion selected',
     };
   }
   if (category === 'checkbox') {
     const verb = checkedState === false ? 'Uncheck' : 'Check';
     return {
       elementType,
-      label: `${verb} "${name}" checkbox`,
+      label: `${verb} ${plainSubject(name, 'checkbox')}`,
       result: checkedState === false ? 'Unchecked' : 'Checked',
     };
   }
   if (category === 'radio') {
     return {
       elementType,
-      label: `Select "${name}" radio option`,
-      result: `Selected "${name}"`,
+      label: `Select ${plainSubject(name, 'radio option')}`,
+      result: name ? `Selected "${name}"` : 'Selected unnamed radio option',
     };
   }
+  const target = subjectOf(el, elementType);
   return {
     elementType,
-    label: `Click on "${name}" ${elementType}`,
-    result: `Clicked ${elementType} "${name}"`,
+    label: `Click on ${target.subject}`,
+    result: resultOf('Clicked', elementType, target),
   };
 }
 
 export function formatDoubleClickStep(el: Element): FormattedStep {
   const elementType = CATEGORY_DISPLAY_NAME[classifyElement(el)];
-  const name = getCleanElementLabel(el, elementType);
+  const target = subjectOf(el, elementType);
   return {
     elementType,
-    label: `Double-click on "${name}" ${elementType}`,
-    result: `Double-clicked ${elementType} "${name}"`,
+    label: `Double-click on ${target.subject}`,
+    result: resultOf('Double-clicked', elementType, target),
   };
 }
 
 export function formatContextClickStep(el: Element): FormattedStep {
   const elementType = CATEGORY_DISPLAY_NAME[classifyElement(el)];
-  const name = getCleanElementLabel(el, elementType);
+  const target = subjectOf(el, elementType);
   return {
     elementType,
-    label: `Right-click on "${name}" ${elementType}`,
-    result: `Right-clicked ${elementType} "${name}"`,
+    label: `Right-click on ${target.subject}`,
+    result: resultOf('Right-clicked', elementType, target),
   };
 }
 
 export function formatUploadStep(el: Element, fileNames: string[]): FormattedStep {
-  const name = getCleanElementLabel(el, 'file input');
+  const name = findElementLabel(el);
   const shown = fileNames.join(', ');
   return {
     elementType: 'file',
-    label: `Upload "${shown}" to "${name}" file input`,
+    label: `Upload "${shown}" to ${plainSubject(name, 'file input')}`,
     result: `Selected file${fileNames.length > 1 ? 's' : ''} "${shown}"`,
     inputValue: shown,
   };
@@ -298,12 +358,12 @@ export function formatInputStep(
 ): FormattedStep {
   const category = classifyElement(el);
   const elementType = CATEGORY_DISPLAY_NAME[category];
-  const name = getCleanElementLabel(el, elementType);
+  const field = plainSubject(findElementLabel(el), elementType);
 
   if (sensitive) {
     return {
       elementType,
-      label: `Enter ${paramRef} in "${name}" ${elementType}`,
+      label: `Enter ${paramRef} in ${field}`,
       result: `Masked value → ${paramRef}`,
     };
   }
@@ -311,7 +371,7 @@ export function formatInputStep(
   const preview = typedPreview(rawValue);
   return {
     elementType,
-    label: `Enter "${preview}" in "${name}" ${elementType}`,
+    label: `Enter "${preview}" in ${field}`,
     result: `Entered "${preview}"`,
     // The label is shortened for reading; the value is what the replay types, so it is kept whole.
     inputValue: rawValue,
@@ -322,11 +382,11 @@ export function formatSelectStep(
   el: HTMLSelectElement,
   selectedText: string
 ): FormattedStep {
-  const name = getCleanElementLabel(el, 'dropdown');
+  const name = findElementLabel(el);
   const optionLabel = truncateLabel(selectedText || 'option', 40);
   return {
     elementType: 'dropdown',
-    label: `Select "${optionLabel}" in "${name}" dropdown`,
+    label: `Select "${optionLabel}" in ${plainSubject(name, 'dropdown')}`,
     result: `Selected "${optionLabel}"`,
     inputValue: optionLabel,
   };
@@ -335,21 +395,20 @@ export function formatSelectStep(
 export function formatHoverStep(el: Element): FormattedStep {
   const category = classifyElement(el);
   const elementType = category === 'element' || category === 'link' ? 'menu' : CATEGORY_DISPLAY_NAME[category];
-  const name = getCleanElementLabel(el, elementType);
+  const target = subjectOf(el, elementType);
   return {
     elementType,
-    label: `Hover on "${name}" ${elementType}`,
-    result: `Hovered ${elementType} "${name}"`,
+    label: `Hover on ${target.subject}`,
+    result: resultOf('Hovered', elementType, target),
   };
 }
 
 export function formatKeyStep(el: Element, key: string): FormattedStep {
   const category = classifyElement(el);
   const elementType = CATEGORY_DISPLAY_NAME[category];
-  const name = getCleanElementLabel(el, elementType);
   return {
     elementType,
-    label: `Press ${key} in "${name}" ${elementType}`,
+    label: `Press ${key} in ${plainSubject(findElementLabel(el), elementType)}`,
     result: `Pressed ${key}`,
   };
 }
@@ -387,12 +446,13 @@ export function shortcutFor(
 
 export function formatDragStep(source: Element, target: Element): FormattedStep & { targetName: string } {
   const elementType = CATEGORY_DISPLAY_NAME[classifyElement(source)];
-  const name = getCleanElementLabel(source, elementType);
-  const targetName = getCleanElementLabel(target, CATEGORY_DISPLAY_NAME[classifyElement(target)]);
+  const targetType = CATEGORY_DISPLAY_NAME[classifyElement(target)];
+  const targetFound = findElementLabel(target);
+  const targetName = targetFound ?? `unnamed ${targetType}`;
   return {
     elementType,
-    label: `Drag "${name}" ${elementType} to "${targetName}"`,
-    result: `Dropped on "${targetName}"`,
+    label: `Drag ${plainSubject(findElementLabel(source), elementType)} to ${targetFound ? `"${targetFound}"` : `unnamed ${targetType} (needs review)`}`,
+    result: `Dropped on ${targetFound ? `"${targetFound}"` : `unnamed ${targetType}`}`,
     targetName,
   };
 }

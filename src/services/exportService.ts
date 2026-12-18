@@ -759,7 +759,7 @@ const dragAndDropLines = (): string[] => [
  * element is used and reported, so a person can accept it. No match at all: the recorded locator fails as before.
  */
 /** The key a recorded "Press … in" step sends, in Playwright's press() syntax. */
-const PRESS_KEY = /^Press ((?:(?:ControlOrMeta|Control|Meta|Alt|Shift)\+)*(?:Enter|Escape|Tab|Backspace|Delete|Home|End|PageUp|PageDown|Space|Arrow(?:Up|Down|Left|Right)|F\d{1,2}|[A-Z0-9])) in "/;
+const PRESS_KEY = /^Press ((?:(?:ControlOrMeta|Control|Meta|Alt|Shift)\+)*(?:Enter|Escape|Tab|Backspace|Delete|Home|End|PageUp|PageDown|Space|Arrow(?:Up|Down|Left|Right)|F\d{1,2}|[A-Z0-9])) in /;
 const pressesEnter = (a: ActionItem): boolean => a.kind === 'click' && PRESS_KEY.exec(a.label)?.[1] === 'Enter';
 
 /** A search box picks the highlighted suggestion on Enter. Results often come from another host, so no recorded wait covers them. */
