@@ -9,6 +9,7 @@ For the Web Store dashboard's privacy tab. Update this when `wxt.config.ts` chan
 | `tabs` | Finds the tab being tested, follows tabs it opens and reads its address. |
 | `scripting` | Adds the recorder to the tab being tested when it is not there yet. |
 | `webNavigation` | Records page changes and frames during a session. |
+| `webRequest` | Only notices that the tested site asked for a browser sign-in dialog (HTTP basic auth), so the export can ask for the login at run time. It does not block, change or read requests, and Chrome shows no warning for it. |
 | `downloads` | Saves exported test scripts and reports to the computer. |
 | `identity` | Signs in with Google, Microsoft or GitHub through Chrome's sign-in window. |
 | `nativeMessaging` | Starts the optional companion program that runs test suites on the same computer. |

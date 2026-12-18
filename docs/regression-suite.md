@@ -47,6 +47,8 @@ Login state is stored in `~/.bhramastra/auth/` (mode 0600), never in extension s
 
 **Download as a CI project** gives a zip with one spec per test, a Playwright config, a GitHub workflow that runs on demand and nightly, and a README. `BASE_URL` and `AUTH_STATE_PATH` override the address and login. No credentials are inside. A CI job can also fetch the approved suites with a token from the Admin Console.
 
+See [Nightly regression with a CI project](./infrastructure/nightly-cloud-regression.md) for sharding and report merging.
+
 ## Companion API
 
 All routes need the pairing token.
@@ -65,6 +67,6 @@ Exact request shapes are in `server/scan/suite/routes.ts` and `validate.ts`.
 
 - **Length.** A test case can have up to 2,000 steps after reusable blocks are inlined, and a recording up to 2,000 actions plus checkpoints. A suite has up to 200 test cases; one suite request is up to 24 MB, and so is a replay request. Each refusal names the limit and the count. A test gets 60 s, plus 2 s per step past 20, plus its steps' own waits, up to 30 min; a suite run still ends after 60 min. Details and the benchmark: [Recorder capture and replay](./recorder-capture-and-replay.md#long-recordings).
 - The recorder does not yet capture which API calls and loaders follow an action. The spec generator can wait on them, but recordings do not supply them, so specs rely on Playwright's auto-waiting and a bounded network-idle wait. Use a per-step wait for slow steps.
-- Tests run one after another in the companion; `serial` mode exists in the model but every test is isolated.
+- Tests run one after another by default. A run can select 2–8 workers for parallel execution; each test has an isolated browser context. Parallel tests must not depend on shared mutable data or execution order.
 - Real Google, Microsoft and GitHub sign-in have not been verified in automated runs.
 - Cases authorized before recordings were stored show "record again".

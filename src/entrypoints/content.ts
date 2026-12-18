@@ -9,7 +9,7 @@ import { createInferredClicks, looksLikeControl } from '../content/inferredClick
 import { createPressTracker, OPTION_LIKE } from '../content/pressTracker';
 import { createScrollTracker } from '../content/scrollReveal';
 import { editingHost, editorText, MAX_TYPED } from '../content/editable';
-import { createGapReporter, LONG_VALUE_GAP, MISSED_CLICK_GAP, PDF_GAP, showsPdf, unrecordableReason } from '../content/gaps';
+import { createGapReporter, LONG_VALUE_GAP, MISSED_CLICK_GAP, PDF_GAP, PRINT_GAP, showsPdf, unrecordableReason } from '../content/gaps';
 import { evaluateTableCheck, startTablePicker } from '../content/tableChecks';
 import { diffSnapshots, takeSnapshot, waitForQuiet, type PageSnapshot } from '../content/outcome';
 import {
@@ -77,6 +77,10 @@ export interface LiveCapturedPayload {
 export default defineContentScript({
   matches: ['http://*/*', 'https://*/*'],
   allFrames: true,
+  // Frames made from a script or `srcdoc` have no address of their own (about:blank); without these two
+  // they got no recorder and their clicks were lost. They take the origin of the page that made them.
+  matchAboutBlank: true,
+  matchOriginAsFallback: true,
   runAt: 'document_idle',
   main() {
     if (window.__bhramastraContentInitialized) return;
@@ -288,13 +292,19 @@ export default defineContentScript({
     /** The step a native dialog or permission request belongs to: the last one this frame recorded. */
     let lastAction: { recordingId: string; id: string } | null = null;
     document.addEventListener(PAGE_EVENT, (event) => {
-      if (!activeRecordingId || !lastAction || lastAction.recordingId !== activeRecordingId) return;
+      if (!activeRecordingId) return;
       let data: PageHookEvent;
       try {
         data = JSON.parse(String((event as CustomEvent).detail)) as PageHookEvent;
       } catch {
         return;
       }
+      if (data.kind === 'print') return reportGap(activeRecordingId, PRINT_GAP);
+      if (data.kind === 'history') {
+        chrome.runtime.sendMessage({ type: 'BHRAMASTRA_PAGE_HISTORY', recordingId: activeRecordingId }).catch(() => {});
+        return;
+      }
+      if (!lastAction || lastAction.recordingId !== activeRecordingId) return;
       let pageEvent: ActionPageEvent | null = null;
       if (data.kind === 'permission') {
         pageEvent = { kind: 'permission', permission: data.permission };
@@ -663,6 +673,8 @@ export default defineContentScript({
       'keydown',
       (e) => {
         if (!activeRecordingId) return;
+        // Enter that confirms an IME candidate (Japanese, Chinese, Korean) is part of the typing, not a key press.
+        if (e.isComposing || e.keyCode === 229) return;
         const rawTarget = e.composedPath()[0] ?? e.target;
         const target = rawTarget instanceof Element ? rawTarget : document.body;
         const key = shortcutFor(e, target);
