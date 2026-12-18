@@ -130,3 +130,13 @@ describe('blockUsage and helpers', () => {
     expect(cleanBlockName('x'.repeat(300))).toHaveLength(120);
   });
 });
+
+describe('stepsAsUsed with a table check', () => {
+  it('keeps the table details of a library step', async () => {
+    const { stepsAsUsed } = await import('../model');
+    const table = { version: 1, source: 'native', columns: [], scope: 'all', check: { type: 'rowCount', cmp: 'eq', value: 1 } } as any;
+    const base = { id: 's', step: 1, action: 'a', expected: '', assertion: null, assertValue: '', target: '', observed: '', validation: 'inferred', included: true, edited: false } as any;
+    const [out] = stepsAsUsed([base], { ...base, blockId: 'lib-x', ownCheck: true, assertion: 'table', assertValue: 'Row count is 1', target: '#g', table });
+    expect(out).toMatchObject({ assertion: 'table', table });
+  });
+});

@@ -44,7 +44,7 @@ export function buildStepLibrary(cases: readonly LibraryCase[]): LibraryStep[] {
       if (step.decision || step.blockId || step.included === false || !step.action.trim()) continue;
       const action = recordedAction(from, step);
       const page = action?.pageName || NO_PAGE;
-      const key = JSON.stringify([page, step.action.trim().toLowerCase(), step.assertion ?? '', step.assertValue, step.target || action?.selector || '']);
+      const key = JSON.stringify([page, step.action.trim().toLowerCase(), step.assertion ?? '', step.assertValue, step.target || action?.selector || '', ...(step.table ? [step.table] : [])]);
       const entry = found.get(key) ?? { key, page, step, usedIn: 0, cases: new Set<string>() };
       entry.cases.add(from.id);
       entry.usedIn = entry.cases.size;
@@ -81,8 +81,8 @@ export function stepFromLibrary(entry: LibraryStep, block: ReusableBlock | null,
   const { action, expected } = entry.step;
   if (block) {
     // The check travels on the step itself, so that it is seen, can be changed, and the change runs.
-    const { assertion, assertValue, target, frameSelector, optional, timeoutSec, waitFixed } = entry.step;
-    return { ...blockStepFor(block, id), action, expected, assertion, assertValue, target, frameSelector, optional, timeoutSec, waitFixed, ownCheck: true };
+    const { assertion, assertValue, target, frameSelector, table, optional, timeoutSec, waitFixed } = entry.step;
+    return { ...blockStepFor(block, id), action, expected, assertion, assertValue, target, frameSelector, table, optional, timeoutSec, waitFixed, ownCheck: true };
   }
   const { actionId: _action, branch: _side, position: _place, ...words } = entry.step;
   return { ...words, id, validation: 'inferred', included: true, edited: true, observed: 'Added from the step library' };

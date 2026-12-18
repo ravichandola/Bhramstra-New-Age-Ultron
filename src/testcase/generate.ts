@@ -1,3 +1,4 @@
+import { describeTableCheck } from '../tables/describe';
 import { CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../shared/checkpointKinds';
 import { isAutomatedCheck } from './checks';
 import { readableRoute, readableRoutesIn } from '../shared/sanitize';
@@ -123,7 +124,8 @@ export function generateTestCase(
         action: `Verify ${cp.pageName ? `on ${cp.pageName}: ` : ''}${CHECKPOINT_KIND_LABELS[cp.kind].toLowerCase()}`,
         expected: cp.expectedValue,
         assertion: cp.kind,
-        assertValue: kindNeedsValue(cp.kind) ? cp.expectedValue : '',
+        assertValue: cp.kind === 'table' && cp.table ? describeTableCheck(cp.table) : kindNeedsValue(cp.kind) ? cp.expectedValue : '',
+        ...(cp.kind === 'table' && cp.table ? { table: cp.table } : {}),
         target: cp.selector,
         ...(cp.frameSelector ? { frameSelector: cp.frameSelector } : {}),
         observed: cp.actualValue,

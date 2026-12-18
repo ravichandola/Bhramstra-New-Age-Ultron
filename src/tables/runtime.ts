@@ -29,6 +29,20 @@ export interface TableModel {
   pending: boolean;
   /** The table could not be read at all. */
   error?: string;
+  /** A scroll container inside the table holds more than 1.5 screens: rows are rendered as they scroll into view. */
+  virtualized?: boolean;
+  /** A paginator sits next to the table: only the current page is rendered. Pages are never clicked. */
+  paginated?: boolean;
+  /** `aria-rowcount` as the grid declared it (header rows included), when it gave a usable number. */
+  ariaRowCount?: number;
+  /** How many of the declared rows are header rows. */
+  headerRows?: number;
+  /** The grid's own scroll container, when `virtualized`. */
+  scroller?: Element;
+  /** Rows collected by scrolling. */
+  scanned?: number;
+  /** The scroll scan stopped at its step or time limit before the end. */
+  scanLimited?: boolean;
 }
 export interface TableFailure { row: string; column: string; expected: string; actual: string }
 export interface TableResult { status: 'pass' | 'fail' | 'pending'; message: string; failures: TableFailure[] }
@@ -288,7 +302,7 @@ export function tableRuntime() {
       }
       rows.push({ cells, attrs: attrsOf(tr), el: tr, cellEls });
     }
-    const model: TableModel = { columns, rows, headerless, partial: false, truncated, pending: isBusy(table) };
+    const model: TableModel = { columns, rows, headerless, partial: false, truncated, pending: isBusy(table), headerRows: headCount };
     fillKeys(model);
     return model;
   }
@@ -378,7 +392,7 @@ export function tableRuntime() {
     }
     const declared = intAttr(root, 'aria-rowcount');
     const partial = declared > 0 && declared > out.length + headers.length;
-    const model: TableModel = { columns, rows: out, headerless: headers.length === 0, partial, truncated, pending: isBusy(root) };
+    const model: TableModel = { columns, rows: out, headerless: headers.length === 0, partial, truncated, pending: isBusy(root), headerRows: headers.length };
     fillKeys(model);
     return model;
   }
@@ -432,16 +446,62 @@ export function tableRuntime() {
       }
       rows.push({ cells, attrs: b.el ? attrsOf(b.el) : {}, el: b.el || b.cells[0], cellEls });
     }
-    const model: TableModel = { columns, rows, headerless: hdr.length === 0, partial: false, truncated, pending: isBusy(root) };
+    const model: TableModel = { columns, rows, headerless: hdr.length === 0, partial: false, truncated, pending: isBusy(root), headerRows: hdr.length > 0 ? 1 : 0 };
     fillKeys(model);
     return model;
   }
 
-  function readTable(root: Element, spec?: Pick<TableSpec, 'source' | 'layout' | 'locale'>): TableModel {
+  function readRaw(root: Element, spec?: Pick<TableSpec, 'source' | 'layout' | 'locale'>): TableModel {
     if (spec && spec.layout) return readLayout(root, spec.layout);
     if (root.tagName === 'TABLE') return readNative(root as HTMLTableElement);
     if (/^(table|grid|treegrid)$/.test(root.getAttribute('role') || '')) return readAria(root);
     return emptyModel('This is not a table the checker can read.');
+  }
+
+  // ---- partial tables: virtualised and paginated grids ------------------------------------------------------
+
+  const PAGER = '[aria-label*="pagination" i],.mat-paginator,.ant-pagination,.p-paginator,nav[aria-label*="page" i]';
+
+  /** The grid's own vertical scroll container: more than 1.5 screens of content and overflow auto or scroll. */
+  function findScroller(root: Element): Element | undefined {
+    const candidates: Element[] = [root].concat(Array.from(root.querySelectorAll('*')).slice(0, 3000));
+    let best: Element | undefined;
+    for (const el of candidates) {
+      const ch = el.clientHeight;
+      if (!(ch > 0) || !(el.scrollHeight > 1.5 * ch)) continue;
+      let oy = '';
+      try { oy = getComputedStyle(el).overflowY; } catch (e) { /* no computed style: not a scroller */ }
+      if (oy !== 'auto' && oy !== 'scroll') continue;
+      if (!best || el.scrollHeight > best.scrollHeight) best = el;
+    }
+    return best;
+  }
+  function hasPaginator(root: Element): boolean {
+    try {
+      let scope: Element | null = root.parentElement;
+      for (let up = 0; scope && up < 3; up += 1, scope = scope.parentElement) {
+        for (const p of Array.from(scope.querySelectorAll(PAGER))) if (!p.contains(root)) return true;
+      }
+    } catch (e) { /* an unsupported selector means no paginator is found */ }
+    return false;
+  }
+  /** Marks a model "partial" when it shows only some of the rows (aria-rowcount, scroll container, paginator). */
+  function annotate(root: Element, model: TableModel): void {
+    if (model.error) return;
+    const declared = intAttr(root, 'aria-rowcount');
+    if (declared > 0) {
+      model.ariaRowCount = declared;
+      if (declared > model.rows.length + (model.headerRows || 0)) model.partial = true;
+    }
+    const scroller = findScroller(root);
+    if (scroller) { model.virtualized = true; model.scroller = scroller; model.partial = true; }
+    if (hasPaginator(root)) { model.paginated = true; model.partial = true; }
+  }
+
+  function readTable(root: Element, spec?: Pick<TableSpec, 'source' | 'layout' | 'locale'>): TableModel {
+    const model = readRaw(root, spec);
+    annotate(root, model);
+    return model;
   }
 
   // ---- finding things ---------------------------------------------------------------------------------------
@@ -463,8 +523,16 @@ export function tableRuntime() {
     const names = model.columns.map((c, i) => c.name || `column ${i + 1}`).join(', ');
     return `Column "${ref.name}" not found. Columns now: ${names || '(none)'}`;
   }
-  function pageNote(spec: TableSpec): string {
-    return spec.scope === 'rendered' ? ' (rows on the page only)' : '';
+  function onPageOnly(model: TableModel, spec: TableSpec): boolean {
+    return spec.scope === 'rendered' || (model.partial && !model.scanned);
+  }
+  function pageNote(model: TableModel, spec: TableSpec): string {
+    return onPageOnly(model, spec) ? ' (rows on the page only)' : '';
+  }
+  /** What was searched, for "not found" messages. */
+  function readNote(model: TableModel, spec: TableSpec): string {
+    if (model.scanned) return `searched ${model.scanned.toLocaleString('en-US')} rows by scrolling${model.scanLimited ? '; stopped at the scan limit' : ''}`;
+    return onPageOnly(model, spec) ? `${model.rows.length} rows read; on the page only` : `${model.rows.length} rows read`;
   }
 
   interface RowHit { rows: ModelRow[]; label: string; error?: string }
@@ -542,14 +610,16 @@ export function tableRuntime() {
   function checkOutcome(model: TableModel, spec: TableSpec, root?: Element): Outcome {
     if (model.error) return fail(model.error, [], root);
     const c = spec.check;
-    const note = pageNote(spec);
+    const note = pageNote(model, spec);
     const tooMany = 'more than 5,000 rows; narrow the table';
 
     if (c.type === 'rowCount') {
-      if (model.truncated) return fail(tooMany, [], root);
-      const n = model.rows.length;
-      if (compare(n, c.cmp, c.value)) return pass(`${n} rows${note}`);
-      return fail(`Row count: expected ${CMP_SYMBOL[c.cmp]} ${c.value}, found ${n}${note}`, [{ row: '', column: '', expected: `${CMP_SYMBOL[c.cmp]} ${c.value}`, actual: String(n) }], root);
+      const declaredRows = model.ariaRowCount ? Math.max(0, model.ariaRowCount - (model.headerRows || 0)) : -1;
+      if (model.truncated && declaredRows < 0) return fail(tooMany, [], root);
+      const n = declaredRows >= 0 ? declaredRows : model.rows.length;
+      const countNote = declaredRows >= 0 ? '' : note;
+      if (compare(n, c.cmp, c.value)) return pass(`${n} rows${countNote}`);
+      return fail(`Row count: expected ${CMP_SYMBOL[c.cmp]} ${c.value}, found ${n}${countNote}`, [{ row: '', column: '', expected: `${CMP_SYMBOL[c.cmp]} ${c.value}`, actual: String(n) }], root);
     }
 
     if (c.type === 'row') {
@@ -558,8 +628,7 @@ export function tableRuntime() {
       const found = hit.rows.length > 0;
       if (found === c.present) return pass(c.present ? `Row where ${rowPlain(c.row)} found` : `No row where ${rowPlain(c.row)}`);
       if (c.present) {
-        const read = spec.scope === 'rendered' ? `${model.rows.length} rows read; on the page only` : `${model.rows.length} rows read`;
-        return fail(`No row where ${rowWhere(c.row)} (${read})`, [{ row: hit.label, column: '', expected: 'row present', actual: 'row missing' }], root);
+        return fail(`No row where ${rowWhere(c.row)} (${readNote(model, spec)})`, [{ row: hit.label, column: '', expected: 'row present', actual: 'row missing' }], root);
       }
       return fail(`A row where ${rowWhere(c.row)} still exists${note}`, [{ row: hit.label, column: '', expected: 'row missing', actual: 'row present', el: hit.rows[0]?.el }], hit.rows[0]?.el);
     }
@@ -567,8 +636,7 @@ export function tableRuntime() {
     if (c.type === 'cell') {
       const hit = findRows(model, c.row);
       if (hit.error) return fail(hit.error, [], root);
-      const read = spec.scope === 'rendered' ? `${model.rows.length} rows read; on the page only` : `${model.rows.length} rows read`;
-      if (hit.rows.length === 0) return fail(`No row where ${rowWhere(c.row)} (${read})`, [{ row: hit.label, column: c.column.name, expected: expectedOf(c.match), actual: 'row missing' }], root);
+      if (hit.rows.length === 0) return fail(`No row where ${rowWhere(c.row)} (${readNote(model, spec)})`, [{ row: hit.label, column: c.column.name, expected: expectedOf(c.match), actual: 'row missing' }], root);
       if (hit.rows.length > 1) {
         const head = c.row.by === 'cell' ? `${c.row.column.name} = ${c.row.value}` : rowPlain(c.row);
         return fail(`${hit.rows.length} rows have ${head}; choose a column that names one row`, [], hit.rows[0]?.el);
@@ -690,5 +758,90 @@ export function tableRuntime() {
     return strip(o);
   }
 
-  return { readTable, evaluate, run };
+  // ---- scrolling collection (replay) ------------------------------------------------------------------------
+
+  const MAX_STEPS = 200;
+  const MAX_SCAN_MS = 10000;
+
+  /** Wait for the grid to render after a scroll: one frame plus a short timeout, never longer than 120 ms. */
+  function settle(): Promise<void> {
+    return new Promise<void>((resolve) => {
+      let done = false;
+      const finish = () => { if (!done) { done = true; resolve(); } };
+      setTimeout(finish, 120);
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { setTimeout(finish, 30); });
+    });
+  }
+  function scrollTo(el: Element, top: number): void {
+    el.scrollTop = top;
+    el.dispatchEvent(new Event('scroll'));
+  }
+  /** A row's identity across scroll steps: its row id attribute, else the key column, else all its cells. */
+  function rowIdentity(row: ModelRow, keyIdx: number): string {
+    for (const a of ROW_ATTRS) { const v = row.attrs[a]; if (v) return `${a}=${v}`; }
+    if (keyIdx >= 0) return `key=${row.cells[keyIdx] ?? ''}`;
+    return `cells=${row.cells.join('\u0001')}`;
+  }
+
+  /**
+   * Scrolls the grid's own container from top to bottom (80% of a screen per step, at most 200 steps or 10 s) and
+   * collects rows by identity until `isDone` says the wanted row was seen. The scroll position is always restored.
+   */
+  async function scanRows(root: Element, spec: TableSpec, first: TableModel, isDone: (m: TableModel) => boolean): Promise<TableModel> {
+    const scroller = first.scroller as Element;
+    const original = scroller.scrollTop;
+    const keyRef = spec.check.type === 'row' || spec.check.type === 'cell' ? spec.check.row : undefined;
+    const keyIdx = keyRef && keyRef.by === 'cell' ? findCol(first, keyRef.column) : -1;
+    const seen: Record<string, boolean> = {};
+    const acc: ModelRow[] = [];
+    const started = Date.now();
+    let latest = first;
+    let limited = false;
+    const take = (m: TableModel) => {
+      latest = m;
+      for (const r of m.rows) {
+        const id = rowIdentity(r, keyIdx);
+        if (!seen[id]) { seen[id] = true; acc.push(r); }
+      }
+    };
+    const merged = (): TableModel => ({ ...latest, rows: acc.slice(), scanned: acc.length, scanLimited: limited });
+    try {
+      scrollTo(scroller, 0);
+      for (let step = 0; ; step += 1) {
+        await settle();
+        take(readRaw(root, spec));
+        if (isDone(merged())) break;
+        const room = scroller.scrollHeight - scroller.clientHeight;
+        if (scroller.scrollTop >= room - 1) break;
+        if (step + 1 >= MAX_STEPS || Date.now() - started >= MAX_SCAN_MS) { limited = true; break; }
+        scrollTo(scroller, Math.min(room, scroller.scrollTop + Math.max(1, scroller.clientHeight * 0.8)));
+      }
+    } finally {
+      try { scrollTo(scroller, original); } catch (e) { /* restoring is best effort */ }
+    }
+    const out = merged();
+    out.partial = true;
+    return out;
+  }
+
+  /**
+   * Like `run`, but a row or cell check on a grid that scrolls looks through the whole grid by scrolling it.
+   * A paginated grid is never navigated. Use this from `locator.evaluate`, which may be async.
+   */
+  async function runAsync(root: Element, spec: TableSpec): Promise<TableResult> {
+    const first = readTable(root, spec);
+    const c = spec.check;
+    let model = first;
+    if ((c.type === 'row' || c.type === 'cell') && !first.error && first.partial && first.virtualized && first.scroller && !first.pending) {
+      const hit = findRows(first, c.row);
+      if (!hit.error && hit.rows.length === 0) {
+        model = await scanRows(root, spec, first, (m) => findRows(m, c.row).rows.length > 0);
+      }
+    }
+    const o = withPending(model, checkOutcome(model, spec, root));
+    if (o.status === 'fail') highlight(o.target);
+    return strip(o);
+  }
+
+  return { readTable, evaluate, run, runAsync };
 }
