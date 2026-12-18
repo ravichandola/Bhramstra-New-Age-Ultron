@@ -1,3 +1,4 @@
+import { isUnsafePattern } from './safePattern';
 import { COMPARISONS, ROW_ATTRIBUTES, TABLE_CHECK_TYPES, TABLE_SPEC_MAX_JSON } from './types';
 
 const MAX_PATTERN = 200;
@@ -9,10 +10,20 @@ type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 const text = (v: unknown, max = MAX_TEXT): v is string => typeof v === 'string' && v.length <= max;
 
-function column(v: unknown, where: string): string[] {
-  if (!isObj(v) || !text(v.name, 200) || !v.name.trim()) return [`${where} needs a column name.`];
+/** A column in the list may have an empty header (an action column, or a table with no header at all). */
+function listedColumn(v: unknown, where: string): string[] {
+  if (!isObj(v) || !text(v.name, 200)) return [`${where} needs a column name.`];
   if (v.key !== undefined && !text(v.key, 200)) return [`${where} has a column key that is not text.`];
+  if (v.index !== undefined && !(Number.isInteger(v.index) && (v.index as number) >= 0 && (v.index as number) < MAX_COLUMNS)) return [`${where} has a position that is not valid.`];
   return [];
+}
+
+/** The column a check refers to: it needs a header name, or else a key or a position to be found by. */
+function column(v: unknown, where: string): string[] {
+  const problems = listedColumn(v, where);
+  if (problems.length) return problems;
+  const c = v as Obj;
+  return (c.name as string).trim() || c.key || c.index !== undefined ? [] : [`${where} needs a column name.`];
 }
 
 function row(v: unknown): string[] {
@@ -35,6 +46,7 @@ function match(v: unknown): string[] {
       return text(v.value) ? [] : ['The expected value is missing or too long.'];
     case 'matches': {
       if (!text(v.pattern, MAX_PATTERN) || !v.pattern) return [`The pattern is missing or longer than ${MAX_PATTERN} characters.`];
+      if (isUnsafePattern(v.pattern)) return ['The pattern repeats a repeated group, which can freeze the page. Simplify it.'];
       try {
         new RegExp(v.pattern, v.ignoreCase ? 'i' : '');
       } catch {
@@ -80,11 +92,12 @@ export function validateTableSpec(spec: unknown): string[] {
   if (spec.version !== 1) problems.push('The table check is from a newer version.');
   if (!SOURCES.includes(String(spec.source))) problems.push('The table kind is not supported.');
   if (!Array.isArray(spec.columns) || spec.columns.length > MAX_COLUMNS) problems.push(`A table has at most ${MAX_COLUMNS} columns.`);
-  else spec.columns.forEach((c, i) => problems.push(...column(c, `Column ${i + 1}`)));
+  else spec.columns.forEach((c, i) => problems.push(...listedColumn(c, `Column ${i + 1}`)));
   if (spec.scope !== 'all' && spec.scope !== 'rendered') problems.push('Say whether all rows or the rows on the page are checked.');
   if (spec.layout !== undefined) {
     const l = spec.layout;
     if (!isObj(l) || !text(l.rowSelector) || !text(l.cellSelector) || (l.headerSelector !== undefined && !text(l.headerSelector))) problems.push('The table layout is incomplete.');
+    else if (l.chunk !== undefined && !(Number.isInteger(l.chunk) && (l.chunk as number) >= 2 && (l.chunk as number) <= 100)) problems.push('The table layout has an invalid column count.');
   }
   problems.push(...check(spec.check));
   try {

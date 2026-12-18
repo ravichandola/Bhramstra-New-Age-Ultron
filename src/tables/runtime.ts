@@ -409,7 +409,7 @@ export function tableRuntime() {
     try {
       if (layout.headerSelector) hdr = Array.from(root.querySelectorAll(layout.headerSelector));
       if (layout.chunk && layout.chunk > 0) {
-        const chunk = Math.min(Math.floor(layout.chunk), MAX_COLS);
+        const chunk = Math.max(1, Math.min(Math.floor(layout.chunk), MAX_COLS));
         const all = Array.from(root.querySelectorAll(layout.cellSelector)).filter((c) => hdr.indexOf(c) < 0);
         for (let i = 0; i < all.length; i += chunk) bodyRows.push({ cells: all.slice(i, i + chunk) });
         hdr = hdr.slice(0, chunk);
@@ -582,15 +582,35 @@ export function tableRuntime() {
       default: return 'is not empty';
     }
   }
+  // Compiled once per pattern; the reason text for a pattern that cannot compile or could freeze the page.
+  const patterns: Record<string, RegExp | string> = {};
+  /** A group that repeats and itself holds a repeat, such as (a+)+. Kept in step with src/tables/safePattern.ts. */
+  function unsafePattern(pattern: string): boolean {
+    let s = pattern.replace(/\\./g, 'x').replace(/\[[^\]]*\]/g, 'x');
+    const quantifier = /[+*]|\{\d+,\d*\}/;
+    for (let i = 0; i < 100; i++) {
+      const g = /\(([^()]*)\)([+*]|\{\d+,\d*\})?/.exec(s);
+      if (!g) break;
+      const holds = quantifier.test(g[1]) || g[1].indexOf('\u0001') >= 0;
+      if (holds && g[2]) return true;
+      s = s.slice(0, g.index) + (holds || g[2] ? '\u0001' : 'x') + s.slice(g.index + g[0].length);
+    }
+    return false;
+  }
   function testCell(text: string, m: TableMatch, locale?: string): { ok: boolean; reason?: string } {
     const ic = (s: string) => ((m as { ignoreCase?: boolean }).ignoreCase ? s.toLowerCase() : s);
     switch (m.op) {
       case 'equals': return { ok: ic(text) === ic(squash(m.value)) };
       case 'contains': return { ok: ic(text).indexOf(ic(squash(m.value))) >= 0 };
       case 'matches': {
-        let re: RegExp;
-        try { re = new RegExp(m.pattern, m.ignoreCase ? 'i' : ''); } catch (e) { return { ok: false, reason: `invalid pattern: ${m.pattern}` }; }
-        return { ok: re.test(text) };
+        const key = (m.ignoreCase ? 'i/' : '/') + m.pattern;
+        let re = patterns[key];
+        if (re === undefined) {
+          try { re = unsafePattern(m.pattern) ? `pattern not allowed: ${m.pattern}` : new RegExp(m.pattern, m.ignoreCase ? 'i' : ''); } catch (e) { re = `invalid pattern: ${m.pattern}`; }
+          patterns[key] = re;
+        }
+        if (typeof re === 'string') return { ok: false, reason: re };
+        return { ok: re.test(text.length > 1000 ? text.slice(0, 1000) : text) };
       }
       case 'number': {
         const n = parseNumber(text, locale);
@@ -729,8 +749,13 @@ export function tableRuntime() {
     return fail('This table check is not supported.', [], root);
   }
 
-  function withPending(model: TableModel, o: Outcome): Outcome {
-    if (o.status === 'fail' && !model.error && (model.pending || model.rows.length === 0)) return { ...o, status: 'pending' };
+  function withPending(model: TableModel, spec: TableSpec, o: Outcome): Outcome {
+    if (model.error || o.status === 'pending') return o;
+    // A grid that is still loading, or that is empty because a filter is applying, has not shown its answer yet:
+    // a check that would pass on "nothing there" must not pass on it. A count of zero is the one check that means it.
+    const c = spec.check;
+    const emptyProvesNothing = model.rows.length === 0 && (c.type === 'column' || c.type === 'sorted' || (c.type === 'row' && !c.present));
+    if (model.pending || emptyProvesNothing || (o.status === 'fail' && model.rows.length === 0)) return { ...o, status: 'pending' };
     return o;
   }
   function strip(o: Outcome): TableResult {
@@ -738,7 +763,7 @@ export function tableRuntime() {
   }
 
   function evaluate(model: TableModel, spec: TableSpec): TableResult {
-    return strip(withPending(model, checkOutcome(model, spec)));
+    return strip(withPending(model, spec, checkOutcome(model, spec)));
   }
 
   function highlight(el: Element | undefined): void {
@@ -753,7 +778,7 @@ export function tableRuntime() {
 
   function run(root: Element, spec: TableSpec): TableResult {
     const model = readTable(root, spec);
-    const o = withPending(model, checkOutcome(model, spec, root));
+    const o = withPending(model, spec, checkOutcome(model, spec, root));
     if (o.status === 'fail') highlight(o.target);
     return strip(o);
   }
@@ -838,7 +863,7 @@ export function tableRuntime() {
         model = await scanRows(root, spec, first, (m) => findRows(m, c.row).rows.length > 0);
       }
     }
-    const o = withPending(model, checkOutcome(model, spec, root));
+    const o = withPending(model, spec, checkOutcome(model, spec, root));
     if (o.status === 'fail') highlight(o.target);
     return strip(o);
   }

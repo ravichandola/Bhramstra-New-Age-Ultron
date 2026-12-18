@@ -202,6 +202,36 @@ describe('evaluate: every check type', () => {
     expect(rt.run(document.getElementById('t') as Element, specFor({ type: 'rowCount', cmp: 'eq', value: 9 })).status).toBe('pending');
   });
 
+  it('an empty table does not pass a check that holds for "nothing there"', () => {
+    mount('<table id="t"><thead><tr><th>A</th></tr></thead><tbody></tbody></table>');
+    const root = document.getElementById('t') as Element;
+    const column = (quantifier: 'every' | 'none') => specFor({ type: 'column', column: { name: 'A' }, quantifier, match: { op: 'equals', value: 'x' } });
+    expect(rt.run(root, column('every')).status).toBe('pending');
+    expect(rt.run(root, column('none')).status).toBe('pending');
+    expect(rt.run(root, specFor({ type: 'sorted', column: { name: 'A' }, direction: 'asc', as: 'text' })).status).toBe('pending');
+    expect(rt.run(root, specFor({ type: 'row', row: { by: 'cell', column: { name: 'A' }, value: 'x' }, present: false })).status).toBe('pending');
+  });
+
+  it('a busy table is pending even when the check would pass on its stale rows', () => {
+    mount(INVOICES.replace('<table id="t">', '<table id="t" aria-busy="true">'));
+    const present = specFor({ type: 'row', row: { by: 'cell', column: { name: 'Invoice' }, value: 'INV-001' }, present: true });
+    expect(rt.run(document.getElementById('t') as Element, present).status).toBe('pending');
+  });
+
+  it('refuses a pattern that repeats a repeated group instead of running it', () => {
+    mount(INVOICES);
+    const root = document.getElementById('t') as Element;
+    const r = rt.run(root, specFor({ type: 'column', column: { name: 'Customer' }, quantifier: 'every', match: { op: 'matches', pattern: '^(a+)+$' } }));
+    expect(r.status).toBe('fail');
+    expect(r.message).toContain('pattern not allowed');
+  });
+
+  it('a fractional column count cannot hang the read', () => {
+    mount('<div id="t"><div class="c">h1</div><div class="c">h2</div><div class="c">a</div><div class="c">b</div></div>');
+    const model = rt.readTable(document.getElementById('t') as Element, specFor({ type: 'rowCount', cmp: 'gte', value: 0 }, { source: 'structural', layout: { rowSelector: '.r', cellSelector: '.c', chunk: 0.5 } }));
+    expect(model.rows.length).toBeLessThanOrEqual(4);
+  });
+
   it('outlines the failing cell with the system Highlight colour', () => {
     mount(INVOICES);
     rt.run(document.getElementById('t') as Element, specFor({ type: 'cell', row: byInv('INV-001'), column: { name: 'Status' }, match: { op: 'equals', value: 'Open' } }));

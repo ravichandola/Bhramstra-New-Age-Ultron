@@ -23,6 +23,18 @@ const valid: Record<string, TableCheck> = {
 describe('validateTableSpec', () => {
   it.each(Object.entries(valid))('accepts %s', (_name, check) => expect(validateTableSpec(spec(check))).toEqual([]));
 
+  it('accepts empty headers in the column list, and finds such a column by position', () => {
+    const cols = [col('Invoice'), col(''), col('')];
+    expect(validateTableSpec(spec(valid.rowCount!, { columns: cols }))).toEqual([]);
+    expect(validateTableSpec(spec({ type: 'sorted', column: { name: '', index: 2 }, direction: 'asc', as: 'text' }, { columns: cols }))).toEqual([]);
+  });
+
+  it('accepts patterns that repeat a group without repeating inside it', () => {
+    for (const pattern of ['^(Paid|Due)$', '^(\\d{3})+$', '(?:INV-)?\\d+', '[a-z]+ [0-9]+']) {
+      expect(validateTableSpec(spec({ type: 'column', column: col('Status'), quantifier: 'every', match: { op: 'matches', pattern } }))).toEqual([]);
+    }
+  });
+
   it('accepts a structural table with its layout', () => {
     expect(validateTableSpec(spec(valid.rowCount!, { source: 'structural', layout: { rowSelector: ':scope > .row', cellSelector: ':scope > .cell' }, fragile: true }))).toEqual([]);
   });
@@ -35,7 +47,11 @@ describe('validateTableSpec', () => {
     ['an unknown source', { ...spec(valid.rowCount!), source: 'canvas' }],
     ['no scope', { ...spec(valid.rowCount!), scope: undefined }],
     ['columns that are not a list', { ...spec(valid.rowCount!), columns: 'a' }],
-    ['a column with no name', { ...spec(valid.rowCount!), columns: [{ name: ' ' }] }],
+    ['a column with no name text', { ...spec(valid.rowCount!), columns: [{}] }],
+    ['a fractional column count', { ...spec(valid.rowCount!, { layout: { rowSelector: 'x', cellSelector: 'y', chunk: 0.5 } }) }],
+    ['a nested repeat in a pattern', { ...spec({ type: 'column', column: col('Status'), quantifier: 'every', match: { op: 'matches', pattern: '^(a+)+$' } }) }],
+    ['a nested repeat inside a group', { ...spec({ type: 'column', column: col('Status'), quantifier: 'every', match: { op: 'matches', pattern: '((\\w+\\s?)+)x' } }) }],
+    ['a check on a column with no name, key or position', { ...spec({ type: 'sorted', column: col(' '), direction: 'asc', as: 'text' }) }],
     ['a broken layout', { ...spec(valid.rowCount!), layout: { rowSelector: 'x' } }],
     ['an unknown check', { ...spec(valid.rowCount!), check: { type: 'sum' } }],
   ])('refuses %s', (_name, value) => expect(validateTableSpec(value).length).toBeGreaterThan(0));
