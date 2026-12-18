@@ -102,16 +102,66 @@ export function tableRuntime() {
 
   // ---- numbers ----------------------------------------------------------------------------------------------
 
-  function parseNumber(text: string, _locale?: string): number | null {
+  function localeOf(locale?: string): string {
+    try {
+      if (locale) { Intl.NumberFormat(locale); return locale; }
+    } catch (e) { /* an unknown locale falls back to en-US */ }
+    return 'en-US';
+  }
+  function numberSeparators(locale?: string): { group: string; decimal: string } {
+    let group = ',';
+    let decimal = '.';
+    for (const part of new Intl.NumberFormat(localeOf(locale)).formatToParts(12345.6)) {
+      if (part.type === 'group') group = part.value;
+      if (part.type === 'decimal') decimal = part.value;
+    }
+    return { group: /\s/.test(group) ? ' ' : group, decimal };
+  }
+  /** Reads a number the way the page showed it: currency, %, unicode minus, (1,234), de-DE and en-IN groups. */
+  function parseNumber(text: string, locale?: string): number | null {
     let s = squash(text);
     let negative = false;
     if (/^\(.*\)$/.test(s)) { negative = true; s = s.slice(1, -1); }
-    s = s.replace(/[−‒–]/g, '-');
-    if (/^-/.test(s)) { negative = !negative; s = s.slice(1); }
-    s = s.replace(/[^0-9.,]/g, '').replace(/,/g, '');
-    if (!/^\d*\.?\d+$|^\d+\.$/.test(s)) return null;
-    const n = parseFloat(s);
+    s = s.replace(/[\u2212\u2012\u2013\u2014]/g, '-');
+    s = s.replace(/\p{Sc}/gu, '').replace(/%/g, '').replace(/^[A-Za-z]{3}(?:\s+(?=[\d(.,+-])|(?=[\d(.,]))/, '').replace(/(\d)\s*[A-Za-z]{3}$/, '$1');
+    s = s.replace(/\s+/g, '');
+    if (/^-/.test(s)) { negative = !negative; s = s.slice(1); } else if (/-$/.test(s)) { negative = !negative; s = s.slice(0, -1); }
+    s = s.replace(/^\+/, '');
+    const sep = numberSeparators(locale);
+    const gsep = sep.group === ' ' ? '' : sep.group;
+    const parts = s.split(sep.decimal);
+    if (parts.length > 2) return null;
+    const intPart = parts[0] || '';
+    const frac = parts.length === 2 ? parts[1] || '' : '';
+    if (parts.length === 2 && !/^\d+$/.test(frac)) return null;
+    let digits = intPart;
+    if (gsep && intPart.indexOf(gsep) >= 0) {
+      const groups = intPart.split(gsep);
+      const [head, ...rest] = groups;
+      if (!head || !/^\d{1,3}$/.test(head) || !rest.every((g) => /^\d{2,3}$/.test(g))) return null;
+      digits = groups.join('');
+    }
+    if (!/^\d+$/.test(digits) && !(digits === '' && frac !== '')) return null;
+    const n = parseFloat(`${digits || '0'}${frac ? `.${frac}` : ''}`);
     return negative ? -n : n;
+  }
+  /** A date only when ISO or the locale's day/month/year order can read it; otherwise Date.parse. */
+  function parseDate(text: string, locale?: string): number | null {
+    const s = squash(text);
+    if (!/\d.*\d/.test(s)) return null;
+    const m = /^(\d{1,4})[./-](\d{1,2})[./-](\d{1,4})$/.exec(s);
+    if (m && !/^\d{4}-/.test(s)) {
+      const order = new Intl.DateTimeFormat(localeOf(locale)).formatToParts(new Date(2031, 10, 25)).filter((p) => p.type === 'day' || p.type === 'month' || p.type === 'year').map((p) => p.type);
+      const v: Record<string, number> = {};
+      order.forEach((t, i) => { v[t] = parseInt(m[i + 1] || '0', 10); });
+      if (v.year !== undefined && v.month !== undefined && v.day !== undefined) {
+        const y = v.year < 100 ? 2000 + v.year : v.year;
+        const t = Date.UTC(y, v.month - 1, v.day);
+        return isNaN(t) ? null : t;
+      }
+    }
+    const t = Date.parse(s);
+    return isNaN(t) ? null : t;
   }
   function compare(a: number, cmp: Cmp, b: number): boolean {
     if (cmp === 'eq') return a === b;
@@ -333,7 +383,62 @@ export function tableRuntime() {
     return model;
   }
 
-  function readTable(root: Element, _spec?: Pick<TableSpec, 'source' | 'layout' | 'locale'>): TableModel {
+  // ---- reading: structural and manual layouts --------------------------------------------------------------
+
+  /**
+   * `rowSelector` picks the body rows and `cellSelector` the cells inside each row. With `chunk`, `cellSelector` picks
+   * every body cell of a flat CSS grid and the cells are cut into rows of `chunk`. `headerSelector` picks the header cells.
+   */
+  function readLayout(root: Element, layout: NonNullable<TableSpec['layout']>): TableModel {
+    let hdr: Element[] = [];
+    let bodyRows: Array<{ el?: Element; cells: Element[] }> = [];
+    try {
+      if (layout.headerSelector) hdr = Array.from(root.querySelectorAll(layout.headerSelector));
+      if (layout.chunk && layout.chunk > 0) {
+        const chunk = Math.min(Math.floor(layout.chunk), MAX_COLS);
+        const all = Array.from(root.querySelectorAll(layout.cellSelector)).filter((c) => hdr.indexOf(c) < 0);
+        for (let i = 0; i < all.length; i += chunk) bodyRows.push({ cells: all.slice(i, i + chunk) });
+        hdr = hdr.slice(0, chunk);
+      } else {
+        const rows = Array.from(root.querySelectorAll(layout.rowSelector)).filter((row) => !hdr.some((h) => row.contains(h)));
+        bodyRows = rows.map((row) => ({ el: row, cells: Array.from(row.querySelectorAll(layout.cellSelector)) })).filter((x) => x.cells.length > 0);
+      }
+    } catch (e) {
+      return emptyModel('The recorded table layout is not a valid selector.');
+    }
+    let count = hdr.length;
+    for (const b of bodyRows) count = Math.max(count, b.cells.length);
+    if (layout.chunk && layout.chunk > 0) count = Math.max(count, Math.min(Math.floor(layout.chunk), MAX_COLS));
+    count = Math.min(count, MAX_COLS);
+    const columns: ModelColumn[] = [];
+    for (let i = 0; i < count; i += 1) {
+      const h = hdr[i];
+      const col: ModelColumn = { name: h ? headerText(h) : '' };
+      const key = keyOf(h);
+      if (key) col.key = key;
+      columns.push(col);
+    }
+    const rows: ModelRow[] = [];
+    let truncated = false;
+    for (const b of bodyRows) {
+      if (b.cells.length === 1 && count > 1) continue;
+      if (rows.length >= MAX_ROWS) { truncated = true; break; }
+      const cells: string[] = [];
+      const cellEls: Array<Element | undefined> = [];
+      for (let i = 0; i < count; i += 1) {
+        const c = b.cells[i];
+        cells.push(c ? cellText(c) : '');
+        cellEls.push(c);
+      }
+      rows.push({ cells, attrs: b.el ? attrsOf(b.el) : {}, el: b.el || b.cells[0], cellEls });
+    }
+    const model: TableModel = { columns, rows, headerless: hdr.length === 0, partial: false, truncated, pending: isBusy(root) };
+    fillKeys(model);
+    return model;
+  }
+
+  function readTable(root: Element, spec?: Pick<TableSpec, 'source' | 'layout' | 'locale'>): TableModel {
+    if (spec && spec.layout) return readLayout(root, spec.layout);
     if (root.tagName === 'TABLE') return readNative(root as HTMLTableElement);
     if (/^(table|grid|treegrid)$/.test(root.getAttribute('role') || '')) return readAria(root);
     return emptyModel('This is not a table the checker can read.');
@@ -509,6 +614,48 @@ export function tableRuntime() {
       }
       if (badCount === 0) return pass(`No row has ${c.column.name} ${matchWords(c.match)}`);
       return fail(`${badCount} of ${total} rows have ${c.column.name} ${matchWords(c.match)}${note}`, bad, bad[0]?.el);
+    }
+
+    if (c.type === 'sorted') {
+      if (model.truncated) return fail(tooMany, [], root);
+      const idx = findCol(model, c.column);
+      if (idx < 0) return fail(columnError(model, c.column), [], root);
+      const collator = new Intl.Collator(localeOf(spec.locale), { numeric: true, sensitivity: 'base' });
+      const items: Array<{ row: number; text: string; n: number }> = [];
+      for (let i = 0; i < model.rows.length; i += 1) {
+        const row = model.rows[i];
+        const text = row ? row.cells[idx] ?? '' : '';
+        if (!row || text === '') continue; // empty cells are ignored
+        let n = 0;
+        if (c.as !== 'text') {
+          const parsed = c.as === 'number' ? parseNumber(text, spec.locale) : parseDate(text, spec.locale);
+          if (parsed === null) {
+            const el = (row.cellEls && row.cellEls[idx]) || row.el;
+            return fail(`${c.column.name} in row ${i + 1}: not a ${c.as}: "${text}"`, [{ row: `row ${i + 1}`, column: c.column.name, expected: c.as, actual: text, el }], el);
+          }
+          n = parsed;
+        }
+        items.push({ row: i, text, n });
+      }
+      const order = (a: { text: string; n: number }, b: { text: string; n: number }) => (c.as === 'text' ? collator.compare(a.text, b.text) : a.n - b.n);
+      const sign = c.direction === 'asc' ? 1 : -1;
+      const bad: Fail[] = [];
+      let badCount = 0;
+      for (let i = 1; i < items.length; i += 1) {
+        const prev = items[i - 1] as { row: number; text: string; n: number };
+        const cur = items[i] as { row: number; text: string; n: number };
+        if (order(prev, cur) * sign > 0) {
+          badCount += 1;
+          if (bad.length < 5) {
+            const r = model.rows[cur.row];
+            bad.push({ row: `row ${cur.row + 1}`, column: c.column.name, expected: `${c.direction === 'asc' ? '>=' : '<='} "${prev.text}"`, actual: cur.text, el: (r && r.cellEls && r.cellEls[idx]) || (r && r.el) });
+          }
+        }
+      }
+      const words = c.direction === 'asc' ? 'low to high' : 'high to low';
+      if (badCount === 0) return pass(`${c.column.name} is sorted ${words}${note}`);
+      const first = bad[0] as Fail;
+      return fail(`${c.column.name} is not sorted ${words}: ${first.row} "${first.actual}" is out of order${note}`, bad, first.el);
     }
 
     return fail('This table check is not supported.', [], root);
