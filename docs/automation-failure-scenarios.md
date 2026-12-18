@@ -15,7 +15,7 @@ The same handling applies to the panel export (Export and Review tabs), the regr
 | A popup closes, or the order of windows changes | The spec keeps its own list of tabs, so it does not depend on the order the browser reports. If a step belongs to a tab the replay already closed, it uses the newest open tab. | Nothing |
 | The element is in an iframe or an open shadow root | The locator records the frame chain and the shadow host. | Nothing |
 | Card fields from Stripe, Razorpay or Braintree, or an embedded sign-in widget (an iframe of another origin) | The recorder cannot see its own `<iframe>` from inside, but it can read the parent's frame list. The frame is named as the n-th iframe whose address starts with its origin, or by its name when that has no digits. Playwright's `frameLocator` replays it. | Use the provider's test card |
-| Closed shadow roots | Clicks and typing in text fields are replayed by clicking the recorded point on the host. The step is flagged because changes in layout can move the target. | Review the flagged step |
+| Closed shadow roots | Named controls are replayed by role and name; the spec opens closed components first, only in the replay browser. Unnamed controls are still replayed by clicking the recorded point on the host and are flagged. A component that checks its own mode may behave differently. | Review flagged steps; update the companion if asked |
 
 ## Dialogs, downloads, permissions
 

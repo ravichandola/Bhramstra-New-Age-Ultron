@@ -4,7 +4,7 @@ import { CLOSED_SHADOW_GAP, MISSED_CLICK_GAP, PDF_GAP } from '../../content/gaps
 vi.mock('wxt/utils/define-content-script', () => ({ defineContentScript: (d: { main: () => void }) => d }));
 
 const sent: Array<{ type: string; reason?: string; payload?: { kind: string; label: string; inputValue?: string } }> = [];
-const actions = () => sent.filter((m) => m.type === 'BHRAMASTRA_CONTENT_ACTION').map((m) => m.payload!);
+const actions = () => sent.filter((m) => m.type === 'BHRAMASTRA_CONTENT_ACTION').map((m) => m.payload as any); // eslint-disable-line @typescript-eslint/no-explicit-any -- test reads the wire shape loosely
 const gaps = () => sent.filter((m) => m.type === 'BHRAMASTRA_CONTENT_GAP').map((m) => m.reason);
 const click = (id: string) => document.getElementById(id)!.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
 const type = (id: string, text: string) => {

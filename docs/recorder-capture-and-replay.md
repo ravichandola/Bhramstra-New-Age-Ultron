@@ -28,7 +28,7 @@ The worker checks the recording binding before accepting events; the panel drain
 | Controls with no name, text or label | The step says where a link goes (`button linking to /warenkorb/`, ids shown as `…`) or the labelled area it sits in (`button in "Hauptnavigation"`). With neither, it reads `unnamed button (needs review)`. Click, hover, double-click and right-click steps use the link or area; checkbox, radio, suggestion, input, dropdown, key, upload and drag steps only say `unnamed … (needs review)`, so a made-up name never becomes a field name. | Give the control an accessible name, or rename the step. |
 | Rich text editor | Typing in a `contenteditable` editor is grouped into an input step. Replay fills its text. | Formatting such as bold and lists is not reproduced. |
 | Open shadow root | The recorder follows the element through the shadow tree and records its locator. | Review the result if the component changes. |
-| Closed shadow root | A click or text-field input is tied to a point on the host. Replay clicks that point; for text it then selects and inserts the value. The locator is flagged. | Review the flagged step. A layout or size change can move the control away from the recorded point. |
+| Closed shadow root | A control with a name, label or test id gets a real locator scoped to its host, such as role and name, and is marked as inside a closed component. The exported test, companion replay and suite runs open closed components before the page loads, so the step survives layout changes. A control with no stable name still falls back to a click at a point on the host, flagged. Names inside closed components are stored like any locator name. | Update the companion to replay these steps. Closed components made with declarative shadow DOM cannot be opened and fail at replay. Steps recorded before this change keep the point and the flag; re-record them to upgrade. |
 | Press-only option | The recorder remembers an option on press and emits it if the widget removes it before a click arrives. | Check the selected option and step order. |
 | Hover reveal | When a readable CSS hover rule reveals a control, a hover step is captured before the click. | Stylesheets from another origin cannot be inspected. |
 | Virtualized or endless list | When scrolling adds or removes elements, the next step in that container can carry the scroll container and direction. Replay scrolls to find the target. | Check the target row and the generated step if the list behaves differently on replay. |
@@ -98,7 +98,7 @@ The end-to-end test `e2e/table-checks-live.spec.ts` runs each kind of table in C
 
 ## AI tester visibility
 
-The AI tester's page observation walks open shadow roots and same-origin frames and can act on the controls it finds there. The browser blocks this traversal into cross-origin frames, and closed shadow roots are not exposed by this observation path. This is separate from the recorder's point-based handling of closed shadow controls.
+The AI tester's page observation walks open shadow roots and same-origin frames and can act on the controls it finds there. The browser blocks this traversal into cross-origin frames, and closed shadow roots are not exposed by this observation path. This is separate from the recorder's handling of closed shadow controls.
 
 ## Review and verification
 

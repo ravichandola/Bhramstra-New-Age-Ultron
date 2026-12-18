@@ -62,8 +62,8 @@ test('closed shadow, press-only option, hover reveal, table row, rich text and a
     const all = await actions();
     const find = (text: string) => all.find((a) => a.label.includes(text));
 
-    expect(find('Pay now')).toMatchObject({ position: expect.anything() });
-    expect(find('Pay now').locator.unsupported).toContain('closed shadow');
+    expect(find('Pay now')).toMatchObject({ locator: { closedShadow: true, selector: 'role=button[name="Pay now"]' } });
+    expect(find('Pay now').position).toBeUndefined();
     // The removed option is written before the next step, however fast that one comes.
     expect(all.findIndex((a) => a.label.includes('India'))).toBeLessThan(all.findIndex((a) => a.kind === 'hover'));
     expect(find('India')).toBeTruthy();

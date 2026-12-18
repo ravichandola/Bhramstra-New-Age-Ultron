@@ -36,6 +36,14 @@ const REDESIGNED = `<!doctype html><title>t</title>
 <button data-testid="add-v2">Add to cart</button>
 <div role="alert" aria-label="Saved" style="display:none">Saved</div>
 <script>document.querySelector('button').onclick=()=>{document.querySelector('[role=alert]').style.display='block'};</script>`;
+// A closed component whose button sits elsewhere on every load, so a recorded point would miss it.
+const CLOSED = `<!doctype html><title>closed</title><p data-testid="out">idle</p>
+<pay-widget id="w" style="position:absolute;left:30px;top:200px"></pay-widget>
+<script>
+const root = document.getElementById('w').attachShadow({ mode: 'closed' });
+root.innerHTML = '<button>Pay now</button>';
+root.querySelector('button').onclick = () => { document.querySelector('[data-testid=out]').textContent = 'paid'; };
+</script>`;
 const NEXT = `<!doctype html><title>next</title><h1 data-testid="next">Next page</h1>`;
 const POPUP = `<!doctype html><title>popup</title><h1 data-testid="popup">Popup page</h1><button data-testid="popup-btn">Popup button</button>`;
 
@@ -45,7 +53,7 @@ test.beforeAll(async () => {
   server = createServer((req, res) => {
     const path = (req.url ?? '/').split('?')[0];
     res.setHeader('content-type', 'text/html');
-    res.end(path === '/interactions' ? PAGE2 : path === '/next' ? NEXT : path === '/popup' ? POPUP : path === '/redesigned' ? REDESIGNED : PAGE);
+    res.end(path === '/interactions' ? PAGE2 : path === '/next' ? NEXT : path === '/closed' ? CLOSED : path === '/popup' ? POPUP : path === '/redesigned' ? REDESIGNED : PAGE);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const addr = server.address();
@@ -346,4 +354,19 @@ test('a password box on an ordinary page is not reported as an expired login; a 
   } finally {
     s.close();
   }
+});
+
+test('a step inside a closed component replays by role and name, and only because the spec opens it', async () => {
+  const click: any = {
+    id: 'a1', sessionId: 's', step: 1, kind: 'click', label: 'Click on "Pay now"', timestamp: 100, selector: '#w', durationMs: 0, result: 'Clicked',
+    locator: { ...plan([{ kind: 'css', value: 'pay-widget' }, { kind: 'role', role: 'button', name: 'Pay now' }]), closedShadow: true },
+  };
+  const text = checkpoint('c1', 'text_equals', 200, { expectedValue: 'paid', locator: plan([{ kind: 'testId', value: 'out' }]) });
+  const spec = buildPlaywrightSpec({ ...session, origin: baseUrl, entryRoute: '/closed' }, [click, cpAction(2, text)], [text]);
+  const withInit = await runExported(spec, 'closed-open');
+  expect(withInit.output).toBe('');
+  expect(withInit.passed).toBe(true);
+  // Without the init script the roots stay closed, so the same spec cannot find the button.
+  const without = await runExported(spec.replace("{ ...init, mode: 'open' }", 'init'), 'closed-shut');
+  expect(without.passed).toBe(false);
 });
