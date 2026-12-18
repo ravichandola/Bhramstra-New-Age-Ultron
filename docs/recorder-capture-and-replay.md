@@ -64,6 +64,18 @@ flowchart LR
 
 Team upload detects values that look personal or secret and turns them into test-data variables; other typed values are redacted and shortened to a preview. These checks are heuristic: ordinary notes or names may still be sensitive. Review recordings, row locators and exported files before sharing. See [Privacy policy](./privacy-policy.md) and [Data and recording collector](./data-layer-and-collector.md).
 
+## Canvas, chart and pointer-surface gestures
+
+A drag, a stroke, a press and hold, or a wheel or pinch-zoom on a canvas, an SVG chart, an `application` or `slider` region, or anything with `touch-action: none` is one step. The step holds a path of up to 64 points as fractions of the surface's box, so it replays at another window size. A tap stays an ordinary click. A drag-library handle still records a drag and drop step.
+
+- **Replay.** The spec presses the mouse, follows the path at the recorded pace (squeezed into 3 seconds at most) and releases. Modifier keys are held. It waits until the surface stops moving first. A point outside the window fails with "Gesture point is outside the window; make the window larger". This needs the companion's `pointer-gestures` capability; an older companion is refused with "Update the companion to replay canvas gestures".
+- **Zoom and scroll.** Wheel events less than 400 ms apart are merged into one step and replayed in chunks of 100 px.
+- **Review.** In the side panel, open the step to see a preview, move the start and end (the points between follow), choose whether points follow the surface size or the recorded pixels, and mark the step personal. The Admin Console shows a read-only summary line.
+- **Signatures.** A surface whose label, id, class or nearby words say "signature" (also "sign here", "initials", "unterschrift", "firma") is marked personal. When the test is shared with the team, its stroke is replaced by a plain line and the real one stays on this computer. Words are all that detects a signature pad, so use the switch when one is missed.
+- **Not recorded.** Multi-touch, right-button and middle-button drags are reported as a gap. Canvas pixels are not compared.
+
+**Checking the result.** Checkpoints are not changed. After the gesture, the outcome observer lists what changed on the page: a tooltip, a "Signature captured" message, a coordinate readout, a button that became enabled. Add a `visible` or `text_contains` check on that nearby text.
+
 ## Table and grid checks
 
 A table check says something about the data in a table, such as "the row for INV-001 shows Paid", "every Status says Active", "INV-009 is gone" or "Amount is sorted high to low". Add one in the side panel with **Add checkpoint > Table** ([Side panel guide](./sidepanel-ui.md#add-a-checkpoint)).

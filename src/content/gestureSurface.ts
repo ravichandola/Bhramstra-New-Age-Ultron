@@ -69,7 +69,9 @@ export function looksPersonal(el: Element): boolean {
   const near: string[] = [];
   const before = el.previousElementSibling?.textContent;
   if (before) near.push(before.slice(0, 120));
-  for (const sibling of Array.from(el.parentElement?.children ?? [])) {
+  // Words around it count only in a small wrapper, so a page with several surfaces does not mark them all.
+  const around = el.parentElement && el.parentElement.children.length <= 3 ? Array.from(el.parentElement.children) : [];
+  for (const sibling of around) {
     if (sibling !== el && sibling.matches(NEARBY)) near.push((sibling.textContent ?? '').slice(0, 120));
   }
   return near.some((t) => PERSONAL.test(t));

@@ -46,12 +46,13 @@ describe('gestureSurfaceFor', () => {
 
 describe('looksPersonal', () => {
   it('reads the label, id, class and the words next to the surface', () => {
-    document.body.innerHTML = '<div><canvas id="a" aria-label="Signature"></canvas></div><div><canvas id="b" class="sig-pad signature"></canvas></div><div><label>Sign here</label><canvas id="c"></canvas></div><div><canvas id="d" aria-label="Map"></canvas></div><div><p>Please confirm</p><canvas id="e"></canvas></div>';
+    document.body.innerHTML = '<div><canvas id="a" aria-label="Signature"></canvas></div><div><canvas id="b" class="sig-pad signature"></canvas></div><div><label>Sign here</label><canvas id="c"></canvas></div><div><canvas id="d" aria-label="Map"></canvas></div><div><p>Please confirm</p><canvas id="e"></canvas></div><div id="page"><canvas id="f"></canvas><p>Signature</p><p>x</p><canvas id="g"></canvas></div>';
     expect(looksPersonal(el('a'))).toBe(true);
     expect(looksPersonal(el('b'))).toBe(true);
     expect(looksPersonal(el('c'))).toBe(true);
     expect(looksPersonal(el('d'))).toBe(false);
     expect(looksPersonal(el('e'))).toBe(false);
+    expect(looksPersonal(el('f'))).toBe(false);
   });
 });
 

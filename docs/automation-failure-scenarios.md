@@ -100,6 +100,7 @@ The dialog and permission hooks wrap `alert`, `confirm`, `prompt` and the permis
 
 | Failure | What happens now | You do |
 | --- | --- | --- |
+| A canvas, map or chart drawing or zoom | Recorded as one step with its path and replayed with real mouse moves. The result is not read from pixels, so a canvas app that shows nothing in the page cannot be checked. | Add a check on the text the app shows after the gesture (a tooltip, a readout, a message) |
 | The test passes without checking anything | Regression runs report how many steps have a real assertion. A safety net also fails the run on an uncaught page error, a 5xx from the app or a console error. | Add checks in Review where coverage is low |
 | A failure is hard to diagnose | Failed runs keep a masked screenshot of every open tab, the address, an ARIA snapshot, console errors, failed requests and the list of open tabs. | Nothing |
 
