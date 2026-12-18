@@ -336,6 +336,23 @@ export class MockSessionService implements SessionService {
     return this.getCurrentSession();
   }
 
+  /** Remove several steps (and the checkpoints behind checkpoint steps) and renumber the rest once. */
+  async deleteActions(actionIds: string[]): Promise<SessionSnapshot> {
+    const targets = (await db.actions.bulkGet(actionIds)).filter((a): a is ActionItem => !!a);
+    if (!targets.length) return this.getCurrentSession();
+    const sessionId = targets[0]!.sessionId;
+    await db.transaction('rw', db.sessions, db.actions, db.checkpoints, async () => {
+      await db.actions.bulkDelete(targets.map((a) => a.id));
+      const stamps = new Set(targets.filter((a) => a.kind === 'checkpoint').map((a) => a.timestamp));
+      if (stamps.size) {
+        const linked = await db.checkpoints.where('sessionId').equals(sessionId).filter((cp) => stamps.has(cp.createdAt)).primaryKeys();
+        await db.checkpoints.bulkDelete(linked);
+      }
+      await this.renumberSteps(sessionId, targets.map((a) => a.id));
+    });
+    return this.getCurrentSession();
+  }
+
   /** Remove one checkpoint and the step it created. */
   async deleteCheckpoint(checkpointId: string): Promise<SessionSnapshot> {
     const target = await db.checkpoints.get(checkpointId);

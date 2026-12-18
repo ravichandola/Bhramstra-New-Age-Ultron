@@ -12,6 +12,7 @@ import {
 import { confirmAndDelete } from '../../shared/confirm';
 import { formatClockTime } from '../../store/timer';
 import { useSessionStore } from '../../store/useSessionStore';
+import { describeSignals, effectiveConfidence } from '../../testcase/clickReview';
 import type { ActionItem, ActionKind } from '../../types/session';
 
 interface ActionRowProps {
@@ -57,6 +58,15 @@ export function ActionRow({ action, expanded, onToggle }: ActionRowProps) {
           <span className="truncate text-[13px] font-medium text-text">
             {action.label}
           </span>
+          {action.inferred && (
+            <span
+              data-testid={`action-confidence-${action.step}`}
+              title={describeSignals(action.inferred.signals)}
+              className={`shrink-0 rounded-full border px-2 py-0.5 text-[10.5px] font-medium text-text ${effectiveConfidence(action) === 'unsure' ? 'border-warning/40 bg-warning/10' : 'border-line bg-bg'}`}
+            >
+              {effectiveConfidence(action) === 'unsure' ? 'Unsure' : 'Likely'}
+            </span>
+          )}
           {action.externalOrigin && (
             <span
               data-testid={`action-external-${action.step}`}

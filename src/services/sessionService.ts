@@ -30,6 +30,8 @@ export interface SessionService {
   pickTable(options?: { manual?: boolean }): Promise<PickedTable>;
   addCheckpoint(input: NewCheckpointInput): Promise<CheckpointItem>;
   deleteAction?(actionId: string): Promise<SessionSnapshot>;
+  /** Remove several steps at once and renumber the rest once. */
+  deleteActions?(actionIds: string[]): Promise<SessionSnapshot>;
   deleteCheckpoint?(checkpointId: string): Promise<SessionSnapshot>;
   clearRunHistory?(): Promise<void>;
   getRunHistory?(): Promise<RecordingRunSnapshot[]>;
