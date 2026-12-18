@@ -51,6 +51,16 @@ flowchart TD
   Fallback --> Replay
 ```
 
+## Clicks on custom controls
+
+A `div` with no button or link semantics (a toggle, a clickable row or card, an icon, a click that only sends analytics) is recorded **when it is clicked**, not when the page reacts. A content script cannot see the listeners a page added, so the recorder reads signs on the element ([plainClick.ts](../src/content/plainClick.ts)) and marks the step:
+
+- **Likely**: the outermost element with a pointer cursor, a handler hint (`jsaction`, `@click`, `data-toggle`, `aria-expanded`, a class such as `btn`, `chip` or `card`), a table or list row, `tabindex="-1"`, a small icon (recorded on its nearest labelled parent), or a click the page handled (it called `preventDefault`, or stopped the click from reaching the window).
+- **Unsure**: an element with a name (its text up to 80 characters, `aria-label`, `title` or `alt`) and no other sign. It turns Likely once the page shows an effect.
+- **Not a step**: a click a page script made (not trusted), a key press (`detail` 0), a triple-click, a drag or text selection, a click on a scrollbar, a field or editor, and a click on a blank area. A blank click keeps the older behaviour: if the page reacts, a capture gap says so, once per recording.
+
+Unsure steps become optional steps in Review until someone keeps them. Locators for these elements add the text inside a named container or row, and a stable `aria-label`, `title` or `alt`; the DOM-position fallback stays marked fragile. Text of rows and cards can hold a person's name: the usual checks apply, so review row locators before sharing.
+
 ## Typed values and sharing
 
 The recorder keeps up to 10,000 characters of a non-sensitive typed value locally so replay can use it. Longer values are cut and a capture gap is reported. Step labels show a short preview. Inputs classified as sensitive use parameter references instead of recording the secret as normal text.
@@ -96,6 +106,24 @@ Limits: 5,000 rows, 100 columns and 500 characters per cell. A cell with one for
 **Failure messages** name the row, column and values, for example `No row where Invoice = "INV-001" (12 rows read; on the page only)`, `Column "Status" not found. Columns now: Invoice, Amount`, `2 rows have Invoice = INV-001; choose a column that names one row`, `not a number: "n/a"` and `more than 5,000 rows; narrow the table`. On a failed export run the failing cell is scrolled into view and outlined. See [failure scenarios](./automation-failure-scenarios.md#data).
 
 The end-to-end test `e2e/table-checks-live.spec.ts` runs each kind of table in Chromium and checks that the live result and the exported helper agree ([Testing](./testing.md)). Design: [Table and grid data checks](./plans/2026-12-18-table-data-checks.md).
+
+## PDF checks
+
+When a flow produces an invoice, a report or an export, check what the PDF contains. Add one in the side panel with **Add checkpoint > PDF** ([Side panel guide](./sidepanel-ui.md#add-a-checkpoint)).
+
+**What can be checked.** The text (contains, does not contain, or matches a pattern, with or without capital letters), the number of pages (exactly, at least, at most) and the file name (is, or matches a pattern). An optional name pattern picks one PDF when a run produces several. Text is read as one line: whitespace is collapsed and the text is normalised (NFKC), so line breaks and ligatures do not matter.
+
+**What is not possible.** Clicks and typing inside Chrome's own PDF viewer cannot be recorded: it runs in a frame owned by another extension and draws the page itself, so there is nothing to point at, and a headless browser has no such viewer to replay in. The recorder says "Add a PDF check to test its content." instead. Also out of scope: text in scanned images (OCR), password-protected PDFs, comparing how a PDF looks, and values typed into PDF form fields.
+
+**pdf.js style viewers are different.** A viewer built from pdf.js (react-pdf, ngx-extended-pdf-viewer, an app's own `viewer.html`) is page content. Its toolbar, its form fields and its link annotations record as ordinary steps, and a click on the page canvas records as a click at a point. The PDF gap is not reported for them (an address like `viewer.html?file=a.pdf` is a viewer page, not a PDF). Field ids made from PDF object numbers (`pdfjs_internal_id_13R`) were recorded by their accessible name in `e2e/pdf-viewer-recording.spec.ts`, so no locator rule was added. A page that is only drawn when scrolled to is not covered.
+
+**Where the PDF comes from.** Nothing is downloaded a second time. In a run, the spec watches the downloads and the PDF responses the browser already made (`trackPdfs`), so cookies, POST exports, one-time links and `blob:` downloads all work, and a PDF opened in a headless tab (which the browser turns into a download) is caught too. The check reads the newest match: a download only for "a downloaded file", any PDF for "open in a tab". In the side panel the live check fetches the address of the recorded tab with its cookies, or reads the file the tester chooses (**Choose the downloaded file**), which is the way for a download, a `blob:` address or a fetch that fails. The file is read on this computer.
+
+**Where it runs.** The panel, an exported spec, companion replay and suite runs use the same evaluator (`src/pdf/evaluate.ts`) and the same reader (`src/pdf/extract.ts`, pdf.js with `isEvalSupported: false`). The reader is written into the exported spec as source, and the spec imports `pdfjs-dist` itself: add it to your own Playwright project with `npm i -D pdfjs-dist@6.5.438` (the header comment says so). The companion installer bundles it and reports the `pdf-checks` capability only when it resolves; a companion without it is refused with "Update the companion to run PDF checks". In the extension pdf.js is a separate chunk (about 1.8 MB with its worker) that loads the first time a PDF check is run. Limits: 25 MB, 500 pages, 1,000,000 characters.
+
+**What is stored.** The check (what to look for), and a result message that holds facts only, such as "found on page 2" or "not found in invoice.pdf (3 pages, 4,210 characters)". The PDF and its text are never stored. When a case is shared with the team, expected values that look personal are replaced and the shared check then fails, as for table checks. A synced `pdf` case needs the database migration (see [Supabase backend](./supabase-backend.md)); until it is applied only "submit for review" of a case with a PDF check is refused.
+
+Tests: `src/pdf/__tests__/`, `e2e/pdf-checks-live.spec.ts` (inline, attached and blob PDFs against the exported helper) and `e2e/pdf-viewer-recording.spec.ts` ([Testing](./testing.md)). Design: [PDF checks](./plans/2026-12-18-pdf-checks.md).
 
 ## AI tester visibility
 

@@ -1,3 +1,4 @@
+import { Badge } from '@bhramastra/ui';
 import { LocatorReview } from './LocatorReview';
 import {
   CheckCircle2,
@@ -12,6 +13,7 @@ import {
 import { confirmAndDelete } from '../../shared/confirm';
 import { formatClockTime } from '../../store/timer';
 import { useSessionStore } from '../../store/useSessionStore';
+import { describeSignals, effectiveConfidence } from '../../testcase/clickReview';
 import type { ActionItem, ActionKind } from '../../types/session';
 
 interface ActionRowProps {
@@ -57,6 +59,17 @@ export function ActionRow({ action, expanded, onToggle }: ActionRowProps) {
           <span className="truncate text-[13px] font-medium text-text">
             {action.label}
           </span>
+          {action.inferred && (
+            <Badge
+              tone={effectiveConfidence(action) === 'unsure' ? 'warning' : 'neutral'}
+              size="small"
+              className="shrink-0"
+              data-testid={`action-confidence-${action.step}`}
+              title={describeSignals(action.inferred.signals)}
+            >
+              {effectiveConfidence(action) === 'unsure' ? 'Unsure' : 'Likely'}
+            </Badge>
+          )}
           {action.externalOrigin && (
             <span
               data-testid={`action-external-${action.step}`}

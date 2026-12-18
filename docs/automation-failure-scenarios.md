@@ -83,6 +83,20 @@ The dialog and permission hooks wrap `alert`, `confirm`, `prompt` and the permis
 | The table locator matches nothing or several tables | `Table not found`, or `The table locator matched N elements`. | Re-pick the table |
 | A cell is not a number | A number match or number sort fails with `not a number: "…"`. | Use a text match, or fix the data |
 
+### PDF checks
+
+| Failure | What happens now | You do |
+| --- | --- | --- |
+| No PDF was downloaded or opened after the step | The check waits up to its time limit (15 seconds or the step's wait), then fails with `No PDF was downloaded after this step (0 seen)`. | Check that the step really produces the PDF; raise the step's wait |
+| The server answered with a page (an expired session) | `The file is not a PDF (starts with <!DOCTYPE)`. | Sign in again; use a saved login |
+| The PDF is over 25 MB, has more than 500 pages or more than 1,000,000 characters of text | `The PDF is 40 MB; the limit is 25 MB.` (or the page or text limit). | Check a smaller PDF |
+| The PDF is password protected | `The PDF is password protected.` Password-protected PDFs are not supported. | Use a PDF without a password for the test |
+| The PDF is a scanned image | `No text found (a scanned image?)`. Text is not read from images (no OCR). Page count and file name still work. | Check the page count or the file name |
+| The text is not found | `not found in invoice.pdf (3 pages, 4,210 characters)`. The message never holds the PDF's text. | Fix the expected text, or use a shorter one: some PDFs split a word across pieces |
+| An exported spec runs without `pdfjs-dist` | `PDF checks need pdfjs-dist: npm i -D pdfjs-dist@x.y`. The companion and CI runs bundle it. | Install it in your own Playwright project |
+| The companion is older than the extension | The run is not started: `Update the companion to run PDF checks`. | Update the companion |
+| A synced case has a check kind this version does not know | The export throws `Unsupported check` and the suite validator refuses the case, so it is never skipped. | Update Bhramastra |
+
 ## Environment
 
 | Failure | What happens now | You do |

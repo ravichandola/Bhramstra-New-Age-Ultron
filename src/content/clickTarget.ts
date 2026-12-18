@@ -41,7 +41,7 @@ export function insideClosedRoots(targets: Element[], x: number, y: number, open
 }
 
 /** The element to record a click on, or null for a click that is not a step. */
-export function findClickable(targets: readonly Element[], view: Window = window): Element | null {
+export function findClickable(targets: readonly Element[]): Element | null {
   const raw = targets[0];
   if (!raw) return null;
   const find = (selector: string) => targets.find((el) => el.matches(selector)) ?? null;
@@ -66,12 +66,7 @@ export function findClickable(targets: readonly Element[], view: Window = window
   // A drawing surface has no inner elements to name; the clicked point is recorded with it.
   if (raw.localName === 'canvas') return raw;
 
-  const maxArea = view.innerWidth * view.innerHeight * 0.6;
-  for (const el of targets.slice(0, 4)) {
-    if (view.getComputedStyle(el).cursor !== 'pointer') continue;
-    const rect = el.getBoundingClientRect();
-    if (rect.width * rect.height <= maxArea) return el;
-  }
+  // A custom control with only a pointer cursor is left to pickPlainTarget (plainClick.ts), which finds its outermost element.
   return null;
 }
 

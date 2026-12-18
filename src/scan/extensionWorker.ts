@@ -54,6 +54,7 @@ import {
 } from '../storage/scanStore';
 import { companionInstallCommand } from '../companion/installCommand';
 import { CLOSED_SHADOW_CAPABILITY, CLOSED_SHADOW_OUTDATED_MESSAGE, hasClosedShadowStep } from '../locators/closedShadowCapability';
+import { hasPdfCheck, PDF_CHECKS_CAPABILITY, PDF_CHECKS_OUTDATED_MESSAGE } from '../pdf/capability';
 import { hasTableCheck, TABLE_CHECKS_CAPABILITY, TABLE_CHECKS_OUTDATED_MESSAGE } from '../tables/capability';
 
 const COMPANION_SETTINGS_KEY = 'bhramastra:scanCompanionSettings';
@@ -767,6 +768,7 @@ async function refuseMissingCapabilities(payload: unknown): Promise<ScanWorkerRe
   const needs = [
     ...(hasTableCheck(payload) ? [{ capability: TABLE_CHECKS_CAPABILITY, message: TABLE_CHECKS_OUTDATED_MESSAGE, what: 'table checks' }] : []),
     ...(hasClosedShadowStep(payload) ? [{ capability: CLOSED_SHADOW_CAPABILITY, message: CLOSED_SHADOW_OUTDATED_MESSAGE, what: 'steps inside closed components' }] : []),
+    ...(hasPdfCheck(payload) ? [{ capability: PDF_CHECKS_CAPABILITY, message: PDF_CHECKS_OUTDATED_MESSAGE, what: 'PDF checks' }] : []),
   ];
   if (needs.length === 0) return null;
   await refreshStaleCompanion();

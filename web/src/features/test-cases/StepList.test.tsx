@@ -75,3 +75,40 @@ describe('StepList table checks', () => {
     expect(screen.queryByTestId('table-check-editor-0')).toBeNull();
   });
 });
+
+describe('StepList unsure clicks', () => {
+  it('marks a click the recorder was unsure about, read only', () => {
+    render(<Harness steps={[base({ unsureClick: true, optional: true }), base({ id: 'b' })]} />);
+    expect(screen.getByTestId('step-unsure-0')).toHaveTextContent('Unsure click');
+    expect(screen.queryByTestId('step-unsure-1')).toBeNull();
+    expect(screen.queryByRole('button', { name: /keep/i })).toBeNull();
+  });
+});
+
+describe('StepList PDF checks', () => {
+  const pdf = { version: 1 as const, from: 'download' as const, check: { type: 'pageCount' as const, op: 'equals' as const, value: 2 } };
+
+  it('adds an incomplete PDF check at the end, numbered, even with no recording', () => {
+    render(<Harness steps={[base({})]} />);
+    fireEvent.click(screen.getByTestId('add-pdf-check-btn'));
+    expect(latest.steps).toHaveLength(2);
+    expect(latest.steps[1]).toMatchObject({ step: 2, assertion: 'pdf', target: 'body', included: true });
+    expect(latest.steps[1]!.actionId).toBeUndefined();
+    expect(screen.getByTestId('pdf-check-1-form')).toBeInTheDocument();
+  });
+
+  it('shows the PDF editor for a PDF step, not the plain value field', () => {
+    render(<Harness steps={[base({ assertion: 'pdf', pdf, target: 'body' })]} />);
+    expect(screen.getByTestId('pdf-check-0-form')).toBeInTheDocument();
+    expect(screen.queryByTestId('draft-step-assert-val-0')).toBeNull();
+    const kinds = Array.from((screen.getByTestId('draft-step-assertion-0') as HTMLSelectElement).options).map((o) => o.value);
+    expect(kinds).toContain('pdf');
+  });
+
+  it('drops the PDF details when the check kind changes', () => {
+    render(<Harness steps={[base({ assertion: 'pdf', pdf, assertValue: 'PDF has 2 pages', target: 'body' })]} />);
+    fireEvent.change(screen.getByTestId('draft-step-assertion-0'), { target: { value: 'visible' } });
+    expect(latest.steps[0]).toMatchObject({ assertion: 'visible', assertValue: '' });
+    expect(latest.steps[0]!.pdf).toBeUndefined();
+  });
+});
