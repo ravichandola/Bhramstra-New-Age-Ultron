@@ -1,6 +1,6 @@
 export const CLOSED_SHADOW_GAP = 'A click inside a component with a closed shadow root could not be recorded.';
 export const MISSED_CLICK_GAP = 'A click changed the page but was not recorded: the element has no button or link semantics.';
-export const PDF_GAP = 'This page shows a PDF. Clicks and typing inside the PDF viewer cannot be recorded; check that part by hand.';
+export const PDF_GAP = 'This page shows a PDF. Clicks and typing inside the PDF viewer cannot be recorded. Add a PDF check to test its content.';
 
 const PDF_VIEWERS = 'embed[type="application/pdf"], object[type="application/pdf"], embed[src$=".pdf" i], object[data$=".pdf" i], iframe[src$=".pdf" i]';
 
