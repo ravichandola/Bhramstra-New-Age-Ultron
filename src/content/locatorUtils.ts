@@ -17,6 +17,28 @@ export function looksGenerated(segment: string): boolean {
   return switches >= 2;
 }
 
+/** Words that put a record number after them: "Order 1987", "Invoice #2048", "Ref: 1999". */
+const RECORD_MARKER = /(?:^|[^a-z])(?:order|invoice|ticket|ref|reference|case|id|no|number|booking|receipt|txn|transaction|account|customer|user|item|sku)[\s\-_:#.]*$|#\s*$/i;
+
+/**
+ * Whether `text` holds a number that names a record: any run of 5 or more digits, or of 4 digits unless it stands
+ * alone as a year (1900 to 2099, not stuck to letters or digits) with no record word or `#` before it.
+ * "Plan 2025" and "Copyright 2025" are names; "Order 1987", "Invoice #2048" and "FY2025" are not.
+ * No rule can tell every year from every id: a record word that is not in the list, before a lone year-like number,
+ * still passes as a year.
+ */
+export function hasRecordNumber(text: string): boolean {
+  for (const match of text.matchAll(/\d+/g)) {
+    const run = match[0];
+    if (run.length < 4) continue;
+    const before = text.slice(0, match.index);
+    const after = text[match.index + run.length] ?? '';
+    const year = run.length === 4 && Number(run) >= 1900 && Number(run) <= 2099 && !/[A-Za-z0-9]$/.test(before) && !/^[A-Za-z0-9]/.test(after);
+    if (!year || RECORD_MARKER.test(before)) return true;
+  }
+  return false;
+}
+
 export function isStableId(id: string): boolean {
   if (!id) return false;
   if (id.startsWith(':') || id.includes(':r')) return false;
