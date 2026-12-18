@@ -1,6 +1,8 @@
 import { typedPreview } from '../shared/typedValue';
 import { editingHost } from './editable';
 import { sanitizeDiagnosticText } from '../shared/sanitize';
+import { describeGesture } from '../gestures/describe';
+import type { PointerGesture } from '../gestures/types';
 
 export type ElementCategory =
   | 'suggestion'
@@ -455,6 +457,20 @@ export function formatDragStep(source: Element, target: Element): FormattedStep 
     result: `Dropped on ${targetFound ? `"${targetFound}"` : `unnamed ${targetType}`}`,
     targetName,
   };
+}
+
+/** A drag, stroke, press, zoom or scroll on a canvas, chart or other pointer surface. */
+export function formatGestureStep(el: Element, gesture: PointerGesture): FormattedStep {
+  const isCanvas = el.localName === 'canvas';
+  const found = findElementLabel(el);
+  // An element with no name of its own is labelled by its selector; that is not a name.
+  const name = found && !/^[#.\[]/.test(found) ? found : null;
+  const target = name
+    ? `"${name}"${isCanvas && !/canvas|chart|map|graph/i.test(name) ? ' canvas' : ''}`
+    : `unnamed ${isCanvas ? 'canvas' : el.localName === 'svg' ? 'chart' : 'surface'} (needs review)`;
+  const label = describeGesture(gesture, target);
+  const result = label.startsWith('Zoom in') ? 'Zoomed in' : label.startsWith('Zoom out') ? 'Zoomed out' : label.startsWith('Scroll') ? 'Scrolled' : label.startsWith('Draw') ? 'Drawn' : label.startsWith('Press') ? 'Pressed and held' : 'Dragged';
+  return { elementType: isCanvas ? 'canvas' : 'chart', label, result };
 }
 
 export function applyFrameContext(

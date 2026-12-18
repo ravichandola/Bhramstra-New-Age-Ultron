@@ -187,4 +187,82 @@ describe('closed shadow fields and PDFs', () => {
     click('b');
     expect(gaps()).toEqual([PDF_GAP]);
   });
+
+  describe('pointer gestures on a surface', () => {
+    const pointer = (id: string, type: string, x: number, y: number, init: Record<string, unknown> = {}) => {
+      const e = new MouseEvent(type, { bubbles: true, composed: true, clientX: x, clientY: y, buttons: type === 'pointerup' ? 0 : 1, ...init });
+      Object.assign(e, { pointerId: 1, isPrimary: true, ...init });
+      document.getElementById(id)!.dispatchEvent(e);
+    };
+    const drag = (id: string, from: [number, number], to: [number, number]) => {
+      pointer(id, 'pointerdown', ...from);
+      for (let i = 1; i <= 5; i += 1) pointer(id, 'pointermove', from[0] + ((to[0] - from[0]) * i) / 5, from[1] + ((to[1] - from[1]) * i) / 5);
+      pointer(id, 'pointerup', ...to);
+      document.getElementById(id)!.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: to[0], clientY: to[1], detail: 1 }));
+    };
+
+    it('records a drag on a canvas as one step with its path and no extra click', () => {
+      document.body.innerHTML = '<canvas id="c" aria-label="Sales chart"></canvas>';
+      drag('c', [10, 5], [80, 15]);
+      const out = actions();
+      expect(out).toHaveLength(1);
+      expect(out[0]).toMatchObject({ kind: 'click', label: expect.stringContaining('Drag on "Sales chart"'), position: { x: 0.8, y: 0.75 } });
+      expect((out[0] as unknown as { gesture: { type: string; path: number[][] } }).gesture).toMatchObject({ type: 'path' });
+    });
+
+    it('leaves a tap as a click', () => {
+      document.body.innerHTML = '<canvas id="c"></canvas>';
+      // The previous test's drag holds clicks back for a moment.
+      vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1000);
+      pointer('c', 'pointerdown', 25, 5);
+      pointer('c', 'pointerup', 25, 5);
+      document.getElementById('c')!.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 25, clientY: 5, detail: 1 }));
+      expect(actions()).toHaveLength(1);
+      expect(actions()[0]).not.toHaveProperty('gesture');
+      vi.restoreAllMocks();
+    });
+
+    it('records nothing for a cancelled pointer', () => {
+      document.body.innerHTML = '<canvas id="c"></canvas>';
+      pointer('c', 'pointerdown', 10, 5);
+      pointer('c', 'pointermove', 60, 10);
+      pointer('c', 'pointercancel', 60, 10);
+      pointer('c', 'pointerup', 60, 10);
+      expect(actions()).toHaveLength(0);
+    });
+
+    it('marks a signature pad as personal', () => {
+      document.body.innerHTML = '<canvas id="c" aria-label="Signature"></canvas>';
+      drag('c', [10, 5], [80, 15]);
+      expect((actions()[0] as unknown as { gesture: { personal?: boolean } }).gesture.personal).toBe(true);
+    });
+
+    it('still records a drag-library handle as a drop step', () => {
+      document.body.innerHTML = '<div id="a" data-rbd-draggable-id="1" style="touch-action: none">Card</div><div id="z" aria-label="Done"></div>';
+      Object.assign(document, { elementsFromPoint: () => [document.getElementById('z')] });
+      pointer('a', 'pointerdown', 10, 5);
+      pointer('a', 'pointermove', 60, 10);
+      pointer('a', 'pointerup', 60, 10);
+      expect(actions()).toHaveLength(1);
+      expect(actions()[0]).toMatchObject({ label: expect.stringContaining('Drag') });
+      expect(actions()[0]).not.toHaveProperty('gesture');
+    });
+
+    it('reports a gap once for a second pointer', () => {
+      document.body.innerHTML = '<canvas id="c"></canvas>';
+      pointer('c', 'pointerdown', 10, 5, { isPrimary: false, pointerId: 2 });
+      pointer('c', 'pointerdown', 10, 5, { isPrimary: false, pointerId: 3 });
+      expect(gaps()).toHaveLength(1);
+    });
+
+    it('merges wheel events into one zoom step', () => {
+      vi.useFakeTimers();
+      document.body.innerHTML = '<canvas id="c" aria-label="Map"></canvas>';
+      for (let i = 0; i < 3; i += 1) document.getElementById('c')!.dispatchEvent(new WheelEvent('wheel', { bubbles: true, clientX: 50, clientY: 10, deltaY: -100 }));
+      vi.advanceTimersByTime(500);
+      expect(actions()).toHaveLength(1);
+      expect(actions()[0]).toMatchObject({ label: 'Zoom in on "Map"' });
+      expect((actions()[0] as unknown as { gesture: { deltaY: number } }).gesture.deltaY).toBe(-300);
+    });
+  });
 });

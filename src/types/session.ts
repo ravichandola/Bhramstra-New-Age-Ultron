@@ -1,4 +1,5 @@
 import type { LocatorPlan, LocatorStep } from '../locators/types';
+import type { PointerGesture } from '../gestures/types';
 import type { ColumnRef, TableSource, TableSpec } from '../tables/types';
 import type {
   StepVitalsRecord,
@@ -198,6 +199,8 @@ export interface ActionItem {
   dropTarget?: DropTarget;
   /** Where in the element the pointer was (0–1), for canvases and closed components where the point matters. */
   position?: { x: number; y: number };
+  /** A drag, stroke, press or zoom on a canvas or chart; `position` is where it ended. */
+  gesture?: PointerGesture;
   /** The element appears only after scrolling this list; the replay scrolls until it exists. */
   scrollReveal?: ScrollReveal;
   /** Native dialogs (alert, confirm, prompt) this step opened, with the answer given while recording. */

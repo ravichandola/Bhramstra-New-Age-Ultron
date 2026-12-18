@@ -54,6 +54,7 @@ export interface LiveCapturedActionPayload {
   timestamp: number;
   externalOrigin?: string;
   dropTarget?: DropTarget;
+  gesture?: ActionItem['gesture'];
   position?: ActionItem['position'];
   scrollReveal?: ActionItem['scrollReveal'];
   /** Set for a step recorded on a sign-in or payment provider's page rather than the app. */
