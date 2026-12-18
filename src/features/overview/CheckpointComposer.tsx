@@ -1,9 +1,14 @@
-import { ThemedSelect } from '@bhramastra/ui';
-import { Crosshair } from 'lucide-react';
+import { Button, Note, ThemedSelect } from '@bhramastra/ui';
+import { Crosshair, Table2 } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { useSessionStore } from '../../store/useSessionStore';
 import { CHECKPOINT_KIND_LABELS, ELEMENT_CHECKPOINT_KINDS, kindNeedsValue } from '../../shared/checkpointKinds';
-import type { CheckpointKind, PickedElement } from '../../types/session';
+import { describeTableCheck } from '../../tables/describe';
+import { specFromPicked } from '../../tables/fromPicked';
+import { problems as tableProblems } from '../../tables/form';
+import type { TableSpec } from '../../tables/types';
+import type { CheckpointKind, PickedElement, PickedTable } from '../../types/session';
+import { TableCheckForm } from './TableCheckForm';
 
 interface CheckpointComposerProps {
   onSubmitted: () => void;
@@ -16,7 +21,14 @@ export function CheckpointComposer({ onSubmitted }: CheckpointComposerProps) {
   const [expectedValue, setExpectedValue] = useState('');
   const [requireExists, setRequireExists] = useState(true);
 
+  const [mode, setMode] = useState<'element' | 'table'>('element');
+  const [pickedTable, setPickedTable] = useState<PickedTable | null>(null);
+  const [tableSpec, setTableSpec] = useState<TableSpec | null>(null);
+  const [tableError, setTableError] = useState('');
+  const [picking, setPicking] = useState(false);
+
   const pickElement = useSessionStore((state) => state.pickElement);
+  const pickTable = useSessionStore((state) => state.pickTable);
   const addCheckpoint = useSessionStore((state) => state.addCheckpoint);
 
   const handlePickElement = async () => {
@@ -30,8 +42,45 @@ export function CheckpointComposer({ onSubmitted }: CheckpointComposerProps) {
     }
   };
 
+  const handlePickTable = async (manual: boolean) => {
+    setPicking(true);
+    setTableError('');
+    try {
+      const table = await pickTable(manual ? { manual: true } : undefined);
+      setPickedTable(table);
+      setTableSpec(specFromPicked(table));
+    } catch (error) {
+      setPickedTable(null);
+      setTableSpec(null);
+      setTableError(error instanceof Error && error.message ? error.message : 'No table picked');
+    } finally {
+      setPicking(false);
+    }
+  };
+
+  const switchMode = (next: 'element' | 'table') => {
+    setMode(next);
+    setTableError('');
+  };
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (mode === 'table') {
+      if (!pickedTable || !tableSpec || tableProblems(tableSpec).length > 0) return;
+      await addCheckpoint({
+        kind: 'table',
+        selector: pickedTable.selector,
+        expectedValue: describeTableCheck(tableSpec),
+        table: tableSpec,
+        locator: pickedTable.locator,
+        sourceTabId: pickedTable.sourceTabId,
+        sourceFrameId: pickedTable.sourceFrameId,
+      });
+      setPickedTable(null);
+      setTableSpec(null);
+      onSubmitted();
+      return;
+    }
     await addCheckpoint({
       kind,
       selector,
@@ -55,6 +104,17 @@ export function CheckpointComposer({ onSubmitted }: CheckpointComposerProps) {
       className="theme-surface flex flex-col gap-3 rounded-[var(--radius-card)] border border-line bg-card p-4"
       data-testid="checkpoint-form"
     >
+      <div role="group" aria-label="What to check" className="flex gap-2">
+        <Button type="button" size="compact" variant={mode === 'element' ? 'primary' : 'ghost'} aria-pressed={mode === 'element'} data-testid="cp-mode-element" onClick={() => switchMode('element')}>
+          Element
+        </Button>
+        <Button type="button" size="compact" variant={mode === 'table' ? 'primary' : 'ghost'} aria-pressed={mode === 'table'} data-testid="cp-mode-table" onClick={() => switchMode('table')}>
+          Table
+        </Button>
+      </div>
+
+      {mode === 'element' && (
+        <>
       <div className="flex flex-col gap-1">
         <span id="cp-kind-label" className="text-[12px] font-medium text-muted">
           Checkpoint type
@@ -116,10 +176,33 @@ export function CheckpointComposer({ onSubmitted }: CheckpointComposerProps) {
           </span>
         </label>
       )}
+        </>
+      )}
+
+      {mode === 'table' && (
+        <div className="flex flex-col gap-3" data-testid="cp-table-mode">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="ghost" data-testid="pick-table-btn" disabled={picking} onClick={() => void handlePickTable(false)}>
+              <Table2 size={14} aria-hidden="true" />
+              Pick table
+            </Button>
+            <Button type="button" variant="ghost" data-testid="pick-table-manual-btn" disabled={picking} onClick={() => void handlePickTable(true)}>
+              Pick header and a row
+            </Button>
+          </div>
+          <span className="truncate font-mono text-[11.5px] text-muted" data-testid="cp-table-selector">
+            {pickedTable?.selector || 'No table picked'}
+          </span>
+          {tableError && <Note tone="error" icon live="assertive" data-testid="cp-table-error">{tableError}</Note>}
+          {pickedTable?.warnings.map((w) => <Note key={w} icon>{w}</Note>)}
+          {tableSpec && <TableCheckForm spec={tableSpec} onChange={setTableSpec} id="cp-table" />}
+        </div>
+      )}
 
       <button
         type="submit"
         data-testid="submit-checkpoint-btn"
+        disabled={mode === 'table' && (!tableSpec || tableProblems(tableSpec).length > 0)}
         className="theme-surface min-h-[44px] w-full rounded-[var(--radius-btn)] bg-accent px-4 text-[13px] font-semibold text-accent-ink hover:opacity-95"
       >
         Add checkpoint
