@@ -199,6 +199,8 @@ export interface ActionItem {
   dropTarget?: DropTarget;
   /** Where in the element the pointer was (0–1), for canvases and closed components where the point matters. */
   position?: { x: number; y: number };
+  /** Set when the recorder took a click on a plain element for a step: how sure it is, and why. Absent: fully confident. */
+  inferred?: InferredClick;
   /** The element appears only after scrolling this list; the replay scrolls until it exists. */
   scrollReveal?: ScrollReveal;
   /** Native dialogs (alert, confirm, prompt) this step opened, with the answer given while recording. */
@@ -207,6 +209,14 @@ export interface ActionItem {
   permissions?: BrowserPermission[];
   /** Shared element this step acts on (src/elements). The replay uses the element's current locator. */
   elementId?: string;
+}
+
+/** Why the recorder thinks a click on a plain element was meant (see src/content/plainClick.ts). */
+export type ClickSignal = 'pointer' | 'hint' | 'row' | 'focusable' | 'icon' | 'handled';
+
+export interface InferredClick {
+  confidence: 'likely' | 'unsure';
+  signals: ClickSignal[];
 }
 
 export interface ScrollReveal {

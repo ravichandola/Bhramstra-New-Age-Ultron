@@ -2,6 +2,7 @@ import { describePdfCheck } from '../pdf/describe';
 import { describeTableCheck } from '../tables/describe';
 import { CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../shared/checkpointKinds';
 import { isAutomatedCheck } from './checks';
+import { effectiveConfidence } from './clickReview';
 import { readableRoute, readableRoutesIn } from '../shared/sanitize';
 import type { ActionItem, ActionOutcome, CheckpointItem, RecordingSession } from '../types/session';
 import type { TestCase, TestCaseStep } from './types';
@@ -153,6 +154,8 @@ export function generateTestCase(
       validation: exp.validation,
       included: true,
       edited: false,
+      // Until someone keeps it, a click the recorder was unsure about must not fail a replay.
+      ...(effectiveConfidence(action) === 'unsure' ? { unsureClick: true as const, optional: true } : {}),
     });
   }
 

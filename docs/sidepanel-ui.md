@@ -39,6 +39,8 @@ With a workspace open, submitted test cases, suites, runs, finished scans, envir
 
 The Environment and Current page selectors provide labels. Starting a recording resolves the target from the browser window. Starting another recording replaces existing session data, so export the current session first if you need it later. [Overview view](../src/features/overview/OverviewTab.tsx) · [Environment selector](../src/features/overview/EnvironmentSelector.tsx) · [Live session service](../src/services/liveSessionService.ts)
 
+**Record settings** (a section on the Record tab) holds **Record clicks with no visible effect**, on by default. It applies to the page being recorded at once. Off means clicks the recorder is unsure about are not recorded; clicks marked Likely always are.
+
 ### Add a checkpoint
 
 ```mermaid
@@ -64,7 +66,9 @@ Use **Pick element** for element checks, then select the element in the target p
 
 ## Review the captured steps
 
-Open **All steps** on the Record tab. Filter by clicks, inputs, hovers, navigations, or checkpoints. Toggle between oldest and newest first. Expand any row to inspect its selector, recorded result, and available page, frame, or duration details. When more than 200 actions match the filter, the view uses a virtualized list. [Steps view](../src/features/actions/ActionsTab.tsx) · [Action row](../src/features/actions/ActionRow.tsx)
+Open **All steps** on the Record tab. Filter by clicks, inputs, hovers, navigations, or checkpoints. Toggle between oldest and newest first. A click on a custom control carries a **Likely** or **Unsure** chip; hover it to see why the recorder took the click for a step. When some steps are unsure, **Needs review (N)** shows only those and **Delete N unsure clicks** removes them together, after a confirmation (not while recording). An unsure step becomes Likely once the page showed an effect. Expand any row to inspect its selector, recorded result, and available page, frame, or duration details. When more than 200 actions match the filter, the view uses a virtualized list. [Steps view](../src/features/actions/ActionsTab.tsx) · [Action row](../src/features/actions/ActionRow.tsx)
+
+In **Review**, an unsure click is generated as optional, so the replay skips it when its element is gone instead of failing. Each one has an **Unsure click** badge with **Keep** (it was meant: the step is required again). **Leave out all N** excludes them together, and **Bring back N** undoes that. The Admin Console shows the same badge, read only.
 
 ## Interpret Metrics
 

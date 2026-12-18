@@ -97,6 +97,7 @@ export function StepList({ draft, blocks, onOpenFlow, selectedStep, onSelect, on
                   <span>Step {i + 1}</span>
                   <Badge tone={kind.tone}>{kind.text}</Badge>
                   {s.branch && <Badge tone="accent">{branchLabel(draft.steps, s)}</Badge>}
+                  {s.unsureClick && <Badge tone="warning" title="The recorder was not sure this click was meant. Review it in the side panel." data-testid={`step-unsure-${i}`}>Unsure click</Badge>}
                   {s.optional && <Badge tone="accent">Optional</Badge>}
                   {s.included === false && <Badge tone="danger">Excluded</Badge>}
                 </button>

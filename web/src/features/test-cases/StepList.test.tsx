@@ -76,6 +76,15 @@ describe('StepList table checks', () => {
   });
 });
 
+describe('StepList unsure clicks', () => {
+  it('marks a click the recorder was unsure about, read only', () => {
+    render(<Harness steps={[base({ unsureClick: true, optional: true }), base({ id: 'b' })]} />);
+    expect(screen.getByTestId('step-unsure-0')).toHaveTextContent('Unsure click');
+    expect(screen.queryByTestId('step-unsure-1')).toBeNull();
+    expect(screen.queryByRole('button', { name: /keep/i })).toBeNull();
+  });
+});
+
 describe('StepList PDF checks', () => {
   const pdf = { version: 1 as const, from: 'download' as const, check: { type: 'pageCount' as const, op: 'equals' as const, value: 2 } };
 

@@ -51,6 +51,16 @@ flowchart TD
   Fallback --> Replay
 ```
 
+## Clicks on custom controls
+
+A `div` with no button or link semantics (a toggle, a clickable row or card, an icon, a click that only sends analytics) is recorded **when it is clicked**, not when the page reacts. A content script cannot see the listeners a page added, so the recorder reads signs on the element ([plainClick.ts](../src/content/plainClick.ts)) and marks the step:
+
+- **Likely**: the outermost element with a pointer cursor, a handler hint (`jsaction`, `@click`, `data-toggle`, `aria-expanded`, a class such as `btn`, `chip` or `card`), a table or list row, `tabindex="-1"`, a small icon (recorded on its nearest labelled parent), or a click the page handled (it called `preventDefault`, or stopped the click from reaching the window).
+- **Unsure**: an element with a name (its text up to 80 characters, `aria-label`, `title` or `alt`) and no other sign. It turns Likely once the page shows an effect.
+- **Not a step**: a click a page script made (not trusted), a key press (`detail` 0), a triple-click, a drag or text selection, a click on a scrollbar, a field or editor, and a click on a blank area. A blank click keeps the older behaviour: if the page reacts, a capture gap says so, once per recording.
+
+Unsure steps become optional steps in Review until someone keeps them. Locators for these elements add the text inside a named container or row, and a stable `aria-label`, `title` or `alt`; the DOM-position fallback stays marked fragile. Text of rows and cards can hold a person's name: the usual checks apply, so review row locators before sharing.
+
 ## Typed values and sharing
 
 The recorder keeps up to 10,000 characters of a non-sensitive typed value locally so replay can use it. Longer values are cut and a capture gap is reported. Step labels show a short preview. Inputs classified as sensitive use parameter references instead of recording the secret as normal text.

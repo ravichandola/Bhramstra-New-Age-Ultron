@@ -26,7 +26,7 @@ import type { ActionItem, CheckpointItem, RecordingSession } from '../types/sess
 /** A changed check kind goes through `withAssertion`, so the table and PDF details never outlive their kinds. */
 const withKind = (step: TestCaseStep, patch: StepPatch): TestCaseStep => ('assertion' in patch ? withAssertion(step, step.assertion) : step);
 
-type StepPatch = Partial<Pick<TestCaseStep, 'action' | 'expected' | 'included' | 'optional' | 'assertion' | 'assertValue' | 'table' | 'pdf' | 'target' | 'timeoutSec' | 'waitFixed'>>;
+type StepPatch = Partial<Pick<TestCaseStep, 'action' | 'expected' | 'included' | 'optional' | 'unsureClick' | 'assertion' | 'assertValue' | 'table' | 'pdf' | 'target' | 'timeoutSec' | 'waitFixed'>>;
 
 interface TestCaseState {
   /** Every test case, newest first. One is made per finished recording and kept until deleted. */
@@ -247,7 +247,7 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
     updateStep: async (id, stepId, patch) => {
       const tc = editable(id);
       if (!tc) return;
-      const textChanged = Object.keys(patch).some((k) => k !== 'included' && k !== 'optional');
+      const textChanged = Object.keys(patch).some((k) => k !== 'included' && k !== 'optional' && k !== 'unsureClick');
       await commit({
         ...tc,
         steps: tc.steps.map((s) =>
