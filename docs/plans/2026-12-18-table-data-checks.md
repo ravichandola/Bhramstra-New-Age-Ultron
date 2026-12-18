@@ -242,6 +242,13 @@ What the implementation did differently from the text above:
 - `src/tables/form.ts` has its own `looksPersonal` (email, phone, card, token) for expected values, instead of reusing the `rowKey.ts` filter.
 - `src/locators/rowKey.ts` now exports `VOLATILE` and `looksLikeIdentifier`, which `suggest.ts` reuses.
 - `redactSensitiveText` alone misses bare phone digits (`9876543210`), `98765 43210` and `030-123456`. `redactTableSpec` therefore also replaces anything `looksPersonal` flags (any number of six or more digits, so a long numeric row key is replaced on upload too and the shared check then fails).
+- The check's time limit is the step's wait (`timeoutSec`, else 5 s). The scroll search is given what is left of it, so the search ends before the poll does; a longer grid needs a longer step wait.
+- A column rule or sort order on a partly shown grid is always `scope: 'rendered'`, even with `aria-rowcount`. The spec records `partial.declaredRows`, so the scope follows the check type when it is changed.
+- Empty tables stay pending for column, sorted and row-missing checks; busy tables stay pending whatever the result. A row-missing check fails when the scroll search stopped at its limit.
+- Patterns that repeat a repeated group are refused when saved and again when run (`src/tables/safePattern.ts`, with a copy inside the runtime that a test keeps in step). `layout.chunk` must be a whole number from 2 to 100.
+- The capability guard also starts a companion that is not running and asks again; if it still does not answer, a table replay is refused.
+- The table picker switches the recorder's hover and click capture off while it is active and is cancelled when the wait times out.
+- Left for later: the console editor (`TableCheckEditor.tsx`) repeats about 150 lines of the panel form (`TableCheckForm.tsx`); `ColumnSelect` matches columns by name, so two columns with the same header collapse into the first.
 - **Add table check** in the console shows only when the draft already has a table step (a table recorded in the extension), as decision 3 said, and the control is a button above the step list.
 
 ## Decisions for the user

@@ -12,7 +12,7 @@ Only while you record, scan or run tests: the addresses of pages, the elements y
 
 Values that look like passwords, one-time codes and card numbers are replaced before they are saved in steps. This detection is not perfect: check exports before sharing them, and use test data rather than real personal data.
 
-Table checks keep the values the tester chose (a row key, an expected value or pattern, column names). The table contents read while choosing are not stored.
+Table checks keep the values the tester chose (a row key, an expected value or pattern, column names). The table contents read while choosing are not stored. When a case is shared with the team, values that look personal (emails, phone numbers, long numbers, tokens) are replaced in the check and in its summary.
 
 ## If you sign in to a team workspace
 
