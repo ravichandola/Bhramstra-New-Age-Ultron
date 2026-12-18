@@ -71,7 +71,7 @@ var isBlockStep = (step) => !!step.blockId;
 function stepsAsUsed(steps, use) {
   const [only] = steps;
   if (!only || steps.length > 1 || !use.blockId?.startsWith("lib-")) return [...steps];
-  const check = { assertion: use.assertion, assertValue: use.assertValue, target: use.target, frameSelector: use.frameSelector };
+  const check = { assertion: use.assertion, assertValue: use.assertValue, target: use.target, frameSelector: use.frameSelector, table: use.table };
   const own = use.ownCheck ? { action: use.action, expected: use.expected, optional: use.optional, timeoutSec: use.timeoutSec, waitFixed: use.waitFixed, ...check } : { action: use.action, expected: use.expected, ...use.assertion ? check : {}, ...use.optional ? { optional: true } : {} };
   return [{ ...only, ...own }];
 }
