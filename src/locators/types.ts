@@ -18,4 +18,6 @@ export interface LocatorPlan {
   frames: string[];
   documentId: string;
   unsupported?: string;
+  /** The element is inside a closed shadow root; replay opens closed roots first (see `openShadowLines`). */
+  closedShadow?: true;
 }
