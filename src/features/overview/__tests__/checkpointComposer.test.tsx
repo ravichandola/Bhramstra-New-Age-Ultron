@@ -1,6 +1,8 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { useSessionStore } from '../../../store/useSessionStore';
+import type { PickedTable } from '../../../types/session';
 import { CheckpointComposer } from '../CheckpointComposer';
 
 const choose = async (user: ReturnType<typeof userEvent.setup>, kind: string) => {
@@ -44,5 +46,93 @@ describe('CheckpointComposer kinds', () => {
     expect(screen.getByTestId('cp-require-exists')).toBeChecked();
     await choose(user, 'enabled');
     expect(screen.queryByTestId('cp-require-exists')).toBeNull();
+  });
+});
+
+const pickedTable: PickedTable = {
+  selector: '[data-testid="invoices"]',
+  source: 'native',
+  columns: [{ name: 'Invoice' }, { name: 'Customer' }, { name: 'Status' }],
+  samples: [['INV-001', 'Acme', 'Paid'], ['INV-002', 'Globex', 'Open']],
+  clicked: { row: 0, col: 2 },
+  partial: { virtualized: false, paginated: false },
+  locale: 'en-US',
+  warnings: [],
+  sourceTabId: 7,
+  sourceFrameId: 0,
+};
+
+describe('CheckpointComposer table mode', () => {
+  const pickTable = vi.fn();
+  const addCheckpoint = vi.fn();
+  beforeEach(() => {
+    pickTable.mockReset();
+    addCheckpoint.mockReset().mockResolvedValue(undefined);
+    useSessionStore.setState({ pickTable, addCheckpoint } as never);
+  });
+
+  it('starts with no table picked and a disabled Add button', async () => {
+    const user = userEvent.setup();
+    render(<CheckpointComposer onSubmitted={() => {}} />);
+    await user.click(screen.getByTestId('cp-mode-table'));
+    expect(screen.getByTestId('cp-table-selector')).toHaveTextContent('No table picked');
+    expect(screen.queryByTestId('cp-kind-select')).toBeNull();
+    expect(screen.getByTestId('submit-checkpoint-btn')).toBeDisabled();
+  });
+
+  it('adds a table checkpoint with its spec and a readable summary', async () => {
+    pickTable.mockResolvedValue(pickedTable);
+    const onSubmitted = vi.fn();
+    const user = userEvent.setup();
+    render(<CheckpointComposer onSubmitted={onSubmitted} />);
+    await user.click(screen.getByTestId('cp-mode-table'));
+    await user.click(screen.getByTestId('pick-table-btn'));
+    expect(pickTable).toHaveBeenCalledWith(undefined);
+    await screen.findByTestId('cp-table-form');
+    expect(screen.getByTestId('cp-table-selector')).toHaveTextContent('invoices');
+    await user.click(screen.getByTestId('submit-checkpoint-btn'));
+    await waitFor(() => expect(addCheckpoint).toHaveBeenCalledTimes(1));
+    const input = addCheckpoint.mock.calls[0]![0];
+    expect(input).toMatchObject({
+      kind: 'table',
+      selector: '[data-testid="invoices"]',
+      sourceTabId: 7,
+      expectedValue: 'In the row where Invoice = "INV-001", Status equals "Paid"',
+      table: { version: 1, check: { type: 'cell', column: { name: 'Status' }, match: { op: 'equals', value: 'Paid' } } },
+    });
+    expect(onSubmitted).toHaveBeenCalled();
+  });
+
+  it('asks for the two-click fallback when picking manually', async () => {
+    pickTable.mockResolvedValue({ ...pickedTable, source: 'manual' });
+    const user = userEvent.setup();
+    render(<CheckpointComposer onSubmitted={() => {}} />);
+    await user.click(screen.getByTestId('cp-mode-table'));
+    await user.click(screen.getByTestId('pick-table-manual-btn'));
+    expect(pickTable).toHaveBeenCalledWith({ manual: true });
+  });
+
+  it('shows why nothing was picked and keeps Add disabled', async () => {
+    pickTable.mockRejectedValue(new Error("Couldn't read a table here"));
+    const user = userEvent.setup();
+    render(<CheckpointComposer onSubmitted={() => {}} />);
+    await user.click(screen.getByTestId('cp-mode-table'));
+    await user.click(screen.getByTestId('pick-table-btn'));
+    expect(await screen.findByTestId('cp-table-error')).toHaveTextContent("Couldn't read a table here");
+    expect(screen.getByTestId('submit-checkpoint-btn')).toBeDisabled();
+    expect(addCheckpoint).not.toHaveBeenCalled();
+  });
+
+  it('does not add a check with problems', async () => {
+    pickTable.mockResolvedValue(pickedTable);
+    const user = userEvent.setup();
+    render(<CheckpointComposer onSubmitted={() => {}} />);
+    await user.click(screen.getByTestId('cp-mode-table'));
+    await user.click(screen.getByTestId('pick-table-btn'));
+    await screen.findByTestId('cp-table-form');
+    fireEvent.change(screen.getByTestId('cp-table-match-op'), { target: { value: 'matches' } });
+    fireEvent.change(screen.getByTestId('cp-table-match-pattern'), { target: { value: '(' } });
+    expect(screen.getByTestId('cp-table-problems')).toBeInTheDocument();
+    expect(screen.getByTestId('submit-checkpoint-btn')).toBeDisabled();
   });
 });

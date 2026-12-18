@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest';
+import type { PickedTable } from '../types/session';
+import { specFromPicked } from './fromPicked';
+
+const picked = (over: Partial<PickedTable> = {}): PickedTable => ({
+  selector: '#t',
+  source: 'native',
+  columns: [{ name: 'Invoice' }, { name: 'Customer' }, { name: 'Status' }],
+  samples: [['INV-001', 'Acme', 'Paid'], ['INV-002', 'Globex', 'Open']],
+  partial: { virtualized: false, paginated: false },
+  locale: 'en-US',
+  warnings: [],
+  ...over,
+});
+
+describe('specFromPicked', () => {
+  it('turns a clicked cell into a cell check keyed on a unique column', () => {
+    const spec = specFromPicked(picked({ clicked: { row: 1, col: 2 } }));
+    expect(spec.check).toEqual({
+      type: 'cell',
+      row: { by: 'cell', column: expect.objectContaining({ name: 'Invoice' }), value: 'INV-002' },
+      column: expect.objectContaining({ name: 'Status' }),
+      match: { op: 'equals', value: 'Open' },
+    });
+    expect(spec.scope).toBe('all');
+    expect(spec.fragile).toBeUndefined();
+  });
+
+  it('starts a personal-looking cell as "is not empty" so the value is not copied', () => {
+    const spec = specFromPicked(picked({ samples: [['INV-001', 'a@b.com', 'Paid'], ['INV-002', 'c@d.com', 'Open']], clicked: { row: 0, col: 1 } }));
+    expect(spec.check).toMatchObject({ type: 'cell', match: { op: 'notEmpty' } });
+    expect(JSON.stringify(spec)).not.toContain('a@b.com');
+  });
+
+  it('is a row count when no cell was clicked', () => {
+    expect(specFromPicked(picked()).check).toEqual({ type: 'rowCount', cmp: 'eq', value: 2 });
+  });
+
+  it('falls back to the row number, flagged fragile, when no column is a safe key', () => {
+    const spec = specFromPicked(picked({ samples: [['x', 'x', 'x']], clicked: { row: 0, col: 1 } }));
+    expect(spec.check).toMatchObject({ type: 'cell', row: { by: 'index', value: 1 } });
+    expect(spec.fragile).toBe(true);
+  });
+
+  it('marks virtualised or paged tables as rendered unless the grid declares its row count', () => {
+    expect(specFromPicked(picked({ partial: { virtualized: true, paginated: false } })).scope).toBe('rendered');
+    expect(specFromPicked(picked({ partial: { virtualized: false, paginated: true } })).scope).toBe('rendered');
+    expect(specFromPicked(picked({ partial: { virtualized: true, paginated: false, ariaRowCount: 500 } })).scope).toBe('all');
+  });
+
+  it('keeps layout and locale, and indexes columns', () => {
+    const layout = { rowSelector: '.r', cellSelector: '.c' };
+    const spec = specFromPicked(picked({ source: 'structural', layout }));
+    expect(spec).toMatchObject({ source: 'structural', layout, locale: 'en-US' });
+    expect(spec.columns.map((c) => c.index)).toEqual([0, 1, 2]);
+  });
+});

@@ -9,6 +9,7 @@ import { useBlockStore, usedInSentence } from '../../store/useBlockStore';
 import { useTestCaseStore } from '../../store/useTestCaseStore';
 import type { TestCase, TestCaseStep } from '../../testcase/types';
 import type { CheckpointKind } from '../../types/session';
+import { withAssertion } from '../../testcase/checks';
 import { BlockStepList } from '../review/BlockSteps';
 import { field, iconButton, listCard } from './ui';
 
@@ -28,7 +29,11 @@ function BlockEditor({ block, users, onClose }: { block: ReusableBlock; users: T
   const [name, setName] = useState(block.name);
   const [steps, setSteps] = useState<TestCaseStep[]>(block.steps);
   const patch = (id: string, change: Partial<TestCaseStep>) =>
-    setSteps((list) => list.map((s) => (s.id === id ? { ...s, ...change, ...('included' in change ? {} : { edited: true }) } : s)));
+    setSteps((list) => list.map((s) => {
+      if (s.id !== id) return s;
+      const next = { ...s, ...change, ...('included' in change ? {} : { edited: true }) };
+      return 'assertion' in change ? withAssertion(next, next.assertion) : next;
+    }));
 
   const save = async () => {
     if (users.length > 0) {

@@ -565,6 +565,8 @@ export interface CompanionHealth {
   installCommand?: string;
   allowedOrigins?: string[];
   allowPublicReadonly?: boolean;
+  /** What this companion can run beyond the basics, for example `table-checks`. Absent on older companions. */
+  capabilities?: string[];
   error?: string;
 }
 

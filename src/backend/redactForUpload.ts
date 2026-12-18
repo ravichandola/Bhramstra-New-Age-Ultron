@@ -2,6 +2,7 @@ import { typedPreview } from '../shared/typedValue';
 import type { SharedElement } from '../elements/types';
 import type { LocatorStep } from '../locators/types';
 import { redactSensitiveText, redactTypedValue } from '../regression/redact';
+import { redactTableSpec } from '../tables/redact';
 import { applyTestData, applyTestVariables, detectTestData, scrubValues, variableValueRefs, type ValueRef } from '../testdata/plan';
 import type { TestCase, TestCaseRecording, TestCaseStep, TestDataRow } from '../testcase/types';
 
@@ -56,6 +57,7 @@ export function redactTestCaseForUpload(tc: TestCase, recording?: TestCaseRecord
       expected: text(s.expected, refs),
       assertValue: text(s.assertValue, refs),
       observed: text(s.observed, refs),
+      ...(s.table ? { table: redactTableSpec(s.table, (t) => text(t, refs)) } : {}),
     })),
     author_checked: Boolean(tc.authorChecked),
     generated_at: tc.generatedAt,
@@ -92,6 +94,7 @@ export function redactRecordingForUpload(recording: TestCaseRecording): TestCase
       ...c,
       expectedValue: text(c.expectedValue, refs),
       actualValue: text(c.actualValue, refs),
+      ...(c.table ? { table: redactTableSpec(c.table, (t) => text(t, refs)) } : {}),
     })),
   };
 }
