@@ -83,10 +83,18 @@ describe('the table helper source', () => {
     expect(source).toContain('expect.poll');
     expect(source).toContain('matched ${found} elements');
   });
+  it('gives a table check the step\'s own wait, not the default 5 s', () => {
+    const action = (cpId: string): any => ({ ...cpAction(1, cp(cpId, 100)), timeoutSec: 30 });
+    const out = buildPlaywrightSpec(session, [action('c1')], [cp('c1', 100)]);
+    expect(out).toContain('This step may take up to 30s.');
+    expect(out).toMatch(/await checkTable\(.*, 30000\);/);
+    expect(out).not.toMatch(/await checkTable\(.*, 5000\);/);
+  });
+
   it('runs the page reader and gives the same result as tableRuntime().runAsync', async () => {
     const line = tableHelperLines().find((l) => l.startsWith('const BHRAMASTRA_TABLE'))!;
-    const js = line.replace(/^const BHRAMASTRA_TABLE = /, '').replace('(root: any, spec: any)', '(root, spec)').replace(/;$/, '');
-    const generated = new Function(`return ${js}`)() as (root: Element, spec: unknown) => Promise<unknown>;
+    const js = line.replace(/^const BHRAMASTRA_TABLE = /, '').replace('(root: any, arg: any)', '(root, arg)').replace(/;$/, '');
+    const generated = new Function(`return ${js}`)() as (root: Element, arg: unknown) => Promise<unknown>;
     for (const c of [
       check.check,
       { type: 'rowCount', cmp: 'eq', value: 99 },
@@ -94,7 +102,7 @@ describe('the table helper source', () => {
     ] as TableSpec['check'][]) {
       mount(INVOICES);
       const spec = specFor(c);
-      expect(await generated(document.getElementById('t') as Element, spec)).toEqual(await rt.runAsync(document.getElementById('t') as Element, spec));
+      expect(await generated(document.getElementById('t') as Element, { spec, budget: 4000 })).toEqual(await rt.runAsync(document.getElementById('t') as Element, spec));
     }
   });
 });

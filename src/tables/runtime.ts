@@ -646,6 +646,9 @@ export function tableRuntime() {
       const hit = findRows(model, c.row);
       if (hit.error) return fail(hit.error, [], root);
       const found = hit.rows.length > 0;
+      if (!c.present && found === false && model.scanLimited) {
+        return fail(`No row where ${rowPlain(c.row)} was seen, but only ${model.scanned ?? model.rows.length} rows were searched before the scan stopped. Raise the step's wait or check the row by another way.`, [], root);
+      }
       if (found === c.present) return pass(c.present ? `Row where ${rowPlain(c.row)} found` : `No row where ${rowPlain(c.row)}`);
       if (c.present) {
         return fail(`No row where ${rowWhere(c.row)} (${readNote(model, spec)})`, [{ row: hit.label, column: '', expected: 'row present', actual: 'row missing' }], root);
@@ -812,7 +815,7 @@ export function tableRuntime() {
    * Scrolls the grid's own container from top to bottom (80% of a screen per step, at most 200 steps or 10 s) and
    * collects rows by identity until `isDone` says the wanted row was seen. The scroll position is always restored.
    */
-  async function scanRows(root: Element, spec: TableSpec, first: TableModel, isDone: (m: TableModel) => boolean): Promise<TableModel> {
+  async function scanRows(root: Element, spec: TableSpec, first: TableModel, budgetMs: number, isDone: (m: TableModel) => boolean): Promise<TableModel> {
     const scroller = first.scroller as Element;
     const original = scroller.scrollTop;
     const keyRef = spec.check.type === 'row' || spec.check.type === 'cell' ? spec.check.row : undefined;
@@ -838,7 +841,7 @@ export function tableRuntime() {
         if (isDone(merged())) break;
         const room = scroller.scrollHeight - scroller.clientHeight;
         if (scroller.scrollTop >= room - 1) break;
-        if (step + 1 >= MAX_STEPS || Date.now() - started >= MAX_SCAN_MS) { limited = true; break; }
+        if (step + 1 >= MAX_STEPS || Date.now() - started >= budgetMs) { limited = true; break; }
         scrollTo(scroller, Math.min(room, scroller.scrollTop + Math.max(1, scroller.clientHeight * 0.8)));
       }
     } finally {
@@ -853,14 +856,14 @@ export function tableRuntime() {
    * Like `run`, but a row or cell check on a grid that scrolls looks through the whole grid by scrolling it.
    * A paginated grid is never navigated. Use this from `locator.evaluate`, which may be async.
    */
-  async function runAsync(root: Element, spec: TableSpec): Promise<TableResult> {
+  async function runAsync(root: Element, spec: TableSpec, budgetMs?: number): Promise<TableResult> {
     const first = readTable(root, spec);
     const c = spec.check;
     let model = first;
     if ((c.type === 'row' || c.type === 'cell') && !first.error && first.partial && first.virtualized && first.scroller && !first.pending) {
       const hit = findRows(first, c.row);
       if (!hit.error && hit.rows.length === 0) {
-        model = await scanRows(root, spec, first, (m) => findRows(m, c.row).rows.length > 0);
+        model = await scanRows(root, spec, first, Math.min(MAX_SCAN_MS, budgetMs && budgetMs > 0 ? budgetMs : MAX_SCAN_MS), (m) => findRows(m, c.row).rows.length > 0);
       }
     }
     const o = withPending(model, spec, checkOutcome(model, spec, root));

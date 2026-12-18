@@ -962,6 +962,7 @@ function waitLonger(body: string[], sec: number, regression: boolean): string[] 
     '    try {',
     ...body.map((line) => `  ${line
       .replace(/\bawait expect\(/g, `await expect.configure({ timeout: ${ms} })(`)
+      .replace(/^(\s*await checkTable\(.*), 5000\);$/, `$1, ${ms});`)
       .replace("state: 'visible', timeout: 5000", `state: 'visible', timeout: ${ms}`)}`),
     '    } finally {',
     `      page.context().setDefaultTimeout(${action});`,

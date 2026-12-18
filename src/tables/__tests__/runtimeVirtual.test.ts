@@ -180,6 +180,22 @@ describe('scrolling collection', () => {
     expect(state.renders).toBeGreaterThan(150);
   });
 
+  it('does not confirm an absent row when the scan stopped at its limit', async () => {
+    const { g } = virtualGrid({ total: 100000 });
+    const r = await runScan(g, spec({ type: 'row', row: byInv('INV-99999'), present: false }));
+    expect(r.status).toBe('fail');
+    expect(r.message).toContain('before the scan stopped');
+  });
+
+  it('stops within the time the caller gives', async () => {
+    const { g, state } = virtualGrid({ total: 100000, onScroll: () => { vi.setSystemTime(Date.now() + 400); } });
+    const p = rt.runAsync(g, spec({ type: 'row', row: byInv('INV-99999'), present: true }), 2000);
+    await vi.runAllTimersAsync();
+    const r = await p;
+    expect(r.message).toContain('stopped at the scan limit');
+    expect(state.renders).toBeLessThan(10);
+  });
+
   it('stops after 10 seconds when the grid renders slowly', async () => {
     // Every render costs 400 ms of (fake) time, so the 10 s limit comes long before 200 steps.
     const { g, state } = virtualGrid({ total: 100000, onScroll: () => { vi.setSystemTime(Date.now() + 400); } });

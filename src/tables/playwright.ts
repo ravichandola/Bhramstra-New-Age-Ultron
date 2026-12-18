@@ -11,7 +11,7 @@ import type { TableSpec } from './types';
 export function tableHelperLines(): string[] {
   return [
     '// Table checks: the same reader the Bhramastra side panel uses. Runs inside the page; do not edit.',
-    `const BHRAMASTRA_TABLE = (root: any, spec: any) => (${tableRuntime.toString()})().runAsync(root, spec);`,
+    `const BHRAMASTRA_TABLE = (root: any, arg: any) => (${tableRuntime.toString()})().runAsync(root, arg.spec, arg.budget);`,
     'async function checkTable(table: Locator, spec: object, timeout = 5000): Promise<void> {',
     "  let last: { status: string; message: string } = { status: 'pending', message: 'the table was not read' };",
     '  try {',
@@ -21,7 +21,8 @@ export function tableHelperLines(): string[] {
     "        last = { status: found === 0 ? 'pending' : 'fail', message: `the table locator matched ${found} elements (expected 1)` };",
     '        return last.status;',
     '      }',
-    '      last = await table.evaluate(BHRAMASTRA_TABLE, spec);',
+    '      // The scroll search gets what is left of the time limit, so it ends before the poll does.',
+    '      last = await table.evaluate(BHRAMASTRA_TABLE, { spec, budget: Math.max(500, deadline - Date.now() - 500) });',
     '      return last.status;',
     "    }, { timeout }).toBe('pass');",
     '  } catch (error) {',
