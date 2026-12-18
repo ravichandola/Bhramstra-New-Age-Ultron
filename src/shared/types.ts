@@ -79,28 +79,6 @@ export type ActionKind =
   | 'hover'
   | 'navigation';
 
-export type LocatorStrategy =
-  | 'testId'
-  | 'role'
-  | 'label'
-  | 'placeholder'
-  | 'text'
-  | 'scoped'
-  | 'css';
-
-export interface LocatorCandidate {
-  strategy: LocatorStrategy;
-  value: string;
-  unique: boolean;
-  rowContext?: string;
-}
-
-export interface ActionTarget {
-  candidates: LocatorCandidate[];
-  ambiguous: boolean;
-  needsReview: boolean;
-}
-
 export interface ActionRecord {
   actionId: string;
   recordingId: string;
@@ -108,25 +86,11 @@ export interface ActionRecord {
   sequence: number;
   timestamp: number;
   kind: ActionKind;
-  target: ActionTarget | null;
   valueRedacted?: string;
   parameterRef?: string;
   checked?: boolean;
   key?: string;
   navigationOutcome?: string;
-}
-
-export interface ContentActionPayload {
-  actionId: string;
-  recordingId: string;
-  documentId: string;
-  timestamp: number;
-  kind: ActionKind;
-  target: ActionTarget | null;
-  valueRedacted?: string;
-  parameterRef?: string;
-  checked?: boolean;
-  key?: string;
 }
 
 export type CheckpointKind =
@@ -144,7 +108,6 @@ export interface CheckpointRecord {
   recordingId: string;
   stepId: string;
   kind: CheckpointKind;
-  target: ActionTarget | null;
   expectedValue: string;
   approvalState: CheckpointApprovalState;
   observedResult: string;
@@ -205,30 +168,6 @@ export interface TestCaseRevision {
   steps: ReviewedStep[];
   unresolvedItems: string[];
 }
-
-export type PanelToWorkerMessage =
-  | { type: 'GET_STATE' }
-  | { type: 'START_RECORDING'; eventId?: string }
-  | { type: 'PAUSE_RECORDING'; eventId?: string }
-  | { type: 'RESUME_RECORDING'; eventId?: string }
-  | { type: 'STOP_RECORDING'; eventId?: string; simulateCollectorFailure?: boolean }
-  | { type: 'DELETE_RECORDING'; recordingId: string }
-  | { type: 'CONTENT_ACTION'; payload: ContentActionPayload }
-  | { type: 'CONTENT_GAP'; recordingId: string; reason: CoverageGap['reason']; details: string }
-  | { type: 'START_ELEMENT_PICKER' }
-  | { type: 'ELEMENT_PICKED'; target: ActionTarget }
-  | {
-      type: 'ADD_CHECKPOINT';
-      stepId: string;
-      kind: CheckpointKind;
-      target: ActionTarget | null;
-      expectedValue: string;
-    }
-  | { type: 'APPROVE_CHECKPOINT'; checkpointId: string }
-  | { type: 'EDIT_CHECKPOINT_EXPECTED'; checkpointId: string; expectedValue: string }
-  | { type: 'CONTENT_METRIC'; metric: Omit<MetricRecord, 'metricId'> & { metricId?: string } }
-  | { type: 'ENABLE_NETWORK_DEBUGGER' }
-  | { type: 'SAVE_REVISION'; revision: TestCaseRevision };
 
 export interface WorkerStateResponse {
   ok: boolean;

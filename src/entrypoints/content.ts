@@ -2,7 +2,6 @@ import { captureLocator, isSolid, matchSteps } from '../locators/engine';
 import { domShadowRootOf } from '../locators/domShadowRoot';
 import type { LocatorPlan, LocatorStep } from '../locators/types';
 import { defineContentScript } from 'wxt/utils/define-content-script';
-import { resolveTarget } from '../content/locators';
 import { buildUniqueCssPath, sanitizeDiagnosticText } from '../content/locatorUtils';
 import { composedTargets, findClickable, insideClosedRoots, pointIn } from '../content/clickTarget';
 import { collectHoverRules, hoverTriggerFor, type HoverRule } from '../content/hoverReveal';
