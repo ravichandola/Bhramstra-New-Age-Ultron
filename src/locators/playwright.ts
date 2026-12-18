@@ -6,7 +6,7 @@ const ROW_SELECTOR = ':is(tr, [role="row"])';
 export function renderSteps(steps: LocatorStep[], root = 'page'): string {
   // The inner `has` locator must belong to the same frame as the row, so it starts at the same root.
   return steps.reduce((expression, step) => {
-    if (step.kind === 'role') return `${expression}.getByRole(${JSON.stringify(step.role)}, { name: ${JSON.stringify(step.name)}, exact: true })`;
+    if (step.kind === 'role') return `${expression}.getByRole(${JSON.stringify(step.role)}, { name: ${JSON.stringify(step.name)}, exact: ${step.exact === false ? 'false' : 'true'} })`;
     if (step.kind === 'row') return `${expression}.locator('tr, [role="row"]').filter({ has: ${root}.getByText(${JSON.stringify(step.value)}, { exact: true }) })`;
     if (step.kind === 'css') return `${expression}.locator(${JSON.stringify(step.value)})`;
     const method = { testId: 'getByTestId', label: 'getByLabel', placeholder: 'getByPlaceholder', text: 'getByText' }[step.kind];
