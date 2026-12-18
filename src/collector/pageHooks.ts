@@ -16,7 +16,8 @@ export const PAGE_HOOKS_SWITCH = 'bhramastra:page-hooks';
 
 export type PageHookEvent =
   | { kind: 'dialog'; type: RecordedDialog['type']; message: string; accepted: boolean; promptText?: string }
-  | { kind: 'permission'; permission: BrowserPermission };
+  | { kind: 'permission'; permission: BrowserPermission }
+  | { kind: 'print' };
 
 declare global {
   interface Window {
@@ -86,6 +87,14 @@ export function installPageHooks(win: Window = window): () => void {
       const result = prompt.call(this, message, defaultValue);
       emit({ kind: 'dialog', type: 'prompt', message: text(message), accepted: result !== null, ...(result !== null ? { promptText: result.slice(0, 500) } : {}) });
       return result;
+    });
+  }
+
+  const { print } = win;
+  if (typeof print === 'function') {
+    replace(win, 'print', function (this: Window) {
+      emit({ kind: 'print' });
+      return print.call(this);
     });
   }
 

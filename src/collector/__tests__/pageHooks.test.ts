@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { installPageHooks, listenForPageHooks, PAGE_EVENT, PAGE_HOOKS_SWITCH, type PageHookEvent } from '../pageHooks';
 import { withPageEvent } from '../../services/liveSessionService';
 
-function fakeWindow(answers: { confirm?: boolean; prompt?: string | null }) {
+function fakeWindow(answers: { confirm?: boolean; prompt?: string | null; print?: () => void }) {
   const doc = document.implementation.createHTMLDocument('t');
   const events: PageHookEvent[] = [];
   doc.addEventListener(PAGE_EVENT, (e) => events.push(JSON.parse(String((e as CustomEvent).detail))));
@@ -12,6 +12,7 @@ function fakeWindow(answers: { confirm?: boolean; prompt?: string | null }) {
     alert: vi.fn(),
     confirm: vi.fn(() => answers.confirm ?? true),
     prompt: vi.fn(() => (answers.prompt === undefined ? 'typed' : answers.prompt)),
+    print: answers.print ?? vi.fn(),
     navigator: { geolocation: { getCurrentPosition, watchPosition: vi.fn() }, mediaDevices: { getUserMedia: vi.fn() } },
     Notification: Object.assign(function Notification() {}, { requestPermission: vi.fn() }),
   };
@@ -20,6 +21,14 @@ function fakeWindow(answers: { confirm?: boolean; prompt?: string | null }) {
 }
 
 describe('page hooks', () => {
+  it('reports window.print and still opens the print dialog', () => {
+    const print = vi.fn();
+    const { win, events } = fakeWindow({ print });
+    win.print();
+    expect(events).toEqual([{ kind: 'print' }]);
+    expect(print).toHaveBeenCalledTimes(1);
+  });
+
   it('reports each native dialog with the answer the user gave, and keeps the page result', () => {
     const { win, events } = fakeWindow({ confirm: false, prompt: 'Ravi' });
     expect(win.confirm('Delete?')).toBe(false);
