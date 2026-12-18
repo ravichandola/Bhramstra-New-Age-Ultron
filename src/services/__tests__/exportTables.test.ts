@@ -83,10 +83,10 @@ describe('the table helper source', () => {
     expect(source).toContain('expect.poll');
     expect(source).toContain('matched ${found} elements');
   });
-  it('runs the page reader and gives the same result as tableRuntime().run', () => {
+  it('runs the page reader and gives the same result as tableRuntime().runAsync', async () => {
     const line = tableHelperLines().find((l) => l.startsWith('const BHRAMASTRA_TABLE'))!;
     const js = line.replace(/^const BHRAMASTRA_TABLE = /, '').replace('(root: any, spec: any)', '(root, spec)').replace(/;$/, '');
-    const generated = new Function(`return ${js}`)() as (root: Element, spec: unknown) => unknown;
+    const generated = new Function(`return ${js}`)() as (root: Element, spec: unknown) => Promise<unknown>;
     for (const c of [
       check.check,
       { type: 'rowCount', cmp: 'eq', value: 99 },
@@ -94,7 +94,7 @@ describe('the table helper source', () => {
     ] as TableSpec['check'][]) {
       mount(INVOICES);
       const spec = specFor(c);
-      expect(generated(document.getElementById('t') as Element, spec)).toEqual(rt.run(document.getElementById('t') as Element, spec));
+      expect(await generated(document.getElementById('t') as Element, spec)).toEqual(await rt.runAsync(document.getElementById('t') as Element, spec));
     }
   });
 });

@@ -11,7 +11,7 @@ import type { TableSpec } from './types';
 export function tableHelperLines(): string[] {
   return [
     '// Table checks: the same reader the Bhramastra side panel uses. Runs inside the page; do not edit.',
-    `const BHRAMASTRA_TABLE = (root: any, spec: any) => (${tableRuntime.toString()})().run(root, spec);`,
+    `const BHRAMASTRA_TABLE = (root: any, spec: any) => (${tableRuntime.toString()})().runAsync(root, spec);`,
     'async function checkTable(table: Locator, spec: object, timeout = 5000): Promise<void> {',
     "  let last: { status: string; message: string } = { status: 'pending', message: 'the table was not read' };",
     '  try {',
