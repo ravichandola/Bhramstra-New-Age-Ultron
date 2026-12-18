@@ -1,7 +1,7 @@
 import { ThemedSelect } from '@bhramastra/ui';
 import { ChevronDown, ClipboardPaste, Lock, Plus, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { CHECKPOINT_KINDS, CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../../shared/checkpointKinds';
+import { ELEMENT_CHECKPOINT_KINDS, CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../../shared/checkpointKinds';
 import { useTestCaseStore } from '../../store/useTestCaseStore';
 import { dataSetColumns, parseDataTable, rowName, type DataSetColumn } from '../../testcase/dataSets';
 import type { TestCase, TestCaseRecording, TestDataOutcome, TestDataRow } from '../../testcase/types';
@@ -53,7 +53,7 @@ function OutcomeEditor({ tcId, row, steps, locked, outcome }: Omit<RowProps, 'in
           value={outcome.assertion}
           disabled={locked}
           compact
-          options={CHECKPOINT_KINDS.map((k) => ({ value: k, label: CHECKPOINT_KIND_LABELS[k] }))}
+          options={ELEMENT_CHECKPOINT_KINDS.map((k) => ({ value: k, label: CHECKPOINT_KIND_LABELS[k] }))}
           onChange={(value) => set({ assertion: value as CheckpointKind })}
         />
       </div>

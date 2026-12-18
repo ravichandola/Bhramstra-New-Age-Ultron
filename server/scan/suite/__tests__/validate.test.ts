@@ -69,3 +69,35 @@ describe('validateTestCase', () => {
     expect(validateTestCase({ ...tc, recording: { ...tc.recording!, actions: [action] } }).ok).toBe(false);
   });
 });
+
+describe('table checks', () => {
+  const table = { version: 1, source: 'native', scope: 'rendered', columns: [{ name: 'Status' }], check: { type: 'rowCount', cmp: 'gte', value: 1 } };
+  const withStep = (over: Record<string, unknown>) => {
+    const tc = authorizedTestCase('a');
+    return { ...tc, steps: [{ ...tc.steps[0], ...over }] };
+  };
+  const withCheckpoint = (over: Record<string, unknown>) => {
+    const tc = authorizedTestCase('a');
+    const cp = { id: 'c', kind: 'table', selector: 'table', expectedValue: '', actualValue: '', createdAt: 1, table, ...over };
+    return { ...tc, recording: { ...tc.recording!, checkpoints: [cp] } };
+  };
+
+  it('accepts a table step and a table checkpoint with a valid payload', () => {
+    expect(validateTestCase(withStep({ assertion: 'table', table })).ok).toBe(true);
+    expect(validateTestCase(withCheckpoint({})).ok).toBe(true);
+  });
+
+  it('refuses a table kind with no payload, a malformed one or an unknown check', () => {
+    expect(validateTestCase(withStep({ assertion: 'table' })).ok).toBe(false);
+    expect(validateTestCase(withStep({ assertion: 'table', table: 'x' })).ok).toBe(false);
+    expect(validateTestCase(withStep({ assertion: 'table', table: { ...table, check: { type: 'eval' } } })).ok).toBe(false);
+    expect(validateTestCase(withCheckpoint({ table: undefined })).ok).toBe(false);
+    expect(validateTestCase(withCheckpoint({ table: { ...table, version: 2 } })).ok).toBe(false);
+  });
+
+  it('refuses a payload over 20,000 characters', () => {
+    const big = { ...table, layout: { rowSelector: 'tr', cellSelector: 'td', headerSelector: 'x'.repeat(20_001) } };
+    expect(validateTestCase(withStep({ assertion: 'table', table: big })).ok).toBe(false);
+    expect(validateTestCase(withCheckpoint({ table: big })).ok).toBe(false);
+  });
+});

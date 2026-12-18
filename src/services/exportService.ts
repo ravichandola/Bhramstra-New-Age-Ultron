@@ -1,4 +1,6 @@
-import { healCandidates, renderLocator } from '../locators/playwright';
+import { healCandidates, renderBodyLocator, renderLocator } from '../locators/playwright';
+import { tableCheckLines, tableHelperLines } from '../tables/playwright';
+import { validateTableSpec } from '../tables/validate';
 import { flowKindOf, VOLATILE_RETURN_PARAM } from '../shared/flowProviders';
 import { fieldNameOf } from '../testdata/classify';
 import { computeCoverage } from '../regression/coverage';
@@ -274,10 +276,13 @@ function checkpointLines(cp: CheckpointItem, indent: string, data?: DynamicData)
     return lines;
   }
   const resolved = cp.locator ? renderLocator(cp.locator) : null;
-  for (const warning of locatorWarnings({ locator: cp.locator, kind: 'checkpoint' })) {
+  // A table that is found by its columns is searched for in the whole page (of the frame it was in), not at a path,
+  // so the warning about the path being a position does not apply.
+  const byColumns = cp.kind === 'table' && cp.table?.locate === 'columns' && cp.locator;
+  for (const warning of byColumns ? [] : locatorWarnings({ locator: cp.locator, kind: 'checkpoint' })) {
     lines.push(`${indent}// WARNING: ${warning.replace(/\s+/g, ' ')}`);
   }
-  const loc = resolved?.expression ?? toPlaywrightLocator(cp.selector, cp.frameSelector);
+  const loc = byColumns ? renderBodyLocator(cp.locator!) : resolved?.expression ?? toPlaywrightLocator(cp.selector, cp.frameSelector);
   if (cp.kind === 'text_equals') {
     // Matches the live check: exact text, or contains when the sample was truncated at 120 chars.
     const method = cp.expectedValue.length >= 120 ? 'toContainText' : 'toHaveText';
@@ -298,8 +303,12 @@ function checkpointLines(cp: CheckpointItem, indent: string, data?: DynamicData)
     lines.push(`${indent}await expect(${loc}).toHaveCount(${Number.parseInt(cp.expectedValue, 10) || 0});`);
   } else if (cp.kind === 'enabled') {
     lines.push(`${indent}await expect(${loc}).toBeEnabled();`);
+  } else if (cp.kind === 'table') {
+    if (cp.table && validateTableSpec(cp.table).length === 0) lines.push(...tableCheckLines(cp.table, loc, indent));
+    else lines.push(`${indent}throw new Error('Unsupported check: this table check has no valid details, so it cannot run.');`);
   } else {
-    lines.push(`${indent}// UNSUPPORTED checkpoint kind "${String(cp.kind)}" was not exported.`);
+    // An unknown kind must fail the run, never be skipped: a skipped check looks like a pass.
+    lines.push(`${indent}throw new Error(${JSON.stringify(`Unsupported check: this spec has a checkpoint of kind "${String(cp.kind)}" that this version of Bhramastra cannot run.`)});`);
   }
   return lines;
 }
@@ -956,6 +965,7 @@ function waitLonger(body: string[], sec: number, regression: boolean): string[] 
     '    try {',
     ...body.map((line) => `  ${line
       .replace(/\bawait expect\(/g, `await expect.configure({ timeout: ${ms} })(`)
+      .replace(/^(\s*await checkTable\(.*), 5000\);$/, `$1, ${ms});`)
       .replace("state: 'visible', timeout: 5000", `state: 'visible', timeout: ${ms}`)}`),
     '    } finally {',
     `      page.context().setDefaultTimeout(${action});`,
@@ -983,7 +993,8 @@ export function buildPlaywrightSpec(
   const steps = collapseDoubleClicks(actions);
   const heals = regression && steps.some((a) => healableCandidates(a).length > 0);
   const hasEnter = steps.some(pressesEnter);
-  const needsLocatorType = hasDropdowns || hasDrags || heals || hasEnter;
+  const hasTables = checkpoints.some((c) => c.kind === 'table');
+  const needsLocatorType = hasDropdowns || hasDrags || heals || hasEnter || hasTables;
   const captures = findCaptures(steps);
   /** Optional steps written so far: action id -> the spec variable that says whether it appeared. */
   const optionalFlags = new Map<string, string>();
@@ -1035,6 +1046,7 @@ export function buildPlaywrightSpec(
     ...(actions.some((a) => !!a.position && a.kind === 'input') ? typeAtLines() : []),
     ...(actions.some((a) => !!a.scrollReveal) ? revealLines() : []),
     ...(heals ? healTargetLines() : []),
+    ...(hasTables ? tableHelperLines() : []),
     ...(hasEnter ? suggestionLines() : []),
     ...(signIn.size > 0 ? signInHelperLines() : []),
     ...testDataLines(session, data),

@@ -10,6 +10,7 @@ import { createPressTracker, OPTION_LIKE } from '../content/pressTracker';
 import { createScrollTracker } from '../content/scrollReveal';
 import { editingHost, editorText, MAX_TYPED } from '../content/editable';
 import { createGapReporter, LONG_VALUE_GAP, MISSED_CLICK_GAP, PDF_GAP, showsPdf, unrecordableReason } from '../content/gaps';
+import { evaluateTableCheck, startTablePicker } from '../content/tableChecks';
 import { diffSnapshots, takeSnapshot, waitForQuiet, type PageSnapshot } from '../content/outcome';
 import {
   applyFrameContext,
@@ -83,6 +84,7 @@ export default defineContentScript({
 
     let activeRecordingId: string | null = null;
     let pickerMode = false;
+    let stopTablePicker: (() => void) | null = null;
     let paramCounter = 0;
     const pendingVitalsBuffer: VitalsEvent[] = [];
 
@@ -964,6 +966,36 @@ export default defineContentScript({
       if (msg?.type === 'BHRAMASTRA_ENTER_PICKER') {
         pickerMode = true;
         sendResponse({ ok: true });
+        return true;
+      }
+
+      if (msg?.type === 'BHRAMASTRA_CANCEL_TABLE_PICKER') {
+        stopTablePicker?.();
+        stopTablePicker = null;
+        pickerMode = false;
+        sendResponse({ ok: true });
+        return true;
+      }
+
+      if (msg?.type === 'BHRAMASTRA_ENTER_TABLE_PICKER') {
+        stopTablePicker?.();
+        // The recorder must not log the hover or click that points at a table, as it does not for the element picker.
+        pickerMode = true;
+        stopTablePicker = startTablePicker({
+          manual: msg.manual === true,
+          documentId: locatorDocumentId,
+          onDone: (result) => {
+            stopTablePicker = null;
+            pickerMode = false;
+            chrome.runtime.sendMessage({ type: 'BHRAMASTRA_TABLE_PICKED', ...result }).catch(() => {});
+          },
+        });
+        sendResponse({ ok: true });
+        return true;
+      }
+
+      if (msg?.type === 'BHRAMASTRA_EVALUATE_CHECKPOINT' && msg.kind === 'table') {
+        void evaluateTableCheck({ table: msg.table, selector: msg.selector, steps: msg.steps }).then(sendResponse);
         return true;
       }
 

@@ -69,6 +69,19 @@ The dialog and permission hooks wrap `alert`, `confirm`, `prompt` and the permis
 | The same test needs to run with other data | The spec runs once per row of a CSV or JSON file (`DATA_FILE`). The columns are the field names you saw while recording. An empty cell keeps the recorded value. Text checks that show a typed value use the row's value. In a CI project each spec comes with `data/<test>.csv`, which already contains one row of recorded values. | Add rows to the CSV |
 | Data handled automatically (relative dates, sign-up values, generated IDs) | These cells start empty in the CSV, so the automatic handling stays on. | Nothing |
 
+### Table checks
+
+| Failure | What happens now | You do |
+| --- | --- | --- |
+| A column was renamed or removed | The check fails with `Column "Status" not found. Columns now: …`. It never falls back to the column's position. | Update the check to the new header |
+| The row is not in the table | `No row where Invoice = "INV-001" (12 rows read)`. In a grid that scrolls, the whole grid is searched first. In a paged grid, only the current page is read and the message says so. | Check the data, or make the key fit the page |
+| Two rows have the same key | The check fails: `2 rows have Invoice = INV-001; choose a column that names one row`. | Pick a column that is unique |
+| The table is still loading | A busy table is read again until the time limit (5 seconds or the step's wait), then fails with the last message. So is an empty table for a column rule, a sort check or "row is missing"; only a row count of 0 passes on an empty table. On a long scrolling grid the search for a row uses the same time limit. | Raise the step's wait |
+| Tables with the same columns, and one is added or removed before ours | The check was recorded as table number N among them (`locateNth`). If there are now fewer, it fails with `table number N is not there`; if the order changed it checks another table. | Give the table a test id or an accessible name, or re-pick it |
+| No table on the page has the recorded columns | While the page loads it is tried again until the time limit, then fails with `No table on the page has the columns …`. | Re-pick the table if its columns were renamed on purpose |
+| The table locator matches nothing or several tables | `Table not found`, or `The table locator matched N elements`. | Re-pick the table |
+| A cell is not a number | A number match or number sort fails with `not a number: "…"`. | Use a text match, or fix the data |
+
 ## Environment
 
 | Failure | What happens now | You do |

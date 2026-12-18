@@ -12,6 +12,8 @@ Only while you record, scan or run tests: the addresses of pages, the elements y
 
 Values that look like passwords, one-time codes and card numbers are replaced before they are saved in steps. This detection is not perfect: check exports before sharing them, and use test data rather than real personal data.
 
+Table checks keep the values the tester chose (a row key, an expected value or pattern, column names). The table contents read while choosing are not stored. When a case is shared with the team, values that look personal (emails, phone numbers, long numbers, tokens) are replaced in the check and in its summary.
+
 ## If you sign in to a team workspace
 
 Your name, email and profile picture from the sign-in provider are stored by our backend provider, Supabase (region: Tokyo). Finished work is shared with your workspace's members: submitted test cases and their recordings (where the workspace allows it), suites, run results and failure screenshots, scan reports, shared elements and steps, environment and page names, and page performance measurements. Typed values that look personal are removed before upload.

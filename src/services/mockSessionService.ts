@@ -24,6 +24,7 @@ import type {
   MockStreamUpdate,
   NewCheckpointInput,
   PickedElement,
+  PickedTable,
   RecordingRunSnapshot,
   RecordingSession,
   SessionSnapshot,
@@ -695,6 +696,28 @@ export class MockSessionService implements SessionService {
     };
   }
 
+  /** A deterministic table for demos and tests. */
+  async pickTable(): Promise<PickedTable> {
+    return {
+      selector: '[data-testid="invoices-table"]',
+      source: 'native',
+      columns: [
+        { name: 'Invoice', index: 0 },
+        { name: 'Customer', index: 1 },
+        { name: 'Status', index: 2 },
+      ],
+      samples: [
+        ['INV-001', 'Acme', 'Paid'],
+        ['INV-002', 'Globex', 'Open'],
+        ['INV-003', 'Initech', 'Paid'],
+      ],
+      clicked: { row: 0, col: 0 },
+      partial: { virtualized: false, paginated: false },
+      locale: 'en-US',
+      warnings: [],
+    };
+  }
+
   async addCheckpoint(input: NewCheckpointInput): Promise<CheckpointItem> {
     const session = await db.sessions.get(input.sessionId);
     const resolvedPage = input.pageName?.trim() || session?.currentPageName;
@@ -736,6 +759,7 @@ export class MockSessionService implements SessionService {
       sourceFrameId: input.sourceFrameId,
       expectedValue: expected || CHECKPOINT_KIND_LABELS[input.kind],
       actualValue,
+      ...(input.table ? { table: input.table } : {}),
       ...(input.kind === 'hidden' ? { requireExists: input.requireExists !== false } : {}),
       status: shouldFail ? 'fail' : 'pass',
       createdAt: Date.now(),

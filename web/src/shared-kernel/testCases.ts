@@ -8,9 +8,18 @@ export {
   type BranchNode, type BranchRef, type Condition, type Place,
 } from '../../../src/testcase/branches';
 export type { ReusableBlock } from '../../../src/blocks/types';
-export { CHECKPOINT_KINDS, CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../../../src/shared/checkpointKinds';
+export { CHECKPOINT_KINDS, CHECKPOINT_KIND_LABELS, ELEMENT_CHECKPOINT_KINDS, kindNeedsValue, selectableKinds } from '../../../src/shared/checkpointKinds';
 export { deleteStep, duplicateStep, moveStep, renumber } from '../../../src/testcase/steps';
 export type { TestCaseRecording, TestCaseStep, TestDataRow } from '../../../src/testcase/types';
 export { validateTestCase, type ValidationIssue, type ValidationSummary } from '../../../src/testcase/validate';
 export { stepWait, waitChoices, waitText, type StepWait } from '../../../src/testcase/waits';
 export type { CheckpointKind } from '../../../src/types/session';
+export { withAssertion, isAutomatedCheck } from '../../../src/testcase/checks';
+export { describeTableCheck } from '../../../src/tables/describe';
+export { validateTableSpec } from '../../../src/tables/validate';
+export {
+  applyChange, blankCheck, blankMatch, blankRow, isEditable, looksPersonal, problems as tableProblems, typedValues,
+  CHECK_TYPE_OPTIONS, CMP_OPTIONS, DIRECTION_OPTIONS, MATCH_OPTIONS, QUANTIFIER_OPTIONS, ROW_ATTRIBUTE_OPTIONS, SORT_AS_OPTIONS,
+  type CheckType, type MatchOp,
+} from '../../../src/tables/form';
+export type { Cmp, ColumnRef, RowRef, TableCheck, TableMatch, TableSpec } from '../../../src/tables/types';

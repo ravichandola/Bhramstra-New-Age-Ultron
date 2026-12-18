@@ -49,6 +49,11 @@ export function healCandidates(plan: LocatorPlan): { id: string; expression: str
   return [selected, ...fallbacks].map((c) => ({ id: c.id, expression: renderSteps(c.steps, root) }));
 }
 
+/** The page body in the frame the plan was captured in: the search root of a check that finds its table by columns. */
+export function renderBodyLocator(plan: LocatorPlan): string {
+  return `${frameRoot(plan)}.locator('body')`;
+}
+
 export function renderLocator(plan: LocatorPlan): { expression: string; review?: string } {
   const option = plan.candidates.find((candidate) => candidate.id === plan.selectedId);
   const root = frameRoot(plan);

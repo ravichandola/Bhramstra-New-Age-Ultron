@@ -66,3 +66,48 @@ describe('arranging steps in review', () => {
     expect(screen.queryByTestId('tc-drag-1')).toBeNull();
   });
 });
+
+describe('table steps in review', () => {
+  beforeEach(() => setShareTarget(null, null));
+  const tableStep = (tc: TestCase): TestCase => ({
+    ...tc,
+    steps: tc.steps.map((s, i) => (i === 0
+      ? {
+          ...s,
+          assertion: 'table' as const,
+          assertValue: 'Row count is 2',
+          target: '#invoices',
+          table: { version: 1 as const, source: 'native' as const, scope: 'all' as const, columns: [{ name: 'Invoice' }, { name: 'Status' }], check: { type: 'rowCount' as const, cmp: 'eq' as const, value: 2 } },
+        }
+      : s)),
+  });
+  const open = async () => {
+    await show(tableStep(generateTestCase(session, [action(1), action(2)], [])));
+    fireEvent.click(screen.getByTestId('tc-toggle-1'));
+    const more = screen.queryByRole('button', { name: 'More' });
+    if (more) fireEvent.click(more);
+  };
+
+  it('edits a table step with the table form and keeps the summary in step', async () => {
+    await open();
+    expect(screen.queryByTestId('tc-value-1')).toBeNull();
+    fireEvent.change(await screen.findByTestId('tc-table-1-count'), { target: { value: '5' } });
+    await waitFor(async () => {
+      const step = (await db.testCases.get('s1'))!.steps[0]!;
+      expect(step.table?.check).toMatchObject({ type: 'rowCount', value: 5 });
+      expect(step.assertValue).toBe('Row count is 5');
+    });
+  });
+
+  it('drops the table when the check kind changes', async () => {
+    await open();
+    fireEvent.click(screen.getByTestId('tc-check-1'));
+    fireEvent.click(await screen.findByTestId('tc-check-1-option-visible'));
+    await waitFor(async () => {
+      const step = (await db.testCases.get('s1'))!.steps[0]!;
+      expect(step.assertion).toBe('visible');
+      expect(step.table).toBeUndefined();
+    });
+    expect(screen.queryByTestId('tc-table-1-form')).toBeNull();
+  });
+});

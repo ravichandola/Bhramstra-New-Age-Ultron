@@ -56,6 +56,8 @@ flowchart LR
 | **Text equals** | Whether the selected element’s text equals or contains the expected value in the live evaluator. |
 | **URL matches** | Whether the current path and query equals or contains the expected value in the live evaluator. |
 
+To check a table or grid, switch **Element** to **Table** at the top of the form. **Pick table** lets you click anywhere in the table; **Pick header and a row** is for tables the panel cannot read by itself (click a header cell, then a cell of one row). Then choose the check (row count, row exists or missing, cell value, column rule, column sorted), the row key column and value, and the expected value. The form warns when the rows read are the page only, when the row is found by number, or when a typed value looks personal. See [Table and grid checks](./recorder-capture-and-replay.md#table-and-grid-checks).
+
 Use **Pick element** for element checks, then select the element in the target page. The panel fills a selector and can suggest an expected value. Review the recorded result in the checkpoint list. The current live checkpoint message targets the top frame. [Checkpoint composer](../src/features/overview/CheckpointComposer.tsx) · [Checkpoint evaluator](../src/entrypoints/content.ts)
 
 ## Review the captured steps

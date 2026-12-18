@@ -6,7 +6,7 @@ const CELLS = 'th, td, [role="rowheader"], [role="cell"], [role="gridcell"]';
 const MAX_KEY = 60;
 
 /** Values that change when the data is edited (dates, amounts) or only say where a row sits (a short number). */
-const VOLATILE = /^\d{1,3}$|^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}$|^\d{4}-\d{2}-\d{2}\b|[$€£₹]\s?\d|^-?\d[\d,]*\.\d+$/;
+export const VOLATILE = /^\d{1,3}$|^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}$|^\d{4}-\d{2}-\d{2}\b|[$€£₹]\s?\d|^-?\d[\d,]*\.\d+$/;
 
 const normalize = (text: string) => text.replace(/\s+/g, ' ').trim();
 
@@ -20,7 +20,7 @@ export function rowHasText(row: Element, key: string): boolean {
 }
 
 /** An order number or a ticket id: letters with digits, or `#12`. */
-function looksLikeIdentifier(text: string): boolean {
+export function looksLikeIdentifier(text: string): boolean {
   return /^#\d+$/.test(text) || (/^\S+$/.test(text) && /\d/.test(text) && /[a-z]/i.test(text));
 }
 
