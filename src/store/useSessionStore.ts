@@ -21,6 +21,7 @@ import type {
   CheckpointItem,
   NewCheckpointInput,
   PickedElement,
+  PickedTable,
   RecordingRunSnapshot,
   RecordingSession,
   TabId,
@@ -87,6 +88,7 @@ interface SessionStoreState {
   resetAfterWipe: () => Promise<void>;
   loadDemoSession: () => Promise<void>;
   pickElement: () => Promise<PickedElement>;
+  pickTable: (options?: { manual?: boolean }) => Promise<PickedTable>;
   addCheckpoint: (input: Omit<NewCheckpointInput, 'sessionId'>) => Promise<void>;
   tickTimer: (now?: number) => void;
   cleanupSubscription: () => void;
@@ -621,6 +623,8 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
     const target = targets.find((t) => t.id === selectedTargetId);
     return activeService.pickElement(target);
   },
+
+  pickTable: async (options) => activeService.pickTable(options),
 
   addCheckpoint: async (input) => {
     const { session, currentPageName } = get();

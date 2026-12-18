@@ -3,6 +3,7 @@ import type {
   MockStreamUpdate,
   NewCheckpointInput,
   PickedElement,
+  PickedTable,
   RecordingRunSnapshot,
   SessionSnapshot,
   TargetApp,
@@ -25,6 +26,8 @@ export interface SessionService {
   resetSession(): Promise<void>;
   loadDemoSession(target?: TargetApp): Promise<SessionSnapshot>;
   pickElement(target?: TargetApp): Promise<PickedElement>;
+  /** `manual`: the tester clicks a header row and then a data row. Never answers with fake data in the live service. */
+  pickTable(options?: { manual?: boolean }): Promise<PickedTable>;
   addCheckpoint(input: NewCheckpointInput): Promise<CheckpointItem>;
   deleteAction?(actionId: string): Promise<SessionSnapshot>;
   deleteCheckpoint?(checkpointId: string): Promise<SessionSnapshot>;
