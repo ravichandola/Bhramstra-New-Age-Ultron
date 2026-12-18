@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderLocator, renderSteps } from '../playwright';
+import { normalizeFrame, originPrefix, renderLocator, renderSteps } from '../playwright';
 import type { LocatorPlan } from '../types';
 
 const plan = (over: Partial<LocatorPlan> = {}): LocatorPlan => ({
@@ -32,6 +32,17 @@ describe('renderSteps', () => {
 
   it('escapes quotes in values', () => {
     expect(renderSteps([{ kind: 'css', value: '[a="b"]' }])).toBe('page.locator("[a=\\"b\\"]")');
+  });
+});
+
+describe('normalizeFrame', () => {
+  it('writes a frame path recorded before the exact origin match in today\'s form', () => {
+    expect(normalizeFrame('iframe[src^="https://pay.test"] >> nth=1')).toBe(`${originPrefix('https://pay.test')} >> nth=1`);
+  });
+  it('leaves any other frame path as it is', () => {
+    for (const frame of ['iframe', '#pay', 'iframe[name="stripe"]', `${originPrefix('https://pay.test')} >> nth=0`, 'iframe[src^="a"] >> nth=x']) {
+      expect(normalizeFrame(frame)).toBe(frame);
+    }
   });
 });
 

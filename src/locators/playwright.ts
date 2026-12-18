@@ -10,6 +10,18 @@ export function counterNameRegex(stem: string): RegExp {
   return new RegExp(String.raw`^\s*(?:${COUNT}\s+)?${words}(?:\s+${COUNT})?\s*$`, 'i');
 }
 
+/** Matches a frame whose address starts with exactly this origin, not a longer host or port (`https://a.test` is not `https://a.test:8443`). */
+export const originPrefix = (origin: string) => `iframe:is([src="${origin}"], [src^="${origin}/"], [src^="${origin}?"], [src^="${origin}#"])`;
+
+/**
+ * A frame path in today's form. Plans recorded before the exact origin match wrote `iframe[src^="O"] >> nth=N`;
+ * that frame is the same one, so both forms name it alike (an element's identity must not change with the version).
+ */
+export function normalizeFrame(frame: string): string {
+  const old = /^iframe\[src\^="([^"]+)"\] >> nth=(\d+)$/.exec(frame);
+  return old ? `${originPrefix(old[1]!)} >> nth=${old[2]}` : frame;
+}
+
 export function renderSteps(steps: LocatorStep[], root = 'page'): string {
   // The inner `has` locator must belong to the same frame as the row, so it starts at the same root.
   return steps.reduce((expression, step) => {

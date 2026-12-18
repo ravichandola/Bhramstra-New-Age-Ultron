@@ -197,7 +197,7 @@ test('typing into a card field inside a cross-origin payment frame records a rep
       .filter((e) => e.kind === 'action').map((e) => e.payload);
     await expect.poll(async () => (await actions()).some((a) => a.kind === 'input'), { timeout: 5000 }).toBe(true);
     const typed = (await actions()).find((a) => a.kind === 'input');
-    expect(typed.locator.frames).toEqual([`iframe[src^="http://localhost:${providerPort}"] >> nth=0`]);
+    expect(typed.locator.frames).toEqual([`iframe:is([src="http://localhost:${providerPort}"], [src^="http://localhost:${providerPort}/"], [src^="http://localhost:${providerPort}?"], [src^="http://localhost:${providerPort}#"]) >> nth=0`]);
     expect(typed.locator.unsupported).toBeUndefined();
   } finally {
     await context.close();

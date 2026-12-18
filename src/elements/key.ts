@@ -1,4 +1,4 @@
-import { selectorOf } from '../locators/playwright';
+import { normalizeFrame, selectorOf } from '../locators/playwright';
 import type { LocatorOption, LocatorPlan, LocatorStep } from '../locators/types';
 
 /** Step kinds that name an element the way a person sees it, so they survive layout changes. */
@@ -35,7 +35,7 @@ export function stableKey(locator: LocatorPlan | undefined, origin: string, fram
   if (!locator || locator.unsupported) return null;
   const identity = identityCandidate(locator);
   if (!identity) return null;
-  return [origin, frameSelector ?? '', locator.frames.join(' >> '), identity.steps.map(stepKey).join(' >> ')].join('\n');
+  return [origin, frameSelector ?? '', locator.frames.map(normalizeFrame).join(' >> '), identity.steps.map(stepKey).join(' >> ')].join('\n');
 }
 
 /** A candidate as a selector string, in the format the recorder writes (`captureLocator`). */

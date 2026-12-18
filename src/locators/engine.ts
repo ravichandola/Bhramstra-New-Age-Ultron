@@ -1,7 +1,7 @@
 import { computeAccessibleName, getRole, isInaccessible } from 'dom-accessibility-api';
-import { isStableId, looksGenerated, sanitizeDiagnosticText } from '../content/locatorUtils';
+import { hasRecordNumber, isStableId, looksGenerated, sanitizeDiagnosticText } from '../content/locatorUtils';
 import { editingHost } from '../content/editable';
-import { counterNameRegex, selectorOf } from './playwright';
+import { counterNameRegex, originPrefix, selectorOf } from './playwright';
 import { isRow, rowHasText, uniqueRowKey } from './rowKey';
 import type { LocatorOption, LocatorPlan, LocatorStep } from './types';
 
@@ -55,8 +55,11 @@ function elements(root: Document | ShadowRoot | Element, shadowRootOf: ShadowRoo
 }
 const normalize = (text: string) => text.replace(/\s+/g, ' ').trim();
 const safe = (value: string) => sanitizeDiagnosticText(value) === value;
-/** Text that holds record data (an order number, a date, an amount) and so changes with the data, not the UI. */
-const DATA_IN_TEXT = /\d{4,}|\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b|\b\d{4}-\d{2}-\d{2}\b|[$€£₹]\s?\d|\d[\d,]*\.\d{2}\b/;
+/** Text that holds record data (an order number, a date, an amount) and so changes with the data, not the UI. A bare year ("Plan 2025") is a name, not data; see `hasRecordNumber`. */
+const DATA_IN_TEXT = /\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b|\b\d{4}-\d{2}-\d{2}\b|[$€£₹]\s?\d|\d[\d,]*\.\d{2}\b/;
+/** An email address: it names a person or an account, so it goes when the data does. */
+const EMAIL_IN_TEXT = /[^\s@]@[^\s@]+\.[A-Za-z]{2,}/;
+const holdsData = (text: string) => hasRecordNumber(text) || DATA_IN_TEXT.test(text) || EMAIL_IN_TEXT.test(text);
 /** A small count at the start or end of a name: "0 Warenkorb", "Cart (3)", "3 items", "99+ Alerts". Not one inside it. */
 const COUNT = String.raw`[(\[]?\d{1,3}\+?[)\]]?`;
 const LEADING_COUNT = new RegExp(String.raw`^${COUNT}\s+`);
@@ -71,9 +74,9 @@ export function counterStem(name: string): string | null {
 }
 
 export const COUNTER_FRAGILE_REASON = 'Matches text with a counter that changes with use';
-export const DATA_DEPENDENT_REASON = 'Matches text that holds data (a number, date or amount); it changes when the data does';
+export const DATA_DEPENDENT_REASON = 'Matches text that holds data (a number, date, amount or email address); it changes when the data does';
 const GENERATED_TEST_ID_REASON = 'Test ID looks generated per render; it may change on the next load';
-const generatedValue = (value: string) => /\d{4,}/.test(value) || value.split(/[-_:.]+/).some(looksGenerated);
+const generatedValue = (value: string) => hasRecordNumber(value) || DATA_IN_TEXT.test(value) || value.split(/[-_:.]+/).some(looksGenerated);
 const attr = (key: string, value: string) => `[${key}="${CSS.escape(value)}"]`;
 /** Test attributes besides `data-testid`, which Playwright's getByTestId() does not read. */
 const TEST_ATTRIBUTES = ['data-cy', 'data-test', 'data-qa'];
@@ -131,7 +134,8 @@ function shadowScope(el: Element): LocatorStep[] {
 /**
  * Selector for the <iframe> that holds `win`, written from inside it when the parent is another origin. A frame
  * name without digits is used when there is one; otherwise the frame is the n-th <iframe> whose address starts
- * with its origin (n counted among the parent's frames of that same origin, which are readable from here).
+ * with its origin (n counted among the parent's frames of that same origin, which are readable from here). The
+ * address must end the origin there, so a frame on the same host and another port is not counted or matched.
  * Returns null when `win` itself cannot be read (an ancestor of another origin).
  */
 export function crossOriginFrameSelector(win: Window): string | null {
@@ -148,7 +152,7 @@ export function crossOriginFrameSelector(win: Window): string | null {
   let nth = 0;
   for (let i = 0; i < parent.frames.length; i += 1) {
     const sibling = parent.frames[i];
-    if (sibling === win) return `iframe[src^="${origin}"] >> nth=${nth}`;
+    if (sibling === win) return `${originPrefix(origin)} >> nth=${nth}`;
     try {
       if (sibling?.location.origin === origin) nth += 1;
     } catch {
@@ -181,7 +185,7 @@ export function captureLocator(el: Element, documentId: string, options: { shado
   let volatile = false;
   const add = (steps: LocatorStep[], givenReason: string, givenFragile = false) => {
     // A name or text with record data in it finds this element only while the data stays the same.
-    const dataStep = steps.find((st) => (st.kind === 'role' ? DATA_IN_TEXT.test(st.name) : ['text', 'label'].includes(st.kind) && 'value' in st && DATA_IN_TEXT.test(st.value)));
+    const dataStep = steps.find((st) => (st.kind === 'role' ? holdsData(st.name) : ['text', 'label'].includes(st.kind) && 'value' in st && holdsData(st.value)) || (st.kind === 'css' && /^\[(?:aria-label|title|alt)=/.test(st.value) && EMAIL_IN_TEXT.test(st.value)));
     const generatedId = steps.find((st) => st.kind === 'testId' && generatedValue(st.value));
     // Exact text with a count in it, when the name without the count identifies the element: the count is what changes.
     const counterStep = volatile && steps.find((st) => (st.kind === 'role' ? !st.counter && st.name === name : ['text', 'label'].includes(st.kind) && 'value' in st && counterStem(st.value) !== null));

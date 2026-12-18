@@ -1,14 +1,9 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { candidateSelector, describeCandidate } from '../../elements/key';
 import { captureLocator, matchSteps } from '../engine';
 import { healCandidates, renderSteps, selectorOf } from '../playwright';
 import { rowHasText, rowKeyCandidates } from '../rowKey';
 import type { LocatorPlan } from '../types';
-
-beforeAll(() => {
-  // jsdom has no CSS.escape; the values used here only need quotes escaped.
-  if (!globalThis.CSS?.escape) Object.assign(globalThis, { CSS: { escape: (v: string) => v.replace(/(["\\])/g, '\\$1') } });
-});
 
 const render = (html: string) => {
   document.body.innerHTML = html;
