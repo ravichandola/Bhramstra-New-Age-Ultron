@@ -69,3 +69,13 @@ describe('a case with a table check', () => {
     expect(validateTestCase(testCase([step({ table: undefined })])).blockers.length).toBeGreaterThan(0);
   });
 });
+
+describe('leaving the table kind', () => {
+  it('drops the summary kept as the step value, and keeps a value on other changes', async () => {
+    const { withAssertion } = await import('../checks');
+    const step = { assertion: 'table', assertValue: 'In the row where Invoice = "INV-1", Status equals "Paid"', table: { version: 1 } } as never;
+    expect(withAssertion(step, 'text_equals')).toMatchObject({ assertion: 'text_equals', assertValue: '' });
+    expect(withAssertion(step, 'text_equals')).not.toHaveProperty('table');
+    expect(withAssertion({ assertion: 'text_equals', assertValue: 'Hello' } as never, 'visible')).toMatchObject({ assertValue: 'Hello' });
+  });
+});

@@ -88,4 +88,14 @@ describe('TableCheckEditor', () => {
     expect(ELEMENT_CHECKPOINT_KINDS).not.toContain('table');
     expect(selectableKinds('table')).toContain('table');
   });
+
+  it.each([
+    ['no check details', { check: { type: 'rowCount' } }],
+    ['no cell column', { check: { type: 'cell', row: { by: 'index', value: 1 }, match: { op: 'notEmpty' } } }],
+    ['no columns', { columns: undefined }],
+    ['a newer check type', { check: { type: 'pivot' } }],
+  ])('shows a note instead of crashing on a synced check with %s', (_name, over) => {
+    render(<Harness initial={{ ...step(spec()), table: { ...spec(), ...over } as unknown as TableSpec }} />);
+    expect(screen.getByText(/incomplete or from a newer version/)).toBeTruthy();
+  });
 });

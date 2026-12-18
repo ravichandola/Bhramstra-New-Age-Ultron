@@ -80,6 +80,29 @@ export function applyChange(spec: TableSpec, patch: Partial<TableCheck>): TableS
   return { ...rest, scope: scopeFor(spec, (next as TableCheck).type), ...(fragile ? { fragile: true } : {}), check: next as TableCheck };
 }
 
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const named = (v: unknown) => isObj(v) && typeof v.name === 'string';
+const rowOk = (r: unknown) => isObj(r) && (r.by === 'cell' ? named(r.column) : r.by === 'attr' || r.by === 'index');
+const matchOk = (m: unknown) => isObj(m) && typeof m.op === 'string';
+
+/**
+ * Whether the form can be drawn for this spec at all: every part it reads is there. A spec that arrived by sync or
+ * an old build may lack parts; the form then shows a note instead of throwing. An incomplete value is fine here (the
+ * form shows what is missing); a missing part is not.
+ */
+export function isEditable(spec: unknown): spec is TableSpec {
+  if (!isObj(spec) || !Array.isArray(spec.columns) || !spec.columns.every(named) || !isObj(spec.check)) return false;
+  const c = spec.check;
+  switch (c.type) {
+    case 'rowCount': return typeof c.cmp === 'string' && typeof c.value === 'number';
+    case 'row': return rowOk(c.row);
+    case 'cell': return rowOk(c.row) && named(c.column) && matchOk(c.match);
+    case 'column': return named(c.column) && typeof c.quantifier === 'string' && matchOk(c.match);
+    case 'sorted': return named(c.column) && typeof c.direction === 'string' && typeof c.as === 'string';
+    default: return false;
+  }
+}
+
 /** What is wrong with the check, in plain words; empty when it can run. */
 export const problems = (spec: TableSpec): string[] => validateTableSpec(spec);
 

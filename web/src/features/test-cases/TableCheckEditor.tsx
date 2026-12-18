@@ -1,7 +1,7 @@
 import { Field, Input, Note, Select } from '@bhramastra/ui';
 import type { SharedTestCaseStep } from '../../domain/testCase';
 import {
-  applyChange, blankMatch, blankRow, CHECK_TYPE_OPTIONS, CMP_OPTIONS, describeTableCheck, DIRECTION_OPTIONS, looksPersonal,
+  applyChange, blankMatch, blankRow, CHECK_TYPE_OPTIONS, isEditable, CMP_OPTIONS, describeTableCheck, DIRECTION_OPTIONS, looksPersonal,
   MATCH_OPTIONS, QUANTIFIER_OPTIONS, ROW_ATTRIBUTE_OPTIONS, SORT_AS_OPTIONS, tableProblems, typedValues,
   type CheckType, type Cmp, type ColumnRef, type MatchOp, type RowRef, type TableCheck, type TableMatch, type TableSpec,
 } from '../../shared-kernel/testCases';
@@ -112,6 +112,7 @@ export function TableCheckEditor({ step, index, onChangeStep }: {
 }) {
   const spec = step.table;
   if (!spec) return <Note tone="error">This step has no table check to edit.</Note>;
+  if (!isEditable(spec)) return <Note tone="error">This table check is incomplete or from a newer version, so it cannot be edited here. Remove the step and add the check again.</Note>;
   const id = `table-check-${index}`;
   const { check, columns } = spec;
   const update = (next: TableSpec) => onChangeStep(step.id, { table: next, assertValue: describeTableCheck(next) });

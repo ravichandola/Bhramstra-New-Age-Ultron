@@ -18,7 +18,7 @@ export { withAssertion, isAutomatedCheck } from '../../../src/testcase/checks';
 export { describeTableCheck } from '../../../src/tables/describe';
 export { validateTableSpec } from '../../../src/tables/validate';
 export {
-  applyChange, blankCheck, blankMatch, blankRow, looksPersonal, problems as tableProblems, typedValues,
+  applyChange, blankCheck, blankMatch, blankRow, isEditable, looksPersonal, problems as tableProblems, typedValues,
   CHECK_TYPE_OPTIONS, CMP_OPTIONS, DIRECTION_OPTIONS, MATCH_OPTIONS, QUANTIFIER_OPTIONS, ROW_ATTRIBUTE_OPTIONS, SORT_AS_OPTIONS,
   type CheckType, type MatchOp,
 } from '../../../src/tables/form';

@@ -13,8 +13,14 @@ export function isAutomatedCheck(step: Pick<TestCaseStep, 'assertion' | 'assertV
   return !kindNeedsValue(step.assertion) || !!step.assertValue.trim();
 }
 
-/** Changes a step's check kind. The table details only belong to the `table` kind, so any other kind drops them. */
-export function withAssertion<T extends Pick<TestCaseStep, 'assertion' | 'table'>>(step: T, kind: CheckpointKind | null): T {
+/**
+ * Changes a step's check kind. The table details only belong to the `table` kind, so any other kind drops them, and
+ * with them the summary that was kept as the step's value (otherwise "In the row where..." would become the text a
+ * new kind checks).
+ */
+export function withAssertion<T extends Pick<TestCaseStep, 'assertion' | 'table'> & { assertValue?: string }>(step: T, kind: CheckpointKind | null): T {
   const { table: _dropped, ...rest } = step;
-  return kind === 'table' && step.table ? { ...rest, assertion: kind, table: step.table } as T : { ...rest, assertion: kind } as T;
+  if (kind === 'table' && step.table) return { ...rest, assertion: kind, table: step.table } as T;
+  const leavingTable = step.assertion === 'table' && !!step.table;
+  return { ...rest, ...(leavingTable && 'assertValue' in step ? { assertValue: '' } : {}), assertion: kind } as T;
 }

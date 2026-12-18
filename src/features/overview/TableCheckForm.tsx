@@ -1,6 +1,6 @@
 import { Field, Input, Note, Select } from '@bhramastra/ui';
 import {
-  applyChange, blankMatch, blankRow, CHECK_TYPE_OPTIONS, CMP_OPTIONS, DIRECTION_OPTIONS, looksPersonal,
+  applyChange, blankMatch, blankRow, CHECK_TYPE_OPTIONS, CMP_OPTIONS, DIRECTION_OPTIONS, isEditable, looksPersonal,
   MATCH_OPTIONS, problems as tableProblems, QUANTIFIER_OPTIONS, ROW_ATTRIBUTE_OPTIONS, SORT_AS_OPTIONS, typedValues,
 } from '../../tables/form';
 import type { CheckType, MatchOp } from '../../tables/form';
@@ -115,6 +115,7 @@ export function TableCheckForm({ spec, onChange, disabled = false, id = 'table-c
   disabled?: boolean;
   id?: string;
 }) {
+  if (!isEditable(spec)) return <Note tone="error">This table check is incomplete or from a newer version, so it cannot be edited here. Remove the step and add the check again.</Note>;
   const { check, columns } = spec;
   const change = (patch: Partial<TableCheck>) => onChange(applyChange(spec, patch));
   const problems = tableProblems(spec);

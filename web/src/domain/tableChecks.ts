@@ -19,7 +19,7 @@ export function tablesFromRecording(testCase: WithSteps): RecordedTable[] {
   const seen = new Set<string>();
   const found: RecordedTable[] = [];
   for (const s of testCase.steps) {
-    if (s.assertion !== 'table' || !s.table || s.table.columns.length === 0) continue;
+    if (s.assertion !== 'table' || !s.table || !Array.isArray(s.table.columns) || s.table.columns.length === 0) continue;
     const key = [s.frameSelector ?? '', s.target, ...s.table.columns.map((c) => c.key ?? c.name)].join('\u0000');
     if (seen.has(key)) continue;
     seen.add(key);
