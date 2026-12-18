@@ -133,7 +133,7 @@ describe('text that holds data is fragile', () => {
     expect(isSolid(plan)).toBe(false);
   });
 
-  it.each([['Step 2 of 3'], ['Plan 2025'], ['Save 1999'], ['Class of 2030']])('does not flag %s', (name) => {
+  it.each([['Step 2 of 3'], ['Plan 2025'], ['Save 1999'], ['Class of 2030'], ['Hits of the 1990s']])('does not flag %s', (name) => {
     expect(byReason(capture(`<button data-pick>${name}</button>`), DATA_DEPENDENT_REASON)).toBeUndefined();
   });
 
@@ -154,6 +154,24 @@ describe('text that holds data is fragile', () => {
 
   it.each([['Order 1987'], ['Order #2048'], ['Invoice 1999'], ['Ticket-2001'], ['FY2025']])('flags %s: a record word, a # or letters beside a year-like number make it data', (name) => {
     expect(byReason(capture(`<button data-pick>${name}</button>`), DATA_DEPENDENT_REASON)?.fragile).toBe(true);
+  });
+
+  it('does not offer an attribute that holds a date, an amount or a record number', () => {
+    expect(byReason(capture('<button data-pick aria-label="Payment due on 12/05/2025"><svg></svg></button>'), 'Exact aria-label')).toBeUndefined();
+    expect(byReason(capture('<div data-pick title="Invoice dated 2025-01-15">x</div>'), 'Exact title')).toBeUndefined();
+    expect(byReason(capture('<div data-pick title="Total $12.50">x</div>'), 'Exact title')).toBeUndefined();
+    expect(byReason(capture('<div data-pick title="Order 1987">x</div>'), 'Exact title')).toBeUndefined();
+    expect(byReason(capture('<div data-pick title="Plan 2025">x</div>'), 'Exact title')).toBeDefined();
+  });
+
+  it('flags a test id that holds a date, and keeps one that holds a bare year', () => {
+    expect(capture('<button data-pick data-testid="day-2025-01-15">15</button>').candidates[0]).toMatchObject({ fragile: true, reason: expect.stringContaining('generated') });
+    expect(capture('<button data-pick data-testid="year-2025">2025</button>').candidates[0]).toMatchObject({ fragile: false, reason: 'Explicit test ID' });
+  });
+
+  it('keeps a test attribute that holds an email, as it does a test id', () => {
+    const plan = capture('<button data-pick data-cy="row-me@example.com">Save</button>');
+    expect(plan.candidates[0]).toMatchObject({ reason: 'Explicit test attribute', fragile: false });
   });
 
   it('reads a year the same way in a test id as in text', () => {

@@ -76,7 +76,7 @@ export function counterStem(name: string): string | null {
 export const COUNTER_FRAGILE_REASON = 'Matches text with a counter that changes with use';
 export const DATA_DEPENDENT_REASON = 'Matches text that holds data (a number, date, amount or email address); it changes when the data does';
 const GENERATED_TEST_ID_REASON = 'Test ID looks generated per render; it may change on the next load';
-const generatedValue = (value: string) => hasRecordNumber(value) || value.split(/[-_:.]+/).some(looksGenerated);
+const generatedValue = (value: string) => hasRecordNumber(value) || DATA_IN_TEXT.test(value) || value.split(/[-_:.]+/).some(looksGenerated);
 const attr = (key: string, value: string) => `[${key}="${CSS.escape(value)}"]`;
 /** Test attributes besides `data-testid`, which Playwright's getByTestId() does not read. */
 const TEST_ATTRIBUTES = ['data-cy', 'data-test', 'data-qa'];
@@ -185,7 +185,7 @@ export function captureLocator(el: Element, documentId: string, options: { shado
   let volatile = false;
   const add = (steps: LocatorStep[], givenReason: string, givenFragile = false) => {
     // A name or text with record data in it finds this element only while the data stays the same.
-    const dataStep = steps.find((st) => (st.kind === 'role' ? holdsData(st.name) : ['text', 'label'].includes(st.kind) && 'value' in st && holdsData(st.value)) || (st.kind === 'css' && EMAIL_IN_TEXT.test(st.value)));
+    const dataStep = steps.find((st) => (st.kind === 'role' ? holdsData(st.name) : ['text', 'label'].includes(st.kind) && 'value' in st && holdsData(st.value)) || (st.kind === 'css' && /^\[(?:aria-label|title|alt)=/.test(st.value) && EMAIL_IN_TEXT.test(st.value)));
     const generatedId = steps.find((st) => st.kind === 'testId' && generatedValue(st.value));
     // Exact text with a count in it, when the name without the count identifies the element: the count is what changes.
     const counterStep = volatile && steps.find((st) => (st.kind === 'role' ? !st.counter && st.name === name : ['text', 'label'].includes(st.kind) && 'value' in st && counterStem(st.value) !== null));
