@@ -84,7 +84,7 @@ flowchart LR
 | [src/content](../src/content) and [src/shared](../src/shared) | Locator, action formatting, and URL helpers. These folders also contain code from the earlier collector. |
 | [src/styles](../src/styles) and [public/icons](../public/icons) | Panel CSS and Chrome toolbar assets |
 | [e2e](../e2e) and tests under `src/` | Active Playwright and Vitest suites |
-| [src/background/worker.ts](../src/background/worker.ts), [src/content/recorder.ts](../src/content/recorder.ts), [src/storage/journeyStore.ts](../src/storage/journeyStore.ts), [src/exporters](../src/exporters), and [tests](../tests) | Earlier collector, its separate storage and export code, and reference tests |
+| [src/storage/journeyStore.ts](../src/storage/journeyStore.ts), [src/exporters](../src/exporters), and [tests](../tests) | Earlier collector's separate storage and export code, and reference tests |
 | [wxt.config.ts](../wxt.config.ts) and [package.json](../package.json) | Extension manifest configuration, build tooling, and commands |
 
 ## Technology
