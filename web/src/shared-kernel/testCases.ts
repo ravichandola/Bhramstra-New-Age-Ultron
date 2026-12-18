@@ -15,6 +15,8 @@ export { validateTestCase, type ValidationIssue, type ValidationSummary } from '
 export { stepWait, waitChoices, waitText, type StepWait } from '../../../src/testcase/waits';
 export type { CheckpointKind } from '../../../src/types/session';
 export { withAssertion, isAutomatedCheck } from '../../../src/testcase/checks';
+export { describeGesture } from '../../../src/gestures/describe';
+export { validateGesture } from '../../../src/gestures/validate';
 export { describeTableCheck } from '../../../src/tables/describe';
 export { validateTableSpec } from '../../../src/tables/validate';
 export {
