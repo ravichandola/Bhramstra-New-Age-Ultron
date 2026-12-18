@@ -171,6 +171,22 @@ export function tableRuntime() {
     });
   }
 
+  /** Ant Design and PrimeNG keep the header in its own table next to the body table. */
+  function splitHeader(table: HTMLTableElement, count: number): Slot[] | undefined {
+    let scope = table.parentElement;
+    for (let up = 0; scope && up < 3; up += 1, scope = scope.parentElement) {
+      for (const t of Array.from(scope.querySelectorAll('table'))) {
+        if (t === table || t.contains(table) || table.contains(t)) continue;
+        if (t.querySelector('td') || !t.querySelector('th')) continue;
+        const trs = Array.from(t.rows).filter((x) => x.closest('table') === t);
+        const grid = expandRows(trs);
+        const last = grid[grid.length - 1];
+        if (last && last.length === count) return last;
+      }
+    }
+    return undefined;
+  }
+
   function readNative(table: HTMLTableElement): TableModel {
     const trs = Array.from(table.rows).filter((r) => r.closest('table') === table);
     const inHead = (r: HTMLTableRowElement) => !!r.parentElement && r.parentElement.tagName === 'THEAD';
@@ -183,12 +199,17 @@ export function tableRuntime() {
     const grid = expandRows(trs);
     const headerRows = grid.slice(0, headCount);
     const bodyIdx: number[] = [];
-    trs.forEach((r, i) => { if (i >= headCount && !inFoot(r)) bodyIdx.push(i); });
+    trs.forEach((r, i) => { if (i >= headCount && !inFoot(r) && r.getAttribute('aria-hidden') !== 'true') bodyIdx.push(i); });
 
-    const headerSlots: Slot[] = headerRows[headerRows.length - 1] || [];
+    let headerSlots: Slot[] = headerRows[headerRows.length - 1] || [];
     let count = headerSlots.length;
     for (const i of bodyIdx) count = Math.max(count, (grid[i] || []).length);
     count = Math.min(count, MAX_COLS);
+    let headerless = headerRows.length === 0;
+    if (headerless) {
+      const split = splitHeader(table, count);
+      if (split) { headerSlots = split; headerless = false; }
+    }
 
     const columns: ModelColumn[] = [];
     for (let i = 0; i < count; i += 1) {
@@ -217,13 +238,104 @@ export function tableRuntime() {
       }
       rows.push({ cells, attrs: attrsOf(tr), el: tr, cellEls });
     }
-    const model: TableModel = { columns, rows, headerless: headerRows.length === 0, partial: false, truncated, pending: isBusy(table) };
+    const model: TableModel = { columns, rows, headerless, partial: false, truncated, pending: isBusy(table) };
+    fillKeys(model);
+    return model;
+  }
+
+  // ---- reading: ARIA table, grid and treegrid ---------------------------------------------------------------
+
+  const GRID = '[role=table],[role=grid],[role=treegrid]';
+  const CELLS = '[role=cell],[role=gridcell],[role=columnheader],[role=rowheader]';
+
+  function ariaCells(row: Element): Element[] {
+    return Array.from(row.querySelectorAll(CELLS)).filter((c) => c.closest('[role=row]') === row);
+  }
+  function intAttr(el: Element, name: string): number {
+    const n = parseInt(el.getAttribute(name) || '', 10);
+    return isNaN(n) ? 0 : n;
+  }
+  /** Put each cell at its aria-colindex (1-based), else right after the previous one. */
+  function placeCells(into: Array<Slot | undefined>, cells: Element[], start: number): void {
+    let next = start;
+    for (const cell of cells) {
+      const ci = intAttr(cell, 'aria-colindex');
+      const pos = ci > 0 ? ci - 1 : next;
+      const span = Math.max(1, intAttr(cell, 'aria-colspan'));
+      const text = cellText(cell);
+      for (let i = 0; i < span && pos + i < MAX_COLS; i += 1) into[pos + i] = { el: cell, text, left: 0 };
+      next = pos + span;
+    }
+  }
+
+  function readAria(root: Element): TableModel {
+    const rows = Array.from(root.querySelectorAll('[role=row]')).filter(
+      (r) => r.closest(GRID) === root && (r.getAttribute('class') || '').indexOf('floating-filter') < 0,
+    );
+    // Rows that share an aria-rowindex are one row split over containers (AG Grid pinned columns).
+    const groups: Array<{ index: number; rows: Element[]; header: boolean }> = [];
+    const byIndex: Record<string, number> = {};
+    for (const row of rows) {
+      const cells = ariaCells(row);
+      if (cells.length === 0) continue;
+      const header = cells.some((c) => c.getAttribute('role') === 'columnheader') && !cells.some((c) => /^(grid)?cell$/.test(c.getAttribute('role') || ''));
+      const idx = intAttr(row, 'aria-rowindex');
+      const known = idx > 0 ? byIndex[String(idx)] : undefined;
+      if (known !== undefined && groups[known]) { (groups[known] as { rows: Element[] }).rows.push(row); continue; }
+      if (idx > 0) byIndex[String(idx)] = groups.length;
+      groups.push({ index: idx, rows: [row], header });
+    }
+    if (groups.length > 1 && groups.every((g) => g.index > 0)) groups.sort((a, b) => a.index - b.index);
+
+    const place = (g: { rows: Element[] }): Array<Slot | undefined> => {
+      const out: Array<Slot | undefined> = [];
+      for (const row of g.rows) placeCells(out, ariaCells(row), out.length);
+      return out;
+    };
+    const headers = groups.filter((g) => g.header);
+    const bodies = groups.filter((g) => !g.header);
+    const headerSlots: Array<Slot | undefined> = headers.length ? place(headers[headers.length - 1] as { rows: Element[] }) : [];
+    const placed = bodies.map((g) => ({ g, slots: place(g) }));
+    let count = headerSlots.length;
+    for (const b of placed) count = Math.max(count, b.slots.length);
+    count = Math.min(count, MAX_COLS);
+
+    const columns: ModelColumn[] = [];
+    for (let i = 0; i < count; i += 1) {
+      const slot = headerSlots[i];
+      const col: ModelColumn = { name: slot ? squash(stripSort(slot.text)) : '' };
+      const key = slot ? keyOf(slot.el) : undefined;
+      if (key) col.key = key;
+      columns.push(col);
+    }
+
+    const out: ModelRow[] = [];
+    let truncated = false;
+    for (const b of placed) {
+      // One cell in a multi-column grid is "No rows" or a group heading, not a row.
+      if (b.slots.filter(Boolean).length === 1 && count > 1 && b.g.rows.length === 1) continue;
+      if (out.length >= MAX_ROWS) { truncated = true; break; }
+      const cells: string[] = [];
+      const cellEls: Array<Element | undefined> = [];
+      for (let c = 0; c < count; c += 1) {
+        const slot = b.slots[c];
+        cells.push(slot ? slot.text : '');
+        cellEls.push(slot ? slot.el : undefined);
+      }
+      let attrs: Record<string, string> = {};
+      for (const row of b.g.rows) attrs = { ...attrsOf(row), ...attrs };
+      out.push({ cells, attrs, el: b.g.rows[0], cellEls });
+    }
+    const declared = intAttr(root, 'aria-rowcount');
+    const partial = declared > 0 && declared > out.length + headers.length;
+    const model: TableModel = { columns, rows: out, headerless: headers.length === 0, partial, truncated, pending: isBusy(root) };
     fillKeys(model);
     return model;
   }
 
   function readTable(root: Element, _spec?: Pick<TableSpec, 'source' | 'layout' | 'locale'>): TableModel {
     if (root.tagName === 'TABLE') return readNative(root as HTMLTableElement);
+    if (/^(table|grid|treegrid)$/.test(root.getAttribute('role') || '')) return readAria(root);
     return emptyModel('This is not a table the checker can read.');
   }
 
