@@ -75,6 +75,20 @@ describe('table checks need a companion that supports them', () => {
     await send(suiteWith('visible'));
     expect(String(fetchMock.mock.calls[0]![0])).toBe(`${BASE}/v1/suites`);
   });
+
+  it('refuses a replay with a closed-component step on a companion without closed-shadow', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { ok: true, capabilities: ['table-checks'] }));
+    const res = await send({ type: 'BHRAMASTRA_SCAN_REPLAY', payload: { session: {}, actions: [{ locator: { closedShadow: true } }], checkpoints: [] } });
+    expect(res).toMatchObject({ ok: false, code: 'companion_outdated', error: 'Update the companion to replay steps inside closed components' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('goes ahead when the companion lists closed-shadow', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { ok: true, capabilities: ['table-checks', 'closed-shadow'] }));
+    fetchMock.mockResolvedValueOnce(json(202, { runId: 'run-12345678', tests: [] }));
+    await send({ type: 'BHRAMASTRA_SCAN_REPLAY', payload: { session: {}, actions: [{ locator: { closedShadow: true } }], checkpoints: [] } });
+    expect(String(fetchMock.mock.calls[1]![0])).not.toBe(`${BASE}/v1/health`);
+  });
 });
 
 describe('PDF checks need a companion that supports them', () => {

@@ -231,7 +231,7 @@ export async function startScanCompanionServer(
         protocolVersion: 1,
         status: 'ready',
         // What this companion can run beyond the basics; the panel refuses a replay that needs one it lacks.
-        capabilities: (await pdfChecksAvailable()) ? ['table-checks', 'pdf-checks'] : ['table-checks'],
+        capabilities: ['table-checks', 'closed-shadow', ...((await pdfChecksAvailable()) ? ['pdf-checks'] : [])],
         allowedOrigins: configuredAllowedOrigins(),
         allowPublicReadonly,
         // Lets the native host recognise a companion that is older than the file on disk, and not stop one that is working.

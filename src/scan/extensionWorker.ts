@@ -53,6 +53,7 @@ import {
   updateScanRunMonotonic,
 } from '../storage/scanStore';
 import { companionInstallCommand } from '../companion/installCommand';
+import { CLOSED_SHADOW_CAPABILITY, CLOSED_SHADOW_OUTDATED_MESSAGE, hasClosedShadowStep } from '../locators/closedShadowCapability';
 import { hasPdfCheck, PDF_CHECKS_CAPABILITY, PDF_CHECKS_OUTDATED_MESSAGE } from '../pdf/capability';
 import { hasTableCheck, TABLE_CHECKS_CAPABILITY, TABLE_CHECKS_OUTDATED_MESSAGE } from '../tables/capability';
 
@@ -757,17 +758,19 @@ async function handleClearAllScans(): Promise<ScanWorkerResponse> {
 }
 
 /**
- * A companion older than this extension cannot run table checks: it would skip them or fail a suite late.
- * Refuse before anything starts, when the payload has one and the companion's health does not list the capability.
+ * A companion older than this extension cannot run table checks or steps inside closed components: it would skip
+ * them or fail a suite late. Refuse before anything starts, when the payload needs one and the companion's health
+ * does not list its capability.
  * A companion that is not running is started first; one that still does not answer is refused, because its
  * capabilities are unknown.
  */
-async function refuseTableChecks(payload: unknown): Promise<ScanWorkerResponse | null> {
-  const needed = [
-    ...(hasTableCheck(payload) ? [{ capability: TABLE_CHECKS_CAPABILITY, message: TABLE_CHECKS_OUTDATED_MESSAGE }] : []),
-    ...(hasPdfCheck(payload) ? [{ capability: PDF_CHECKS_CAPABILITY, message: PDF_CHECKS_OUTDATED_MESSAGE }] : []),
+async function refuseMissingCapabilities(payload: unknown): Promise<ScanWorkerResponse | null> {
+  const needs = [
+    ...(hasTableCheck(payload) ? [{ capability: TABLE_CHECKS_CAPABILITY, message: TABLE_CHECKS_OUTDATED_MESSAGE, what: 'table checks' }] : []),
+    ...(hasClosedShadowStep(payload) ? [{ capability: CLOSED_SHADOW_CAPABILITY, message: CLOSED_SHADOW_OUTDATED_MESSAGE, what: 'steps inside closed components' }] : []),
+    ...(hasPdfCheck(payload) ? [{ capability: PDF_CHECKS_CAPABILITY, message: PDF_CHECKS_OUTDATED_MESSAGE, what: 'PDF checks' }] : []),
   ];
-  if (needed.length === 0) return null;
+  if (needs.length === 0) return null;
   await refreshStaleCompanion();
   const health = () => fetchCompanionJson<CompanionHealth>('/v1/health', { method: 'GET' }, 2000);
   let res = await health();
@@ -778,14 +781,14 @@ async function refuseTableChecks(payload: unknown): Promise<ScanWorkerResponse |
     if (launched.ok) res = await health();
   }
   if (!res.ok || !res.data) {
-    return { ok: false, code: 'companion_unavailable', error: 'The local companion did not answer, so its checks cannot be confirmed to run. Start it and try again.' };
+    return { ok: false, code: 'companion_unavailable', error: `The local companion did not answer, so ${needs[0]!.what} cannot be confirmed to run. Start it and try again.` };
   }
-  const missing = needed.find((n) => !res.data!.capabilities?.includes(n.capability));
-  return missing ? { ok: false, code: 'companion_outdated', error: missing.message } : null;
+  const lacking = needs.find((n) => !res.data!.capabilities?.includes(n.capability));
+  return lacking ? { ok: false, code: 'companion_outdated', error: lacking.message } : null;
 }
 
 async function handleReplay(payload: ReplayPayload): Promise<ScanWorkerResponse> {
-  const refused = await refuseTableChecks(payload);
+  const refused = await refuseMissingCapabilities(payload);
   if (refused) return refused;
   const body = JSON.stringify(payload);
   const post = () =>
@@ -848,7 +851,7 @@ const failureOf = (res: { status: number; error?: string }, fallback: string): S
       };
 
 async function handleSuiteStart(payload: unknown): Promise<ScanWorkerResponse> {
-  const refused = await refuseTableChecks(payload);
+  const refused = await refuseMissingCapabilities(payload);
   if (refused) return refused;
   const body = JSON.stringify(payload);
   const { res, failure } = await companionWithLaunch(

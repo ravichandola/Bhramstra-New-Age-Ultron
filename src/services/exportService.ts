@@ -984,6 +984,26 @@ function waitLonger(body: string[], sec: number, regression: boolean): string[] 
   ];
 }
 
+/** Whether any step of the test acts inside a closed shadow root, which a replay must open first. */
+export function needsOpenShadow(actions: ActionItem[], checkpoints: CheckpointItem[]): boolean {
+  return actions.some((a) => a.locator?.closedShadow) || checkpoints.some((c) => c.locator?.closedShadow);
+}
+
+/** Constant text, so nothing from a recording reaches it. */
+export function openShadowLines(): string[] {
+  return [
+    '// Some steps are inside closed components. Playwright reaches only open ones, so this test opens them before any page script runs.',
+    '// While it runs, page scripts can read inside those components too.',
+    'test.beforeEach(async ({ context }) => {',
+    '  await context.addInitScript(() => {',
+    '    const attach = Element.prototype.attachShadow;',
+    "    Element.prototype.attachShadow = function (init) { return attach.call(this, { ...init, mode: 'open' }); };",
+    '  });',
+    '});',
+    '',
+  ];
+}
+
 export function buildPlaywrightSpec(
   session: RecordingSession,
   actions: ActionItem[],
@@ -1048,6 +1068,7 @@ export function buildPlaywrightSpec(
     '',
     ...browserContextLines(session),
     ...permissionLines(actions),
+    ...(needsOpenShadow(actions, checkpoints) ? openShadowLines() : []),
     ...basicAuthLines(actions),
     // The test signs in itself: a saved login would skip past its form. No trace, which would hold the password.
     ...(regression && typesOwnPassword(actions) ? [`test.use({ storageState: { cookies: [], origins: [] }, trace: 'off' });`, ''] : []),
