@@ -19,10 +19,14 @@ import { redactRecordingForUpload, redactTestCaseForUpload } from '../backend/re
 import { supabaseSyncClient } from '../backend/syncClient';
 import { INLINE_RECORDING_LIMIT, mergeRemoteTestCase, recordingPath } from '../backend/testCaseSync';
 import { vitalsForUpload } from '../backend/vitalsForUpload';
+import { withAssertion } from '../testcase/checks';
 import type { HealedLocator } from '../regression/types';
 import type { ActionItem, CheckpointItem, RecordingSession } from '../types/session';
 
-type StepPatch = Partial<Pick<TestCaseStep, 'action' | 'expected' | 'included' | 'optional' | 'assertion' | 'assertValue' | 'target' | 'timeoutSec' | 'waitFixed'>>;
+/** A changed check kind goes through `withAssertion`, so the table details never outlive the `table` kind. */
+const withKind = (step: TestCaseStep, patch: StepPatch): TestCaseStep => ('assertion' in patch ? withAssertion(step, step.assertion) : step);
+
+type StepPatch = Partial<Pick<TestCaseStep, 'action' | 'expected' | 'included' | 'optional' | 'assertion' | 'assertValue' | 'table' | 'target' | 'timeoutSec' | 'waitFixed'>>;
 
 interface TestCaseState {
   /** Every test case, newest first. One is made per finished recording and kept until deleted. */
@@ -248,7 +252,7 @@ export const useTestCaseStore = create<TestCaseState>((set, get) => {
         ...tc,
         steps: tc.steps.map((s) =>
           s.id === stepId
-            ? { ...s, ...patch, ...(textChanged ? { edited: true } : {}), ...('target' in patch ? { fragile: false } : {}) }
+            ? withKind({ ...s, ...patch, ...(textChanged ? { edited: true } : {}), ...('target' in patch ? { fragile: false } : {}) }, patch)
             : s
         ),
       }, true);

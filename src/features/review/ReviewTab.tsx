@@ -1,4 +1,6 @@
 import { StepWaitSelect } from './StepWaitSelect';
+import { TableCheckForm } from '../overview/TableCheckForm';
+import { describeTableCheck } from '../../tables/describe';
 import { Badge, Button, EmptyState, PAGE_TITLE, type BadgeTone, ThemedSelect } from '@bhramastra/ui';
 import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, ChevronDown, ExternalLink, FolderInput, ClipboardList, ListChecks, Copy, CornerUpLeft, GripVertical, Plus, ShieldCheck, Trash2, Users, XCircle } from 'lucide-react';
 import { useEffect, useState, type DragEvent, useMemo } from 'react';
@@ -260,6 +262,14 @@ function StepRow({ tcId, step, index, count, locked, open, onToggle, page, onOpe
                     onChange={(value) => void updateStep(tcId, step.id, { assertion: (value || null) as CheckpointKind | null })}
                   />
                 </div>
+                {step.assertion === 'table' && step.table && (
+                  <TableCheckForm
+                    id={`tc-table-${step.step}`}
+                    spec={step.table}
+                    disabled={fixed}
+                    onChange={(table) => void updateStep(tcId, step.id, { table, assertValue: describeTableCheck(table) })}
+                  />
+                )}
                 {step.assertion && kindNeedsValue(step.assertion) && (
                   <label className={label}>
                     Data
