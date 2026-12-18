@@ -157,6 +157,12 @@ export function captureLocator(el: Element, documentId: string): LocatorPlan {
     const key = uniqueRowKey(row, el);
     if (key) add(row === el || !semantic ? [{ kind: 'row', value: key }] : [{ kind: 'row', value: key }, semantic], 'Row with this value');
   }
+  if (row && !semantic && row !== el && !rowAttribute(row) && !row.getAttribute('data-testid')) {
+    // A custom control in a row has no role or name; its text inside the row still finds it.
+    const key = uniqueRowKey(row, el);
+    const ownText = normalize(el.textContent ?? '');
+    if (key && ownText && ownText.length <= 120 && safe(ownText) && !editingHost(el)) add([{ kind: 'row', value: key }, { kind: 'text', value: ownText }], 'Text inside the row with this value');
+  }
   if (semantic) add([semantic], volatile ? COUNTER_REASON : 'Exact role and accessible name');
   if (volatile && exactStep) add([exactStep], 'Exact role and accessible name');
   if (el.matches('input, textarea, select') && name && safe(name) && (el.hasAttribute('aria-label') || el.hasAttribute('aria-labelledby') || (el as HTMLInputElement).labels?.length)) add([{ kind: 'label', value: name }], 'Associated label');
@@ -164,6 +170,12 @@ export function captureLocator(el: Element, documentId: string): LocatorPlan {
   if (placeholder && safe(placeholder)) add([{ kind: 'placeholder', value: placeholder }], 'Exact placeholder');
   const text = normalize(el.textContent ?? '');
   if (!el.matches('input, textarea, select') && !editingHost(el) && text && text.length <= 120 && safe(text)) add([{ kind: 'text', value: text }], 'Exact visible text');
+  // Custom controls are named by an attribute only when it is stable.
+  for (const key of ['aria-label', 'title', 'alt']) {
+    const value = el.getAttribute(key);
+    if (value && safe(value) && !generatedValue(value) && !el.matches('input, textarea, select')) add([{ kind: 'css', value: attr(key, value) }], `Exact ${key}`);
+  }
+  const plainText = !semantic && !el.matches('input, textarea, select') && !editingHost(el) && text && text.length <= 120 && safe(text) ? text : '';
   let ancestor = el.parentElement;
   while (ancestor && ancestor !== doc.documentElement) {
     let scope: LocatorStep | undefined;
@@ -177,6 +189,7 @@ export function captureLocator(el: Element, documentId: string): LocatorPlan {
     else if (testAttribute && !generatedValue(ancestor.getAttribute(testAttribute)!)) scope = { kind: 'css', value: attr(testAttribute, ancestor.getAttribute(testAttribute)!) };
     else if (['dialog', 'form', 'region'].includes(ancestorRole ?? '') && ancestorName && safe(ancestorName)) scope = { kind: 'role', role: ancestorRole!, name: ancestorName };
     if (scope && semantic) add([scope, semantic], 'Scoped to a named container or stable row');
+    else if (scope && plainText) add([scope, { kind: 'text', value: plainText }], 'Text inside a named container');
     ancestor = ancestor.parentElement;
   }
   const shadow = shadowScope(el);
