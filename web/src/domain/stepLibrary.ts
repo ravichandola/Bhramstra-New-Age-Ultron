@@ -44,7 +44,7 @@ export function buildStepLibrary(cases: readonly LibraryCase[]): LibraryStep[] {
       if (step.decision || step.blockId || step.included === false || !step.action.trim()) continue;
       const action = recordedAction(from, step);
       const page = action?.pageName || NO_PAGE;
-      const key = JSON.stringify([page, step.action.trim().toLowerCase(), step.assertion ?? '', step.assertValue, step.target || action?.selector || '', ...(step.table ? [step.table] : [])]);
+      const key = JSON.stringify([page, step.action.trim().toLowerCase(), step.assertion ?? '', step.assertValue, step.target || action?.selector || '', ...(step.table ? [step.table] : []), ...(step.pdf ? [step.pdf] : [])]);
       const entry = found.get(key) ?? { key, page, step, usedIn: 0, cases: new Set<string>() };
       entry.cases.add(from.id);
       entry.usedIn = entry.cases.size;

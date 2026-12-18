@@ -76,3 +76,38 @@ describe('table checks need a companion that supports them', () => {
     expect(String(fetchMock.mock.calls[0]![0])).toBe(`${BASE}/v1/suites`);
   });
 });
+
+describe('PDF checks need a companion that supports them', () => {
+  const suitePdf = { type: 'BHRAMASTRA_SCAN_SUITE_START', payload: { suiteId: 's', items: [{ testCase: { id: 'a', steps: [{ assertion: 'pdf' }] } }] } };
+  const replayPdf = { type: 'BHRAMASTRA_SCAN_REPLAY', payload: { session: {}, actions: [], checkpoints: [{ kind: 'pdf' }] } };
+
+  beforeEach(() => {
+    vi.resetModules();
+    const stored: Record<string, unknown> = { [KEY]: { baseUrl: BASE, pairingToken: 't' } };
+    vi.stubGlobal('chrome', {
+      runtime: { id: 'test-ext-id', getURL: (p: string) => `chrome-extension://test-ext-id/${p}` },
+      storage: { local: { setAccessLevel: vi.fn().mockResolvedValue(undefined), get: vi.fn(async () => stored), set: vi.fn() } },
+    });
+    fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('refuses a suite with a PDF step when only table checks are listed', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { ok: true, capabilities: ['table-checks'] }));
+    const res = await send(suitePdf);
+    expect(res).toMatchObject({ ok: false, code: 'companion_outdated', error: 'Update the companion to run PDF checks' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a replay with a PDF checkpoint on an older companion', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { ok: true }));
+    expect(await send(replayPdf)).toMatchObject({ ok: false, code: 'companion_outdated' });
+  });
+
+  it('goes ahead when the companion lists pdf-checks', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { ok: true, capabilities: ['table-checks', 'pdf-checks'] }));
+    fetchMock.mockResolvedValueOnce(json(202, { runId: 'run-12345678', tests: [] }));
+    expect(await send(suitePdf)).toMatchObject({ ok: true });
+  });
+});

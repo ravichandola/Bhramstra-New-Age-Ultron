@@ -101,3 +101,33 @@ describe('table checks', () => {
     expect(validateTestCase(withCheckpoint({ table: big })).ok).toBe(false);
   });
 });
+
+describe('PDF checks', () => {
+  const pdf = { version: 1, from: 'download', check: { type: 'text', op: 'contains', value: 'Total' } };
+  const withStep = (over: Record<string, unknown>) => {
+    const tc = authorizedTestCase('a');
+    return { ...tc, steps: [{ ...tc.steps[0], ...over }] };
+  };
+  const withCheckpoint = (over: Record<string, unknown>) => {
+    const tc = authorizedTestCase('a');
+    const cp = { id: 'c', kind: 'pdf', selector: 'body', expectedValue: '', actualValue: '', createdAt: 1, pdf, ...over };
+    return { ...tc, recording: { ...tc.recording!, checkpoints: [cp] } };
+  };
+
+  it('accepts a PDF step and a PDF checkpoint with a valid payload', () => {
+    expect(validateTestCase(withStep({ assertion: 'pdf', pdf })).ok).toBe(true);
+    expect(validateTestCase(withCheckpoint({})).ok).toBe(true);
+  });
+
+  it('refuses a PDF kind with no payload, a malformed one, an unknown check or an oversized one', () => {
+    expect(validateTestCase(withStep({ assertion: 'pdf' })).ok).toBe(false);
+    expect(validateTestCase(withStep({ assertion: 'pdf', pdf: 'x' })).ok).toBe(false);
+    expect(validateTestCase(withStep({ assertion: 'pdf', pdf: { ...pdf, check: { type: 'ocr' } } })).ok).toBe(false);
+    expect(validateTestCase(withCheckpoint({ pdf: undefined })).ok).toBe(false);
+    expect(validateTestCase(withCheckpoint({ pdf: { ...pdf, check: { type: 'text', op: 'contains', value: 'x'.repeat(2001) } } })).ok).toBe(false);
+  });
+
+  it('does not take a table payload for a PDF check', () => {
+    expect(validateTestCase(withStep({ assertion: 'pdf', table: pdf })).ok).toBe(false);
+  });
+});

@@ -14,6 +14,8 @@ Values that look like passwords, one-time codes and card numbers are replaced be
 
 Table checks keep the values the tester chose (a row key, an expected value or pattern, column names). The table contents read while choosing are not stored. When a case is shared with the team, values that look personal (emails, phone numbers, long numbers, tokens) are replaced in the check and in its summary.
 
+PDF checks read the PDF on this computer; only the expected values are shared. The PDF's text is never stored or uploaded, and is not sent to AI descriptions. When a case is shared with the team, expected values that look personal are replaced in the check and in its summary.
+
 ## If you sign in to a team workspace
 
 Your name, email and profile picture from the sign-in provider are stored by our backend provider, Supabase (region: Tokyo). Finished work is shared with your workspace's members: submitted test cases and their recordings (where the workspace allows it), suites, run results and failure screenshots, scan reports, shared elements and steps, environment and page names, and page performance measurements. Typed values that look personal are removed before upload.

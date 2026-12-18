@@ -1,3 +1,4 @@
+import type { PdfSpec } from '../pdf/types';
 import type { TableSpec } from '../tables/types';
 import type { ActionItem, CheckpointItem, CheckpointKind, RecordingSession } from '../types/session';
 
@@ -30,6 +31,8 @@ export interface TestCaseStep {
   assertValue: string;
   /** Kind `table` only: the table check. `assertValue` then holds a readable summary and is never used to run it. */
   table?: TableSpec;
+  /** Kind `pdf` only: the PDF check. `assertValue` then holds a readable summary and is never used to run it. */
+  pdf?: PdfSpec;
   target: string;
   /** The target selector is position-based and may break when the layout changes. */
   fragile?: boolean;

@@ -1,4 +1,5 @@
 import type { LocatorPlan, LocatorStep } from '../locators/types';
+import type { PdfSpec } from '../pdf/types';
 import type { ColumnRef, TableSource, TableSpec } from '../tables/types';
 import type {
   StepVitalsRecord,
@@ -257,7 +258,9 @@ export type CheckpointKind =
   | 'url_matches'
   | 'count'
   /** A check on a table or grid; its details are in `table` (src/tables). */
-  | 'table';
+  | 'table'
+  /** A check on a PDF the flow downloaded or opened; its details are in `pdf` (src/pdf). */
+  | 'pdf';
 
 export type CheckpointStatus = 'pass' | 'fail';
 
@@ -285,6 +288,8 @@ export interface CheckpointItem {
   elementId?: string;
   /** Kind `table` only: what to check in the table at `selector`. */
   table?: TableSpec;
+  /** Kind `pdf` only: what to check in the PDF. */
+  pdf?: PdfSpec;
 }
 
 export interface SessionSnapshot {
@@ -361,6 +366,12 @@ export interface NewCheckpointInput {
   expectedValue: string;
   requireExists?: boolean;
   table?: TableSpec;
+  pdf?: PdfSpec;
+  /**
+   * A PDF the tester chose (a downloaded file). Read once, in the panel, and never stored. Without it the bound
+   * tab's URL is fetched.
+   */
+  pdfFile?: Blob;
 }
 
 export interface MockStreamUpdate {
