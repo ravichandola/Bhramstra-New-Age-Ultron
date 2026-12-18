@@ -23,6 +23,19 @@ describe('interaction export', () => {
     expect(out).not.toContain('goto(`${BASE_URL}/cart');
   });
 
+  it('exports Back, Forward and Reload as the browser actions, even right after a click', () => {
+    const named = (step: number, t: number, label: string, route: string): any => ({ ...nav(step, t, route), label });
+    const out = buildPlaywrightSpec(session, [
+      act(1, 1000, {}), nav(2, 1500, '/b'), act(3, 2000, {}),
+      named(4, 2500, 'Back → /b', '/b'), named(5, 60000, 'Forward → /c', '/c'), named(6, 120000, 'Reload', '/c'),
+    ], []);
+    expect(out).toContain('await page.goBack();');
+    expect(out).toContain('await page.waitForURL((url) => url.pathname + url.search === "/b");');
+    expect(out).toContain('await page.goForward();');
+    expect(out).toContain('await page.reload();');
+    expect(out).not.toContain('goto(`${BASE_URL}/c');
+  });
+
   it('collapses click+click(detail 2) into one dblclick and supports right-click', () => {
     const out = buildPlaywrightSpec(session, [
       act(1, 1000, { selector: '#r' }),

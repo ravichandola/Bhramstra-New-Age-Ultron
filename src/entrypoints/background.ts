@@ -11,6 +11,7 @@ import {
 } from '../shared/sanitize';
 import { flowKindOf } from '../shared/flowProviders';
 import { classifyNavigation } from '../shared/classifyNavigation';
+import { advanceTrail, historyNavigationLabel, historyNavigationOf, type NavTrail } from '../shared/historyNavigation';
 import type { VitalsEvent } from '../features/metrics/webVitalsTypes';
 import type { ActionKind, ActionOutcome, ActionPageEvent, DropTarget } from '../types/session';
 
@@ -29,6 +30,8 @@ export interface LiveCaptureBinding {
   followOrigins?: string[];
   /** What each followed origin is for. */
   followKinds?: Record<string, 'sign-in' | 'payment'>;
+  /** Per tab: the routes visited, so a Back or Forward can be told apart. */
+  navTrails?: Record<number, NavTrail>;
 }
 
 /** The app itself, or a sign-in or payment page the app sent this recording to. */
@@ -436,7 +439,8 @@ export default defineBackground(() => {
     tabId: number,
     frameId: number,
     url: string,
-    source: 'committed' | 'history'
+    source: 'committed' | 'history',
+    history: 'reload' | 'back-or-forward' | null = null
   ) => {
     const binding = await getBinding();
     if (!binding || binding.status !== 'recording' || !isSessionTab(binding, tabId)) return;
@@ -491,7 +495,11 @@ export default defineBackground(() => {
       if (frameId === 0 && /\.pdf($|\?)/i.test(route) && binding.lastRoute !== route) {
         await enqueuePendingEvent({ kind: 'gap', recordingId: binding.recordingId, reason: PDF_GAP, route, timestamp: now });
       }
-      if (binding.lastRoute === route) {
+      // A reload lands on the route it was already on; the browser's Back and Forward are steps of their own.
+      if (history === 'reload' && binding.startedAt && now - binding.startedAt < 2500) return;
+      const { trail, navigation } = advanceTrail(binding.navTrails?.[tabId], route, history);
+      const withTrail = { ...binding, navTrails: { ...binding.navTrails, [tabId]: trail } };
+      if (!navigation && binding.lastRoute === route) {
         return;
       }
       // Ignore initial client-side URL normalization right after pressing Start (e.g. /ref=nav_logo -> /)
@@ -502,11 +510,12 @@ export default defineBackground(() => {
         route === '/'
       ) {
         await chrome.storage.local.set({
-          [LIVE_CAPTURE_KEY]: { ...binding, tabId, lastRoute: route },
+          [LIVE_CAPTURE_KEY]: { ...withTrail, tabId, lastRoute: route },
         });
         return;
       }
       if (
+        !navigation &&
         lastNavRecord &&
         lastNavRecord.tabId === tabId &&
         (lastNavRecord.route === route ||
@@ -515,13 +524,13 @@ export default defineBackground(() => {
             now - lastNavRecord.at < 1500))
       ) {
         await chrome.storage.local.set({
-          [LIVE_CAPTURE_KEY]: { ...binding, tabId, lastRoute: route },
+          [LIVE_CAPTURE_KEY]: { ...withTrail, tabId, lastRoute: route },
         });
         return;
       }
       lastNavRecord = { tabId, route, at: now };
       await chrome.storage.local.set({
-        [LIVE_CAPTURE_KEY]: { ...binding, tabId, lastRoute: route },
+        [LIVE_CAPTURE_KEY]: { ...withTrail, tabId, lastRoute: route },
       });
       await enqueuePendingEvent({
         kind: 'action',
@@ -530,7 +539,7 @@ export default defineBackground(() => {
           recordingId: binding.recordingId,
           kind: 'navigation',
           elementType: 'navigation',
-          label: `Navigate to ${route}`,
+          label: navigation ? historyNavigationLabel(navigation, route) : `Navigate to ${route}`,
           selector: 'window.location.pathname',
           durationMs: 0,
           result: `Route changed → ${route}`,
@@ -561,12 +570,12 @@ export default defineBackground(() => {
 
   if (chrome.webNavigation?.onCommitted) {
     chrome.webNavigation.onCommitted.addListener((details) => {
-      void handleNav(details.tabId, details.frameId, details.url, 'committed');
+      void handleNav(details.tabId, details.frameId, details.url, 'committed', historyNavigationOf(details.transitionType, details.transitionQualifiers));
     });
   }
   if (chrome.webNavigation?.onHistoryStateUpdated) {
     chrome.webNavigation.onHistoryStateUpdated.addListener((details) => {
-      void handleNav(details.tabId, details.frameId, details.url, 'history');
+      void handleNav(details.tabId, details.frameId, details.url, 'history', historyNavigationOf(details.transitionType, details.transitionQualifiers));
     });
   }
 });

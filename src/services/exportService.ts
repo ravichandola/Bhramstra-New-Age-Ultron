@@ -8,6 +8,7 @@ import { HEAL_ANNOTATION } from '../regression/heal';
 import { PII_LABEL, redactSensitiveText, redactTypedValue, SENSITIVE_LABEL } from '../regression/redact';
 import { clampDetail, MAX_STEP_DETAILS, STEP_DETAILS_ANNOTATION, type StepDetail } from '../regression/stepDetail';
 import { captureLines, dynamicDataHelperLines, findCaptures, signupValues, valueExpression, type DynamicData } from './dynamicData';
+import { historyNavigationOfLabel } from '../shared/historyNavigation';
 import { brandFooter, brandHeader, escapeHtml, htmlDocument } from '../exporters/brandHtml';
 import type {
   ActionItem,
@@ -1278,9 +1279,14 @@ export function buildPlaywrightSpec(
     } else if (action.kind === 'navigation') {
       const navRoute = navigationRoute(action);
       const prev = previousOnPath(steps, index);
+      const history = historyNavigationOfLabel(action.label);
       // Back from a sign-in or payment provider: the provider decides when, and the address carries a fresh code.
       const returning = !!prev && (!!prev.pageOrigin || (!!prev.externalOrigin && !!flowKindOf(prev.externalOrigin)));
-      if (navRoute && (isCausedByPreviousStep(prev, action) || returning || hasVolatileParams(navRoute))) {
+      if (history) {
+        // The browser's own Back, Forward or Reload: never "caused by" the click before it, so a quick Back does not wait for a URL it already has.
+        lines.push(`    await page.${history === 'back' ? 'goBack' : history === 'forward' ? 'goForward' : 'reload'}();`);
+        if (navRoute && history !== 'reload') lines.push(`    await page.waitForURL(${urlMatcher(navRoute)});`);
+      } else if (navRoute && (isCausedByPreviousStep(prev, action) || returning || hasVolatileParams(navRoute))) {
         // Caused by the previous step: wait for it instead of reloading the page.
         const after = prev ? signIn.get(prev.id) : undefined;
         lines.push(`    await page.waitForURL(${urlMatcher(navRoute)}${returning ? ', { timeout: 60000 }' : ''})${after ? '.catch(async (error) => { await assertSignInNotBlocked(page); throw error; })' : ''};`);
