@@ -8,6 +8,7 @@ import {
   type CheckpointKind, type Condition, type TestCaseRecording,
 } from '../../shared-kernel/testCases';
 import { StepWaitField } from './StepWaitField';
+import { TableCheckEditor } from './TableCheckEditor';
 import type { StepEditing } from './stepEditing';
 
 /** The selected step of the flow: its text, or for an If its condition, and which side it is on. */
@@ -133,6 +134,7 @@ export function StepInspector({ steps, step, recording, onSelect, onChangeSteps,
             <Field label="Expected result" id="flow-step-expected">
               <Input id="flow-step-expected" data-testid="flow-step-expected-input" value={step.expected} onChange={(e) => onChangeStep(step.id, { expected: e.target.value })} />
             </Field>
+            {step.assertion === 'table' && <TableCheckEditor step={step} index={index} onChangeStep={onChangeStep} />}
             {!step.actionId && !step.blockId && <Note>This step has no recorded action, so automation does not perform it.</Note>}
               {(step.actionId || step.blockId) && <p className="m-0 text-[12px] text-muted">The words do not change what is clicked or typed. For that, record the step again.</p>}
             </>

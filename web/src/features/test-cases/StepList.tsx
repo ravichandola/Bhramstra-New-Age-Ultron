@@ -1,13 +1,15 @@
 import { useFeedback } from '../../shared/feedback';
 import { Badge, Button, Card, Field, Input, Note, Select } from '@bhramastra/ui';
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Copy, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Copy, Table2, Trash2 } from 'lucide-react';
 import { useState, type DragEvent } from 'react';
 import { stepKind, type DraftContent } from '../../domain/testCase';
+import { newTableCheckStep, tablesFromRecording } from '../../domain/tableChecks';
 import {
-  branchLabel, CHECKPOINT_KIND_LABELS, selectableKinds, deleteStep, duplicateStep, isBlockStep, kindNeedsValue, moveStep,
+  branchLabel, CHECKPOINT_KIND_LABELS, selectableKinds, deleteStep, duplicateStep, insertStep, isBlockStep, kindNeedsValue, moveStep, withAssertion,
   type CheckpointKind, type ReusableBlock,
 } from '../../shared-kernel/testCases';
 import { StepWaitField } from './StepWaitField';
+import { TableCheckEditor } from './TableCheckEditor';
 import type { StepEditing } from './stepEditing';
 
 /** The steps as editable cards: reorder by dragging or with the arrows, copy, remove, and set the check. */
@@ -18,6 +20,16 @@ export function StepList({ draft, blocks, onOpenFlow, selectedStep, onSelect, on
 }) {
   const [expandedBlocks, setExpandedBlocks] = useState<Record<string, boolean>>({});
   const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [tableChoice, setTableChoice] = useState(0);
+  const tables = tablesFromRecording(draft);
+  const chosenTable = tables[Math.min(tableChoice, tables.length - 1)];
+
+  const onAddTableCheck = () => {
+    if (!chosenTable) return;
+    const step = newTableCheckStep(draft, chosenTable);
+    onChangeSteps((steps) => insertStep(steps, step, { ref: null }));
+    onSelect(step.id);
+  };
   const { confirm } = useFeedback();
 
   const onDropStep = (e: DragEvent, targetIndex: number) => {
@@ -33,6 +45,20 @@ export function StepList({ draft, blocks, onOpenFlow, selectedStep, onSelect, on
   return (
     <Card as="section" data-testid="case-steps" className="flex flex-col gap-3">
       {draft.steps.length === 0 && <Note>This test case has no steps yet.</Note>}
+      {tables.length > 0 && (
+        <div className="flex flex-wrap items-end gap-2">
+          {tables.length > 1 && (
+            <Field label="Table to check" id="add-table-check-which" className="min-w-[200px]">
+              <Select id="add-table-check-which" data-testid="add-table-check-which" value={String(Math.min(tableChoice, tables.length - 1))} onChange={(e) => setTableChoice(Number(e.target.value))}>
+                {tables.map((t, i) => <option key={t.label} value={i}>{t.label}</option>)}
+              </Select>
+            </Field>
+          )}
+          <Button size="small" data-testid="add-table-check-btn" onClick={onAddTableCheck}>
+            <Table2 size={14} aria-hidden="true" /> Add table check
+          </Button>
+        </div>
+      )}
       <ol className="m-0 flex list-none flex-col gap-3 p-0">
         {draft.steps.map((s, i) => {
           const sid = s.id ?? `step-${i}`;
@@ -181,7 +207,7 @@ export function StepList({ draft, blocks, onOpenFlow, selectedStep, onSelect, on
                         value={s.assertion ?? ''}
                         onChange={(e) => {
                           const val = e.target.value as CheckpointKind | '';
-                          onChangeStep(sid, { assertion: val || null, ...(val ? {} : { assertValue: '' }) });
+                          onChangeSteps((steps) => steps.map((x) => (x.id === sid ? withAssertion({ ...x, ...(val ? {} : { assertValue: '' }) }, val || null) : x)));
                         }}
                       >
                         <option value="">None (manual)</option>
@@ -190,7 +216,8 @@ export function StepList({ draft, blocks, onOpenFlow, selectedStep, onSelect, on
                         ))}
                       </Select>
                     </Field>
-                    {s.assertion && kindNeedsValue(s.assertion) && (
+                    {s.assertion === 'table' && <div className="basis-full"><TableCheckEditor step={s} index={i} onChangeStep={onChangeStep} /></div>}
+                    {s.assertion && s.assertion !== 'table' && kindNeedsValue(s.assertion) && (
                       <Field label="Check value" id={`step-assert-val-${i}`} className="min-w-[180px] flex-1">
                         <Input
                           id={`step-assert-val-${i}`}
