@@ -75,7 +75,7 @@ pnpm test:e2e
 
 The current suite is configured for `e2e/`. It launches a headed persistent Chromium context with the unpacked extension and starts a loopback web fixture. Run it where Chromium can open a window and bind a local port. Use `pnpm test:e2e --list` to confirm which tests Playwright discovers. [Playwright config](../playwright.config.ts) · [Browser spec](../e2e/happy-path.spec.ts)
 
-The recording spec verifies the four themes, 360px and 420px layout checks, live action capture, checkpoint picking, pause and resume, persistence after panel reload, metric views, exports, and stopping a session. The Scan spec verifies Quick and Deep behavior against controlled fixtures. The separate `tests/qa-*.spec.ts` suite was written for the earlier collector and its panel contract. The root Playwright command discovers the current `e2e/` suite. [Recording spec](../e2e/happy-path.spec.ts) · [Scan spec](../e2e/scan.spec.ts) · [Exploratory Scan guide](./exploratory-scan-implementation.md) · [Earlier specs](../tests)
+The recording spec verifies the four themes, 360px and 420px layout checks, live action capture, checkpoint picking, pause and resume, persistence after panel reload, metric views, exports, and stopping a session. The Scan spec verifies Quick and Deep behavior against controlled fixtures. The root Playwright command discovers the current `e2e/` suite. [Recording spec](../e2e/happy-path.spec.ts) · [Scan spec](../e2e/scan.spec.ts) · [Exploratory Scan guide](./exploratory-scan-implementation.md)
 
 ## Local development with the database
 

@@ -55,7 +55,7 @@ erDiagram
 | `elements`, `blocks` | Shared elements and reusable blocks. |
 | `outbox`, `syncCursors`, `sharedSettings` | Team sync: changes waiting to be sent, how far each table was pulled, and environments and page labels shared by a workspace. |
 
-A start, demo load, or clear operation can replace or clear the current session data. The stopped session remains available to review and export until it is replaced or cleared. The older `qa_journey_recorder` IndexedDB database belongs to the earlier collector. [Active schema](../src/storage/db.ts) · [Session types](../src/types/session.ts) · [Older schema](../src/storage/journeyStore.ts)
+A start, demo load, or clear operation can replace or clear the current session data. The stopped session remains available to review and export until it is replaced or cleared. The older `qa_journey_recorder` IndexedDB database belonged to the earlier collector. Its code is gone, and a browser that used it may still hold that database. [Active schema](../src/storage/db.ts) · [Session types](../src/types/session.ts)
 
 Recording data stays on the computer. With a team workspace open, finished work is also copied to Supabase; see the [Supabase backend](./supabase-backend.md).
 
