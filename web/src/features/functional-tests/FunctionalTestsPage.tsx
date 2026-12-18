@@ -1,6 +1,7 @@
 import { Button, Card, Field, Note, Select } from '@bhramastra/ui';
-import { Play, Square } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { History, ListChecks, Play, Square, Activity } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FunctionalRunnerError, type FunctionalRunner } from '../../application/ports';
 import { useServices } from '../../application/services';
 import {
@@ -8,9 +9,10 @@ import {
 } from '../../domain/functionalTests';
 import { when } from '../../domain/time';
 import { useFeedback } from '../../shared/feedback';
-import { H2, PageHead } from '../../shared/layout';
+import { PageHead } from '../../shared/layout';
 import { useLoad } from '../../shared/useLoad';
-import { duration, ReportLink, RunResults, RunStatusBadge } from './RunResults';
+import { RunHistory } from './RunHistory';
+import { RunResults } from './RunResults';
 import { useFunctionalRun } from './useFunctionalRun';
 
 /**
@@ -21,6 +23,22 @@ export function FunctionalTestsPage() {
   const { functional } = useServices();
   if (!functional) return <Note tone="error">Functional tests run only under <code>pnpm admin:dev</code>.</Note>;
   return <FunctionalTests runner={functional} />;
+}
+
+type TabId = 'choose' | 'run' | 'history';
+
+/** One tab's content: a titled card, only mounted while its tab is selected. */
+function TabPanel({ id, open, title, lead, children }: { id: TabId; open: TabId; title: string; lead: string; children: ReactNode }) {
+  if (open !== id) return null;
+  return (
+    <Card as="section" role="tabpanel" id={`ft-panel-${id}`} aria-labelledby={`ft-tab-${id}`} className="gap-4">
+      <header className="flex flex-col gap-0.5 border-b border-line pb-3">
+        <h2 className="m-0 text-[16px] font-bold text-text">{title}</h2>
+        <p className="m-0 text-[12.5px] text-muted">{lead}</p>
+      </header>
+      {children}
+    </Card>
+  );
 }
 
 function FunctionalTests({ runner }: { runner: FunctionalRunner }) {
@@ -35,6 +53,8 @@ function FunctionalTests({ runner }: { runner: FunctionalRunner }) {
   const [rebuild, setRebuild] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const [open, setOpen] = useState<TabId>('choose');
+  const opened = useRef(false);
 
   const loadHistory = useCallback(async () => {
     try {
@@ -42,6 +62,8 @@ function FunctionalTests({ runner }: { runner: FunctionalRunner }) {
       setHistory(next);
       setHistoryError(null);
       setShown((current) => current ?? next.active ?? next.runs[0]?.id ?? null);
+      if (next.active && !opened.current) setOpen('run');
+      opened.current = true;
     } catch (e) {
       setHistoryError(e instanceof Error ? e.message : 'Could not read the runs.');
     }
@@ -63,9 +85,10 @@ function FunctionalTests({ runner }: { runner: FunctionalRunner }) {
     try {
       const run = await runner.start({ specs: specsToRequest(selected, all), grep, headed, rebuild });
       setShown(run.id);
+      setOpen('run');
       await loadHistory();
     } catch (e) {
-      if (e instanceof FunctionalRunnerError && e.kind === 'busy' && e.active) setShown(e.active);
+      if (e instanceof FunctionalRunnerError && e.kind === 'busy' && e.active) { setShown(e.active); setOpen('run'); }
       setError(e instanceof Error ? e.message : 'The run did not start.');
     } finally {
       setStarting(false);
@@ -92,23 +115,58 @@ function FunctionalTests({ runner }: { runner: FunctionalRunner }) {
         lead="Runs the functional regression suite on this computer, against the local Supabase. Docker and Supabase start when needed. Only under pnpm admin:dev."
       />
       {error && <Note tone="error" live="assertive">{error}</Note>}
+      {view.error && <Note tone="error" live="polite">{view.error}</Note>}
+      {historyError && <Note tone="error">{historyError}</Note>}
 
-      <Card as="section" aria-labelledby="ft-choose" className="gap-4">
-        <h2 id="ft-choose" className={H2}>Choose tests</h2>
+      <div className="flex flex-col gap-4">
+      <div role="tablist" aria-label="Functional tests" className="flex gap-1 overflow-x-auto border-b border-line">
+        {([
+          ['choose', 'Select tests', ListChecks, specs.data ? `${all.reduce((n, x) => n + x.tests, 0)}` : undefined],
+          ['run', 'Results', Activity, view.run ? `${view.run.counts.passed}/${view.run.counts.total}` : undefined],
+          ['history', 'History', History, history ? `${history.runs.length}` : undefined],
+        ] as const).map(([id, label, Icon, badge]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            id={`ft-tab-${id}`}
+            aria-selected={open === id}
+            aria-controls={`ft-panel-${id}`}
+            disabled={id === 'run' && !shown}
+            onClick={() => setOpen(id)}
+            className={`-mb-px flex cursor-pointer items-center gap-2 border-b-2 px-4 py-2.5 text-[13.5px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${open === id ? 'border-accent text-text' : 'border-transparent text-muted hover:text-text'}`}
+          >
+            <Icon size={16} aria-hidden="true" />
+            {label}
+            {badge && <span className="rounded-full bg-line px-2 py-0.5 font-mono text-[11px] font-medium text-muted">{badge}</span>}
+          </button>
+        ))}
+      </div>
+      <TabPanel id="choose" open={open} title="Select tests" lead="Pick the areas or files to run, then press Run.">
+        <div className="flex flex-col gap-4">
         {specs.error && <Note tone="error">{specs.error}</Note>}
         {specs.data && (
           <>
-            <label className="flex cursor-pointer items-center gap-2.5 text-[13px] font-semibold text-text">
-              <input type="checkbox" data-testid="ft-all" checked={isAll(selected, all)} onChange={(e) => setSelected(e.target.checked ? all.map((s) => s.path) : [])} />
-              Select all ({all.reduce((n, s) => n + s.tests, 0)} tests)
-            </label>
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(260px,100%),1fr))] gap-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex cursor-pointer items-center gap-2.5 rounded-full border border-line bg-bg px-3.5 py-1.5 text-[13px] font-semibold text-text transition-colors hover:bg-accent/10">
+                <input type="checkbox" data-testid="ft-all" checked={isAll(selected, all)} onChange={(e) => setSelected(e.target.checked ? all.map((s) => s.path) : [])} />
+                Select all ({all.reduce((n, s) => n + s.tests, 0)} tests)
+              </label>
+              <span className="text-[12.5px] text-muted" aria-live="polite">
+                {selected.length ? `${selected.length} of ${all.length} files selected · ${count} ${count === 1 ? 'test' : 'tests'}` : 'Nothing selected yet'}
+              </span>
+              {!!selected.length && (
+                <button type="button" className="cursor-pointer text-[12.5px] font-semibold text-accent-text hover:underline" onClick={() => setSelected([])}>Clear</button>
+              )}
+            </div>
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] items-start gap-4">
               {groups.map((g) => {
                 const inGroup = g.specs.filter((s) => chosen.has(s.path)).length;
                 return (
-                  <fieldset key={g.area} className="m-0 flex flex-col gap-1.5 rounded-[var(--radius-btn)] border border-line p-3">
-                    <legend className="px-1">
-                      <label className="flex cursor-pointer items-center gap-2 text-[13px] font-semibold text-text">
+                  <fieldset key={g.area} className="m-0 flex min-w-0 flex-col gap-3 rounded-[var(--radius-card)] border border-line bg-bg p-3.5">
+                    <legend className="sr-only">{g.label}</legend>
+                    <div className="flex items-center justify-between gap-2 border-b border-line pb-2.5">
+                      <label className="flex cursor-pointer items-center gap-2 text-[13.5px] font-semibold text-text">
                         <input
                           type="checkbox"
                           data-testid={`ft-area-${g.area}`}
@@ -118,19 +176,22 @@ function FunctionalTests({ runner }: { runner: FunctionalRunner }) {
                         />
                         {g.label}
                       </label>
-                    </legend>
-                    {g.specs.map((s) => (
-                      <label key={s.path} className="flex cursor-pointer items-center gap-2 text-[13px] text-text">
-                        <input type="checkbox" data-testid={`ft-spec-${s.path}`} checked={chosen.has(s.path)} onChange={(e) => toggle(s.path, e.target.checked)} />
-                        <span className="min-w-0 flex-1">{s.label}</span>
-                        <span className="text-[11.5px] text-muted">{s.tests} {s.tests === 1 ? 'test' : 'tests'}</span>
-                      </label>
-                    ))}
+                      <span className="rounded-full bg-line px-2 py-0.5 font-mono text-[11px] text-muted">{inGroup}/{g.specs.length}</span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {g.specs.map((s) => (
+                        <label key={s.path} className={`flex cursor-pointer items-center gap-2 rounded-full border py-1.5 pl-2.5 pr-1.5 text-[12.5px] text-text transition-colors hover:border-accent/60 ${chosen.has(s.path) ? 'border-accent/60 bg-accent/10 font-semibold' : 'border-line bg-card'}`}>
+                          <input type="checkbox" data-testid={`ft-spec-${s.path}`} checked={chosen.has(s.path)} onChange={(e) => toggle(s.path, e.target.checked)} />
+                          <span>{s.label}</span>
+                          <span className="rounded-full bg-line px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-muted">{s.tests} {s.tests === 1 ? 'test' : 'tests'}</span>
+                        </label>
+                      ))}
+                    </div>
                   </fieldset>
                 );
               })}
             </div>
-            <div className="flex flex-wrap items-end gap-4">
+            <div className="flex flex-wrap items-end gap-x-5 gap-y-3 rounded-[var(--radius-card)] border border-line bg-bg p-3.5">
               <Field label="Tests" id="ft-grep" className="w-[200px]">
                 <Select value={grep ?? ''} onChange={(e) => setGrep((e.target.value || null) as FunctionalTag | null)}>
                   <option value="">Positive and negative</option>
@@ -151,44 +212,28 @@ function FunctionalTests({ runner }: { runner: FunctionalRunner }) {
             {going && <Note>A run is going. Wait for it, or cancel it.</Note>}
           </>
         )}
-      </Card>
+        </div>
+      </TabPanel>
 
       {shown && (
-        <Card as="section" aria-labelledby="ft-run-title" className="gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 id="ft-run-title" className={H2}>{view.run ? `Run of ${when(view.run.startedAt)}` : 'Run'}</h2>
+        <TabPanel id="run" open={open} title={view.run ? `Run of ${when(view.run.startedAt)}` : 'Run results'} lead="Live progress, failures and the full report for one run.">
+          <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             {view.run && isActive(view.run) && (
               <Button variant="danger" size="small" data-testid="ft-cancel" onClick={() => void cancel()}>
                 <Square size={13} aria-hidden="true" /> Cancel
               </Button>
             )}
           </div>
-          {view.error && <Note tone="error" live="polite">{view.error}</Note>}
           {view.run && <RunResults run={view.run} tests={view.tests} reportUrl={runner.reportUrl(view.run.id)} />}
-        </Card>
+          </div>
+        </TabPanel>
       )}
 
-      <Card as="section" aria-labelledby="ft-history" className="gap-3">
-        <h2 id="ft-history" className={H2}>Earlier runs</h2>
-        {historyError && <Note tone="error">{historyError}</Note>}
-        {history && history.runs.length === 0 && <Note>No runs yet. Choose tests and press Run.</Note>}
-        {!!history?.runs.length && (
-          <ul className="m-0 flex list-none flex-col gap-1.5 p-0" data-testid="ft-history-list">
-            {history.runs.map((r) => (
-              <li key={r.id} className="flex flex-wrap items-center gap-2.5 text-[13px]">
-                <RunStatusBadge status={r.status} />
-                <button type="button" className="text-left font-semibold text-text underline" onClick={() => setShown(r.id)} aria-current={r.id === shown || undefined}>
-                  {when(r.startedAt)}
-                </button>
-                <span className="text-muted">{r.specs.length ? `${r.specs.length} ${r.specs.length === 1 ? 'file' : 'files'}` : 'All tests'}</span>
-                <span className="text-muted">{r.counts.passed}/{r.counts.total} passed</span>
-                <span className="text-muted">{duration(r.durationMs)}</span>
-                {r.hasReport && <ReportLink href={runner.reportUrl(r.id)} />}
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
+      <TabPanel id="history" open={open} title="Run history" lead="Every run on this computer. Pick one to see its results.">
+        {history && <RunHistory runs={history.runs} shown={shown} onOpen={(id) => { setShown(id); setOpen('run'); }} reportUrl={(id) => runner.reportUrl(id)} />}
+      </TabPanel>
+      </div>
     </>
   );
 }

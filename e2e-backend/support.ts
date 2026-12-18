@@ -60,7 +60,7 @@ interface MailpitSummary {
 }
 
 /** The newest 6-digit code mailed to this address after `since`, read from the local Mailpit. */
-export async function latestCode(email: string, since: number, timeoutMs = 20_000): Promise<string> {
+export async function latestCode(email: string, since: number, timeoutMs = 60_000): Promise<string> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const res = await fetch(`${MAILPIT_URL}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`);

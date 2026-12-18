@@ -61,7 +61,8 @@ Under `pnpm admin:dev`, the sidebar has **Functional tests** (Testing group, `#/
    extension only when the selection needs it and the build is stale, then runs the tests.
 3. Each test shows as it finishes. When the run ends you get the failures and **Open report**.
 
-Reports gets a section, **Functional tests (this computer)**, with the 10 newest runs. Runs are kept in
+The page has three tabs: **Select tests**, **Results** (the run you opened) and **History** (the newest runs, with
+filters by result and a report link each). Runs are kept in
 `.functional-runs/<run id>/` (git-ignored); only the newest 30 are kept. Closing the tab does not stop a run.
 
 It never reaches the hosted console. The runner is a Vite plugin in `web/dev-runner/` that is on only for `vite` in
@@ -81,7 +82,7 @@ There is no E2E test for this page (it would need Docker inside Docker). After c
    (`pgrep -f playwright`).
 5. Restart the dev server during a run: the page says "The dev server restarted. Reload this page.", and after a
    reload the run is shown as Interrupted.
-6. Open Reports: the newest runs are listed, with their report links.
+6. Open the History tab: the newest runs are listed, with filters and their report links. Reports no longer shows them.
 7. `pnpm admin:build`, then `grep -r __functional dist-admin` finds nothing.
 8. `curl -i http://localhost:5174/__functional/api/specs` (no token) gets 403.
 

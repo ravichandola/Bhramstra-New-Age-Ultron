@@ -3,10 +3,17 @@ import type { LocatorPlan, LocatorStep } from './types';
 /** A table or grid row, as CSS. Kept here: this file is bundled into an Edge Function and must stay free of DOM code. */
 const ROW_SELECTOR = ':is(tr, [role="row"])';
 
+const COUNT = String.raw`[(\[]?\d{1,3}\+?[)\]]?`;
+/** A name made of `stem` with at most one count before or after it, whole name, any case. */
+export function counterNameRegex(stem: string): RegExp {
+  const words = stem.trim().split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join(String.raw`\s+`);
+  return new RegExp(String.raw`^\s*(?:${COUNT}\s+)?${words}(?:\s+${COUNT})?\s*$`, 'i');
+}
+
 export function renderSteps(steps: LocatorStep[], root = 'page'): string {
   // The inner `has` locator must belong to the same frame as the row, so it starts at the same root.
   return steps.reduce((expression, step) => {
-    if (step.kind === 'role') return `${expression}.getByRole(${JSON.stringify(step.role)}, { name: ${JSON.stringify(step.name)}, exact: true })`;
+    if (step.kind === 'role') return step.counter ? `${expression}.getByRole(${JSON.stringify(step.role)}, { name: ${counterNameRegex(step.name)} })` : `${expression}.getByRole(${JSON.stringify(step.role)}, { name: ${JSON.stringify(step.name)}, exact: true })`;
     if (step.kind === 'row') return `${expression}.locator('tr, [role="row"]').filter({ has: ${root}.getByText(${JSON.stringify(step.value)}, { exact: true }) })`;
     if (step.kind === 'css') return `${expression}.locator(${JSON.stringify(step.value)})`;
     const method = { testId: 'getByTestId', label: 'getByLabel', placeholder: 'getByPlaceholder', text: 'getByText' }[step.kind];
@@ -17,7 +24,8 @@ export function renderSteps(steps: LocatorStep[], root = 'page'): string {
 /** The Playwright selector string the engine stores in `LocatorPlan.selector` for a candidate's steps. */
 export function selectorOf(steps: readonly LocatorStep[]): string {
   return steps.map((s) => {
-    if (s.kind === 'role') return `role=${s.role}[name=${JSON.stringify(s.name)}]`;
+    // `internal:role` takes a pattern; the plain `role=` form is read as an exact name by the older parsers.
+    if (s.kind === 'role') return s.counter ? `internal:role=${s.role}[name=${counterNameRegex(s.name)}]` : `role=${s.role}[name=${JSON.stringify(s.name)}]`;
     if (s.kind === 'css') return s.value;
     if (s.kind === 'row') return `${ROW_SELECTOR}:has(:text-is(${JSON.stringify(s.value)}))`;
     return `${s.kind}=${JSON.stringify(s.value)}`;

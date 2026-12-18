@@ -1,7 +1,7 @@
 import { computeAccessibleName, getRole, isInaccessible } from 'dom-accessibility-api';
 import { isStableId, looksGenerated, sanitizeDiagnosticText } from '../content/locatorUtils';
 import { editingHost } from '../content/editable';
-import { selectorOf } from './playwright';
+import { counterNameRegex, selectorOf } from './playwright';
 import { isRow, rowHasText, uniqueRowKey } from './rowKey';
 import type { LocatorOption, LocatorPlan, LocatorStep } from './types';
 
@@ -19,6 +19,20 @@ const normalize = (text: string) => text.replace(/\s+/g, ' ').trim();
 const safe = (value: string) => sanitizeDiagnosticText(value) === value;
 /** Text that holds record data (an order number, a date, an amount) and so changes with the data, not the UI. */
 const DATA_IN_TEXT = /\d{4,}|\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b|\b\d{4}-\d{2}-\d{2}\b|[$€£₹]\s?\d|\d[\d,]*\.\d{2}\b/;
+/** A small count at the start or end of a name: "0 Warenkorb", "Cart (3)", "3 items", "99+ Alerts". Not one inside it. */
+const COUNT = String.raw`[(\[]?\d{1,3}\+?[)\]]?`;
+const LEADING_COUNT = new RegExp(String.raw`^${COUNT}\s+`);
+const TRAILING_COUNT = new RegExp(String.raw`\s+${COUNT}$`);
+export const COUNTER_REASON = 'The name has a counter that changes with use; matched by its stable words';
+
+/** The name without a count at either end, or null when there is none or too little is left to be a name. */
+export function counterStem(name: string): string | null {
+  const clean = normalize(name);
+  const stem = clean.replace(LEADING_COUNT, '').replace(TRAILING_COUNT, '');
+  return stem !== clean && /\p{L}{3}/u.test(stem) ? stem : null;
+}
+
+export const COUNTER_FRAGILE_REASON = 'Matches text with a counter that changes with use';
 export const DATA_DEPENDENT_REASON = 'Matches text that holds data (a number, date or amount); it changes when the data does';
 const GENERATED_TEST_ID_REASON = 'Test ID looks generated per render; it may change on the next load';
 const generatedValue = (value: string) => /\d{4,}/.test(value) || value.split(/[-_:.]+/).some(looksGenerated);
@@ -44,7 +58,7 @@ export function matchSteps(steps: LocatorStep[], doc: Document = document): Elem
         if (step.kind === 'css') { try { return el.matches(step.value); } catch { return false; } }
         if (step.kind === 'row') return isRow(el) && rowHasText(el, step.value);
         if (step.kind === 'testId') return el.getAttribute('data-testid') === step.value;
-        if (step.kind === 'role') return getRole(el) === step.role && !isInaccessible(el) && computeAccessibleName(el) === step.name;
+        if (step.kind === 'role') return getRole(el) === step.role && !isInaccessible(el) && (step.counter ? counterNameRegex(step.name).test(computeAccessibleName(el)) : computeAccessibleName(el) === step.name);
         if (step.kind === 'placeholder') return el.getAttribute('placeholder') === step.value;
         if (step.kind === 'label') return el.matches('input, textarea, select, button, [aria-label], [aria-labelledby]') && computeAccessibleName(el) === step.value;
         return normalize(el.textContent ?? '') === step.value && !Array.from(el.children).some((child) => normalize(child.textContent ?? '') === step.value);
@@ -108,12 +122,15 @@ export function crossOriginFrameSelector(win: Window): string | null {
 export function captureLocator(el: Element, documentId: string): LocatorPlan {
   const doc = el.ownerDocument;
   const candidates: LocatorOption[] = [];
+  let volatile = false;
   const add = (steps: LocatorStep[], givenReason: string, givenFragile = false) => {
     // A name or text with record data in it finds this element only while the data stays the same.
     const dataStep = steps.find((st) => (st.kind === 'role' ? DATA_IN_TEXT.test(st.name) : ['text', 'label'].includes(st.kind) && 'value' in st && DATA_IN_TEXT.test(st.value)));
     const generatedId = steps.find((st) => st.kind === 'testId' && generatedValue(st.value));
-    const fragile = givenFragile || !!dataStep || !!generatedId;
-    const reason = givenFragile ? givenReason : generatedId ? GENERATED_TEST_ID_REASON : dataStep ? DATA_DEPENDENT_REASON : givenReason;
+    // Exact text with a count in it, when the name without the count identifies the element: the count is what changes.
+    const counterStep = volatile && steps.find((st) => (st.kind === 'role' ? !st.counter && st.name === name : ['text', 'label'].includes(st.kind) && 'value' in st && counterStem(st.value) !== null));
+    const fragile = givenFragile || !!dataStep || !!generatedId || !!counterStep;
+    const reason = givenFragile ? givenReason : generatedId ? GENERATED_TEST_ID_REASON : dataStep ? DATA_DEPENDENT_REASON : counterStep ? COUNTER_FRAGILE_REASON : givenReason;
     const matches = matchSteps(steps, doc);
     if (!matches.includes(el)) return;
     candidates.push({ id: `candidate-${candidates.length}`, steps, matchCount: matches.length, fragile, reason });
@@ -126,7 +143,13 @@ export function captureLocator(el: Element, documentId: string): LocatorPlan {
   }
   const role = getRole(el);
   const name = computeAccessibleName(el);
-  const semantic: LocatorStep | undefined = role && name && safe(name) ? { kind: 'role', role, name } : undefined;
+  const exactStep: LocatorStep | undefined = role && name && safe(name) ? { kind: 'role', role, name } : undefined;
+  // A count in the name changes with use. The name's stable words find the element when they find only it; when
+  // they find several (Page 1, Page 2) the number is what tells them apart, and the exact name stays.
+  const stem = name ? counterStem(name) : null;
+  const stemStep: LocatorStep | undefined = role && stem && safe(stem) ? { kind: 'role', role, name: stem, counter: true } : undefined;
+  volatile = !!stemStep && matchSteps([stemStep], doc).length === 1;
+  const semantic = volatile ? stemStep : exactStep;
   // Inside a row without an id, name the row by a value in it. This goes before the plain role, which would
   // find whichever record is left when the table is filtered.
   const row = el.closest('tr, [role="row"]');
@@ -134,7 +157,8 @@ export function captureLocator(el: Element, documentId: string): LocatorPlan {
     const key = uniqueRowKey(row, el);
     if (key) add(row === el || !semantic ? [{ kind: 'row', value: key }] : [{ kind: 'row', value: key }, semantic], 'Row with this value');
   }
-  if (semantic) add([semantic], 'Exact role and accessible name');
+  if (semantic) add([semantic], volatile ? COUNTER_REASON : 'Exact role and accessible name');
+  if (volatile && exactStep) add([exactStep], 'Exact role and accessible name');
   if (el.matches('input, textarea, select') && name && safe(name) && (el.hasAttribute('aria-label') || el.hasAttribute('aria-labelledby') || (el as HTMLInputElement).labels?.length)) add([{ kind: 'label', value: name }], 'Associated label');
   const placeholder = el.getAttribute('placeholder');
   if (placeholder && safe(placeholder)) add([{ kind: 'placeholder', value: placeholder }], 'Exact placeholder');
