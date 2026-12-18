@@ -1,12 +1,13 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CLOSED_SHADOW_GAP, MISSED_CLICK_GAP, PDF_GAP } from '../../content/gaps';
 
+vi.mock('../../content/trusted', () => ({ isTrusted: () => true }));
 vi.mock('wxt/utils/define-content-script', () => ({ defineContentScript: (d: { main: () => void }) => d }));
 
-const sent: Array<{ type: string; reason?: string; payload?: { kind: string; label: string; inputValue?: string } }> = [];
+const sent: Array<{ type: string; reason?: string; payload?: { kind: string; label: string; inputValue?: string; inferred?: unknown } }> = [];
 const actions = () => sent.filter((m) => m.type === 'BHRAMASTRA_CONTENT_ACTION').map((m) => m.payload!);
 const gaps = () => sent.filter((m) => m.type === 'BHRAMASTRA_CONTENT_GAP').map((m) => m.reason);
-const click = (id: string) => document.getElementById(id)!.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+const click = (id: string, detail = 1) => document.getElementById(id)!.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, detail }));
 const type = (id: string, text: string) => {
   const el = document.getElementById(id)!;
   el.textContent = text;
@@ -121,43 +122,97 @@ describe('content script capture', () => {
   });
 });
 
-describe('unrecorded clicks', () => {
-  // Waits out the outcome window of the steps recorded above.
-  beforeAll(() => new Promise((resolve) => setTimeout(resolve, 5600)), 8000);
+describe('clicks on plain elements', () => {
+  it('records a div with a pointer cursor at once, as likely', () => {
+    document.body.innerHTML = '<div id="d" style="cursor:pointer"><span>Dark mode</span></div>';
+    click('d');
+    expect(actions()).toEqual([expect.objectContaining({ kind: 'click', inferred: { confidence: 'likely', signals: ['pointer'] } })]);
+    expect(actions()[0]!.label).toContain('Dark mode');
+  });
 
-  it('stays quiet when nothing changes', async () => {
-    document.body.innerHTML = '<div id="d">plain text</div>';
+  it('records text with no sign as unsure, after the page had its say', async () => {
+    document.body.innerHTML = '<p id="d">Welcome back</p>';
+    click('d');
+    expect(actions()).toEqual([]);
+    await vi.waitFor(() => expect(actions()).toHaveLength(1));
+    expect(actions()[0]).toMatchObject({ inferred: { confidence: 'unsure', signals: [] } });
+  });
+
+  it('turns an unsure click likely when the page stops it from bubbling', async () => {
+    document.body.innerHTML = '<p id="d">Track</p>';
+    document.getElementById('d')!.addEventListener('click', (e) => e.stopPropagation());
+    click('d');
+    await vi.waitFor(() => expect(actions()).toHaveLength(1));
+    expect(actions()[0]).toMatchObject({ inferred: { confidence: 'likely', signals: ['handled'] } });
+  });
+
+  it('records a click the page prevented as likely', async () => {
+    document.body.innerHTML = '<p id="d">Track</p>';
+    document.getElementById('d')!.addEventListener('click', (e) => e.preventDefault());
+    document.getElementById('d')!.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, detail: 1, cancelable: true }));
+    await vi.waitFor(() => expect(actions()).toHaveLength(1));
+    expect(actions()[0]!.inferred).toMatchObject({ signals: ['handled'] });
+  });
+
+  it('records a row with its sign', () => {
+    document.body.innerHTML = '<table><tbody><tr id="r"><td>Ann</td></tr></tbody></table><div id="c" class="card"><p>Plan</p></div>';
+    click('r');
+    click('c');
+    expect(actions().map((a) => a.inferred)).toEqual([
+      { confidence: 'likely', signals: ['row'] },
+      { confidence: 'likely', signals: ['hint'] },
+    ]);
+  });
+
+  it('marks the second click of a double-click', () => {
+    document.body.innerHTML = '<div id="d" style="cursor:pointer">Open</div>';
+    click('d', 2);
+    expect(actions()[0]!.label.toLowerCase()).toContain('double');
+  });
+
+  it('ignores key presses and triple-clicks', async () => {
+    document.body.innerHTML = '<div id="d" style="cursor:pointer">Open</div>';
+    click('d', 0);
+    click('d', 3);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(actions()).toEqual([]);
+  });
+
+  it('ignores the click that ends a drag', async () => {
+    document.body.innerHTML = '<div id="d" style="cursor:pointer">Open</div>';
+    const d = document.getElementById('d')!;
+    const fire = (type: string, x: number, buttons: number) => {
+      const event = new MouseEvent(type, { bubbles: true, button: 0, buttons, clientX: x, clientY: 5 });
+      Object.defineProperty(event, 'isPrimary', { value: true });
+      d.dispatchEvent(event);
+    };
+    fire('pointerdown', 5, 1);
+    fire('pointermove', 60, 1);
+    fire('pointerup', 60, 0);
+    click('d');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(actions().filter((a) => a.kind === 'click')).toEqual([]);
+  });
+
+  it('stays quiet about a click on nothing when nothing changes', async () => {
+    document.body.innerHTML = '<div id="d"></div>';
     click('d');
     await new Promise((resolve) => setTimeout(resolve, 900));
     expect(gaps()).toEqual([]);
     expect(actions()).toEqual([]);
   });
+});
 
-  const approve = (id: string) => document.getElementById(id)!.addEventListener('click', () => {
-    document.body.insertAdjacentHTML('beforeend', '<div role="dialog" style="opacity:1">Approved</div>');
-  });
+describe('unrecorded clicks', () => {
+  // Waits out the outcome window of the steps recorded above.
+  beforeAll(() => new Promise((resolve) => setTimeout(resolve, 5600)), 8000);
 
-  it('records a plain div as a step when the page reacts to it', async () => {
-    document.body.innerHTML = '<div id="d">Approve</div>';
-    approve('d');
-    click('d');
-    await vi.waitFor(() => expect(actions()).toHaveLength(1), { timeout: 3000 });
-    expect(actions()[0]!.label).toContain('Approve');
-    expect(gaps()).toEqual([]);
-  }, 10_000);
-
-  it('records it when only its own look changes', async () => {
-    document.body.innerHTML = '<div id="d">Filter</div>';
-    document.getElementById('d')!.addEventListener('click', (e) => (e.target as Element).classList.add('on'));
-    click('d');
-    await vi.waitFor(() => expect(actions()).toHaveLength(1), { timeout: 3000 });
-  }, 10_000);
-
-  it('warns, without a step, when a big block of text changes the page', async () => {
-    // The dialog of the step above must not count as already open.
+  it('warns, without a step, when a click on a blank block changes the page', async () => {
     await new Promise((resolve) => setTimeout(resolve, 5600));
     document.body.innerHTML = `<div id="d">${'long text '.repeat(20)}</div>`;
-    approve('d');
+    document.getElementById('d')!.addEventListener('click', () => {
+      document.body.insertAdjacentHTML('beforeend', '<div role="dialog" style="opacity:1">Approved</div>');
+    });
     click('d');
     await vi.waitFor(() => expect(gaps()).toEqual([MISSED_CLICK_GAP]), { timeout: 3000 });
     expect(actions()).toEqual([]);

@@ -6,6 +6,8 @@ import { buildUniqueCssPath, sanitizeDiagnosticText } from '../content/locatorUt
 import { composedTargets, findClickable, insideClosedRoots, pointIn } from '../content/clickTarget';
 import { collectHoverRules, hoverTriggerFor, type HoverRule } from '../content/hoverReveal';
 import { createInferredClicks, looksLikeControl } from '../content/inferredClick';
+import { isNoiseClick, pickPlainTarget } from '../content/plainClick';
+import { isTrusted } from '../content/trusted';
 import { createPressTracker, OPTION_LIKE } from '../content/pressTracker';
 import { createScrollTracker } from '../content/scrollReveal';
 import { editingHost, editorText, MAX_TYPED } from '../content/editable';
@@ -37,7 +39,7 @@ import { PAGE_EVENT, PAGE_HOOKS_SWITCH, type PageHookEvent } from '../collector/
 import { classifyValue } from '../testdata/classify';
 import { VITALS_COLLECTOR_CHANNEL } from '../collector/vitalsCollector';
 import type { VitalsEvent } from '../features/metrics/webVitalsTypes';
-import type { ActionKind, ActionPageEvent, CheckpointKind, DropTarget, ScrollReveal } from '../types/session';
+import type { ActionKind, ActionPageEvent, CheckpointKind, DropTarget, InferredClick, ScrollReveal } from '../types/session';
 
 /** The page counts as settled after this long without DOM changes; a hard cap avoids waiting forever. */
 const OUTCOME_QUIET_MS = 350;
@@ -237,7 +239,8 @@ export default defineContentScript({
       durationMs = 0,
       inputValue?: string,
       externalOrigin?: string,
-      dropTarget?: DropTarget
+      dropTarget?: DropTarget,
+      inferredClick?: InferredClick
     ): void {
       if (!activeRecordingId) return;
       const scrollReveal = kind !== 'navigation' && pickedElement ? scrollRevealFor(pickedElement) : undefined;
@@ -268,6 +271,7 @@ export default defineContentScript({
         ...(externalOrigin ? { externalOrigin } : {}),
         ...(dropTarget ? { dropTarget } : {}),
         ...(position ? { position } : {}),
+        ...(inferredClick ? { inferred: inferredClick } : {}),
         ...(scrollReveal ? { scrollReveal } : {}),
       };
       // Close earlier observations at the current state; it is also this action's starting point.
@@ -453,6 +457,58 @@ export default defineContentScript({
     function settlePending(): void {
       pressed.flush();
       inferred.flush();
+    }
+
+    /** Whether clicks the recorder is unsure about become steps (Record settings). On unless a person switched it off. */
+    let recordUnsure = true;
+    /** How far the pointer went between press and release of the gesture that ends in the click being handled. */
+    let gestureMoved = false;
+    /** The click being finished in the page's own handlers: `handled` is read once they have run. */
+    let plainWatch: { event: Event; arrived: boolean; prevented: boolean } | null = null;
+    window.addEventListener('click', (e) => {
+      if (plainWatch && plainWatch.event === e) {
+        plainWatch.arrived = true;
+        plainWatch.prevented = e.defaultPrevented;
+      }
+    });
+
+    /**
+     * A click on a plain element is a step at once, marked likely or unsure (see plainClick.ts). A click that names
+     * nothing is blank: the old watcher decides whether the page reacted.
+     */
+    function recordPlainClick(e: MouseEvent, targets: Element[], rawTarget: Element): void {
+      const recordingId = activeRecordingId;
+      if (!recordingId) return;
+      const moved = gestureMoved;
+      gestureMoved = false;
+      const noise = isNoiseClick({ trusted: isTrusted(e), detail: e.detail, moved, selection: window.getSelection(), target: rawTarget, x: e.clientX, y: e.clientY });
+      if (noise) return;
+      const pick = pickPlainTarget(targets, window);
+      if ('blank' in pick) return watchPlainClick(rawTarget);
+      const target = pick.target;
+      recordHoverReveal(target);
+      flushPendingInput();
+      const step = e.detail === 2 ? formatDoubleClickStep(target) : formatClickStep(target);
+      const locator = pickSelector(target);
+      const position = target.localName === 'canvas' ? pointIn(target, e.clientX, e.clientY) : undefined;
+      const commit = (inferredClick: InferredClick) => {
+        if (activeRecordingId !== recordingId) return;
+        if (inferredClick.confidence === 'unsure' && !recordUnsure) return;
+        pickedElement = target;
+        pickedPosition = position;
+        emitAction('click', step.elementType, step.label, locator, step.result, 0, undefined, externalOriginOf(target), undefined, inferredClick);
+      };
+      if (pick.confidence === 'likely') return commit({ confidence: pick.confidence, signals: pick.signals });
+      // Nothing about the element says it is a control; the page may still have acted on the click.
+      const watch = { event: e as Event, arrived: false, prevented: false };
+      plainWatch = watch;
+      setTimeout(() => {
+        if (plainWatch === watch) plainWatch = null;
+        const handled = watch.prevented || !watch.arrived;
+        const again = handled ? pickPlainTarget(targets, window, true) : pick;
+        if ('blank' in again) return;
+        commit({ confidence: again.confidence, signals: again.signals });
+      }, 0);
     }
 
     /**
@@ -770,7 +826,7 @@ export default defineContentScript({
         if (!actionable) {
           const unrecordable = unrecordableReason(rawTarget);
           if (unrecordable) reportGap(activeRecordingId, unrecordable);
-          else watchPlainClick(rawTarget);
+          else recordPlainClick(e, deep.targets, rawTarget);
           return;
         }
         recordHoverReveal(actionable);
@@ -863,6 +919,7 @@ export default defineContentScript({
       'pointerdown',
       (e) => {
         pointerDrag = null;
+        gestureMoved = false;
         if (!activeRecordingId || pickerMode || e.button !== 0 || !e.isPrimary) return;
         const rawTarget = e.composedPath()[0] ?? e.target;
         if (!(rawTarget instanceof Element)) return;
@@ -895,6 +952,7 @@ export default defineContentScript({
       (e) => {
         const drag = pointerDrag;
         pointerDrag = null;
+        gestureMoved = drag?.moved ?? false;
         if (!drag || !drag.moved || drag.native || !activeRecordingId || pickerMode || !followedPointer(drag)) return;
         const sourceText = (drag.source.textContent ?? '').trim();
         // Under the pointer: skip the dragged element and a floating copy of it (drag overlays) to find where it landed.

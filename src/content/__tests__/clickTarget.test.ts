@@ -28,8 +28,8 @@ describe('findClickable', () => {
     expect(findClickable(chain(html))).toBeNull();
   });
 
-  it('takes a small element with a pointer cursor', () => {
-    expect(findClickable(chain('<div id="t" style="cursor:pointer">Open</div>'))?.id).toBe('t');
+  it('leaves an element with only a pointer cursor to the plain click path', () => {
+    expect(findClickable(chain('<div id="t" style="cursor:pointer">Open</div>'))).toBeNull();
   });
 });
 
