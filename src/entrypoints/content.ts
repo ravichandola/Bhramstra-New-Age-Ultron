@@ -77,6 +77,10 @@ export interface LiveCapturedPayload {
 export default defineContentScript({
   matches: ['http://*/*', 'https://*/*'],
   allFrames: true,
+  // Frames made from a script or `srcdoc` have no address of their own (about:blank); without these two
+  // they got no recorder and their clicks were lost. They take the origin of the page that made them.
+  matchAboutBlank: true,
+  matchOriginAsFallback: true,
   runAt: 'document_idle',
   main() {
     if (window.__bhramastraContentInitialized) return;
