@@ -57,9 +57,13 @@ describe('rowKeyCandidates', () => {
   });
 
   it('leaves out short, long and changing values', () => {
-    const long = 'x'.repeat(61);
-    const [row] = table([`<tr><td>A</td><td>${long}</td><td>12</td><td>2024-05-01</td><td>$9.99</td><td>Asha</td><td><button>Edit</button></td></tr>`]);
+    const [row] = table([`<tr><td>A</td><td>${'x'.repeat(61)}</td><td>12</td><td>2024-05-01</td><td>$9.99</td><td>Asha</td><td><button>Edit</button></td></tr>`]);
     expect(rowKeyCandidates(row!, target(row!))).toEqual(['Asha']);
+  });
+
+  it('keeps a value of 2 characters and one of 60, and drops 1 and 61', () => {
+    const [row] = table([`<tr><td>A</td><td>Ab</td><td>${'x'.repeat(60)}</td><td>${'y'.repeat(61)}</td><td><button>Edit</button></td></tr>`]);
+    expect(rowKeyCandidates(row!, target(row!))).toEqual(['Ab', 'x'.repeat(60)]);
   });
 
   it('never offers an email address as a key', () => {
@@ -80,12 +84,18 @@ describe('rowKeyCandidates', () => {
 });
 
 describe('uniqueRowKey', () => {
-  it('returns the first key that only one row shows', () => {
+  it('ranks an identifier ahead of a name', () => {
+    const rows = table(['<tr><td>Asha</td><td>INV-1042</td><td><button>Edit</button></td></tr>']);
+    expect(uniqueRowKey(rows[0]!, target(rows[0]!))).toBe('INV-1042');
+  });
+
+  it('returns the first key that only one row shows, though earlier keys are shared', () => {
     const rows = table([
       '<tr><td>Asha</td><td>INV-1041</td><td><button>Edit</button></td></tr>',
       '<tr><td>Asha</td><td>INV-1042</td><td><button>Edit</button></td></tr>',
     ]);
     // Both rows show "Asha"; only one shows its own invoice number.
+    expect(rowKeyCandidates(rows[1]!, target(rows[1]!))).toEqual(['INV-1042', 'Asha']);
     expect(uniqueRowKey(rows[1]!, target(rows[1]!))).toBe('INV-1042');
   });
 
@@ -117,6 +127,20 @@ describe('uniqueRowKey', () => {
     const rows = table([`<tr>${cells}<td><button>Edit</button></td></tr>`, `<tr>${other}<td><button>Edit</button></td></tr>`]);
     expect(rowKeyCandidates(rows[0]!, target(rows[0]!))).toHaveLength(9);
     expect(uniqueRowKey(rows[0]!, target(rows[0]!))).toBeNull();
+  });
+
+  it('reads a page of exactly 3000 rows', () => {
+    const rows = table(Array.from({ length: 3000 }, (_, i) => `<tr><td>Name${i}x</td><td><button>Edit</button></td></tr>`));
+    expect(uniqueRowKey(rows[0]!, target(rows[0]!))).toBe('Name0x');
+  });
+
+  it('counts only the rows of its own shadow root', () => {
+    document.body.innerHTML = '<table><tr><td>Asha</td></tr><tr><td>Asha</td></tr></table><my-grid></my-grid>';
+    const root = document.querySelector('my-grid')!.attachShadow({ mode: 'open' });
+    root.innerHTML = '<table><tr><td>Asha</td><td><button>Edit</button></td></tr><tr><td>Ravi</td></tr></table>';
+    const row = root.querySelector('tr')!;
+    // "Asha" is twice in the light DOM, but that is another tree.
+    expect(uniqueRowKey(row, row.querySelector('button')!)).toBe('Asha');
   });
 
   it('gives up on a page with more than 3000 rows', () => {

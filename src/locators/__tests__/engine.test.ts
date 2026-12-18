@@ -40,11 +40,17 @@ describe('which candidates are recorded', () => {
 
   it('records the visible text of an element with no role, but never of a field', () => {
     expect(byReason(capture('<div data-pick>Upgrade</div>'), 'Exact visible text')?.steps).toEqual([{ kind: 'text', value: 'Upgrade' }]);
-    expect(byReason(capture('<input data-pick value="typed">'), 'Exact visible text')).toBeUndefined();
+    expect(byReason(capture('<textarea data-pick>typed</textarea>'), 'Exact visible text')).toBeUndefined();
+    expect(byReason(capture('<select data-pick><option>One</option></select>'), 'Exact visible text')).toBeUndefined();
   });
 
-  it('skips text longer than 120 characters', () => {
-    const plan = capture(`<div data-pick>${'word '.repeat(40)}</div>`);
+  it('keeps text of 120 characters and skips text of 121', () => {
+    expect(byReason(capture(`<div data-pick>${'a'.repeat(120)}</div>`), 'Exact visible text')).toBeDefined();
+    expect(byReason(capture(`<div data-pick>${'a'.repeat(121)}</div>`), 'Exact visible text')).toBeUndefined();
+  });
+
+  it('gives a rich text editor no text candidate, as its text is what a person types', () => {
+    const plan = capture('<div data-pick class="ProseMirror" contenteditable="true">draft</div>');
     expect(byReason(plan, 'Exact visible text')).toBeUndefined();
   });
 
@@ -57,7 +63,7 @@ describe('which candidates are recorded', () => {
 
   it('names a custom control by a stable aria-label', () => {
     const plan = capture('<div data-pick aria-label="Close dialog"></div>');
-    expect(byReason(plan, 'Exact aria-label')?.steps).toEqual([{ kind: 'css', value: `[aria-label="${CSS.escape('Close dialog')}"]` }]);
+    expect(byReason(plan, 'Exact aria-label')?.steps).toEqual([{ kind: 'css', value: '[aria-label="Close\\ dialog"]' }]);
   });
 
   it('never stores a value that carries a URL query string', () => {
@@ -82,9 +88,30 @@ describe('which candidate is selected', () => {
     expect(selected(plan)).toMatchObject({ reason: 'Stable element ID', matchCount: 1 });
   });
 
-  it('keeps only candidates that find the element itself', () => {
-    const plan = capture('<button data-pick>Save</button><button>Save</button>');
+  it('drops a candidate that finds a different element, such as the inner span that holds the text', () => {
+    const plan = capture('<div data-pick><span>Upgrade</span></div>');
+    expect(byReason(plan, 'Exact visible text')).toBeUndefined();
     expect(plan.candidates.every((c) => matchSteps(c.steps).includes(document.querySelector('[data-pick]')!))).toBe(true);
+  });
+
+  it('records no candidate for an element that is not in the document', () => {
+    const plan = captureLocator(document.createElement('button'), 'doc');
+    expect(plan).toMatchObject({ candidates: [], selectedId: '', selector: '' });
+    expect(isSolid(plan)).toBe(false);
+  });
+
+  it('scopes to a named dialog, form or region when the name alone is shared', () => {
+    const plan = capture('<div role="dialog" aria-label="Edit user"><button data-pick>Save</button></div><button>Save</button>');
+    expect(byReason(plan, 'Scoped to a named container or stable row')?.steps).toEqual([
+      { kind: 'role', role: 'dialog', name: 'Edit user' },
+      { kind: 'role', role: 'button', name: 'Save' },
+    ]);
+    expect(selected(plan)).toMatchObject({ reason: 'Scoped to a named container or stable row', matchCount: 1 });
+  });
+
+  it('records the label of a field named by aria-label', () => {
+    const plan = capture('<input data-pick aria-label="Search">');
+    expect(byReason(plan, 'Associated label')?.steps).toEqual([{ kind: 'label', value: 'Search' }]);
   });
 
   it('ends with the DOM position, marked fragile, when nothing else names the element', () => {
@@ -103,7 +130,7 @@ describe('which candidate is selected', () => {
 });
 
 describe('text that holds data is fragile', () => {
-  it.each([['Order 12345'], ['Due 2024-05-01'], ['Total $12.50'], ['Paid on 01/02/2024']])('flags %s', (name) => {
+  it.each([['Order 12345'], ['Due 2024-05-01'], ['Total $12.50'], ['Paid on 01/02/2024'], ['Due 1.2.24'], ['Total 12.50']])('flags %s', (name) => {
     const plan = capture(`<button data-pick>${name}</button>`);
     const option = byReason(plan, DATA_DEPENDENT_REASON) as LocatorOption;
     expect(option.fragile).toBe(true);
@@ -203,6 +230,20 @@ describe('frames', () => {
   });
 });
 
+describe('a frame whose parent cannot be read', () => {
+  it('marks the step unsupported instead of guessing a frame path', () => {
+    document.body.innerHTML = '<iframe id="pay"></iframe>';
+    const frame = (document.getElementById('pay') as HTMLIFrameElement).contentWindow!;
+    const inner = frame.document;
+    inner.body.innerHTML = '<button data-pick>Pay</button>';
+    // A cross-origin parent hides the <iframe> element from the frame inside it.
+    Object.defineProperty(frame, 'frameElement', { value: null });
+    const plan = captureLocator(inner.querySelector('[data-pick]')!, 'doc');
+    expect(plan.unsupported).toBe('Cross-origin frame ancestry cannot be verified. Review frame context before replay.');
+    expect(plan.frames).toEqual([]);
+  });
+});
+
 describe('crossOriginFrameSelector', () => {
   type Fake = { location: { origin: string }; name: string; parent: { frames: Fake[]; length: number } };
   const win = (origin: string | (() => never), name = ''): Fake => ({
@@ -222,6 +263,17 @@ describe('crossOriginFrameSelector', () => {
     const w = win('https://pay.example', 'stripe-card');
     inParent([w]);
     expect(crossOriginFrameSelector(asWindow(w))).toBe('iframe[name="stripe-card"]');
+  });
+
+  it('counts frames instead when the name is longer than 80 characters or carries a URL query', () => {
+    for (const name of ['n'.repeat(81), 'https://x.test/p?token=abc']) {
+      const w = win('https://pay.example', name);
+      inParent([w]);
+      expect(crossOriginFrameSelector(asWindow(w))).toBe('iframe[src^="https://pay.example"] >> nth=0');
+    }
+    const w = win('https://pay.example', 'n'.repeat(80));
+    inParent([w]);
+    expect(crossOriginFrameSelector(asWindow(w))).toBe(`iframe[name="${'n'.repeat(80)}"]`);
   });
 
   it('counts frames of the same origin when the name has digits or is empty', () => {
