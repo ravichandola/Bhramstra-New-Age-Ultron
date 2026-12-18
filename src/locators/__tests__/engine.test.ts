@@ -137,6 +137,17 @@ describe('text that holds data is fragile', () => {
     expect(byReason(capture(`<button data-pick>${name}</button>`), DATA_DEPENDENT_REASON)).toBeUndefined();
   });
 
+  it('flags a test id that holds an email address, and selects the role and name instead', () => {
+    const plan = capture('<button data-pick data-testid="row-me@example.com">Save</button>');
+    expect(plan.candidates[0]).toMatchObject({ steps: [{ kind: 'testId', value: 'row-me@example.com' }], fragile: true, reason: DATA_DEPENDENT_REASON });
+    expect(selected(plan).steps).toEqual([{ kind: 'role', role: 'button', name: 'Save' }]);
+  });
+
+  it('keeps a placeholder that looks like an email, as it is fixed example text', () => {
+    const plan = capture('<input data-pick placeholder="name@example.com">');
+    expect(byReason(plan, 'Exact placeholder')).toMatchObject({ fragile: false });
+  });
+
   it('does not read a version or a file name as an email address', () => {
     expect(byReason(capture('<button data-pick>Install pkg@1.0.0</button>'), DATA_DEPENDENT_REASON)).toBeUndefined();
   });

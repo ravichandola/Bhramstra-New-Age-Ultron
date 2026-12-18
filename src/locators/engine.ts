@@ -185,7 +185,7 @@ export function captureLocator(el: Element, documentId: string, options: { shado
   let volatile = false;
   const add = (steps: LocatorStep[], givenReason: string, givenFragile = false) => {
     // A name or text with record data in it finds this element only while the data stays the same.
-    const dataStep = steps.find((st) => (st.kind === 'role' ? holdsData(st.name) : ['text', 'label'].includes(st.kind) && 'value' in st && holdsData(st.value)) || (st.kind === 'css' && EMAIL_IN_TEXT.test(st.value)));
+    const dataStep = steps.find((st) => (st.kind === 'role' ? holdsData(st.name) : ['text', 'label'].includes(st.kind) && 'value' in st && holdsData(st.value)) || ((st.kind === 'css' || st.kind === 'testId') && EMAIL_IN_TEXT.test(st.value)));
     const generatedId = steps.find((st) => st.kind === 'testId' && generatedValue(st.value));
     // Exact text with a count in it, when the name without the count identifies the element: the count is what changes.
     const counterStep = volatile && steps.find((st) => (st.kind === 'role' ? !st.counter && st.name === name : ['text', 'label'].includes(st.kind) && 'value' in st && counterStem(st.value) !== null));
