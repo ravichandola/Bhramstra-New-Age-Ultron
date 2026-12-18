@@ -16,7 +16,9 @@ export const PAGE_HOOKS_SWITCH = 'bhramastra:page-hooks';
 
 export type PageHookEvent =
   | { kind: 'dialog'; type: RecordedDialog['type']; message: string; accepted: boolean; promptText?: string }
-  | { kind: 'permission'; permission: BrowserPermission };
+  | { kind: 'permission'; permission: BrowserPermission }
+  | { kind: 'print' }
+  | { kind: 'history' };
 
 declare global {
   interface Window {
@@ -86,6 +88,25 @@ export function installPageHooks(win: Window = window): () => void {
       const result = prompt.call(this, message, defaultValue);
       emit({ kind: 'dialog', type: 'prompt', message: text(message), accepted: result !== null, ...(result !== null ? { promptText: result.slice(0, 500) } : {}) });
       return result;
+    });
+  }
+
+  // The page's own Back button: the traversal that follows is the click's, not the browser's Back.
+  const history = win.history;
+  for (const key of ['back', 'forward', 'go'] as const) {
+    const original = history?.[key];
+    if (typeof original !== 'function') continue;
+    replace(history, key, function (this: History, ...args: unknown[]) {
+      emit({ kind: 'history' });
+      return (original as (...a: unknown[]) => void).apply(this, args);
+    } as History[typeof key]);
+  }
+
+  const { print } = win;
+  if (typeof print === 'function') {
+    replace(win, 'print', function (this: Window) {
+      emit({ kind: 'print' });
+      return print.call(this);
     });
   }
 

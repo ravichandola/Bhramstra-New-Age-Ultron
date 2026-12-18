@@ -11,6 +11,12 @@ const seq = (...items: any[]) => { n = 0; return items.map((o) => act(o)); };
 const rules = (actions: any[], entryRoute?: string) => detectCleanup(actions, { entryRoute }).map((s) => [s.rule, s.step]);
 
 describe('detectCleanup', () => {
+  it('does not call Back, Forward or Reload a repeated navigation', () => {
+    const nav = (label: string): any => ({ kind: 'navigation', label, selector: 'window.location.pathname', result: 'Route changed → /a' });
+    expect(rules(seq(nav('Navigate to /a'), nav('Back → /a'), nav('Reload')))).toEqual([]);
+    expect(rules(seq(nav('Navigate to /a'), nav('Navigate to /a')))).toEqual([['repeated_navigation', 2]]);
+  });
+
   it('flags a repeated click on the same element shortly after', () => {
     expect(rules(seq({}, {}))).toEqual([['duplicate_click', 2]]);
   });

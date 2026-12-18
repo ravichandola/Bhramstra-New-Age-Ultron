@@ -1,3 +1,4 @@
+import { historyNavigationOfLabel } from '../shared/historyNavigation';
 import { navigationRoute } from '../services/exportService';
 import type { ActionItem } from '../types/session';
 
@@ -43,7 +44,7 @@ export function detectCleanup(actions: readonly CleanupAction[], options: { entr
   ordered.forEach((cur, i) => {
     const prev = ordered[i - 1];
 
-    if (cur.kind === 'navigation' && !cur.externalOrigin) {
+    if (cur.kind === 'navigation' && !cur.externalOrigin && !historyNavigationOfLabel(cur.label)) {
       const route = navigationRoute(cur);
       if (route && prev?.kind === 'navigation' && navigationRoute(prev) === route) {
         add(suggestion('repeated_navigation', cur, `Navigates to ${route} again right after step ${prev.step}.`, prev.step));

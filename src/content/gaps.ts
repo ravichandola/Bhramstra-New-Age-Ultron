@@ -2,6 +2,8 @@ export const CLOSED_SHADOW_GAP = 'A click inside a component with a closed shado
 export const MISSED_CLICK_GAP = 'A click changed the page but was not recorded: the element has no button or link semantics.';
 export const PDF_GAP = 'This page shows a PDF. Clicks and typing inside the PDF viewer cannot be recorded; check that part by hand.';
 
+export const PRINT_GAP = 'The page opened the print dialog. Printing is not recorded and not replayed; check it by hand.';
+
 const PDF_VIEWERS = 'embed[type="application/pdf"], object[type="application/pdf"], embed[src$=".pdf" i], object[data$=".pdf" i], iframe[src$=".pdf" i]';
 
 export function showsPdf(doc: Document): boolean {
