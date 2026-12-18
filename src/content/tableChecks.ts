@@ -133,7 +133,8 @@ const respond = (status: 'pass' | 'fail', message: string): TableCheckResponse =
 };
 
 /**
- * Runs one table check. A table still loading ("pending") is looked at again for about five seconds, then the
+ * Runs one table check with `runAsync`, so a virtualised grid is scrolled to find a row off the screen, as in an
+ * exported spec. A table still loading ("pending") is looked at again for about five seconds, then the
  * runtime's own message is the failure.
  */
 export async function evaluateTableCheck(
@@ -151,7 +152,7 @@ export async function evaluateTableCheck(
   for (;;) {
     const found = resolveTableRoot(input, doc);
     if ('error' in found) return respond('fail', found.error);
-    const result = runtime.run(found.root, spec);
+    const result = await runtime.runAsync(found.root, spec);
     if (result.status === 'pass') return respond('pass', result.message);
     if (result.status === 'fail' || Date.now() >= deadline) return respond('fail', result.message);
     await new Promise((resolve) => setTimeout(resolve, pollMs));
