@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { extractPdfFacts, pdfProblem, type PdfJs } from '../extract';
+import { extractPdfFacts, type PdfJs } from '../extract';
 import { PDF_LIMITS } from '../types';
 import { buildPdf } from './fixtures';
 
@@ -44,7 +44,6 @@ describe('extractPdfFacts limits and errors', () => {
   it('refuses a file over 25 MB before parsing it', async () => {
     const big = new Uint8Array(PDF_LIMITS.bytes + 1);
     big.set(pdfHeader);
-    expect(pdfProblem(big)).toBe('The PDF is 26 MB; the limit is 25 MB.');
     await expect(extractPdfFacts(big, fake(new Error('never')))).rejects.toThrow('the limit is 25 MB');
   });
 
@@ -75,7 +74,17 @@ describe('extractPdfFacts limits and errors', () => {
     expect(facts.text).toBe('fine print');
   });
 
-  it('describes a file with no readable start', () => {
-    expect(pdfProblem(new Uint8Array([0, 1, 2]))).toBe('The file is not a PDF (has no readable start)');
+  it('describes a file with no readable start', async () => {
+    await expect(extractPdfFacts(new Uint8Array([0, 1, 2]), fake(new Error('never')))).rejects.toThrow('The file is not a PDF (has no readable start)');
+  });
+
+  it('is one self-contained function that rebuilds from its text', async () => {
+    const source = extractPdfFacts.toString();
+    expect(source).toMatch(/^(async )?function extractPdfFacts/);
+    expect(source).not.toMatch(/\bimport\b|\brequire\s*\(|__name|__vite|__vi_import|\bexports\.|PDF_LIMITS/);
+    const rebuilt = new Function(`return (${source})`)() as typeof extractPdfFacts;
+    const facts = await rebuilt(buildPdf([['Hello world']]), await realPdfJs(), 'a.pdf');
+    expect(facts).toMatchObject({ pageCount: 1, fileName: 'a.pdf' });
+    expect(facts.text).toContain('Hello world');
   });
 });
