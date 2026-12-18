@@ -32,3 +32,15 @@ describe('unsureActions and describeSignals', () => {
     expect(describeSignals([])).toContain('text clicked');
   });
 });
+
+describe('generated test cases', () => {
+  const session = { id: 's', targetLabel: 'Shop', entryRoute: '/', origin: 'x' } as never;
+  const act = (n: number, extra = {}) => ({ id: `a${n}`, sessionId: 's', step: n, kind: 'click', label: `Go ${n}`, timestamp: n, selector: '#b', durationMs: 0, result: 'ok', ...extra }) as never;
+  it('marks unsure clicks optional until kept, and leaves the others alone', async () => {
+    const { generateTestCase } = await import('../generate');
+    const tc = generateTestCase(session, [act(1), act(2, unsure), act(3, { ...unsure, outcome: seen })], []);
+    expect(tc.steps[0]).not.toHaveProperty('unsureClick');
+    expect(tc.steps[1]).toMatchObject({ unsureClick: true, optional: true });
+    expect(tc.steps[2]).not.toHaveProperty('optional');
+  });
+});

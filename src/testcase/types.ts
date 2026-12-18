@@ -44,6 +44,11 @@ export interface TestCaseStep {
    * when its element shows up and skips it otherwise, instead of failing.
    */
   optional?: boolean;
+  /**
+   * The recorder was not sure this click was meant (nothing marked the element as a control and the page showed no
+   * effect). It is also `optional` until a reviewer keeps it, so the replay skips it when the element is gone.
+   */
+  unsureClick?: true;
   /** Seconds this step may take when the app is slow (see waits.ts). Absent: the usual timeouts. */
   timeoutSec?: number;
   /** `timeoutSec` is a pause before the step, always waited out, and not only the longest it may take. */
