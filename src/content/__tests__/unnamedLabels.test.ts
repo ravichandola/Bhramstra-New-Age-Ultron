@@ -67,3 +67,44 @@ describe('steps for elements with no name', () => {
     expect(formatInputStep(field, 'x', false).label).not.toContain('Checkout');
   });
 });
+
+describe('the other step types with no name', () => {
+  const field = () => render('<div><input data-t type="text"></div>') as HTMLInputElement;
+
+  it('input, key, dropdown and upload say the field is unnamed instead of repeating its type', async () => {
+    const { formatKeyStep, formatSelectStep, formatUploadStep } = await import('../stepFormatter');
+    expect(formatInputStep(field(), 'Ravi', false, '').label).toBe('Enter "Ravi" in unnamed text box (needs review)');
+    expect(formatInputStep(field(), 'x', true, '{{password}}').label).toBe('Enter {{password}} in unnamed text box (needs review)');
+    expect(formatKeyStep(field(), 'Enter').label).toBe('Press Enter in unnamed text box (needs review)');
+    const select = render('<select data-t><option>A</option></select>') as HTMLSelectElement;
+    expect(formatSelectStep(select, 'A').label).toBe('Select "A" in unnamed dropdown (needs review)');
+    const file = render('<input data-t type="file">');
+    expect(formatUploadStep(file, ['a.pdf']).label).toBe('Upload "a.pdf" to unnamed file input (needs review)');
+  });
+
+  it('checkbox, radio and suggestion steps say so', () => {
+    expect(formatClickStep(render('<input data-t type="checkbox">'), true).label).toBe('Check unnamed checkbox (needs review)');
+    expect(formatClickStep(render('<input data-t type="checkbox">'), false).label).toBe('Uncheck unnamed checkbox (needs review)');
+    const radio = formatClickStep(render('<input data-t type="radio">'));
+    expect(radio.label).toBe('Select unnamed radio option (needs review)');
+    expect(radio.result).toBe('Selected unnamed radio option');
+    expect(formatClickStep(render('<div data-t role="option" class="s-suggestion"></div>')).label).toBe('Select unnamed suggestion (needs review) from search suggestions');
+  });
+
+  it('named ones are unchanged', () => {
+    expect(formatInputStep(render('<input data-t placeholder="Email">'), 'a@b.co', false, '').label).toBe('Enter "a@b.co" in "Email" text box');
+    expect(formatClickStep(render('<label><input data-t type="checkbox"> Remember me</label>'), true).label).toBe('Check "Remember me" checkbox');
+  });
+
+  it('a drag names each end, or says it is unnamed', async () => {
+    const { formatDragStep } = await import('../stepFormatter');
+    document.body.innerHTML = '<button id="a" aria-label="Card">x</button><div id="b"></div>';
+    const step = formatDragStep(document.getElementById('a')!, document.getElementById('b')!);
+    expect(step.label).toBe('Drag "Card" button to "#b"');
+    document.body.innerHTML = '<section><div></div><div></div></section>';
+    const [from, to] = Array.from(document.querySelectorAll('section > div')) as [Element, Element];
+    const bare = formatDragStep(from, to);
+    expect(bare.label).toBe('Drag unnamed element (needs review) to unnamed element (needs review)');
+    expect(bare.result).toBe('Dropped on unnamed element');
+  });
+});

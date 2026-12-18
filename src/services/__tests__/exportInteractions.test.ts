@@ -206,6 +206,10 @@ describe('Enter in a search box', () => {
     expect(out).toContain('type Locator');
     expect(out.indexOf('await suggestionsReady(page.getByTestId("b1"));')).toBeLessThan(out.indexOf('.press("Enter")'));
   });
+  it('still presses the key when the field has no name', () => {
+    const out = buildPlaywrightSpec(session, [act(1, 1000, { label: 'Press Enter in unnamed search box (needs review)' })], []);
+    expect(out).toContain('.press("Enter")');
+  });
   it('adds nothing for other keys or plain clicks', () => {
     const out = buildPlaywrightSpec(session, [act(1, 1000, { label: 'Press Tab in "Name" field' }), act(2, 2000, {})], []);
     expect(out).not.toContain('suggestionsReady');
