@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { moveGestureEnds, neutralStroke } from '../edit';
 import { validateGesture } from '../validate';
-import type { PathGesture } from '../types';
+import type { PathGesture, PointerGesture } from '../types';
 
 const g: PathGesture = { type: 'path', path: [[0.1, 0.1, 0], [0.3, 0.1, 50], [0.5, 0.1, 100], [0.7, 0.1, 150], [0.9, 0.1, 200]], box: { width: 100, height: 100 }, holdMs: 0, durationMs: 200, personal: false };
 
@@ -24,7 +24,7 @@ describe('moveGestureEnds', () => {
   it('handles a one-point path and a wheel gesture', () => {
     const one: PathGesture = { ...g, path: [[0.5, 0.5, 0]] };
     expect((moveGestureEnds(one, { x: 0.2, y: 0.3 }, { x: 0.9, y: 0.9 }) as PathGesture).path).toEqual([[0.2, 0.3, 0]]);
-    const wheel = { type: 'wheel', at: [0.5, 0.5], deltaX: 0, deltaY: 100, box: g.box } as const;
+    const wheel: PointerGesture = { type: 'wheel', at: [0.5, 0.5], deltaX: 0, deltaY: 100, box: g.box };
     expect(moveGestureEnds(wheel, { x: 0.1, y: 0.2 }, { x: 0, y: 0 })).toMatchObject({ at: [0.1, 0.2] });
   });
 });
@@ -39,7 +39,7 @@ describe('neutralStroke', () => {
     expect(out).toMatchObject({ redacted: true, personal: true, durationMs: 0, holdMs: 0 });
   });
   it('leaves a wheel gesture alone', () => {
-    const wheel = { type: 'wheel', at: [0.5, 0.5], deltaX: 0, deltaY: 100, box: g.box } as const;
+    const wheel: PointerGesture = { type: 'wheel', at: [0.5, 0.5], deltaX: 0, deltaY: 100, box: g.box };
     expect(neutralStroke(wheel)).toBe(wheel);
   });
 });
