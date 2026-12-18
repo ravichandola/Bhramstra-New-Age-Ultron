@@ -19,8 +19,6 @@ export const PER_STEP_MS = 2000;
 export const FREE_STEPS = 20;
 /** The longest a single test may run. */
 export const MAX_BUDGET_MS = 30 * 60_000;
-/** A replay that may take longer than this runs as a job the panel polls, not one blocking request. */
-export const JOB_THRESHOLD_MS = 90_000;
 
 export interface TimedStep {
   timeoutSec?: number;
@@ -29,7 +27,9 @@ export interface TimedStep {
 
 /** How long a test of these included steps may run: the base, 2 s per step past 20, and the steps' own waits. Capped. */
 export function runBudgetMs(steps: readonly TimedStep[]): number {
-  const own = steps.reduce((sum, s) => sum + ((s.timeoutSec ?? 0) + (s.pauseSec ?? 0)) * 1000, 0);
+  // Recordings come from storage and from the network: count only real, non-negative numbers.
+  const secs = (n: unknown): number => (typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : 0);
+  const own = steps.reduce((sum, s) => sum + (secs(s.timeoutSec) + secs(s.pauseSec)) * 1000, 0);
   const perStep = Math.max(0, steps.length - FREE_STEPS) * PER_STEP_MS;
   return Math.min(MAX_BUDGET_MS, BASE_BUDGET_MS + perStep + own);
 }

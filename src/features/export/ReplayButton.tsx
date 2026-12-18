@@ -1,6 +1,7 @@
 import { CheckCircle2, Loader2, Play, XCircle } from 'lucide-react';
 import { useState } from 'react';
-import { replaySession } from '../../services/replayService';
+import { Button } from '@bhramastra/ui';
+import { cancelReplay, replaySession } from '../../services/replayService';
 import { selectReplayFor, useReplayStore } from '../../store/useReplayStore';
 import type { ActionItem, CheckpointItem, RecordingSession } from '../../types/session';
 
@@ -40,6 +41,11 @@ export function ReplayButton({ session, actions, checkpoints }: {
         {running ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Play size={15} aria-hidden="true" />}
         {running ? 'Replaying…' : 'Replay in browser'}
       </button>
+      {running && (
+        <Button size="compact" data-testid="replay-cancel-btn" onClick={() => void cancelReplay()}>
+          Cancel replay
+        </Button>
+      )}
       {error && <p role="alert" data-testid="replay-error" className="m-0 text-[12px] text-danger [overflow-wrap:anywhere]">{error}</p>}
       {result && (
         <div role="status" data-testid="replay-result" className="flex min-w-0 flex-col gap-1.5 text-[12px]">

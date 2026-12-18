@@ -93,6 +93,17 @@ describe('pending queue', () => {
     expect(await queue.take()).toEqual([1, 2]);
   });
 
+  it('says a malformed meta value is bad only once, even when replacing it fails', async () => {
+    let told = 0;
+    const storage = slowStorage({ k: 'garbage' }, { failSetNumber: 1 });
+    const queue = createPendingQueue<number>(storage, 'k', () => { told += 1; });
+    expect(await queue.take()).toEqual([]);
+    expect(await queue.take()).toEqual([]);
+    expect(told).toBe(1);
+    await queue.append(5);
+    expect(await queue.take()).toEqual([5]);
+  });
+
   it('reads a malformed meta value as empty and says so', async () => {
     let told = 0;
     const queue = createPendingQueue<number>(slowStorage({ k: { v: 2, head: 'x' } }), 'k', () => { told += 1; });

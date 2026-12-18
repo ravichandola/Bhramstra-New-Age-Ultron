@@ -29,9 +29,12 @@ async function fakeRunner(req: { items: { testCase: { id: string; title: string 
 
 let releaseReplay: (() => void) | undefined;
 /** A replay that ends when the test says so. No browser. */
-async function fakeReplay(): Promise<{ passed: boolean; durationMs: number; steps: never[] }> {
-  await new Promise<void>((resolve) => { releaseReplay = resolve; });
-  return { passed: true, durationMs: 7, steps: [] };
+async function fakeReplay(_req: unknown, opts: { signal?: AbortSignal }): Promise<{ passed: boolean; durationMs: number; steps: never[] }> {
+  const aborted = await new Promise<boolean>((resolve) => {
+    releaseReplay = () => resolve(false);
+    opts.signal?.addEventListener('abort', () => resolve(true), { once: true });
+  });
+  return { passed: !aborted, durationMs: 7, steps: [] };
 }
 
 beforeEach(async () => {
@@ -56,12 +59,13 @@ afterEach(async () => {
   rmSync(join(authDir, '..'), { recursive: true, force: true });
 });
 
-const call = (path: string, init: { method?: string; body?: unknown; token?: string | null; origin?: string } = {}) =>
+const call = (path: string, init: { method?: string; body?: unknown; token?: string | null; origin?: string; async?: boolean } = {}) =>
   fetch(`${handle.baseUrl}${path}`, {
     method: init.method ?? (init.body === undefined ? 'GET' : 'POST'),
     headers: {
       ...(init.token === null ? {} : { Authorization: `Bearer ${init.token ?? 'secret-token'}` }),
       ...(init.origin ? { Origin: init.origin } : {}),
+      ...(init.async ? { 'X-Bhramastra-Replay-Async': '1' } : {}),
       'Content-Type': 'application/json',
     },
     ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
@@ -292,14 +296,41 @@ describe('replay routes: long recordings', () => {
   });
 
   it('runs a long replay as a job the panel polls, then reports the result', async () => {
-    const started = await call('/v1/replays', { body: replayBody(60) });
+    const started = await call('/v1/replays', { body: replayBody(60), async: true });
     expect(started.status).toBe(202);
     const { jobId } = (await started.json()) as { jobId: string };
     expect((await (await call(`/v1/replays/${jobId}`)).json()).status).toBe('running');
-    expect((await call('/v1/replays', { body: replayBody(60) })).status).toBe(409);
+    expect((await call('/v1/replays', { body: replayBody(60), async: true })).status).toBe(409);
     releaseReplay?.();
     await new Promise((r) => setTimeout(r, 30));
     expect(await (await call(`/v1/replays/${jobId}`)).json()).toMatchObject({ status: 'done', result: { passed: true } });
+  });
+
+  it('answers a caller that did not ask for a job in the same request, however long the replay', async () => {
+    const pending = call('/v1/replays', { body: replayBody(60) });
+    await new Promise((r) => setTimeout(r, 30));
+    releaseReplay?.();
+    const res = await pending;
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ passed: true });
+  });
+
+  it('cancels a job with DELETE, which frees the companion', async () => {
+    const { jobId } = (await (await call('/v1/replays', { body: replayBody(60), async: true })).json()) as { jobId: string };
+    expect((await call(`/v1/replays/${jobId}`, { method: 'DELETE' })).status).toBe(200);
+    expect((await call(`/v1/replays/${jobId}`, { method: 'DELETE', token: null })).status).toBe(401);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(await (await call(`/v1/replays/${jobId}`)).json()).toMatchObject({ status: 'done', result: { passed: false } });
+    const next = call('/v1/replays', { body: replayBody(3) });
+    await new Promise((r) => setTimeout(r, 30));
+    releaseReplay?.();
+    expect((await next).status).toBe(200);
+  });
+
+  it('allows DELETE and the async header in the browser preflight', async () => {
+    const res = await fetch(`${handle.baseUrl}/v1/replays/x`, { method: 'OPTIONS', headers: { Origin: EXT } });
+    expect(res.headers.get('access-control-allow-methods')).toContain('DELETE');
+    expect(res.headers.get('access-control-allow-headers')).toContain('X-Bhramastra-Replay-Async');
   });
 
   it('does not know a job it never had, so the panel can say the replay was interrupted', async () => {

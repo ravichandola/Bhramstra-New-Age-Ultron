@@ -22,7 +22,7 @@ import type {
   StoredVitalsEvent,
   TargetApp,
 } from '../types/session';
-import { lostStepsReason } from '../shared/lostEvents';
+import { LOST_EVENTS_KEY, lostStepsReason } from '../shared/lostEvents';
 import { MockSessionService } from './mockSessionService';
 
 const LIVE_CAPTURE_KEY = 'bhramastra:liveCapture';
@@ -241,6 +241,7 @@ export class LiveSessionService extends MockSessionService {
           .where('sessionId')
           .equals(session.id)
           .count();
+        let lostToAcknowledge = 0;
         let nextGaps = [...session.gaps];
         let gapsChanged = false;
         let vitalsChanged = false;
@@ -406,6 +407,7 @@ export class LiveSessionService extends MockSessionService {
           nextGaps = [...nextGaps, gap];
           gapsChanged = true;
           onUpdate?.({ gap });
+          lostToAcknowledge = lost;
         }
 
         let updatedSession = gapsChanged ? { ...session, gaps: nextGaps } : session;
@@ -426,6 +428,8 @@ export class LiveSessionService extends MockSessionService {
         if (gapsChanged || vitalsChanged) {
           await db.sessions.put(updatedSession);
         }
+        // The gap is saved: the background may forget those steps and clear its badge.
+        if (lostToAcknowledge > 0) await chrome.runtime.sendMessage({ type: 'BHRAMASTRA_ACK_LOST', count: lostToAcknowledge }).catch(() => undefined);
       })
       .catch(() => {});
     return this.drainLock;
@@ -722,7 +726,10 @@ export class LiveSessionService extends MockSessionService {
       changes: Record<string, chrome.storage.StorageChange>,
       areaName: string
     ) => {
-      if (areaName !== 'local' || !changes[PENDING_EVENTS_KEY]) return;
+      // Events were queued, or the background lost some and the count changed.
+      const queued = areaName === 'local' && Boolean(changes[PENDING_EVENTS_KEY]);
+      const lost = areaName === 'session' && Boolean(changes[LOST_EVENTS_KEY]);
+      if (!queued && !lost) return;
       void this.drainPendingEvents(sessionId, onUpdate);
     };
 

@@ -12,13 +12,19 @@ const make = (failSet = false) => {
 };
 
 describe('lost steps', () => {
-  it('counts each lost step, shows the badge, and hands the count over once', async () => {
+  it('counts each lost step, shows the badge, and forgets only what was acknowledged', async () => {
     const { lost, badge } = make();
     await Promise.all([lost.record(), lost.record(), lost.record()]);
     expect(badge.setBadgeText).toHaveBeenCalledWith({ text: '!' });
-    expect(await lost.take()).toBe(3);
+    // Looking does not forget: only an acknowledged count goes away, and the badge stays until none is left.
+    expect(await lost.peek()).toBe(3);
+    expect(await lost.peek()).toBe(3);
+    await lost.acknowledge(2);
+    expect(await lost.peek()).toBe(1);
+    expect(badge.setBadgeText).not.toHaveBeenCalledWith({ text: '' });
+    await lost.acknowledge(1);
+    expect(await lost.peek()).toBe(0);
     expect(badge.setBadgeText).toHaveBeenLastCalledWith({ text: '' });
-    expect(await lost.take()).toBe(0);
   });
 
   it('still shows the badge when even the counter cannot be written, and never throws', async () => {

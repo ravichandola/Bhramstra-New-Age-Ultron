@@ -15,6 +15,10 @@ describe('runBudgetMs', () => {
   it('adds the steps own waits', () => {
     expect(runBudgetMs([{ timeoutSec: 30 }, { pauseSec: 10 }])).toBe(BASE_BUDGET_MS + 40_000);
   });
+  it('counts only real, non-negative numbers from a stored recording', () => {
+    const bad = [{ timeoutSec: '100' }, { pauseSec: -5 }, { timeoutSec: NaN }, { pauseSec: Infinity }] as never;
+    expect(runBudgetMs(bad)).toBe(BASE_BUDGET_MS);
+  });
   it('is capped at 30 minutes', () => {
     expect(runBudgetMs(steps(2000))).toBe(MAX_BUDGET_MS);
     expect(runBudgetMs([{ pauseSec: 99_999 }])).toBe(MAX_BUDGET_MS);

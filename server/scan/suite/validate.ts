@@ -1,5 +1,5 @@
 import { MAX_WORKERS, type SuiteAuth, type SuiteRunRequest } from '../../../src/regression/protocol.ts';
-import { MAX_RECORDING_ITEMS, MAX_TYPED, MAX_RUN_STEPS, tooManyItemsMessage, tooManyStepsMessage } from '../../../src/regression/limits.ts';
+import { MAX_RECORDING_ITEMS, MAX_TEXT, MAX_TYPED, MAX_RUN_STEPS, tooManyItemsMessage, tooManyStepsMessage } from '../../../src/regression/limits.ts';
 import { normalizeBaseUrl } from '../../../src/regression/suite.ts';
 import { ELEMENT_CHECKPOINT_KINDS } from '../../../src/shared/checkpointKinds.ts';
 import { validateTableSpec } from '../../../src/tables/validate.ts';
@@ -9,7 +9,6 @@ import { PROFILE_RE } from './auth.ts';
 export const MAX_SUITE_ITEMS = 200;
 export const MAX_STEPS_PER_TEST = MAX_RUN_STEPS;
 export const MAX_ITEMS_PER_RECORDING = MAX_RECORDING_ITEMS;
-const MAX_TEXT = 20_000;
 const ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
 /** A test case, or one data row's run of it (`<test case id>::<row id>`, see src/testcase/dataSets.ts). */
 const TEST_CASE_ID_RE = /^[A-Za-z0-9_-]{1,100}(?:::[A-Za-z0-9_-]{1,100})?$/;

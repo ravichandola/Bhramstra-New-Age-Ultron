@@ -1,7 +1,7 @@
 /**
  * Steps the background could not save (storage full, a write that failed) are counted, never dropped silently.
- * The count lives in session storage, a separate quota from the queue. The toolbar badge shows `!` until the
- * panel takes the count and writes the gap into the recording.
+ * The count lives in session storage, a separate quota from the queue, and the panel listens to that key. The
+ * toolbar badge shows `!` until the panel has written the gap into a recording and acknowledged the count.
  */
 export const LOST_EVENTS_KEY = 'bhramastra:lostEvents';
 
@@ -39,15 +39,14 @@ export function createLostEvents(storage: LostEventsStorage, badge: BadgeApi) {
           // No toolbar to show it on.
         }
       }),
-    /** How many were lost since the last call, and reset (the badge clears too). */
-    take: () =>
+    /** How many are lost and not yet written into a recording. Does not reset: see `acknowledge`. */
+    peek: () => exclusive(() => count().catch(() => 0)),
+    /** The panel wrote `n` of them into a recording as a gap: forget those, and clear the badge once none is left. */
+    acknowledge: (n: number) =>
       exclusive(async () => {
-        const n = await count().catch(() => 0);
-        if (n > 0) {
-          await storage.set({ [LOST_EVENTS_KEY]: 0 }).catch(() => undefined);
-          await Promise.resolve(badge.setBadgeText({ text: '' })).catch(() => undefined);
-        }
-        return n;
+        const left = Math.max(0, (await count().catch(() => 0)) - n);
+        await storage.set({ [LOST_EVENTS_KEY]: left }).catch(() => undefined);
+        if (left === 0) await Promise.resolve(badge.setBadgeText({ text: '' })).catch(() => undefined);
       }),
   };
 }

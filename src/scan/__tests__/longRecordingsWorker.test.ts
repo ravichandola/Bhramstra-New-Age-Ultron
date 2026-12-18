@@ -7,7 +7,6 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 const longReplay = (n = 501) => ({ type: 'BHRAMASTRA_SCAN_REPLAY', payload: { session: {}, actions: Array.from({ length: n }, () => ({})), checkpoints: [] } });
 
 let fetchMock: ReturnType<typeof vi.fn>;
-let session: Record<string, unknown>;
 
 async function send(message: unknown) {
   const { handleScanRuntimeMessage } = await import('../extensionWorker');
@@ -19,18 +18,11 @@ async function send(message: unknown) {
 describe('long test cases', () => {
   beforeEach(async () => {
     vi.resetModules();
-    vi.useFakeTimers({ toFake: ['setTimeout'] });
-    session = {};
     const stored: Record<string, unknown> = { [KEY]: { baseUrl: BASE, pairingToken: 't' } };
     vi.stubGlobal('chrome', {
       runtime: { id: 'test-ext-id', getURL: (p: string) => `chrome-extension://test-ext-id/${p}` },
       storage: {
         local: { setAccessLevel: vi.fn().mockResolvedValue(undefined), get: vi.fn(async () => stored), set: vi.fn() },
-        session: {
-          get: vi.fn(async (k: string) => ({ [k]: session[k] })),
-          set: vi.fn(async (o: Record<string, unknown>) => { Object.assign(session, o); }),
-          remove: vi.fn(async (k: string) => { delete session[k]; }),
-        },
       },
     });
     fetchMock = vi.fn();
@@ -38,7 +30,6 @@ describe('long test cases', () => {
     await import('../extensionWorker');
   });
   afterEach(() => {
-    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -55,33 +46,44 @@ describe('long test cases', () => {
     expect(String(fetchMock.mock.calls[0]![0])).toBe(`${BASE}/v1/replays`);
   });
 
-  it('polls a replay job until it is done, keeping the job id in session storage meanwhile', async () => {
+  it('starts a long replay as a job, with the header only this worker sends, and answers at once', async () => {
     fetchMock.mockResolvedValueOnce(json(200, { ok: true, capabilities: ['long-recordings'] }));
     fetchMock.mockResolvedValueOnce(json(202, { jobId: 'job-1' }));
+    expect(await send(longReplay())).toMatchObject({ ok: true, replayJobId: 'job-1' });
+    const post = fetchMock.mock.calls.find((c) => String(c[0]).endsWith('/v1/replays'))!;
+    expect((post[1] as RequestInit).headers).toMatchObject({ 'X-Bhramastra-Replay-Async': '1' });
+  });
+
+  it('answers each look at a job on its own: still running, then done', async () => {
     fetchMock.mockResolvedValueOnce(json(200, { status: 'running' }));
     fetchMock.mockResolvedValueOnce(json(200, { status: 'done', result: { passed: true, durationMs: 9, steps: [] } }));
-    const pending = send(longReplay());
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(session['bhramastra:replayJob']).toBe('job-1');
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(await pending).toMatchObject({ ok: true, replay: { passed: true, jobId: 'job-1' } });
-    expect(session['bhramastra:replayJob']).toBeUndefined();
+    expect(await send({ type: 'BHRAMASTRA_SCAN_REPLAY_GET', jobId: 'job-1' })).toMatchObject({ ok: true, replayJobId: 'job-1' });
+    expect(await send({ type: 'BHRAMASTRA_SCAN_REPLAY_GET', jobId: 'job-1' })).toMatchObject({ ok: true, replay: { passed: true, jobId: 'job-1' } });
+    expect(String(fetchMock.mock.calls[0]![0])).toBe(`${BASE}/v1/replays/job-1`);
   });
 
   it('says the replay was interrupted when the companion no longer knows the job', async () => {
-    fetchMock.mockResolvedValueOnce(json(200, { ok: true, capabilities: ['long-recordings'] }));
-    fetchMock.mockResolvedValueOnce(json(202, { jobId: 'job-1' }));
     fetchMock.mockResolvedValueOnce(json(404, { error: 'Replay was interrupted' }));
-    const res = await send(longReplay());
-    expect(res).toMatchObject({ ok: false, error: 'Replay was interrupted' });
+    expect(await send({ type: 'BHRAMASTRA_SCAN_REPLAY_GET', jobId: 'job-1' })).toMatchObject({ ok: false, error: 'Replay was interrupted' });
   });
 
-  it('carries on with a stored job after the worker restarted, and has nothing to resume otherwise', async () => {
-    expect(await send({ type: 'BHRAMASTRA_SCAN_REPLAY_RESUME' })).toMatchObject({ ok: false });
-    session['bhramastra:replayJob'] = 'job-2';
-    fetchMock.mockResolvedValueOnce(json(200, { status: 'done', result: { passed: false, durationMs: 3, steps: [], error: 'x' } }));
-    const res = await send({ type: 'BHRAMASTRA_SCAN_REPLAY_RESUME' });
-    expect(res).toMatchObject({ ok: true, replay: { passed: false, jobId: 'job-2' } });
-    expect(String(fetchMock.mock.calls[0]![0])).toBe(`${BASE}/v1/replays/job-2`);
+  it('reports a job that failed, and a companion that cannot be reached', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { status: 'failed', error: 'Replay runner failed unexpectedly.' }));
+    expect(await send({ type: 'BHRAMASTRA_SCAN_REPLAY_GET', jobId: 'j' })).toMatchObject({ ok: false, error: 'Replay runner failed unexpectedly.' });
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    expect(await send({ type: 'BHRAMASTRA_SCAN_REPLAY_GET', jobId: 'j' })).toMatchObject({ ok: false, code: 'companion_unavailable' });
+  });
+
+  it('cancels a job with DELETE', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { ok: true }));
+    expect(await send({ type: 'BHRAMASTRA_SCAN_REPLAY_CANCEL', jobId: 'job-1' })).toMatchObject({ ok: true });
+    expect(fetchMock.mock.calls[0]![1]).toMatchObject({ method: 'DELETE' });
+    expect(String(fetchMock.mock.calls[0]![0])).toBe(`${BASE}/v1/replays/job-1`);
+  });
+
+  it('ignores a job id that is not an id', async () => {
+    const res = await send({ type: 'BHRAMASTRA_SCAN_REPLAY_GET', jobId: '../x' });
+    expect(res).toMatchObject({ ok: false });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

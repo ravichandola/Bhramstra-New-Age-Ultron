@@ -28,7 +28,7 @@ import { validateScanRequest } from '../../src/scan/validate.ts';
 import { runDeepCrawl } from './crawler.ts';
 import { PayloadTooLargeError, readJsonBody as readJson, sendJson } from './http.ts';
 import { isLocalDevOrigin, MAX_REPLAY_ITEMS, replayBudgetMs, replayOrigin, runReplay, validateReplayRequest, type ReplayResult } from './replay.ts';
-import { JOB_THRESHOLD_MS, tooManyItemsMessage } from '../../src/regression/limits.ts';
+import { BASE_BUDGET_MS, tooManyItemsMessage } from '../../src/regression/limits.ts';
 import { LONG_RECORDINGS_CAPABILITY } from '../../src/regression/longRecordings.ts';
 import { AuthStore, LoginOnceManager, profileForOrigin, type LoginLauncher } from './suite/auth.ts';
 import { humanLoginLauncher } from './suite/humanBrowser.ts';
@@ -79,6 +79,8 @@ interface ReplayJob {
   result?: ReplayResult;
   error?: string;
   abort: AbortController;
+  /** When the panel last asked. A job nobody asks about for a while is stopped. */
+  lastPolled: number;
 }
 
 interface CompanionJob {
@@ -91,6 +93,8 @@ interface CompanionJob {
 }
 
 const MAX_RETAINED_JOBS = 25;
+/** A long replay that nobody has asked about for this long is stopped, so a closed panel does not leave the companion busy. */
+const REPLAY_ABANDONED_MS = 60_000;
 const MAX_BODY_BYTES = 32 * 1024;
 const MAX_REPLAY_BODY_BYTES = 24 * 1024 * 1024;
 const EXTENSION_ORIGIN = /^chrome-extension:\/\/[a-p]{32}$/;
@@ -207,8 +211,8 @@ export async function startScanCompanionServer(
       }
       res.setHeader('Access-Control-Allow-Origin', originHeader);
       res.setHeader('Vary', 'Origin');
-      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Bhramastra-Extension-Origin');
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Bhramastra-Extension-Origin, X-Bhramastra-Replay-Async');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
     }
 
     if (req.method === 'OPTIONS') {
@@ -267,6 +271,7 @@ export async function startScanCompanionServer(
         sendJson(res, 200, { ok: true });
         return;
       }
+      job.lastPolled = Date.now();
       sendJson(res, 200, { status: job.status, ...(job.result ? { result: job.result } : {}), ...(job.error ? { error: job.error } : {}) });
       return;
     }
@@ -306,10 +311,13 @@ export async function startScanCompanionServer(
       }
       replayActive = true;
       const runOptions = { headless: options.headless ?? true, storageStatePath: options.storageStatePath };
-      if (replayBudgetMs(replay) > JOB_THRESHOLD_MS) {
+      // Only a panel that sends the header knows how to poll; any other caller gets the answer in this request.
+      if (req.headers['x-bhramastra-replay-async'] === '1' && replayBudgetMs(replay) > BASE_BUDGET_MS) {
         // Long: answer now with a job id, run in the background, and let the panel poll.
         const jobId = crypto.randomUUID();
-        const job: ReplayJob = { status: 'running', abort: new AbortController() };
+        const job: ReplayJob = { status: 'running', abort: new AbortController(), lastPolled: Date.now() };
+        const watchdog = setInterval(() => { if (job.status === 'running' && Date.now() - job.lastPolled > REPLAY_ABANDONED_MS) job.abort.abort(); }, 10_000);
+        watchdog.unref();
         replayJobs.set(jobId, job);
         while (replayJobs.size > MAX_RETAINED_JOBS) {
           const oldest = [...replayJobs.entries()].find(([, j]) => j.status !== 'running');
@@ -319,7 +327,7 @@ export async function startScanCompanionServer(
         void replayRunner(replay, { ...runOptions, signal: job.abort.signal })
           .then((result) => { job.status = 'done'; job.result = result; })
           .catch(() => { job.status = 'failed'; job.error = 'Replay runner failed unexpectedly.'; })
-          .finally(() => { replayActive = false; });
+          .finally(() => { clearInterval(watchdog); replayActive = false; });
         sendJson(res, 202, { jobId });
         return;
       }

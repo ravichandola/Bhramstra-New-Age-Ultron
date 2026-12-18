@@ -29,7 +29,7 @@ export function RecordingLimitBanner({
   if (!worst) return null;
   return (
     <section
-      role="alert"
+      role="status"
       data-testid="recording-limit-banner"
       className="flex flex-col gap-2 rounded-[var(--radius-btn)] border border-warning/35 bg-warning/10 px-3 py-2.5 text-[12.5px] text-text"
     >

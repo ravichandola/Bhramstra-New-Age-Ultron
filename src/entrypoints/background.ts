@@ -90,7 +90,8 @@ const lostEvents = {
     return (lost ??= createLostEvents(chrome.storage.session, chrome.action));
   },
   record: () => lostEvents.l.record(),
-  take: () => lostEvents.l.take(),
+  peek: () => lostEvents.l.peek(),
+  acknowledge: (n: number) => lostEvents.l.acknowledge(n),
 };
 const enqueuePendingEvent = (event: PendingLiveEvent): Promise<void> => pendingQueue.append(event).catch(() => lostEvents.record());
 
@@ -275,9 +276,15 @@ export default defineBackground(() => {
           return;
         }
 
+        case 'BHRAMASTRA_ACK_LOST': {
+          if (typeof message.count === 'number' && message.count > 0) await lostEvents.acknowledge(message.count);
+          sendResponse({ ok: true });
+          return;
+        }
+
         case 'BHRAMASTRA_TAKE_PENDING': {
           const events = await pendingQueue.take();
-          sendResponse({ ok: true, events, lostEvents: await lostEvents.take() });
+          sendResponse({ ok: true, events, lostEvents: await lostEvents.peek() });
           return;
         }
 

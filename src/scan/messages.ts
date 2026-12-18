@@ -34,7 +34,8 @@ export type ScanPanelToWorkerMessage =
   | { type: 'BHRAMASTRA_SCAN_COMPANION_HEALTH' }
   | { type: 'BHRAMASTRA_SCAN_SAVE_COMPANION_SETTINGS'; settings: CompanionSettings }
   | { type: 'BHRAMASTRA_SCAN_REPLAY'; payload: ReplayPayload }
-  | { type: 'BHRAMASTRA_SCAN_REPLAY_RESUME' }
+  | { type: 'BHRAMASTRA_SCAN_REPLAY_GET'; jobId: string }
+  | { type: 'BHRAMASTRA_SCAN_REPLAY_CANCEL'; jobId: string }
   | { type: 'BHRAMASTRA_SCAN_SUITE_START'; payload: SuiteRunRequest }
   | { type: 'BHRAMASTRA_SCAN_RUN_GET'; runId: string }
   | { type: 'BHRAMASTRA_SCAN_RUN_STOP'; runId: string }
@@ -78,6 +79,8 @@ export interface ScanWorkerResponse {
   activeTab?: ActiveTabInfo;
   health?: CompanionHealth;
   replay?: ReplayResult;
+  /** A long replay is running on the companion as this job: ask again with BHRAMASTRA_SCAN_REPLAY_GET. */
+  replayJobId?: string;
   /** Regression: a run was started. */
   suiteRun?: { runId: string; tests: RunPlanEntry[] };
   /** Regression: the live state of a run. */
@@ -182,8 +185,9 @@ export function validateScanPanelMessage(
         payload: { session: p.session, actions: p.actions, checkpoints: p.checkpoints },
       };
     }
-    case 'BHRAMASTRA_SCAN_REPLAY_RESUME':
-      return { type: 'BHRAMASTRA_SCAN_REPLAY_RESUME' };
+    case 'BHRAMASTRA_SCAN_REPLAY_GET':
+    case 'BHRAMASTRA_SCAN_REPLAY_CANCEL':
+      return typeof raw.jobId === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(raw.jobId) ? { type: raw.type, jobId: raw.jobId } : null;
     case 'BHRAMASTRA_SCAN_SUITE_START': {
       const p = raw.payload;
       // Shallow check only: the companion validates every test case before building anything.

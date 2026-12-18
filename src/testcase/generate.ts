@@ -5,11 +5,11 @@ import { readableRoute, readableRoutesIn } from '../shared/sanitize';
 import type { ActionItem, ActionOutcome, CheckpointItem, RecordingSession } from '../types/session';
 import type { TestCase, TestCaseStep } from './types';
 
-/** Bump when generated wording or filtering improves, so untouched drafts are rebuilt. */
 const PART_RE = / \(part (\d+)\)$/;
 /** Which part a title names: 1 for a title without a suffix. */
 const partNumber = (title: string): number => Number(PART_RE.exec(title)?.[1] ?? 1);
 
+/** Bump when generated wording or filtering improves, so untouched drafts are rebuilt. */
 export const GENERATOR_VERSION = 2;
 
 const ROUTE_RE = /→\s*(\S+)/;

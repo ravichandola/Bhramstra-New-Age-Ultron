@@ -35,6 +35,7 @@ const isMeta = (value: unknown): value is Meta => {
  */
 export function createPendingQueue<T>(storage: QueueStorage, key: string, onMalformed?: () => void) {
   let lock: Promise<unknown> = Promise.resolve();
+  let reported = false;
   const exclusive = <R>(fn: () => Promise<R>): Promise<R> => {
     const next = lock.then(fn);
     lock = next.catch(() => undefined);
@@ -58,7 +59,14 @@ export function createPendingQueue<T>(storage: QueueStorage, key: string, onMalf
       await storage.set({ ...parts, [key]: meta });
       return { meta, empty: false };
     }
-    if (raw !== undefined && raw !== null) onMalformed?.();
+    if (raw !== undefined && raw !== null) {
+      // Say so once, then replace the bad value, so it is not counted again on every take.
+      const fresh: Meta = { v: 2, head: 0, tail: 0, n: 1 };
+      if (!reported) onMalformed?.();
+      reported = true;
+      await storage.set({ [key]: fresh }).catch(() => undefined);
+      return { meta: fresh, empty: true };
+    }
     return { meta: { v: 2, head: 0, tail: 0, n: 0 }, empty: true };
   };
 

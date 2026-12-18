@@ -1,4 +1,4 @@
-import { JOB_THRESHOLD_MS, MAX_RUN_STEPS } from './limits';
+import { MAX_RUN_STEPS } from './limits';
 
 /** What a companion must offer to run test cases past the old limits, and how to tell that a payload needs it. DOM-free. */
 export const LONG_RECORDINGS_CAPABILITY = 'long-recordings';
@@ -7,7 +7,6 @@ export const LONG_RECORDINGS_OUTDATED_MESSAGE = 'Update the companion to run lon
 /** What a companion without the capability accepts. */
 export const LEGACY_MAX_STEPS = 500;
 export const LEGACY_MAX_TEXT = 20_000;
-export const LEGACY_REPLAY_MS = JOB_THRESHOLD_MS;
 
 /** The most steps this panel lets a test case have, given what the companion reported. */
 export function stepCapFor(capabilities: readonly string[] | undefined): number {

@@ -53,8 +53,8 @@ All routes need the pairing token.
 
 | Route | Purpose |
 | --- | --- |
-| `POST /v1/replays` | Replay one recording. A replay with a time budget over 90 s answers `202 {jobId}` |
-| `GET /v1/replays/:id`, `DELETE /v1/replays/:id` | Poll or cancel a replay job (404 once the companion has restarted) |
+| `POST /v1/replays` | Replay one recording. A replay from the panel (it sends `X-Bhramastra-Replay-Async: 1`) with a time budget over 60 s answers `202 {jobId}`; any other caller gets the result in the same request |
+| `GET /v1/replays/:id`, `DELETE /v1/replays/:id` | Poll or cancel a replay job (404 once the companion has restarted). A job nobody polls for 60 s is stopped |
 | `POST /v1/suites` | Start a run; one at a time |
 | `GET /v1/runs/:id` and its report and artifact routes | Status, reports, screenshots |
 | `POST /v1/runs/:id/stop` | Stop |

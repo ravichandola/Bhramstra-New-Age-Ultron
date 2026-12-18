@@ -197,26 +197,30 @@ export function OverviewTab() {
   );
 }
 
-/** What the companion lets a test case hold. Asked once, and only when a recording is long enough for it to matter. */
+/** What the companion lets a test case hold. Asked when a recording is long enough for it to matter. */
 function useCompanionStepCap(enabled: boolean): { maxSteps: number; outdated: boolean } {
   const [cap, setCap] = useState<{ maxSteps: number; outdated: boolean } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!enabled || cap) return;
     let live = true;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     void getDefaultScanService()
       .checkCompanionHealth()
       .then((health) => {
-        // A companion that does not answer is not blamed: the limit is then the one the extension itself knows.
-        const next = health.ok
-          ? { maxSteps: stepCapFor(health.capabilities), outdated: !health.capabilities?.includes(LONG_RECORDINGS_CAPABILITY) }
-          : { maxSteps: MAX_RUN_STEPS, outdated: false };
-        if (live) setCap(next);
+        if (!live) return;
+        // A companion that does not answer is not remembered: the limit is unknown, so ask again in a while.
+        if (health.ok) setCap({ maxSteps: stepCapFor(health.capabilities), outdated: !health.capabilities?.includes(LONG_RECORDINGS_CAPABILITY) });
+        else retry = setTimeout(() => setAttempt((n) => n + 1), 30_000);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (live) retry = setTimeout(() => setAttempt((n) => n + 1), 30_000);
+      });
     return () => {
       live = false;
+      clearTimeout(retry);
     };
-  }, [enabled, cap]);
+  }, [enabled, cap, attempt]);
   return cap ?? { maxSteps: MAX_RUN_STEPS, outdated: false };
 }
 
