@@ -53,6 +53,7 @@ import {
   updateScanRunMonotonic,
 } from '../storage/scanStore';
 import { companionInstallCommand } from '../companion/installCommand';
+import { GESTURE_CAPABILITY, GESTURE_OUTDATED_MESSAGE, hasGesture } from '../gestures/capability';
 import { hasTableCheck, TABLE_CHECKS_CAPABILITY, TABLE_CHECKS_OUTDATED_MESSAGE } from '../tables/capability';
 
 const COMPANION_SETTINGS_KEY = 'bhramastra:scanCompanionSettings';
@@ -762,7 +763,7 @@ async function handleClearAllScans(): Promise<ScanWorkerResponse> {
  * capabilities are unknown.
  */
 async function refuseTableChecks(payload: unknown): Promise<ScanWorkerResponse | null> {
-  if (!hasTableCheck(payload)) return null;
+  if (!hasTableCheck(payload) && !hasGesture(payload)) return null;
   await refreshStaleCompanion();
   const health = () => fetchCompanionJson<CompanionHealth>('/v1/health', { method: 'GET' }, 2000);
   let res = await health();
@@ -775,8 +776,10 @@ async function refuseTableChecks(payload: unknown): Promise<ScanWorkerResponse |
   if (!res.ok || !res.data) {
     return { ok: false, code: 'companion_unavailable', error: 'The local companion did not answer, so table checks cannot be confirmed to run. Start it and try again.' };
   }
-  if (res.data.capabilities?.includes(TABLE_CHECKS_CAPABILITY)) return null;
-  return { ok: false, code: 'companion_outdated', error: TABLE_CHECKS_OUTDATED_MESSAGE };
+  const has = (capability: string) => res.data?.capabilities?.includes(capability) === true;
+  if (hasTableCheck(payload) && !has(TABLE_CHECKS_CAPABILITY)) return { ok: false, code: 'companion_outdated', error: TABLE_CHECKS_OUTDATED_MESSAGE };
+  if (hasGesture(payload) && !has(GESTURE_CAPABILITY)) return { ok: false, code: 'companion_outdated', error: GESTURE_OUTDATED_MESSAGE };
+  return null;
 }
 
 async function handleReplay(payload: ReplayPayload): Promise<ScanWorkerResponse> {

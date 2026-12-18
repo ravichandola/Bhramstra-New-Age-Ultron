@@ -1,6 +1,7 @@
 import { MAX_WORKERS, type SuiteAuth, type SuiteRunRequest } from '../../../src/regression/protocol.ts';
 import { normalizeBaseUrl } from '../../../src/regression/suite.ts';
 import { ELEMENT_CHECKPOINT_KINDS } from '../../../src/shared/checkpointKinds.ts';
+import { validateGesture } from '../../../src/gestures/validate.ts';
 import { validateTableSpec } from '../../../src/tables/validate.ts';
 import type { TestCase } from '../../../src/testcase/types.ts';
 import { PROFILE_RE } from './auth.ts';
@@ -30,7 +31,7 @@ function validAction(a: unknown): boolean {
     isStr(a.id, 200) && isNum(a.step) && isNum(a.timestamp) && typeof a.kind === 'string' && ACTION_KINDS.has(a.kind) &&
     isStr(a.label) && isStr(a.selector) && isStr(a.result) && optStr(a.frameSelector) && optStr(a.inputValue) &&
     optStr(a.elementType, 100) && optStr(a.aiLabel) && optStr(a.pageName, 500) && optObj(a.locator) && optObj(a.outcome) &&
-    validWaits(a.waits)
+    validWaits(a.waits) && (a.gesture === undefined || validateGesture(a.gesture))
   );
 }
 

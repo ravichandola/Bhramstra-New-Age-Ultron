@@ -230,7 +230,7 @@ export async function startScanCompanionServer(
         protocolVersion: 1,
         status: 'ready',
         // What this companion can run beyond the basics; the panel refuses a replay that needs one it lacks.
-        capabilities: ['table-checks'],
+        capabilities: ['table-checks', 'pointer-gestures'],
         allowedOrigins: configuredAllowedOrigins(),
         allowPublicReadonly,
         // Lets the native host recognise a companion that is older than the file on disk, and not stop one that is working.
