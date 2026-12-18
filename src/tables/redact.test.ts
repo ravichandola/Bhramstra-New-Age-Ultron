@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { redactTestCaseForUpload, redactRecordingForUpload } from '../backend/redactForUpload';
 import type { TestCase } from '../testcase/types';
 import type { RecordingSession } from '../types/session';
+import { describeTableCheck } from './describe';
 import { redactTableSpec } from './redact';
 import type { TableSpec } from './types';
 
@@ -79,5 +80,23 @@ describe('table checks on team upload', () => {
       checkpoints: [{ id: 'c1', sessionId: 's1', kind: 'table', selector: '#t', expectedValue: 'x', actualValue: 'Passed', status: 'pass', createdAt: 1, table: personal }],
     });
     expect(JSON.stringify(out.checkpoints[0]!.table)).not.toContain('asha@acme.in');
+  });
+
+  it('replaces bare phone digits in the spec and in the summaries, on both upload paths', () => {
+    const phone = cell('9876543210', '98765 43210');
+    const summary = describeTableCheck(phone);
+    const tc: TestCase = {
+      id: 's1', sessionId: 's1', title: 't', objective: '', preconditions: '', status: 'draft', generatedAt: 1,
+      steps: [{ id: 'st1', step: 1, action: 'Check', expected: summary, assertion: 'table', assertValue: summary, target: '#t', observed: '', validation: 'inferred', included: true, table: phone } as TestCase['steps'][number]],
+    };
+    const step = JSON.stringify(redactTestCaseForUpload(tc).steps[0]);
+    expect(step).not.toContain('9876543210');
+    expect(step).not.toContain('98765 43210');
+    const rec = JSON.stringify(redactRecordingForUpload({
+      session, actions: [],
+      checkpoints: [{ id: 'c1', sessionId: 's1', kind: 'table', selector: '#t', expectedValue: summary, actualValue: 'x', status: 'pass', createdAt: 1, table: phone }],
+    }).checkpoints[0]);
+    expect(rec).not.toContain('9876543210');
+    expect(rec).not.toContain('98765 43210');
   });
 });

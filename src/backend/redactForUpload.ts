@@ -2,7 +2,9 @@ import { typedPreview } from '../shared/typedValue';
 import type { SharedElement } from '../elements/types';
 import type { LocatorStep } from '../locators/types';
 import { redactSensitiveText, redactTypedValue } from '../regression/redact';
-import { redactTableSpec } from '../tables/redact';
+import { describeTableCheck } from '../tables/describe';
+import { redactTableSpec, redactTableText } from '../tables/redact';
+import type { TableSpec } from '../tables/types';
 import { applyTestData, applyTestVariables, detectTestData, scrubValues, variableValueRefs, type ValueRef } from '../testdata/plan';
 import type { TestCase, TestCaseRecording, TestCaseStep, TestDataRow } from '../testcase/types';
 
@@ -29,6 +31,18 @@ export interface WireTestCase {
 
 const text = (value: string, refs: readonly ValueRef[]) => redactSensitiveText(scrubValues(value, refs));
 
+/**
+ * A table check as it leaves the computer. The spec is redacted as text and as personal-looking values; the
+ * one-line summaries stored beside it (expected value, assert value) are the spec's own description, so they are
+ * rebuilt from the redacted spec instead of being redacted as free text, which would miss a bare phone number.
+ */
+function uploadTable(spec: TableSpec, refs: readonly ValueRef[]): { table: TableSpec; summary: (original: string) => string } {
+  const table = redactTableSpec(spec, (t) => redactTableText(text(t, refs)));
+  const original = describeTableCheck(spec);
+  const redacted = describeTableCheck(table);
+  return { table, summary: (value) => (value === original ? redacted : redactTableText(text(value, refs))) };
+}
+
 /** A data row as it leaves the computer: its name, values and expected text pass the step-text redaction. */
 function redactDataRow(row: TestDataRow, refs: readonly ValueRef[]): TestDataRow {
   return {
@@ -51,14 +65,18 @@ export function redactTestCaseForUpload(tc: TestCase, recording?: TestCaseRecord
     title: text(tc.title, refs),
     objective: text(tc.objective, refs),
     preconditions: text(tc.preconditions, refs),
-    steps: tc.steps.map((s) => ({
-      ...s,
-      action: text(s.action, refs),
-      expected: text(s.expected, refs),
-      assertValue: text(s.assertValue, refs),
-      observed: text(s.observed, refs),
-      ...(s.table ? { table: redactTableSpec(s.table, (t) => text(t, refs)) } : {}),
-    })),
+    steps: tc.steps.map((s) => {
+      const t = s.table ? uploadTable(s.table, refs) : undefined;
+      const field = (v: string) => (t ? t.summary(v) : text(v, refs));
+      return {
+        ...s,
+        action: text(s.action, refs),
+        expected: field(s.expected),
+        assertValue: field(s.assertValue),
+        observed: field(s.observed),
+        ...(t ? { table: t.table } : {}),
+      };
+    }),
     author_checked: Boolean(tc.authorChecked),
     generated_at: tc.generatedAt,
     data_sets: (tc.dataSets ?? []).map((row) => redactDataRow(row, refs)),
@@ -90,12 +108,11 @@ export function redactRecordingForUpload(recording: TestCaseRecording): TestCase
       ...(session.pages ? { pages: session.pages.map((p) => redactSensitiveText(p)) } : {}),
     },
     actions,
-    checkpoints: recording.checkpoints.map((c) => ({
-      ...c,
-      expectedValue: text(c.expectedValue, refs),
-      actualValue: text(c.actualValue, refs),
-      ...(c.table ? { table: redactTableSpec(c.table, (t) => text(t, refs)) } : {}),
-    })),
+    checkpoints: recording.checkpoints.map((c) => {
+      const t = c.table ? uploadTable(c.table, refs) : undefined;
+      const field = (v: string) => (t ? t.summary(v) : text(v, refs));
+      return { ...c, expectedValue: field(c.expectedValue), actualValue: field(c.actualValue), ...(t ? { table: t.table } : {}) };
+    }),
   };
 }
 
