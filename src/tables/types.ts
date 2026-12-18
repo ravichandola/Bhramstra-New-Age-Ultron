@@ -46,6 +46,8 @@ export interface TableSpec {
   locale?: string;
   /** `rendered`: only the rows on the page are seen (virtualised or paginated grids). */
   scope: 'all' | 'rendered';
+  /** When picked, the table showed only part of its rows (virtualised or paginated). Lets the scope follow the check type. */
+  partial?: { declaredRows: boolean };
   /** The row is found by position, or the table has no header. */
   fragile?: boolean;
   check: TableCheck;

@@ -591,7 +591,8 @@ export function tableRuntime() {
     for (let i = 0; i < 100; i++) {
       const g = /\(([^()]*)\)([+*]|\{\d+,\d*\})?/.exec(s);
       if (!g) break;
-      const holds = quantifier.test(g[1]) || g[1].indexOf('\u0001') >= 0;
+      const inner = g[1] as string;
+      const holds = quantifier.test(inner) || inner.indexOf('\u0001') >= 0;
       if (holds && g[2]) return true;
       s = s.slice(0, g.index) + (holds || g[2] ? '\u0001' : 'x') + s.slice(g.index + g[0].length);
     }
@@ -696,7 +697,7 @@ export function tableRuntime() {
       });
       const total = model.rows.length;
       if (c.quantifier === 'every') {
-        if (badCount === 0) return pass(`All ${total} rows: ${c.column.name} ${matchWords(c.match)}`);
+        if (badCount === 0) return pass(`All ${total} rows: ${c.column.name} ${matchWords(c.match)}${pageNote(model, spec)}`);
         return fail(`${badCount} of ${total} rows: expected ${c.column.name} ${matchWords(c.match)}${firstReason ? ` (${firstReason})` : ''}${note}`, bad, bad[0]?.el);
       }
       if (c.quantifier === 'some') {

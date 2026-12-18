@@ -1,5 +1,5 @@
 import type { PickedTable } from '../types/session';
-import { looksPersonal } from './form';
+import { looksPersonal, scopeFor } from './form';
 import type { TableModel } from './runtime';
 import { suggestKeyColumn } from './suggest';
 import type { ColumnRef, TableSpec } from './types';
@@ -26,7 +26,8 @@ function modelOf(picked: PickedTable): TableModel {
 export function specFromPicked(picked: PickedTable): TableSpec {
   const columns: ColumnRef[] = picked.columns.map((c, index) => ({ ...c, index: c.index ?? index }));
   const partial = picked.partial.virtualized || picked.partial.paginated;
-  const scope: TableSpec['scope'] = partial && picked.partial.ariaRowCount === undefined ? 'rendered' : 'all';
+  const partialInfo = partial ? { partial: { declaredRows: picked.partial.ariaRowCount !== undefined } } : {};
+  const scope: TableSpec['scope'] = scopeFor({ ...partialInfo }, 'rowCount');
   const base = {
     version: 1 as const,
     source: picked.source,
@@ -34,6 +35,7 @@ export function specFromPicked(picked: PickedTable): TableSpec {
     columns,
     ...(picked.locale ? { locale: picked.locale } : {}),
     scope,
+    ...partialInfo,
   };
   const headerless = columns.every((c) => !c.name);
   const clicked = picked.clicked;

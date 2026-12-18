@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PickedTable } from '../types/session';
 import { specFromPicked } from './fromPicked';
+import { applyChange } from './form';
 
 const picked = (over: Partial<PickedTable> = {}): PickedTable => ({
   selector: '#t',
@@ -53,5 +54,20 @@ describe('specFromPicked', () => {
     const spec = specFromPicked(picked({ source: 'structural', layout }));
     expect(spec).toMatchObject({ source: 'structural', layout, locale: 'en-US' });
     expect(spec.columns.map((c) => c.index)).toEqual([0, 1, 2]);
+  });
+
+  it('follows the check type on a grid that declares its size: a column rule only sees the rendered rows', () => {
+    const spec = specFromPicked(picked({ partial: { virtualized: true, paginated: false, ariaRowCount: 10000 } }));
+    expect(spec.scope).toBe('all');
+    const column = applyChange(spec, { type: 'column' });
+    expect(column.scope).toBe('rendered');
+    expect(applyChange(column, { type: 'rowCount' }).scope).toBe('all');
+    expect(applyChange(spec, { type: 'sorted' }).scope).toBe('rendered');
+  });
+
+  it('keeps a table that is not partial, and a scope set by hand, as they are', () => {
+    const plain = specFromPicked(picked());
+    expect(applyChange(plain, { type: 'column' }).scope).toBe('all');
+    expect(applyChange({ ...plain, scope: 'rendered' }, { type: 'column' }).scope).toBe('rendered');
   });
 });

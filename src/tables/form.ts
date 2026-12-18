@@ -60,6 +60,15 @@ export function blankRow(by: RowRef['by'], columns: ColumnRef[]): RowRef {
   return { by, column: columnAt(columns, 0), value: '' };
 }
 
+/**
+ * Which rows a check sees on a table that shows only some of them. A row count is complete when the grid declares its
+ * size (`aria-rowcount`); a column rule or a sort order only ever sees the rows that are rendered.
+ */
+export function scopeFor(spec: Pick<TableSpec, 'partial'> & { scope?: TableSpec['scope'] }, type: TableCheck['type']): TableSpec['scope'] {
+  if (!spec.partial) return spec.scope ?? 'all';
+  return type === 'column' || type === 'sorted' || !spec.partial.declaredRows ? 'rendered' : 'all';
+}
+
 /** The spec with its check replaced. A new check type starts from the blank one, so the shape is always valid. */
 export function applyChange(spec: TableSpec, patch: Partial<TableCheck>): TableSpec {
   const next = patch.type && patch.type !== spec.check.type ? { ...blankCheck(patch.type, spec.columns), ...patch } : { ...spec.check, ...patch };
@@ -68,7 +77,7 @@ export function applyChange(spec: TableSpec, patch: Partial<TableCheck>): TableS
   const wasFragileForRow = byIndex(spec.check);
   const { fragile: was, ...rest } = spec;
   const fragile = byIndex(next as TableCheck) || (was && !wasFragileForRow);
-  return { ...rest, ...(fragile ? { fragile: true } : {}), check: next as TableCheck };
+  return { ...rest, scope: scopeFor(spec, (next as TableCheck).type), ...(fragile ? { fragile: true } : {}), check: next as TableCheck };
 }
 
 /** What is wrong with the check, in plain words; empty when it can run. */
