@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Copy, Trash2 } from 'luc
 import { useState, type DragEvent } from 'react';
 import { stepKind, type DraftContent } from '../../domain/testCase';
 import {
-  branchLabel, CHECKPOINT_KINDS, CHECKPOINT_KIND_LABELS, deleteStep, duplicateStep, isBlockStep, kindNeedsValue, moveStep,
+  branchLabel, CHECKPOINT_KIND_LABELS, selectableKinds, deleteStep, duplicateStep, isBlockStep, kindNeedsValue, moveStep,
   type CheckpointKind, type ReusableBlock,
 } from '../../shared-kernel/testCases';
 import { StepWaitField } from './StepWaitField';
@@ -185,7 +185,7 @@ export function StepList({ draft, blocks, onOpenFlow, selectedStep, onSelect, on
                         }}
                       >
                         <option value="">None (manual)</option>
-                        {CHECKPOINT_KINDS.map((k) => (
+                        {selectableKinds(s.assertion).map((k) => (
                           <option key={k} value={k}>{CHECKPOINT_KIND_LABELS[k]}</option>
                         ))}
                       </Select>

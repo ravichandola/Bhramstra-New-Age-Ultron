@@ -1,5 +1,5 @@
 import { activeSteps } from '../testcase/branches';
-import { kindNeedsValue } from '../shared/checkpointKinds';
+import { isAutomatedCheck } from '../testcase/checks';
 import type { TestCase } from '../testcase/types';
 import type { ActionItem } from '../types/session';
 import type { StepCoverage } from './types';
@@ -35,6 +35,6 @@ export function lowCoverage(coverage: StepCoverage): boolean {
 /** Kept steps of a test case, and how many of them have an automated check a run can fail on. */
 export function testCaseCoverage(tc: Pick<TestCase, 'steps'>): StepCoverage {
   const kept = activeSteps(tc.steps).filter((s) => !s.decision);
-  const asserted = kept.filter((s) => !!s.assertion && (!kindNeedsValue(s.assertion) || !!s.assertValue.trim())).length;
+  const asserted = kept.filter((s) => isAutomatedCheck(s)).length;
   return { steps: kept.length, asserted };
 }

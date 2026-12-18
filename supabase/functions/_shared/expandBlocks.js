@@ -6,9 +6,11 @@ var CHECKPOINT_KIND_LABELS = {
   text_equals: "Text equals",
   text_contains: "Text contains",
   url_matches: "URL matches",
-  count: "Item count"
+  count: "Item count",
+  table: "Table check"
 };
 var CHECKPOINT_KINDS = Object.keys(CHECKPOINT_KIND_LABELS);
+var ELEMENT_CHECKPOINT_KINDS = CHECKPOINT_KINDS.filter((k) => k !== "table");
 
 // src/testcase/branches.ts
 var hasBranching = (steps) => steps.some((s) => s.decision || s.branch);

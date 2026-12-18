@@ -1,4 +1,4 @@
-import { CHECKPOINT_KINDS } from '../shared/checkpointKinds';
+import { ELEMENT_CHECKPOINT_KINDS } from '../shared/checkpointKinds';
 import { db } from '../storage/db';
 import type { ReviewDecision, TestCase, TestCaseApproval, TestCaseRecording, TestCaseStep, TestDataRow } from '../testcase/types';
 import type { WireTestCase } from './redactForUpload';
@@ -46,7 +46,7 @@ export function dataSetsOf(row: Row): TestDataRow[] {
       ? Object.fromEntries(Object.entries(o.values as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === 'string'))
       : {};
     const out = o.outcome as Record<string, unknown> | undefined;
-    const kind = CHECKPOINT_KINDS.find((k) => k === out?.assertion);
+    const kind = ELEMENT_CHECKPOINT_KINDS.find((k) => k === out?.assertion);
     const outcome = out && typeof out.stepId === 'string' && kind
       ? { stepId: out.stepId, assertion: kind, value: String(out.value ?? ''), stopAfter: out.stopAfter === true }
       : undefined;

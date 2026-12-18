@@ -3,7 +3,7 @@ import { Badge, Button, EmptyState, PAGE_TITLE, type BadgeTone, ThemedSelect } f
 import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, ChevronDown, ExternalLink, FolderInput, ClipboardList, ListChecks, Copy, CornerUpLeft, GripVertical, Plus, ShieldCheck, Trash2, Users, XCircle } from 'lucide-react';
 import { useEffect, useState, type DragEvent, useMemo } from 'react';
 import { adminConsoleUrl, openAdminConsole, sharedCaseLink } from '../../backend/adminConsole';
-import { CHECKPOINT_KINDS, CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../../shared/checkpointKinds';
+import { selectableKinds, CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../../shared/checkpointKinds';
 import { confirmAction, confirmAndDelete, notify } from '../../shared/confirm';
 import { db } from '../../storage/db';
 import { useSessionStore } from '../../store/useSessionStore';
@@ -256,7 +256,7 @@ function StepRow({ tcId, step, index, count, locked, open, onToggle, page, onOpe
                     ariaLabel="Automated check"
                     value={step.assertion ?? ''}
                     disabled={fixed}
-                    options={[{ value: '', label: 'None (manual)' }, ...CHECKPOINT_KINDS.map((k) => ({ value: k, label: CHECKPOINT_KIND_LABELS[k] }))]}
+                    options={[{ value: '', label: 'None (manual)' }, ...selectableKinds(step.assertion).map((k) => ({ value: k, label: CHECKPOINT_KIND_LABELS[k] }))]}
                     onChange={(value) => void updateStep(tcId, step.id, { assertion: (value || null) as CheckpointKind | null })}
                   />
                 </div>

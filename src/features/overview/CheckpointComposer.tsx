@@ -2,7 +2,7 @@ import { ThemedSelect } from '@bhramastra/ui';
 import { Crosshair } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { useSessionStore } from '../../store/useSessionStore';
-import { CHECKPOINT_KIND_LABELS, CHECKPOINT_KINDS, kindNeedsValue } from '../../shared/checkpointKinds';
+import { CHECKPOINT_KIND_LABELS, ELEMENT_CHECKPOINT_KINDS, kindNeedsValue } from '../../shared/checkpointKinds';
 import type { CheckpointKind, PickedElement } from '../../types/session';
 
 interface CheckpointComposerProps {
@@ -64,7 +64,7 @@ export function CheckpointComposer({ onSubmitted }: CheckpointComposerProps) {
           testId="cp-kind-select"
           labelledBy="cp-kind-label"
           value={kind}
-          options={CHECKPOINT_KINDS.filter((k) => k !== 'count').map((k) => ({ value: k, label: CHECKPOINT_KIND_LABELS[k] }))}
+          options={ELEMENT_CHECKPOINT_KINDS.filter((k) => k !== 'count').map((k) => ({ value: k, label: CHECKPOINT_KIND_LABELS[k] }))}
           onChange={(value) => setKind(value as CheckpointKind)}
         />
       </div>

@@ -8,7 +8,7 @@ export {
   type BranchNode, type BranchRef, type Condition, type Place,
 } from '../../../src/testcase/branches';
 export type { ReusableBlock } from '../../../src/blocks/types';
-export { CHECKPOINT_KINDS, CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../../../src/shared/checkpointKinds';
+export { CHECKPOINT_KINDS, CHECKPOINT_KIND_LABELS, ELEMENT_CHECKPOINT_KINDS, kindNeedsValue, selectableKinds } from '../../../src/shared/checkpointKinds';
 export { deleteStep, duplicateStep, moveStep, renumber } from '../../../src/testcase/steps';
 export type { TestCaseRecording, TestCaseStep, TestDataRow } from '../../../src/testcase/types';
 export { validateTestCase, type ValidationIssue, type ValidationSummary } from '../../../src/testcase/validate';

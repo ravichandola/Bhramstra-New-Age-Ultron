@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
 import type { SharedTestCaseStep } from '../../domain/testCase';
 import { H3 } from '../../shared/layout';
 import {
-  branchLabel, CHECKPOINT_KINDS, CHECKPOINT_KIND_LABELS, conditionText, deleteStep, kindNeedsValue, moveStep, moveToPlace, withCondition,
+  branchLabel, CHECKPOINT_KIND_LABELS, ELEMENT_CHECKPOINT_KINDS, conditionText, deleteStep, kindNeedsValue, moveStep, moveToPlace, withCondition,
   type CheckpointKind, type Condition, type TestCaseRecording,
 } from '../../shared-kernel/testCases';
 import { StepWaitField } from './StepWaitField';
@@ -83,7 +83,7 @@ export function StepInspector({ steps, step, recording, onSelect, onChangeSteps,
           </p>
           <Field label="What should be checked?" id="flow-condition">
             <Select id="flow-condition" data-testid="flow-condition" value={value} onChange={(e) => setCondition({ assertion: e.target.value as CheckpointKind, assertValue: '', ...(e.target.value === 'url_matches' ? { target: '' } : {}), ...(e.target.value === 'text_contains' ? { target: 'body', frameSelector: undefined } : {}) })}>
-              {CHECKPOINT_KINDS.map((k) => <option key={k} value={k}>{CHECKPOINT_KIND_LABELS[k]}</option>)}
+              {ELEMENT_CHECKPOINT_KINDS.map((k) => <option key={k} value={k}>{CHECKPOINT_KIND_LABELS[k]}</option>)}
             </Select>
           </Field>
           {step.assertion && kindNeedsValue(step.assertion) && (

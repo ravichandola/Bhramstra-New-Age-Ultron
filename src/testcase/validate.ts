@@ -1,6 +1,7 @@
 import { isBlockStep } from '../blocks/model';
 import type { ReusableBlock } from '../blocks/types';
 import { CHECKPOINT_KINDS, kindNeedsValue } from '../shared/checkpointKinds';
+import { validateTableSpec } from '../tables/validate';
 import { pageProblems } from './pages';
 import type { TestCase, TestCaseRecording, TestCaseStep, TestDataRow } from './types';
 
@@ -73,6 +74,16 @@ function validateStep(
         message: `Step ${stepNum} has an unsupported automated check "${String(step.assertion)}".`,
         target,
       });
+    } else if (step.assertion === 'table') {
+      const problems = validateTableSpec(step.table);
+      if (problems.length) {
+        issues.push({
+          id: `step-assertion-table-${step.id}`,
+          severity: 'blocker',
+          message: `Step ${stepNum} table check: ${problems[0]}`,
+          target,
+        });
+      }
     } else if (kindNeedsValue(step.assertion)) {
       const val = step.assertValue.trim();
       if (!val) {

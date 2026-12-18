@@ -1,6 +1,7 @@
 import { activeSteps, branchChain, branchLabel, conditionText } from './branches';
 import { buildPlaywrightSpec, type SpecOptions } from '../services/exportService';
 import { CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../shared/checkpointKinds';
+import { isAutomatedCheck } from './checks';
 import type { ActionItem, CheckpointItem, RecordingSession } from '../types/session';
 import type { TestCase, TestCaseStep } from './types';
 import { cleanStepWait } from './waits';
@@ -130,7 +131,7 @@ export function planTestCase(tc: TestCase, actions: ActionItem[], checkpoints: C
       });
       continue;
     }
-    const automated = !!s.assertion && (!kindNeedsValue(s.assertion) || !!s.assertValue.trim());
+    const automated = isAutomatedCheck(s);
     if (!automated) manual.push(s);
     if (automated && s.fragile) fragile.push(s);
 

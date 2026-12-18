@@ -1,6 +1,6 @@
 import { MAX_WORKERS, type SuiteAuth, type SuiteRunRequest } from '../../../src/regression/protocol.ts';
 import { normalizeBaseUrl } from '../../../src/regression/suite.ts';
-import { CHECKPOINT_KINDS } from '../../../src/shared/checkpointKinds.ts';
+import { ELEMENT_CHECKPOINT_KINDS } from '../../../src/shared/checkpointKinds.ts';
 import type { TestCase } from '../../../src/testcase/types.ts';
 import { PROFILE_RE } from './auth.ts';
 
@@ -46,7 +46,7 @@ function validWaits(w: unknown): boolean {
 function validCheckpoint(c: unknown): boolean {
   if (!isObj(c)) return false;
   return (
-    isStr(c.id, 200) && typeof c.kind === 'string' && (CHECKPOINT_KINDS as string[]).includes(c.kind) && isStr(c.selector) &&
+    isStr(c.id, 200) && typeof c.kind === 'string' && (ELEMENT_CHECKPOINT_KINDS as string[]).includes(c.kind) && isStr(c.selector) &&
     isStr(c.expectedValue) && isStr(c.actualValue) && isNum(c.createdAt) && optStr(c.frameSelector) && optObj(c.locator)
   );
 }
@@ -56,7 +56,7 @@ function validStep(s: unknown): boolean {
   return (
     isStr(s.id, 200) && isNum(s.step) && typeof s.included === 'boolean' && isStr(s.action) && isStr(s.expected) &&
     isStr(s.assertValue) && isStr(s.target) && optStr(s.actionId, 200) && optStr(s.frameSelector) &&
-    (s.assertion === null || (typeof s.assertion === 'string' && (CHECKPOINT_KINDS as string[]).includes(s.assertion)))
+    (s.assertion === null || (typeof s.assertion === 'string' && (ELEMENT_CHECKPOINT_KINDS as string[]).includes(s.assertion)))
   );
 }
 

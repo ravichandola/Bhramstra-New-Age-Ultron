@@ -1,4 +1,5 @@
 import type { LocatorPlan } from '../locators/types';
+import type { TableSpec } from '../tables/types';
 import type {
   StepVitalsRecord,
   VitalsCollectorConfig,
@@ -254,7 +255,9 @@ export type CheckpointKind =
   | 'text_equals'
   | 'text_contains'
   | 'url_matches'
-  | 'count';
+  | 'count'
+  /** A check on a table or grid; its details are in `table` (src/tables). */
+  | 'table';
 
 export type CheckpointStatus = 'pass' | 'fail';
 
@@ -280,6 +283,8 @@ export interface CheckpointItem {
   requireExists?: boolean;
   /** Shared element this check looks at (src/elements). The replay uses the element's current locator. */
   elementId?: string;
+  /** Kind `table` only: what to check in the table at `selector`. */
+  table?: TableSpec;
 }
 
 export interface SessionSnapshot {
@@ -309,6 +314,7 @@ export interface NewCheckpointInput {
   sourceFrameId?: number;
   expectedValue: string;
   requireExists?: boolean;
+  table?: TableSpec;
 }
 
 export interface MockStreamUpdate {

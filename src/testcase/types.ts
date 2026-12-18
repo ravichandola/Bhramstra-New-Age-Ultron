@@ -1,3 +1,4 @@
+import type { TableSpec } from '../tables/types';
 import type { ActionItem, CheckpointItem, CheckpointKind, RecordingSession } from '../types/session';
 
 /** draft = being reviewed by the recorder, submitted = waiting for a test engineer, approved/rejected = final. */
@@ -27,6 +28,8 @@ export interface TestCaseStep {
   assertion: CheckpointKind | null;
   /** Text, path or number the assertion compares against. Empty for visible/hidden/enabled. */
   assertValue: string;
+  /** Kind `table` only: the table check. `assertValue` then holds a readable summary and is never used to run it. */
+  table?: TableSpec;
   target: string;
   /** The target selector is position-based and may break when the layout changes. */
   fragile?: boolean;

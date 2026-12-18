@@ -3,7 +3,7 @@ import { Boxes, Pencil, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { blockUsage } from '../../blocks/model';
 import type { ReusableBlock } from '../../blocks/types';
-import { CHECKPOINT_KINDS, CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../../shared/checkpointKinds';
+import { selectableKinds, CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../../shared/checkpointKinds';
 import { confirmAction, confirmAndDelete, notify } from '../../shared/confirm';
 import { useBlockStore, usedInSentence } from '../../store/useBlockStore';
 import { useTestCaseStore } from '../../store/useTestCaseStore';
@@ -73,7 +73,7 @@ function BlockEditor({ block, users, onClose }: { block: ReusableBlock; users: T
                 testId={`block-edit-check-${s.step}`}
                 ariaLabel={`Automated check of step ${s.step}`}
                 value={s.assertion ?? ''}
-                options={[{ value: '', label: 'None (manual)' }, ...CHECKPOINT_KINDS.map((k) => ({ value: k, label: CHECKPOINT_KIND_LABELS[k] }))]}
+                options={[{ value: '', label: 'None (manual)' }, ...selectableKinds(s.assertion).map((k) => ({ value: k, label: CHECKPOINT_KIND_LABELS[k] }))]}
                 onChange={(value) => patch(s.id, { assertion: (value || null) as CheckpointKind | null })}
               />
             </div>
