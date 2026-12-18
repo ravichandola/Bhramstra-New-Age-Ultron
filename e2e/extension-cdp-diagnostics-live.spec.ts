@@ -2,6 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect, test } from '@playwright/test';
 import { startScanFixtureServer } from '../server/scan/fixtureServer.ts';
+import { waitForPanel } from './panel';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const EXTENSION_PATH = path.resolve(__dirname, '../.output/chrome-mv3');
@@ -25,7 +26,7 @@ async function runLiveDeepScan(
     const panel = await context.newPage();
     await panel.setViewportSize({ width: 420, height: 820 });
     await panel.goto(`chrome-extension://${extensionId}/sidepanel.html`);
-    await expect(panel.getByTestId('bhramastra-panel')).toBeVisible();
+    await waitForPanel(panel);
     await panel.getByTestId('tab-scan').click();
     await panel.getByTestId('scan-mode-deep').click();
     await expect(panel.getByTestId('companion-status-text')).toHaveText(/Browser-native|Playwright companion ready/);

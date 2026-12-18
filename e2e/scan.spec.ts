@@ -12,6 +12,7 @@ import { buildScanReport, buildScanReportJson, buildScanReportMarkdown } from '.
 import { startScanCompanionServer } from '../server/scan/companion.ts';
 import { runDeepCrawl } from '../server/scan/crawler.ts';
 import { startScanFixtureServer } from '../server/scan/fixtureServer.ts';
+import { waitForPanel } from './panel';
 
 const execFileAsync = promisify(execFile);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -61,7 +62,7 @@ async function openSidePanelPopup(
   );
   const panel = await popupPromise;
   await panel.setViewportSize({ width, height: 780 });
-  await expect(panel.getByTestId('bhramastra-panel')).toBeVisible();
+  await waitForPanel(panel);
   return panel;
 }
 
@@ -188,9 +189,10 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
         const main = document.querySelector('main[role="tabpanel"]')!;
         main.scrollTop = main.scrollHeight;
       });
-      const bottomGap = await panel.getByTestId('scan-coverage-section').evaluate((coverage) => {
-        const main = coverage.closest('main')!;
-        return main.getBoundingClientRect().bottom - coverage.getBoundingClientRect().bottom;
+      // The last thing on the page is the button that clears the history, below the report and its coverage section.
+      const bottomGap = await panel.getByTestId('scan-clear-all-btn').evaluate((last) => {
+        const main = last.closest('main')!;
+        return main.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom;
       });
       expect(bottomGap).toBeLessThanOrEqual(21);
       await panel.mouse.move(180, 620);
@@ -259,7 +261,7 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
 
       // Reload sidepanel.html -> persisted Quick scan report restores immediately
       await panel.reload();
-      await expect(panel.getByTestId('bhramastra-panel')).toBeVisible();
+      await waitForPanel(panel);
       await panel.getByTestId('tab-scan').click();
       await expect(panel.getByTestId('scan-working-summary')).toBeVisible();
       await expect(panel.getByTestId('summary-inspected-pages')).toHaveText('1');

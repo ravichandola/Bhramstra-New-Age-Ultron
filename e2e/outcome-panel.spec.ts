@@ -2,6 +2,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { waitForPanel } from './panel';
 
 // Drives the real side-panel UI (Start, Stop, Review) against a real recorded page, so the panel's own
 // flushPageOutcomes runs, not a copy of it.
@@ -46,7 +47,7 @@ async function setup() {
   const panel = await context.newPage();
   await panel.setViewportSize({ width: 420, height: 780 });
   await panel.goto(`chrome-extension://${extensionId}/sidepanel.html`);
-  await expect(panel.getByTestId('bhramastra-panel')).toBeVisible();
+  await waitForPanel(panel);
   await panel.getByTestId('environment-select').click();
   await panel.getByTestId('environment-option-staging').click();
   await panel.getByTestId('start-recording-btn').click();
