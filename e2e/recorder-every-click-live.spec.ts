@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, expect, test } from '@playwright/test';
 
 // Live extension: every trusted click on a custom control becomes a step, and blank areas, selections and drags do
-// not. Needs `pnpm build` (loads ../dist). The page has 8 meaningful gestures and 5 kinds of noise.
+// not. Needs `pnpm build` (loads ../dist). The page has 8 meaningful gestures and 4 kinds of noise.
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const EXTENSION_PATH = path.resolve(__dirname, '../dist');
 const PENDING_KEY = 'bhramastra:pendingLiveEvents';
@@ -74,11 +74,11 @@ test('records the 8 meaningful gestures with their confidence and none of the no
     await page.mouse.up();
 
     const pending = () => sw.evaluate(async (key) => ((await chrome.storage.local.get(key))[key] as any[] | undefined) ?? [], PENDING_KEY);
-    // The second click of the double-click is merged into the first, so 8 gestures make 8 click steps.
-    await expect.poll(async () => (await pending()).filter((e) => e.kind === 'action' && e.payload.kind === 'click').length, { timeout: 8000 }).toBeGreaterThanOrEqual(8);
+    // A double-click is a click then a double-click step (the exporter collapses the pair), so 8 gestures make 9 steps.
+    await expect.poll(async () => (await pending()).filter((e) => e.kind === 'action' && e.payload.kind === 'click').length, { timeout: 8000 }).toBeGreaterThanOrEqual(9);
     await page.waitForTimeout(500);
     const steps = (await pending()).filter((e) => e.kind === 'action' && e.payload.kind === 'click').map((e) => e.payload);
-    expect(steps).toHaveLength(8);
+    expect(steps).toHaveLength(9);
     const by = (text: string) => steps.filter((s) => s.label.includes(text));
     expect(by('Dark mode')[0].inferred).toMatchObject({ confidence: 'likely', signals: ['hint'] });
     expect(by('Track me')[0].inferred).toMatchObject({ confidence: 'likely', signals: ['pointer'] });
@@ -86,7 +86,8 @@ test('records the 8 meaningful gestures with their confidence and none of the no
     expect(by('Premium plan')[0].inferred).toMatchObject({ confidence: 'likely', signals: ['hint'] });
     expect(by('Close panel')[0].inferred).toMatchObject({ confidence: 'likely', signals: ['icon'] });
     expect(by('Welcome back')[0].inferred).toMatchObject({ confidence: 'unsure' });
-    expect(by('Open item')[0].inferred).toMatchObject({ confidence: 'likely', signals: ['pointer'] });
+    expect(by('Open item').map((s) => s.label.startsWith('Double-click'))).toEqual([false, true]);
+    expect(by('Open item')[1].inferred).toMatchObject({ confidence: 'likely', signals: ['pointer'] });
     expect(by('Stopped here')[0].inferred).toMatchObject({ confidence: 'likely', signals: ['handled'] });
     expect(steps.some((s) => s.label.includes('Drag handle') || s.label.includes('long paragraph'))).toBe(false);
   } finally {

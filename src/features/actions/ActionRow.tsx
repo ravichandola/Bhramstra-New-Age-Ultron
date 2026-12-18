@@ -1,3 +1,4 @@
+import { Badge } from '@bhramastra/ui';
 import { LocatorReview } from './LocatorReview';
 import {
   CheckCircle2,
@@ -59,13 +60,15 @@ export function ActionRow({ action, expanded, onToggle }: ActionRowProps) {
             {action.label}
           </span>
           {action.inferred && (
-            <span
+            <Badge
+              tone={effectiveConfidence(action) === 'unsure' ? 'warning' : 'neutral'}
+              size="small"
+              className="shrink-0"
               data-testid={`action-confidence-${action.step}`}
               title={describeSignals(action.inferred.signals)}
-              className={`shrink-0 rounded-full border px-2 py-0.5 text-[10.5px] font-medium text-text ${effectiveConfidence(action) === 'unsure' ? 'border-warning/40 bg-warning/10' : 'border-line bg-bg'}`}
             >
               {effectiveConfidence(action) === 'unsure' ? 'Unsure' : 'Likely'}
-            </span>
+            </Badge>
           )}
           {action.externalOrigin && (
             <span

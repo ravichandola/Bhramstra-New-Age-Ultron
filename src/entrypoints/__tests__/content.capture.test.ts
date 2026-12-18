@@ -5,7 +5,7 @@ vi.mock('../../content/trusted', () => ({ isTrusted: () => true }));
 vi.mock('wxt/utils/define-content-script', () => ({ defineContentScript: (d: { main: () => void }) => d }));
 
 const storageListeners: Array<(c: Record<string, { newValue?: unknown }>, area: string) => void> = [];
-const sent: Array<{ type: string; reason?: string; payload?: { kind: string; label: string; inputValue?: string; inferred?: unknown } }> = [];
+const sent: Array<{ type: string; actionId?: string; outcome?: { appeared: Array<{ text: string }> }; reason?: string; payload?: { kind: string; label: string; inputValue?: string; inferred?: unknown } }> = [];
 const actions = () => sent.filter((m) => m.type === 'BHRAMASTRA_CONTENT_ACTION').map((m) => m.payload!);
 const gaps = () => sent.filter((m) => m.type === 'BHRAMASTRA_CONTENT_GAP').map((m) => m.reason);
 const click = (id: string, detail = 1) => document.getElementById(id)!.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, detail }));
@@ -166,6 +166,54 @@ describe('clicks on plain elements', () => {
     set(true);
     expect(actions().map((a) => a.label)).toEqual([expect.stringContaining('Open')]);
   });
+
+  it('gives an unsure click the change its own handler made, not the step before', async () => {
+    document.body.innerHTML = '<p id="d">Track</p>';
+    document.getElementById('d')!.addEventListener('click', () => {
+      document.body.insertAdjacentHTML('beforeend', '<div role="dialog" style="opacity:1">Saved</div>');
+    });
+    click('d');
+    await vi.waitFor(() => expect(actions()).toHaveLength(1));
+    const id = (sent.find((m) => m.type === 'BHRAMASTRA_CONTENT_ACTION') as unknown as { payload: { id: string } }).payload.id;
+    await vi.waitFor(() => {
+      const outcome = sent.find((m) => m.type === 'BHRAMASTRA_CONTENT_OUTCOME' && m.actionId === id);
+      expect(outcome?.outcome?.appeared.map((a) => a.text)).toContain('Saved');
+    }, { timeout: 4000 });
+  });
+
+  it('records the second click of a double-click on text as a double-click', () => {
+    document.body.innerHTML = '<div id="d" style="cursor:pointer">Open item</div>';
+    click('d');
+    const range = document.createRange();
+    range.selectNodeContents(document.getElementById('d')!);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    click('d', 2);
+    window.getSelection()!.removeAllRanges();
+    expect(actions().map((a) => a.label.startsWith('Double-click'))).toEqual([false, true]);
+  });
+
+  it('records a menu checkbox option once, though the widget removes it on press', async () => {
+    document.body.innerHTML = '<div role="menu"><div id="o" role="menuitemcheckbox" style="cursor:pointer">Bold</div></div>';
+    const o = document.getElementById('o')!;
+    o.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }));
+    click('o');
+    o.remove();
+    document.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    expect(actions()).toHaveLength(1);
+  });
+
+  it('keeps an unsure click the page reacted to when the setting is off, and no stray hover', async () => {
+    const set = (on: boolean) => storageListeners.forEach((l) => l({ 'bhramastra:recorderPrefs': { newValue: { recordUnsureClicks: on } } }, 'local'));
+    set(false);
+    document.body.innerHTML = '<p id="d">Filter</p>';
+    document.getElementById('d')!.addEventListener('click', (e) => (e.target as Element).classList.add('on'));
+    click('d');
+    await vi.waitFor(() => expect(actions()).toHaveLength(1), { timeout: 3000 });
+    set(true);
+    expect(actions().map((a) => a.kind)).toEqual(['click']);
+  }, 10_000);
 
   it('records a row with its sign', () => {
     document.body.innerHTML = '<table><tbody><tr id="r"><td>Ann</td></tr></tbody></table><div id="c" class="card"><p>Plan</p></div>';

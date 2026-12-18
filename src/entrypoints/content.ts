@@ -231,6 +231,14 @@ export default defineContentScript({
       return { frameLabel, frameSelector };
     }
 
+    /** A step whose id and starting point were fixed when the click happened, before it was decided to be a step. */
+    interface EarlyAction { id: string; baseline: PageSnapshot }
+    /** Dialog and permission events that came before their step was sent; they follow it. */
+    let heldPageEvents: ActionPageEvent[] = [];
+    function sendPageEvent(recordingId: string, actionId: string, event: ActionPageEvent): void {
+      chrome.runtime.sendMessage({ type: 'BHRAMASTRA_CONTENT_ACTION_EVENT', recordingId, actionId, event }).catch(() => {});
+    }
+
     function emitAction(
       kind: ActionKind,
       elementType: string,
@@ -241,7 +249,8 @@ export default defineContentScript({
       inputValue?: string,
       externalOrigin?: string,
       dropTarget?: DropTarget,
-      inferredClick?: InferredClick
+      inferredClick?: InferredClick,
+      early?: EarlyAction
     ): void {
       if (!activeRecordingId) return;
       const scrollReveal = kind !== 'navigation' && pickedElement ? scrollRevealFor(pickedElement) : undefined;
@@ -254,7 +263,7 @@ export default defineContentScript({
         frameCtx.frameLabel
       );
       const payload: LiveCapturedPayload = {
-        id: createActionId(),
+        id: early?.id ?? createActionId(),
         recordingId: activeRecordingId,
         kind,
         elementType: formatted.elementType,
@@ -276,11 +285,15 @@ export default defineContentScript({
         ...(scrollReveal ? { scrollReveal } : {}),
       };
       // Close earlier observations at the current state; it is also this action's starting point.
-      const baseline = takeSnapshot();
-      for (const id of [...pendingOutcomes.keys()]) void finalizeOutcome(id, baseline);
+      const baseline = early?.baseline ?? takeSnapshot();
+      if (!early) for (const id of [...pendingOutcomes.keys()]) void finalizeOutcome(id, baseline);
       chrome.runtime
         .sendMessage({ type: 'BHRAMASTRA_CONTENT_ACTION', payload })
         .catch(() => {});
+      if (early) {
+        for (const event of heldPageEvents) sendPageEvent(payload.recordingId, payload.id, event);
+        heldPageEvents = [];
+      }
       if (kind !== 'navigation') observeOutcome(payload.recordingId, payload.id, baseline);
       if (kind !== 'navigation') lastAction = { recordingId: payload.recordingId, id: payload.id };
     }
@@ -291,7 +304,9 @@ export default defineContentScript({
     };
 
     /** The step a native dialog or permission request belongs to: the last one this frame recorded. */
-    let lastAction: { recordingId: string; id: string } | null = null;
+    let lastAction: { recordingId: string; id: string; pending?: true } | null = null;
+    /** The last click on a plain element recorded as a control, to tell the second click of a double-click. */
+    let lastLikelyClick: { target: Element; at: number } | null = null;
     document.addEventListener(PAGE_EVENT, (event) => {
       if (!activeRecordingId || !lastAction || lastAction.recordingId !== activeRecordingId) return;
       let data: PageHookEvent;
@@ -320,9 +335,8 @@ export default defineContentScript({
         };
       }
       if (!pageEvent) return;
-      chrome.runtime
-        .sendMessage({ type: 'BHRAMASTRA_CONTENT_ACTION_EVENT', recordingId: lastAction.recordingId, actionId: lastAction.id, event: pageEvent })
-        .catch(() => {});
+      if (lastAction.pending) heldPageEvents.push(pageEvent);
+      else sendPageEvent(lastAction.recordingId, lastAction.id, pageEvent);
     });
 
     /** fetch/XHR requests in this frame that have started and not finished, with their start time. */
@@ -486,33 +500,43 @@ export default defineContentScript({
       if (!recordingId) return;
       const moved = gestureMoved;
       gestureMoved = false;
-      const noise = isNoiseClick({ trusted: isTrusted(e), detail: e.detail, moved, selection: window.getSelection(), target: rawTarget, x: e.clientX, y: e.clientY });
+      // The second click of a double-click selects the word under it; that is not a selection to ignore when the
+      // first click was recorded as a control.
+      const secondClick = e.detail === 2 && !moved && lastLikelyClick !== null && Date.now() - lastLikelyClick.at < 1500 && lastLikelyClick.target.contains(rawTarget);
+      const noise = isNoiseClick({ trusted: isTrusted(e), detail: e.detail, moved, selection: secondClick ? null : window.getSelection(), target: rawTarget, x: e.clientX, y: e.clientY });
       if (noise) return;
       const pick = pickPlainTarget(targets, window);
       if ('blank' in pick) return watchPlainClick(rawTarget);
       const target = pick.target;
-      recordHoverReveal(target);
       flushPendingInput();
       const step = e.detail === 2 ? formatDoubleClickStep(target) : formatClickStep(target);
       const locator = pickSelector(target);
-      const position = target.localName === 'canvas' ? pointIn(target, e.clientX, e.clientY) : undefined;
-      const commit = (inferredClick: InferredClick) => {
+      const commit = (inferredClick: InferredClick, early?: EarlyAction) => {
         if (activeRecordingId !== recordingId) return;
-        if (inferredClick.confidence === 'unsure' && !recordUnsure) return;
+        if (inferredClick.confidence === 'likely') lastLikelyClick = { target, at: Date.now() };
+        recordHoverReveal(target);
         pickedElement = target;
-        pickedPosition = position;
-        emitAction('click', step.elementType, step.label, locator, step.result, 0, undefined, externalOriginOf(target), undefined, inferredClick);
+        emitAction('click', step.elementType, step.label, locator, step.result, 0, undefined, externalOriginOf(target), undefined, inferredClick, early);
       };
       if (pick.confidence === 'likely') return commit({ confidence: pick.confidence, signals: pick.signals });
-      // Nothing about the element says it is a control; the page may still have acted on the click.
+      // Switched off: a click with no sign is a step only if the page visibly reacts, as before. The watcher has to
+      // start now, before the page's own handlers run.
+      if (!recordUnsure) return watchPlainClick(target);
+      // Nothing about the element says it is a control; the page may still have acted on the click. Its own handlers
+      // run before the decision below, so the step's starting point is taken now, and a dialog they open is held
+      // for the step.
+      const early: EarlyAction = { id: createActionId(), baseline: takeSnapshot() };
+      for (const id of [...pendingOutcomes.keys()]) void finalizeOutcome(id, early.baseline);
+      lastAction = { recordingId, id: early.id, pending: true };
+      heldPageEvents = [];
       const watch = { event: e as Event, arrived: false, prevented: false };
       plainWatch = watch;
       setTimeout(() => {
         if (plainWatch === watch) plainWatch = null;
         const handled = watch.prevented || !watch.arrived;
-        const again = handled ? pickPlainTarget(targets, window, true) : pick;
-        if ('blank' in again) return;
-        commit({ confidence: again.confidence, signals: again.signals });
+        const final: InferredClick = handled ? { confidence: 'likely', signals: [...pick.signals, 'handled'] } : { confidence: pick.confidence, signals: pick.signals };
+        if (activeRecordingId !== recordingId) return;
+        commit(final, early);
       }, 0);
     }
 
@@ -817,7 +841,7 @@ export default defineContentScript({
         const openOrClosed = (el: Element) => (el instanceof HTMLElement ? chrome.dom?.openOrClosedShadowRoot?.(el) : null);
         const deep = insideClosedRoots(composedTargets(e.composedPath()), e.clientX, e.clientY, openOrClosed);
         const found = findClickable(deep.targets);
-        pressed.clicked(found);
+        pressed.clicked(found ?? deep.targets.find((el) => el.matches(OPTION_LIKE)) ?? null);
         settlePending();
         reportPdf();
         if (deep.host) {

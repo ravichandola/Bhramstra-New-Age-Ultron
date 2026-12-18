@@ -11,7 +11,10 @@ const ICON_LABEL_LEVELS = 3;
 const DRAG_PX = 8;
 
 const HINT_ATTRIBUTES = new Set(['jsaction', 'x-on:click', '@click', 'v-on:click', 'ng-click', 'hx-get', 'hx-post', 'data-toggle', 'data-bs-toggle', 'aria-haspopup', 'aria-expanded', 'aria-controls']);
-const HINT_CLASS = /(^|[\s_-])(btn|button|clickable|toggle|chip|card|tile|menu-item)($|[\s_-])/i;
+const HINT_WORDS = new Set(['btn', 'button', 'clickable', 'toggle', 'chip', 'card', 'tile', 'menu-item']);
+/** A class that is one of the words, or a button variant (btn-primary, submit-btn). card-body and card-text are not. */
+const hintClass = (el: Element): boolean =>
+  (el.getAttribute('class') ?? '').toLowerCase().split(/\s+/).some((c) => HINT_WORDS.has(c) || /^(btn|button)[-_]/.test(c) || /[-_](btn|button)$/.test(c));
 const FIELD = 'input, textarea, select, option, label, [contenteditable=""], [contenteditable="true"]';
 const LIST = 'ul, ol, [role="list"], [role="listbox"], [role="menu"]';
 
@@ -54,7 +57,7 @@ const nameOf = (el: Element): string =>
 
 const hasHint = (el: Element): boolean =>
   el.getAttributeNames().some((n) => HINT_ATTRIBUTES.has(n) || n.startsWith('data-click') || n.startsWith('@click') || n.startsWith('x-on:click')) ||
-  HINT_CLASS.test(el.getAttribute('class') ?? '');
+  hintClass(el);
 
 const isRow = (el: Element): boolean =>
   el.localName === 'tr' || el.getAttribute('role') === 'row' || (el.localName === 'li' && el.parentElement?.closest(LIST) != null);
@@ -102,7 +105,8 @@ export function pickPlainTarget(targets: readonly Element[], view: Window = wind
     return r.width <= MAX_ICON && r.height <= MAX_ICON;
   });
 
-  const top = chain.find((el) => pointer(el) && !(el.parentElement && pointer(el.parentElement)) && !tooBig(el, 0.6));
+  // The outermost pointer element that is not too big; its inner spans inherit the cursor.
+  const top = chain.filter((el) => pointer(el) && !tooBig(el, 0.6)).at(-1);
   if (top) {
     const inside = icon && top.contains(icon) && icon !== top;
     return finish(top, ['pointer', ...signalsOf(top), ...(inside ? (['icon'] as const) : [])]);
