@@ -1,5 +1,5 @@
 import { MAX_WORKERS, type SuiteAuth, type SuiteRunRequest } from '../../../src/regression/protocol.ts';
-import { MAX_RECORDING_ITEMS, MAX_RUN_STEPS, tooManyItemsMessage, tooManyStepsMessage } from '../../../src/regression/limits.ts';
+import { MAX_RECORDING_ITEMS, MAX_TYPED, MAX_RUN_STEPS, tooManyItemsMessage, tooManyStepsMessage } from '../../../src/regression/limits.ts';
 import { normalizeBaseUrl } from '../../../src/regression/suite.ts';
 import { ELEMENT_CHECKPOINT_KINDS } from '../../../src/shared/checkpointKinds.ts';
 import { validateTableSpec } from '../../../src/tables/validate.ts';
@@ -29,7 +29,7 @@ function validAction(a: unknown): boolean {
   if (!isObj(a)) return false;
   return (
     isStr(a.id, 200) && isNum(a.step) && isNum(a.timestamp) && typeof a.kind === 'string' && ACTION_KINDS.has(a.kind) &&
-    isStr(a.label) && isStr(a.selector) && isStr(a.result) && optStr(a.frameSelector) && optStr(a.inputValue) &&
+    isStr(a.label) && isStr(a.selector) && isStr(a.result) && optStr(a.frameSelector) && optStr(a.inputValue, MAX_TYPED) &&
     optStr(a.elementType, 100) && optStr(a.aiLabel) && optStr(a.pageName, 500) && optObj(a.locator) && optObj(a.outcome) &&
     validWaits(a.waits)
   );

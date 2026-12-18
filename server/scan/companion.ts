@@ -26,8 +26,10 @@ import {
 } from '../../src/scan/redact.ts';
 import { validateScanRequest } from '../../src/scan/validate.ts';
 import { runDeepCrawl } from './crawler.ts';
-import { readJsonBody as readJson, sendJson } from './http.ts';
-import { isLocalDevOrigin, replayOrigin, runReplay, validateReplayRequest } from './replay.ts';
+import { PayloadTooLargeError, readJsonBody as readJson, sendJson } from './http.ts';
+import { isLocalDevOrigin, MAX_REPLAY_ITEMS, replayBudgetMs, replayOrigin, runReplay, validateReplayRequest, type ReplayResult } from './replay.ts';
+import { JOB_THRESHOLD_MS, tooManyItemsMessage } from '../../src/regression/limits.ts';
+import { LONG_RECORDINGS_CAPABILITY } from '../../src/regression/longRecordings.ts';
 import { AuthStore, LoginOnceManager, profileForOrigin, type LoginLauncher } from './suite/auth.ts';
 import { humanLoginLauncher } from './suite/humanBrowser.ts';
 import { SuiteRunManager, type SuiteRunner } from './suite/runManager.ts';
@@ -56,6 +58,8 @@ export interface CompanionServerOptions {
   authDir?: string;
   /** Replaces the Playwright runner (tests only). */
   suiteRunner?: SuiteRunner;
+  /** Replaces the replay runner (tests only). */
+  replayRunner?: typeof runReplay;
   /** Replaces the browser launcher for Log in once (tests only). */
   loginLauncher?: LoginLauncher;
   /** Open the Log in once window without a display (tests only). */
@@ -69,6 +73,14 @@ export interface CompanionServerHandle {
   close: () => Promise<void>;
 }
 
+/** A replay long enough to run in the background: the panel polls it instead of holding one request open. */
+interface ReplayJob {
+  status: 'running' | 'done' | 'failed';
+  result?: ReplayResult;
+  error?: string;
+  abort: AbortController;
+}
+
 interface CompanionJob {
   runId: string;
   callerKey: string;
@@ -80,7 +92,7 @@ interface CompanionJob {
 
 const MAX_RETAINED_JOBS = 25;
 const MAX_BODY_BYTES = 32 * 1024;
-const MAX_REPLAY_BODY_BYTES = 2 * 1024 * 1024;
+const MAX_REPLAY_BODY_BYTES = 24 * 1024 * 1024;
 const EXTENSION_ORIGIN = /^chrome-extension:\/\/[a-p]{32}$/;
 
 function isLoopbackHostHeader(hostHeader: string | undefined): boolean {
@@ -141,6 +153,8 @@ export async function startScanCompanionServer(
 
   const buildId = options.buildId ?? fileBuildId(fileURLToPath(import.meta.url));
   let replayActive = false;
+  const replayRunner = options.replayRunner ?? runReplay;
+  const replayJobs = new Map<string, ReplayJob>();
   const authStore = new AuthStore(options.authDir);
   const suiteManager = new SuiteRunManager({ runsDir: options.runsDir, runner: options.suiteRunner, authStore });
   // A person signs in here, so the window is real Chrome without the automation switches (see humanBrowser.ts).
@@ -230,7 +244,7 @@ export async function startScanCompanionServer(
         protocolVersion: 1,
         status: 'ready',
         // What this companion can run beyond the basics; the panel refuses a replay that needs one it lacks.
-        capabilities: ['table-checks'],
+        capabilities: ['table-checks', LONG_RECORDINGS_CAPABILITY],
         allowedOrigins: configuredAllowedOrigins(),
         allowPublicReadonly,
         // Lets the native host recognise a companion that is older than the file on disk, and not stop one that is working.
@@ -241,17 +255,39 @@ export async function startScanCompanionServer(
       return;
     }
 
+    const replayJobMatch = pathname.match(/^\/v1\/replays\/([A-Za-z0-9-]{1,64})$/);
+    if (replayJobMatch && (method === 'GET' || method === 'DELETE')) {
+      const job = replayJobs.get(replayJobMatch[1]!);
+      if (!job) {
+        sendJson(res, 404, { error: 'Replay was interrupted' });
+        return;
+      }
+      if (method === 'DELETE') {
+        job.abort.abort();
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+      sendJson(res, 200, { status: job.status, ...(job.result ? { result: job.result } : {}), ...(job.error ? { error: job.error } : {}) });
+      return;
+    }
+
     if (method === 'POST' && pathname === '/v1/replays') {
       let body: unknown;
       try {
         body = await readJson(req, MAX_REPLAY_BODY_BYTES);
-      } catch {
+      } catch (error) {
+        if (error instanceof PayloadTooLargeError) {
+          sendJson(res, 413, { error: `The recording is larger than ${MAX_REPLAY_BODY_BYTES / (1024 * 1024)} MB, which is the most one replay accepts.` });
+          return;
+        }
         sendJson(res, 400, { error: 'Invalid JSON request body' });
         return;
       }
       const replay = validateReplayRequest(body);
       if (!replay) {
-        sendJson(res, 400, { error: 'Invalid replay request payload' });
+        const b = body as { actions?: unknown; checkpoints?: unknown } | null;
+        const count = (Array.isArray(b?.actions) ? b.actions.length : 0) + (Array.isArray(b?.checkpoints) ? b.checkpoints.length : 0);
+        sendJson(res, 400, { error: count > MAX_REPLAY_ITEMS ? tooManyItemsMessage('This recording', count) : 'Invalid replay request payload' });
         return;
       }
       const origin = replayOrigin(replay.session);
@@ -269,14 +305,28 @@ export async function startScanCompanionServer(
         return;
       }
       replayActive = true;
+      const runOptions = { headless: options.headless ?? true, storageStatePath: options.storageStatePath };
+      if (replayBudgetMs(replay) > JOB_THRESHOLD_MS) {
+        // Long: answer now with a job id, run in the background, and let the panel poll.
+        const jobId = crypto.randomUUID();
+        const job: ReplayJob = { status: 'running', abort: new AbortController() };
+        replayJobs.set(jobId, job);
+        while (replayJobs.size > MAX_RETAINED_JOBS) {
+          const oldest = [...replayJobs.entries()].find(([, j]) => j.status !== 'running');
+          if (!oldest) break;
+          replayJobs.delete(oldest[0]);
+        }
+        void replayRunner(replay, { ...runOptions, signal: job.abort.signal })
+          .then((result) => { job.status = 'done'; job.result = result; })
+          .catch(() => { job.status = 'failed'; job.error = 'Replay runner failed unexpectedly.'; })
+          .finally(() => { replayActive = false; });
+        sendJson(res, 202, { jobId });
+        return;
+      }
       const abort = new AbortController();
       res.on('close', () => { if (!res.writableEnded) abort.abort(); });
       try {
-        const result = await runReplay(replay, {
-          signal: abort.signal,
-          headless: options.headless ?? true,
-          storageStatePath: options.storageStatePath,
-        });
+        const result = await replayRunner(replay, { ...runOptions, signal: abort.signal });
         sendJson(res, 200, result);
       } catch {
         sendJson(res, 500, { error: 'Replay runner failed unexpectedly.' });

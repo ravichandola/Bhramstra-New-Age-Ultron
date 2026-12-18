@@ -27,6 +27,13 @@ async function fakeRunner(req: { items: { testCase: { id: string; title: string 
   return { outcome: 'completed', results: [], durationMs: 5 };
 }
 
+let releaseReplay: (() => void) | undefined;
+/** A replay that ends when the test says so. No browser. */
+async function fakeReplay(): Promise<{ passed: boolean; durationMs: number; steps: never[] }> {
+  await new Promise<void>((resolve) => { releaseReplay = resolve; });
+  return { passed: true, durationMs: 7, steps: [] };
+}
+
 beforeEach(async () => {
   runsDir = mkdtempSync(join(tmpdir(), 'bh-runs-'));
   authDir = join(mkdtempSync(join(tmpdir(), 'bh-authdir-')), 'auth');
@@ -40,7 +47,7 @@ beforeEach(async () => {
     }),
     close: async () => {},
   });
-  handle = await startScanCompanionServer({ port: 0, pairingToken: 'secret-token', allowedExtensionOrigin: EXT, runsDir, authDir, suiteRunner: fakeRunner as never, loginLauncher });
+  handle = await startScanCompanionServer({ port: 0, pairingToken: 'secret-token', allowedExtensionOrigin: EXT, runsDir, authDir, suiteRunner: fakeRunner as never, replayRunner: fakeReplay as never, loginLauncher });
 });
 afterEach(async () => {
   release?.();
@@ -261,5 +268,61 @@ describe('purge', () => {
     expect((await call(`/v1/runs/${runId}/report.html`)).status).toBe(404);
     expect((await call(`/v1/runs/${runId}`)).status).toBe(404);
     expect((await call('/v1/runs/purge', { body: {}, token: null })).status).toBe(401);
+  });
+});
+
+describe('replay routes: long recordings', () => {
+  const replayBody = (n: number) => ({
+    session: { id: 's', origin: 'http://127.0.0.1:3000', baseUrl: 'http://127.0.0.1:3000', entryRoute: '/', targetLabel: 'App', startedAt: 0, segments: [], gaps: [] },
+    actions: Array.from({ length: n }, (_, i) => ({ id: `a${i}`, sessionId: 's', step: i + 1, kind: 'click', label: 'button "Go"', timestamp: i + 1, selector: '#go', durationMs: 0, result: 'Clicked' })),
+    checkpoints: [],
+  });
+
+  it('lists the long-recordings capability', async () => {
+    expect((await (await call('/v1/health')).json()).capabilities).toContain('long-recordings');
+  });
+
+  it('keeps a short replay as one request', async () => {
+    const pending = call('/v1/replays', { body: replayBody(3) });
+    await new Promise((r) => setTimeout(r, 30));
+    releaseReplay?.();
+    const res = await pending;
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ passed: true });
+  });
+
+  it('runs a long replay as a job the panel polls, then reports the result', async () => {
+    const started = await call('/v1/replays', { body: replayBody(60) });
+    expect(started.status).toBe(202);
+    const { jobId } = (await started.json()) as { jobId: string };
+    expect((await (await call(`/v1/replays/${jobId}`)).json()).status).toBe('running');
+    expect((await call('/v1/replays', { body: replayBody(60) })).status).toBe(409);
+    releaseReplay?.();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(await (await call(`/v1/replays/${jobId}`)).json()).toMatchObject({ status: 'done', result: { passed: true } });
+  });
+
+  it('does not know a job it never had, so the panel can say the replay was interrupted', async () => {
+    const res = await call('/v1/replays/00000000-0000-0000-0000-000000000000');
+    expect(res.status).toBe(404);
+    expect((await res.json()).error).toBe('Replay was interrupted');
+  });
+
+  it('needs the pairing token for the job routes', async () => {
+    expect((await call('/v1/replays/abc', { token: null })).status).toBe(401);
+  });
+
+  it('names the limit and the count past 2,000 items', async () => {
+    const res = await call('/v1/replays', { body: replayBody(2001) });
+    expect(res.status).toBe(400);
+    const { error } = await res.json();
+    expect(error).toContain('2001');
+    expect(error).toContain('2000');
+  });
+
+  it('answers 413 for a body past the byte cap', async () => {
+    const res = await call('/v1/replays', { body: { ...replayBody(1), pad: 'x'.repeat(25 * 1024 * 1024) } });
+    expect(res.status).toBe(413);
+    expect((await res.json()).error).toContain('24 MB');
   });
 });

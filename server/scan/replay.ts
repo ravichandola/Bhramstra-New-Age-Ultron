@@ -23,6 +23,8 @@ export interface ReplayResult {
   durationMs: number;
   steps: ReplayStepResult[];
   error?: string;
+  /** Set by the panel's worker when the replay ran as a background job. */
+  jobId?: string;
 }
 
 /** What the process gets beyond the test's own budget, for starting the browser and writing the report. */
@@ -36,7 +38,7 @@ export function replayTimeoutMs(req: ReplayRequest): number {
 
 /** The test's own time budget (the same one the exported spec sets). */
 export function replayBudgetMs(req: ReplayRequest): number {
-  return runBudgetMs([...req.actions, ...req.checkpoints]);
+  return runBudgetMs([...req.actions, ...req.checkpoints.map(() => ({}))]);
 }
 
 /** Structural check only: the companion builds the spec itself, it never executes caller-supplied code. */

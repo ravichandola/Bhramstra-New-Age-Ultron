@@ -30,18 +30,18 @@ describe('limitStatus', () => {
   });
   it('reports each count it is given, against the companion step cap when one is given', () => {
     expect(limitStatus({})).toEqual([]);
-    expect(limitStatus({ steps: 400, items: 1600 })).toEqual([
-      { limit: 'steps', used: 400, max: 500, level: 'near' },
+    expect(limitStatus({ steps: 1700, items: 1600 })).toEqual([
+      { limit: 'steps', used: 1700, max: 2000, level: 'near' },
       { limit: 'items', used: 1600, max: MAX_RECORDING_ITEMS, level: 'near' },
     ]);
-    expect(limitStatus({ steps: 400, maxSteps: 2000 })[0]).toMatchObject({ max: 2000, level: 'ok' });
+    expect(limitStatus({ steps: 400, maxSteps: 500 })[0]).toMatchObject({ max: 500, level: 'near' });
   });
 });
 
 describe('messages', () => {
   it('name the limit and the count', () => {
-    expect(tooManyStepsMessage('Checkout', 501)).toContain('501 steps');
-    expect(tooManyStepsMessage('Checkout', 501)).toContain('up to 500');
+    expect(tooManyStepsMessage('Checkout', 2001)).toContain('2001 steps');
+    expect(tooManyStepsMessage('Checkout', 2001)).toContain('up to 2000');
     expect(tooManyItemsMessage('Checkout', 2001)).toContain('2001');
     expect(tooManyItemsMessage('Checkout', 2001)).toContain('2000');
   });

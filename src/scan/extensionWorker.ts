@@ -53,6 +53,7 @@ import {
   updateScanRunMonotonic,
 } from '../storage/scanStore';
 import { companionInstallCommand } from '../companion/installCommand';
+import { LONG_RECORDINGS_CAPABILITY, LONG_RECORDINGS_OUTDATED_MESSAGE, needsLongRecordings } from '../regression/longRecordings';
 import { hasTableCheck, TABLE_CHECKS_CAPABILITY, TABLE_CHECKS_OUTDATED_MESSAGE } from '../tables/capability';
 
 const COMPANION_SETTINGS_KEY = 'bhramastra:scanCompanionSettings';
@@ -762,7 +763,9 @@ async function handleClearAllScans(): Promise<ScanWorkerResponse> {
  * capabilities are unknown.
  */
 async function refuseTableChecks(payload: unknown): Promise<ScanWorkerResponse | null> {
-  if (!hasTableCheck(payload)) return null;
+  const needsTables = hasTableCheck(payload);
+  const needsLong = needsLongRecordings(payload);
+  if (!needsTables && !needsLong) return null;
   await refreshStaleCompanion();
   const health = () => fetchCompanionJson<CompanionHealth>('/v1/health', { method: 'GET' }, 2000);
   let res = await health();
@@ -773,10 +776,50 @@ async function refuseTableChecks(payload: unknown): Promise<ScanWorkerResponse |
     if (launched.ok) res = await health();
   }
   if (!res.ok || !res.data) {
-    return { ok: false, code: 'companion_unavailable', error: 'The local companion did not answer, so table checks cannot be confirmed to run. Start it and try again.' };
+    return { ok: false, code: 'companion_unavailable', error: `The local companion did not answer, so ${needsTables ? 'table checks' : 'a long test case'} cannot be confirmed to run. Start it and try again.` };
   }
-  if (res.data.capabilities?.includes(TABLE_CHECKS_CAPABILITY)) return null;
-  return { ok: false, code: 'companion_outdated', error: TABLE_CHECKS_OUTDATED_MESSAGE };
+  if (needsTables && !res.data.capabilities?.includes(TABLE_CHECKS_CAPABILITY)) return { ok: false, code: 'companion_outdated', error: TABLE_CHECKS_OUTDATED_MESSAGE };
+  if (needsLong && !res.data.capabilities?.includes(LONG_RECORDINGS_CAPABILITY)) return { ok: false, code: 'companion_outdated', error: LONG_RECORDINGS_OUTDATED_MESSAGE };
+  return null;
+}
+
+const REPLAY_JOB_KEY = 'bhramastra:replayJob';
+const REPLAY_POLL_MS = 2000;
+const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+/** A replay job id survives a worker restart in session storage, so polling can carry on. */
+const jobStore = () => chrome.storage.session;
+
+/** Poll a long replay until it ends. A job the companion no longer knows (it restarted) is reported as interrupted. */
+async function pollReplayJob(jobId: string): Promise<ScanWorkerResponse> {
+  let failures = 0;
+  for (;;) {
+    const res = await fetchCompanionJson<{ status: 'running' | 'done' | 'failed'; result?: ReplayResult; error?: string }>(`/v1/replays/${jobId}`, { method: 'GET' }, 10_000);
+    if (res.status === 404) {
+      await jobStore().remove(REPLAY_JOB_KEY).catch(() => {});
+      return { ok: false, code: 'companion_unavailable', error: 'Replay was interrupted' };
+    }
+    if (res.ok && res.data) {
+      failures = 0;
+      if (res.data.status === 'done' && res.data.result) {
+        await jobStore().remove(REPLAY_JOB_KEY).catch(() => {});
+        return { ok: true, replay: { ...res.data.result, jobId } };
+      }
+      if (res.data.status === 'failed') {
+        await jobStore().remove(REPLAY_JOB_KEY).catch(() => {});
+        return { ok: false, code: 'companion_unavailable', error: res.data.error ?? 'Replay failed.' };
+      }
+    } else if ((failures += 1) >= 5) {
+      return { ok: false, code: 'companion_unavailable', error: res.error ?? 'Lost contact with the companion during the replay.' };
+    }
+    await sleep(REPLAY_POLL_MS);
+  }
+}
+
+/** Carry on with a replay that was running when the worker stopped. */
+async function handleReplayResume(): Promise<ScanWorkerResponse> {
+  const stored = (await jobStore().get(REPLAY_JOB_KEY).catch(() => ({} as Record<string, unknown>)))[REPLAY_JOB_KEY];
+  if (typeof stored !== 'string') return { ok: false, code: 'not_found', error: 'No replay is in progress.' };
+  return pollReplayJob(stored);
 }
 
 async function handleReplay(payload: ReplayPayload): Promise<ScanWorkerResponse> {
@@ -784,7 +827,7 @@ async function handleReplay(payload: ReplayPayload): Promise<ScanWorkerResponse>
   if (refused) return refused;
   const body = JSON.stringify(payload);
   const post = () =>
-    fetchCompanionJson<ReplayResult>('/v1/replays', { method: 'POST', body }, 100_000);
+    fetchCompanionJson<ReplayResult & { jobId?: string }>('/v1/replays', { method: 'POST', body }, 100_000);
   let res = await post();
   if (!res.ok && (res.networkError || res.status === 0 || res.status === 401)) {
     const launched = await ensureCompanionViaNativeHost();
@@ -796,6 +839,10 @@ async function handleReplay(payload: ReplayPayload): Promise<ScanWorkerResponse>
         error: `Replay needs the local companion. Install it with: ${launched.installCommand}`,
       };
     }
+  }
+  if (res.ok && res.data?.jobId) {
+    await jobStore().set({ [REPLAY_JOB_KEY]: res.data.jobId }).catch(() => {});
+    return pollReplayJob(res.data.jobId);
   }
   if (res.ok && res.data) return { ok: true, replay: res.data };
   return {
@@ -982,6 +1029,8 @@ export async function dispatchScanPanelMessage(
     }
     case 'BHRAMASTRA_SCAN_REPLAY':
       return handleReplay(msg.payload);
+    case 'BHRAMASTRA_SCAN_REPLAY_RESUME':
+      return handleReplayResume();
     case 'BHRAMASTRA_SCAN_SUITE_START':
       return handleSuiteStart(msg.payload);
     case 'BHRAMASTRA_SCAN_AUTH':

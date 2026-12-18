@@ -4,11 +4,11 @@
  */
 
 /** Steps in one test case, counted after reusable blocks are inlined. */
-export const MAX_RUN_STEPS = 500;
+export const MAX_RUN_STEPS = 2000;
 /** Actions plus checkpoints in one recording. */
 export const MAX_RECORDING_ITEMS = 2000;
 /** Characters of one typed value the recorder keeps. */
-export const MAX_TYPED = 20_000;
+export const MAX_TYPED = 100_000;
 /** Characters of any other string in a replay or suite request. */
 export const MAX_TEXT = 20_000;
 

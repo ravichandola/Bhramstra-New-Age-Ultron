@@ -21,6 +21,8 @@ export interface ReplayResult {
   durationMs: number;
   steps: Array<{ title: string; status: 'passed' | 'failed' | 'skipped' }>;
   error?: string;
+  /** Set when the replay ran as a background job on the companion. */
+  jobId?: string;
 }
 
 export type ScanPanelToWorkerMessage =
@@ -32,6 +34,7 @@ export type ScanPanelToWorkerMessage =
   | { type: 'BHRAMASTRA_SCAN_COMPANION_HEALTH' }
   | { type: 'BHRAMASTRA_SCAN_SAVE_COMPANION_SETTINGS'; settings: CompanionSettings }
   | { type: 'BHRAMASTRA_SCAN_REPLAY'; payload: ReplayPayload }
+  | { type: 'BHRAMASTRA_SCAN_REPLAY_RESUME' }
   | { type: 'BHRAMASTRA_SCAN_SUITE_START'; payload: SuiteRunRequest }
   | { type: 'BHRAMASTRA_SCAN_RUN_GET'; runId: string }
   | { type: 'BHRAMASTRA_SCAN_RUN_STOP'; runId: string }
@@ -179,6 +182,8 @@ export function validateScanPanelMessage(
         payload: { session: p.session, actions: p.actions, checkpoints: p.checkpoints },
       };
     }
+    case 'BHRAMASTRA_SCAN_REPLAY_RESUME':
+      return { type: 'BHRAMASTRA_SCAN_REPLAY_RESUME' };
     case 'BHRAMASTRA_SCAN_SUITE_START': {
       const p = raw.payload;
       // Shallow check only: the companion validates every test case before building anything.
