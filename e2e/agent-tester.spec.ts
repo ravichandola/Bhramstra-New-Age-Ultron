@@ -106,7 +106,8 @@ test(`agent logs in, skips a risky delete, reports a bug, and hands a draft test
     await panel.getByTestId('agent-goal').fill('Log in and look around');
     await panel.getByTestId('agent-username').fill('tester');
     await panel.getByTestId('agent-password').fill('secret-pw-123');
-    // The run is watched in this window's own tab, so it uses the normal profile; "Fresh browser" opens an Incognito window.
+    // The test browser has no Incognito access (the run would stop with an error) and Playwright cannot drive an
+    // Incognito window, so use the normal profile.
     await panel.getByTestId('agent-clean').uncheck();
     await app.waitForTimeout(800); // content scripts settle
     await panel.getByTestId('agent-start').click();
@@ -125,6 +126,7 @@ test(`agent logs in, skips a risky delete, reports a bug, and hands a draft test
     await expect(panel.getByTestId('agent-summary')).toContainText('Delete account'); // listed as skipped
     await panel.screenshot({ path: path.join(SHOTS, '3-finished.png') });
     // The delete did not run: the agent's window is closed by now, so the model's own record is the evidence.
+    expect(sentToModel.join('\n')).toContain('Now playing: Intro to Rust'); // control: page text does reach the model
     expect(sentToModel.join('\n')).not.toContain('Account deleted');
     // The page really got the secrets; the model never did.
     expect(sentToModel.join('\n')).not.toContain('secret-pw-123');
