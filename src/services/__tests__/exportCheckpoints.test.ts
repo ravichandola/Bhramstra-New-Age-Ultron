@@ -49,11 +49,12 @@ describe('checkpoint export', () => {
     expect(out).toContain('new RegExp("/search\\\\?q=a\\\\.b\\\\+c")');
   });
 
-  it('flags unknown kinds and recorded failures instead of silently asserting visibility', () => {
+  it('fails on unknown kinds and flags recorded failures instead of silently asserting visibility', () => {
     const odd = cp('c1', 'bogus_kind', 150);
     const failed = cp('c2', 'visible', 160, { status: 'fail', actualValue: 'Element hidden' });
     const out = buildPlaywrightSpec(session, [cpAction(1, odd), cpAction(2, failed)], [odd, failed]);
-    expect(out).toContain('UNSUPPORTED checkpoint kind "bogus_kind"');
+    expect(out).toContain('throw new Error("Unsupported check: this spec has a checkpoint of kind \\"bogus_kind\\"');
+    expect(out).not.toContain('// UNSUPPORTED');
     expect(out).toContain('FAILED when recorded (Element hidden)');
   });
 
