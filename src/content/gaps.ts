@@ -4,8 +4,12 @@ export const PDF_GAP = 'This page shows a PDF. Clicks and typing inside the PDF 
 
 const PDF_VIEWERS = 'embed[type="application/pdf"], object[type="application/pdf"], embed[src$=".pdf" i], object[data$=".pdf" i], iframe[src$=".pdf" i]';
 
+/** An address that opens a pdf.js style viewer page with the PDF as its `file` parameter: that viewer is page content we record. */
+const isViewerPage = (url: string | null): boolean => /viewer\.html|[?&]file=/i.test(url ?? '');
+
 export function showsPdf(doc: Document): boolean {
-  return doc.contentType === 'application/pdf' || doc.querySelector(PDF_VIEWERS) !== null;
+  if (doc.contentType === 'application/pdf') return true;
+  return Array.from(doc.querySelectorAll(PDF_VIEWERS)).some((el) => !isViewerPage(el.getAttribute('src') ?? el.getAttribute('data')));
 }
 
 export const LONG_VALUE_GAP = 'Very long typed text was cut to 10,000 characters: the replay types only that much.';
