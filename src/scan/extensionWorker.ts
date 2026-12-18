@@ -54,6 +54,8 @@ import {
 } from '../storage/scanStore';
 import { companionInstallCommand } from '../companion/installCommand';
 import { LONG_RECORDINGS_CAPABILITY, LONG_RECORDINGS_OUTDATED_MESSAGE, needsLongRecordings } from '../regression/longRecordings';
+import { CLOSED_SHADOW_CAPABILITY, CLOSED_SHADOW_OUTDATED_MESSAGE, hasClosedShadowStep } from '../locators/closedShadowCapability';
+import { hasPdfCheck, PDF_CHECKS_CAPABILITY, PDF_CHECKS_OUTDATED_MESSAGE } from '../pdf/capability';
 import { hasTableCheck, TABLE_CHECKS_CAPABILITY, TABLE_CHECKS_OUTDATED_MESSAGE } from '../tables/capability';
 
 const COMPANION_SETTINGS_KEY = 'bhramastra:scanCompanionSettings';
@@ -757,15 +759,20 @@ async function handleClearAllScans(): Promise<ScanWorkerResponse> {
 }
 
 /**
- * A companion older than this extension cannot run table checks: it would skip them or fail a suite late.
- * Refuse before anything starts, when the payload has one and the companion's health does not list the capability.
+ * A companion older than this extension cannot run table checks or steps inside closed components: it would skip
+ * them or fail a suite late. Refuse before anything starts, when the payload needs one and the companion's health
+ * does not list its capability.
  * A companion that is not running is started first; one that still does not answer is refused, because its
  * capabilities are unknown.
  */
-async function refuseTableChecks(payload: unknown): Promise<ScanWorkerResponse | null> {
-  const needsTables = hasTableCheck(payload);
-  const needsLong = needsLongRecordings(payload);
-  if (!needsTables && !needsLong) return null;
+async function refuseMissingCapabilities(payload: unknown): Promise<ScanWorkerResponse | null> {
+  const needs = [
+    ...(hasTableCheck(payload) ? [{ capability: TABLE_CHECKS_CAPABILITY, message: TABLE_CHECKS_OUTDATED_MESSAGE, what: 'table checks' }] : []),
+    ...(hasClosedShadowStep(payload) ? [{ capability: CLOSED_SHADOW_CAPABILITY, message: CLOSED_SHADOW_OUTDATED_MESSAGE, what: 'steps inside closed components' }] : []),
+    ...(hasPdfCheck(payload) ? [{ capability: PDF_CHECKS_CAPABILITY, message: PDF_CHECKS_OUTDATED_MESSAGE, what: 'PDF checks' }] : []),
+    ...(needsLongRecordings(payload) ? [{ capability: LONG_RECORDINGS_CAPABILITY, message: LONG_RECORDINGS_OUTDATED_MESSAGE, what: 'a long test case' }] : []),
+  ];
+  if (needs.length === 0) return null;
   await refreshStaleCompanion();
   const health = () => fetchCompanionJson<CompanionHealth>('/v1/health', { method: 'GET' }, 2000);
   let res = await health();
@@ -776,11 +783,10 @@ async function refuseTableChecks(payload: unknown): Promise<ScanWorkerResponse |
     if (launched.ok) res = await health();
   }
   if (!res.ok || !res.data) {
-    return { ok: false, code: 'companion_unavailable', error: `The local companion did not answer, so ${needsTables ? 'table checks' : 'a long test case'} cannot be confirmed to run. Start it and try again.` };
+    return { ok: false, code: 'companion_unavailable', error: `The local companion did not answer, so ${needs[0]!.what} cannot be confirmed to run. Start it and try again.` };
   }
-  if (needsTables && !res.data.capabilities?.includes(TABLE_CHECKS_CAPABILITY)) return { ok: false, code: 'companion_outdated', error: TABLE_CHECKS_OUTDATED_MESSAGE };
-  if (needsLong && !res.data.capabilities?.includes(LONG_RECORDINGS_CAPABILITY)) return { ok: false, code: 'companion_outdated', error: LONG_RECORDINGS_OUTDATED_MESSAGE };
-  return null;
+  const lacking = needs.find((n) => !res.data!.capabilities?.includes(n.capability));
+  return lacking ? { ok: false, code: 'companion_outdated', error: lacking.message } : null;
 }
 
 /** The header only this worker sends: a long replay may answer with a job id. An older panel never asks, so never gets one. */
@@ -802,7 +808,7 @@ async function handleReplayCancel(jobId: string): Promise<ScanWorkerResponse> {
 }
 
 async function handleReplay(payload: ReplayPayload): Promise<ScanWorkerResponse> {
-  const refused = await refuseTableChecks(payload);
+  const refused = await refuseMissingCapabilities(payload);
   if (refused) return refused;
   const body = JSON.stringify(payload);
   const post = () =>
@@ -867,7 +873,7 @@ const failureOf = (res: { status: number; error?: string }, fallback: string): S
       };
 
 async function handleSuiteStart(payload: unknown): Promise<ScanWorkerResponse> {
-  const refused = await refuseTableChecks(payload);
+  const refused = await refuseMissingCapabilities(payload);
   if (refused) return refused;
   const body = JSON.stringify(payload);
   const { res, failure } = await companionWithLaunch(

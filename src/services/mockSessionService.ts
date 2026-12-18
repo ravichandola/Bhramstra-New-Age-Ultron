@@ -9,6 +9,7 @@ import {
 import { correlateStepsAndVitals } from '../collector/stepVitalsWindow';
 import { DEFAULT_VITALS_CONFIG } from '../features/metrics/webVitalsThresholds';
 import { rateMetric } from '../features/metrics/metricsUtils';
+import { checkPdfNow } from '../pdf/read';
 import type {
   CoreVitalName,
   NavigationType,
@@ -332,6 +333,23 @@ export class MockSessionService implements SessionService {
         await db.checkpoints.bulkDelete(linked);
       }
       await this.renumberSteps(target.sessionId, [actionId]);
+    });
+    return this.getCurrentSession();
+  }
+
+  /** Remove several steps (and the checkpoints behind checkpoint steps) and renumber the rest once. */
+  async deleteActions(actionIds: string[]): Promise<SessionSnapshot> {
+    const targets = (await db.actions.bulkGet(actionIds)).filter((a): a is ActionItem => !!a);
+    if (!targets.length) return this.getCurrentSession();
+    const sessionId = targets[0]!.sessionId;
+    await db.transaction('rw', db.sessions, db.actions, db.checkpoints, async () => {
+      await db.actions.bulkDelete(targets.map((a) => a.id));
+      const stamps = new Set(targets.filter((a) => a.kind === 'checkpoint').map((a) => a.timestamp));
+      if (stamps.size) {
+        const linked = await db.checkpoints.where('sessionId').equals(sessionId).filter((cp) => stamps.has(cp.createdAt)).primaryKeys();
+        await db.checkpoints.bulkDelete(linked);
+      }
+      await this.renumberSteps(sessionId, targets.map((a) => a.id));
     });
     return this.getCurrentSession();
   }
@@ -722,13 +740,20 @@ export class MockSessionService implements SessionService {
     const session = await db.sessions.get(input.sessionId);
     const resolvedPage = input.pageName?.trim() || session?.currentPageName;
     const expected = input.expectedValue.trim();
+    // A PDF the tester chose is read for real, as in the live service; without a file the demo check passes.
+    const pdfResult = input.kind === 'pdf' && input.pdf && input.pdfFile ? await checkPdfNow(input.pdf, { file: input.pdfFile }) : undefined;
     const shouldFail =
+      pdfResult?.status === 'fail' ||
       expected.toLowerCase().includes('fail') ||
       expected.toLowerCase().includes('missing') ||
       expected.toLowerCase().includes('non_existent');
 
     const actualValue =
-      input.kind === 'url_matches'
+      pdfResult
+        ? pdfResult.message
+        : input.kind === 'pdf'
+          ? shouldFail ? 'not found' : 'found'
+        : input.kind === 'url_matches'
         ? shouldFail
           ? '/orders (mismatch)'
           : expected || '/orders'
@@ -760,6 +785,7 @@ export class MockSessionService implements SessionService {
       expectedValue: expected || CHECKPOINT_KIND_LABELS[input.kind],
       actualValue,
       ...(input.table ? { table: input.table } : {}),
+      ...(input.pdf ? { pdf: input.pdf } : {}),
       ...(input.kind === 'hidden' ? { requireExists: input.requireExists !== false } : {}),
       status: shouldFail ? 'fail' : 'pass',
       createdAt: Date.now(),

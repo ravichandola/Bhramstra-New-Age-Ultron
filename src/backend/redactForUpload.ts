@@ -2,6 +2,9 @@ import { typedPreview } from '../shared/typedValue';
 import type { SharedElement } from '../elements/types';
 import type { LocatorStep } from '../locators/types';
 import { redactSensitiveText, redactTypedValue } from '../regression/redact';
+import { describePdfCheck } from '../pdf/describe';
+import { redactPdfSpec } from '../pdf/redact';
+import type { PdfSpec } from '../pdf/types';
 import { describeTableCheck } from '../tables/describe';
 import { redactTableSpec, redactTableText } from '../tables/redact';
 import type { TableSpec } from '../tables/types';
@@ -43,6 +46,14 @@ function uploadTable(spec: TableSpec, refs: readonly ValueRef[]): { table: Table
   return { table, summary: (value) => (value === original ? redacted : redactTableText(text(value, refs))) };
 }
 
+/** A PDF check as it leaves the computer: the same rebuilt summary as a table check, from the redacted spec. */
+function uploadPdf(spec: PdfSpec, refs: readonly ValueRef[]): { pdf: PdfSpec; summary: (original: string) => string } {
+  const pdf = redactPdfSpec(spec, (t) => redactTableText(text(t, refs)));
+  const original = describePdfCheck(spec);
+  const redacted = describePdfCheck(pdf);
+  return { pdf, summary: (value) => (value === original ? redacted : redactTableText(text(value, refs))) };
+}
+
 /** A data row as it leaves the computer: its name, values and expected text pass the step-text redaction. */
 function redactDataRow(row: TestDataRow, refs: readonly ValueRef[]): TestDataRow {
   return {
@@ -67,7 +78,8 @@ export function redactTestCaseForUpload(tc: TestCase, recording?: TestCaseRecord
     preconditions: text(tc.preconditions, refs),
     steps: tc.steps.map((s) => {
       const t = s.table ? uploadTable(s.table, refs) : undefined;
-      const field = (v: string) => (t ? t.summary(v) : text(v, refs));
+      const p = s.pdf ? uploadPdf(s.pdf, refs) : undefined;
+      const field = (v: string) => (t ? t.summary(v) : p ? p.summary(v) : text(v, refs));
       return {
         ...s,
         action: text(s.action, refs),
@@ -75,6 +87,7 @@ export function redactTestCaseForUpload(tc: TestCase, recording?: TestCaseRecord
         assertValue: field(s.assertValue),
         observed: field(s.observed),
         ...(t ? { table: t.table } : {}),
+        ...(p ? { pdf: p.pdf } : {}),
       };
     }),
     author_checked: Boolean(tc.authorChecked),
@@ -110,8 +123,9 @@ export function redactRecordingForUpload(recording: TestCaseRecording): TestCase
     actions,
     checkpoints: recording.checkpoints.map((c) => {
       const t = c.table ? uploadTable(c.table, refs) : undefined;
-      const field = (v: string) => (t ? t.summary(v) : text(v, refs));
-      return { ...c, expectedValue: field(c.expectedValue), actualValue: field(c.actualValue), ...(t ? { table: t.table } : {}) };
+      const p = c.pdf ? uploadPdf(c.pdf, refs) : undefined;
+      const field = (v: string) => (t ? t.summary(v) : p ? p.summary(v) : text(v, refs));
+      return { ...c, expectedValue: field(c.expectedValue), actualValue: field(c.actualValue), ...(t ? { table: t.table } : {}), ...(p ? { pdf: p.pdf } : {}) };
     }),
   };
 }

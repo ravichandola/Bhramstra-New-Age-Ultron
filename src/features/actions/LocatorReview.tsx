@@ -55,6 +55,7 @@ export function LocatorReview({ action }: { action: ActionItem }) {
       />
     </div>
     <code className="block whitespace-pre-wrap break-all text-text">{selected ? renderSteps(selected.steps) : 'No locator available'}</code>
+    {plan.closedShadow && <p className="m-0 text-muted">Inside a closed component. The exported test opens closed components before the page loads.</p>}
     {plan.frames.length > 0 && <p className="m-0 break-all text-muted">Frames: {plan.frames.join(' → ')}</p>}
     <button type="button" disabled={busy} onClick={() => void highlight()} className="rounded border border-line px-2 py-1 font-semibold text-accent-text disabled:opacity-50">Highlight matches</button>
     {message && <p role="status" className="m-0 text-muted">{message}</p>}

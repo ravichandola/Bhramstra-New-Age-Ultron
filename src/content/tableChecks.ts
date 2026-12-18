@@ -1,4 +1,5 @@
 import { matchSteps } from '../locators/engine';
+import { domShadowRootOf } from '../locators/domShadowRoot';
 import type { LocatorStep } from '../locators/types';
 import { findTableRoot, manualTableFromRows, pickedTableFor } from '../tables/detect';
 import { tableRuntime } from '../tables/runtime';
@@ -117,7 +118,7 @@ export function resolveTableRoot(
 ): { root: Element } | { error: string } {
   let found: Element[] = [];
   try {
-    if (target.steps && target.steps.length > 0) found = matchSteps(target.steps, doc);
+    if (target.steps && target.steps.length > 0) found = matchSteps(target.steps, doc, domShadowRootOf);
     else if (target.selector) found = Array.from(doc.querySelectorAll(target.selector));
   } catch {
     found = [];

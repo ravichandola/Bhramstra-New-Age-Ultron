@@ -64,6 +64,7 @@ export interface LiveCapturedActionPayload {
   externalOrigin?: string;
   dropTarget?: DropTarget;
   position?: ActionItem['position'];
+  inferred?: ActionItem['inferred'];
   scrollReveal?: ActionItem['scrollReveal'];
   /** Set for a step recorded on a sign-in or payment provider's page rather than the app. */
   pageOrigin?: string;
@@ -524,7 +525,7 @@ export default defineBackground(() => {
       await ensureContentScriptAndState(tabId, binding.recordingId);
       const now = Date.now();
       // A whole tab showing a PDF: the browser's viewer takes no content script, so say what will be missing.
-      if (frameId === 0 && /\.pdf($|\?)/i.test(route) && binding.lastRoute !== route) {
+      if (frameId === 0 && /\.pdf($|\?)/i.test(route) && !/viewer\.html|[?&]file=/i.test(route) && binding.lastRoute !== route) {
         await enqueuePendingEvent({ kind: 'gap', recordingId: binding.recordingId, reason: PDF_GAP, route, timestamp: now });
       }
       // A reload lands on the route it was already on; the browser's Back and Forward are steps of their own.

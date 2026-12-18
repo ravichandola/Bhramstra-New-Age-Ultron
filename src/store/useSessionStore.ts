@@ -78,6 +78,7 @@ interface SessionStoreState {
   splitRecording: () => Promise<void>;
   resetSession: () => Promise<void>;
   deleteAction: (actionId: string) => Promise<void>;
+  deleteActions: (actionIds: string[]) => Promise<void>;
   deleteCheckpoint: (checkpointId: string) => Promise<void>;
   clearRunHistory: () => Promise<void>;
   deleteEnvironment: (environmentId: string) => Promise<void>;
@@ -502,6 +503,17 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
   deleteAction: async (actionId) => {
     if (!activeService.deleteAction) return;
     const snapshot = await activeService.deleteAction(actionId);
+    set({
+      session: snapshot.session,
+      actions: snapshot.actions,
+      checkpoints: snapshot.checkpoints,
+      stepVitals: snapshot.stepVitals ?? snapshot.session?.stepVitals ?? [],
+    });
+  },
+
+  deleteActions: async (actionIds) => {
+    if (!activeService.deleteActions || actionIds.length === 0) return;
+    const snapshot = await activeService.deleteActions(actionIds);
     set({
       session: snapshot.session,
       actions: snapshot.actions,

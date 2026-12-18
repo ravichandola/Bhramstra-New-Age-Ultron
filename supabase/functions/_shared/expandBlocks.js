@@ -4,6 +4,9 @@ var COUNT = String.raw`[(\[]?\d{1,3}\+?[)\]]?`;
 // src/regression/limits.ts
 var MAX_BUDGET_MS = 30 * 6e4;
 
+// src/pdf/types.ts
+var PDF_LIMITS = { bytes: 25 * 1024 * 1024, pages: 500, characters: 1e6 };
+
 // src/shared/checkpointKinds.ts
 var CHECKPOINT_KIND_LABELS = {
   visible: "Visible",
@@ -13,10 +16,11 @@ var CHECKPOINT_KIND_LABELS = {
   text_contains: "Text contains",
   url_matches: "URL matches",
   count: "Item count",
-  table: "Table check"
+  table: "Table check",
+  pdf: "PDF check"
 };
 var CHECKPOINT_KINDS = Object.keys(CHECKPOINT_KIND_LABELS);
-var ELEMENT_CHECKPOINT_KINDS = CHECKPOINT_KINDS.filter((k) => k !== "table");
+var ELEMENT_CHECKPOINT_KINDS = CHECKPOINT_KINDS.filter((k) => k !== "table" && k !== "pdf");
 
 // src/testcase/branches.ts
 var hasBranching = (steps) => steps.some((s) => s.decision || s.branch);
@@ -77,7 +81,7 @@ var isBlockStep = (step) => !!step.blockId;
 function stepsAsUsed(steps, use) {
   const [only] = steps;
   if (!only || steps.length > 1 || !use.blockId?.startsWith("lib-")) return [...steps];
-  const check = { assertion: use.assertion, assertValue: use.assertValue, target: use.target, frameSelector: use.frameSelector, table: use.table };
+  const check = { assertion: use.assertion, assertValue: use.assertValue, target: use.target, frameSelector: use.frameSelector, table: use.table, pdf: use.pdf };
   const own = use.ownCheck ? { action: use.action, expected: use.expected, optional: use.optional, timeoutSec: use.timeoutSec, waitFixed: use.waitFixed, ...check } : { action: use.action, expected: use.expected, ...use.assertion ? check : {}, ...use.optional ? { optional: true } : {} };
   return [{ ...only, ...own }];
 }

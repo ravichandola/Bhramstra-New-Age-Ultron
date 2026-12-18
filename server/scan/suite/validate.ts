@@ -2,6 +2,7 @@ import { MAX_WORKERS, type SuiteAuth, type SuiteRunRequest } from '../../../src/
 import { MAX_RECORDING_ITEMS, MAX_TEXT, MAX_TYPED, MAX_RUN_STEPS, tooManyItemsMessage, tooManyStepsMessage } from '../../../src/regression/limits.ts';
 import { normalizeBaseUrl } from '../../../src/regression/suite.ts';
 import { ELEMENT_CHECKPOINT_KINDS } from '../../../src/shared/checkpointKinds.ts';
+import { validatePdfSpec } from '../../../src/pdf/validate.ts';
 import { validateTableSpec } from '../../../src/tables/validate.ts';
 import type { TestCase } from '../../../src/testcase/types.ts';
 import { PROFILE_RE } from './auth.ts';
@@ -45,13 +46,14 @@ function validWaits(w: unknown): boolean {
 }
 
 /** The kinds a recording may carry: element kinds, and `table` only with a valid, bounded payload. Anything else fails closed. */
-function validKind(kind: unknown, table: unknown): boolean {
+function validKind(kind: unknown, table: unknown, pdf?: unknown): boolean {
   if (typeof kind !== 'string') return false;
   if ((ELEMENT_CHECKPOINT_KINDS as string[]).includes(kind)) return true;
-  if (kind !== 'table') return false;
-  if (validateTableSpec(table).length > 0) return false;
+  if (kind !== 'table' && kind !== 'pdf') return false;
+  const spec = kind === 'pdf' ? pdf : table;
+  if ((kind === 'pdf' ? validatePdfSpec(spec) : validateTableSpec(spec)).length > 0) return false;
   try {
-    return JSON.stringify(table).length <= MAX_TEXT;
+    return JSON.stringify(spec).length <= MAX_TEXT;
   } catch {
     return false;
   }
@@ -60,7 +62,7 @@ function validKind(kind: unknown, table: unknown): boolean {
 function validCheckpoint(c: unknown): boolean {
   if (!isObj(c)) return false;
   return (
-    isStr(c.id, 200) && validKind(c.kind, c.table) && isStr(c.selector) &&
+    isStr(c.id, 200) && validKind(c.kind, c.table, c.pdf) && isStr(c.selector) &&
     isStr(c.expectedValue) && isStr(c.actualValue) && isNum(c.createdAt) && optStr(c.frameSelector) && optObj(c.locator)
   );
 }
@@ -70,7 +72,7 @@ function validStep(s: unknown): boolean {
   return (
     isStr(s.id, 200) && isNum(s.step) && typeof s.included === 'boolean' && isStr(s.action) && isStr(s.expected) &&
     isStr(s.assertValue) && isStr(s.target) && optStr(s.actionId, 200) && optStr(s.frameSelector) &&
-    (s.assertion === null || validKind(s.assertion, s.table))
+    (s.assertion === null || validKind(s.assertion, s.table, s.pdf))
   );
 }
 

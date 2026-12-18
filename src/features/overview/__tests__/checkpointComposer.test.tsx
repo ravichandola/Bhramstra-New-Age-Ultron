@@ -136,3 +136,44 @@ describe('CheckpointComposer table mode', () => {
     expect(screen.getByTestId('submit-checkpoint-btn')).toBeDisabled();
   });
 });
+
+describe('CheckpointComposer PDF mode', () => {
+  const addCheckpoint = vi.fn();
+  beforeEach(() => {
+    addCheckpoint.mockReset().mockResolvedValue(undefined);
+    useSessionStore.setState({ addCheckpoint } as never);
+  });
+
+  it('keeps Add disabled until the check is complete, and adds an open PDF with no file', async () => {
+    const onSubmitted = vi.fn();
+    const user = userEvent.setup();
+    render(<CheckpointComposer onSubmitted={onSubmitted} />);
+    await user.click(screen.getByTestId('cp-mode-pdf'));
+    expect(screen.queryByTestId('cp-kind-select')).toBeNull();
+    expect(screen.getByTestId('submit-checkpoint-btn')).toBeDisabled();
+    fireEvent.change(screen.getByTestId('cp-pdf-value'), { target: { value: 'Total due' } });
+    expect(screen.getByTestId('submit-checkpoint-btn')).toBeEnabled();
+    await user.click(screen.getByTestId('submit-checkpoint-btn'));
+    await waitFor(() => expect(addCheckpoint).toHaveBeenCalledTimes(1));
+    const input = addCheckpoint.mock.calls[0]![0];
+    expect(input).toMatchObject({ kind: 'pdf', selector: 'body', expectedValue: 'PDF text contains "Total due"', pdf: { from: 'opened', check: { value: 'Total due' } } });
+    expect('pdfFile' in input).toBe(false);
+    expect(onSubmitted).toHaveBeenCalled();
+  });
+
+  it('needs the downloaded file chosen, and passes it on', async () => {
+    const user = userEvent.setup();
+    render(<CheckpointComposer onSubmitted={() => {}} />);
+    await user.click(screen.getByTestId('cp-mode-pdf'));
+    fireEvent.change(screen.getByTestId('cp-pdf-value'), { target: { value: 'Total due' } });
+    fireEvent.change(screen.getByTestId('cp-pdf-from'), { target: { value: 'download' } });
+    expect(screen.getByText('Choose the downloaded file')).toBeInTheDocument();
+    expect(screen.getByTestId('submit-checkpoint-btn')).toBeDisabled();
+    const file = new File(['%PDF-1.4'], 'invoice.pdf', { type: 'application/pdf' });
+    await user.upload(screen.getByTestId('cp-pdf-file'), file);
+    expect(screen.getByTestId('submit-checkpoint-btn')).toBeEnabled();
+    await user.click(screen.getByTestId('submit-checkpoint-btn'));
+    await waitFor(() => expect(addCheckpoint).toHaveBeenCalledTimes(1));
+    expect(addCheckpoint.mock.calls[0]![0]).toMatchObject({ kind: 'pdf', pdf: { from: 'download' }, pdfFile: file });
+  });
+});

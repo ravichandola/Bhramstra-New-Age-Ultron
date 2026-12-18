@@ -17,6 +17,7 @@ import { RecordingLimitBanner } from './RecordingLimitBanner';
 import { MAX_RUN_STEPS } from '../../regression/limits';
 import { LEGACY_MAX_STEPS, LONG_RECORDINGS_CAPABILITY, stepCapFor } from '../../regression/longRecordings';
 import { getDefaultScanService } from '../../services/scanService';
+import { RecordSettings } from './RecordSettings';
 
 export function OverviewTab() {
   const targets = useSessionStore((state) => state.targets);
@@ -277,6 +278,9 @@ function RecordSections({
       </AccordionSection>
       <AccordionSection id="gaps" title="Capture gaps" count={gaps.length} testId="capture-gaps-collapsible" open={open === 'gaps'} onToggle={onToggle}>
         <CaptureGapsSection gaps={gaps} />
+      </AccordionSection>
+      <AccordionSection id="settings" title="Record settings" open={open === 'settings'} onToggle={onToggle}>
+        <RecordSettings />
       </AccordionSection>
       {details && (
         <AccordionSection id="details" title="Session details" open={open === 'details'} onToggle={onToggle}>
