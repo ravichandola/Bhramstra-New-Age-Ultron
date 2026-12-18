@@ -106,4 +106,42 @@ describe('readTable: ARIA tables and grids', () => {
     mount(`<div id="t" role="grid"><div role="row"><span role="columnheader">A</span><span role="columnheader">B</span></div><div role="row"><span role="gridcell">No rows</span></div></div>`);
     expect(rowsOf('#t').cells).toEqual([]);
   });
+
+  // Markup as AG Grid renders it today (read from its public demo): a group header row, a column header row with a
+  // selection checkbox, and a row of floating filter inputs whose row class is "ag-header-row-filter".
+  const AG_GRID_DEMO = `<div id="t" role="treegrid" aria-rowcount="53" class="ag-root">
+    <div class="ag-header">
+      <div role="row" aria-rowindex="1" class="ag-header-row ag-header-row-group"><div role="columnheader" class="ag-header-aria-cell"></div><div role="columnheader" class="ag-header-group-cell">Participant</div></div>
+      <div role="row" aria-rowindex="2" class="ag-header-row ag-header-row-column">
+        <div role="columnheader" aria-colindex="1" col-id="select" class="ag-header-cell"><input type="checkbox" aria-label="Column with Header Selection"></div>
+        <div role="columnheader" aria-colindex="2" col-id="name" class="ag-header-cell">Name</div>
+      </div>
+      <div role="row" aria-rowindex="3" class="ag-header-row ag-header-row-filter">
+        <div role="gridcell" aria-colindex="1" class="ag-header-cell ag-floating-filter"></div>
+        <div role="gridcell" aria-colindex="2" class="ag-header-cell ag-floating-filter"><input type="text" aria-label="Name Filter Input"></div>
+      </div>
+    </div>
+    <div class="ag-body"><div role="row" aria-rowindex="4" row-id="0" class="ag-row"><div role="gridcell" aria-colindex="1" col-id="select"><input type="checkbox"></div><div role="gridcell" aria-colindex="2" col-id="name">Tony Smith</div></div>
+      <div role="row" aria-rowindex="5" row-id="1" class="ag-row"><div role="gridcell" aria-colindex="1" col-id="select"><input type="checkbox" checked></div><div role="gridcell" aria-colindex="2" col-id="name">Amelia Brock</div></div></div></div>`;
+
+  it('does not count a row of floating filter inputs as data, and subtracts it from aria-rowcount', () => {
+    mount(AG_GRID_DEMO);
+    const t = rowsOf('#t');
+    expect(t.cells.map((r) => r[1])).toEqual(['Tony Smith', 'Amelia Brock']);
+    // 53 declared = 3 header rows (group, column, filter) + 50 data rows
+    expect(rt.run(document.getElementById('t') as Element, specFor({ type: 'rowCount', cmp: 'eq', value: 50 }, { source: 'aria' })).status).toBe('pass');
+  });
+
+  it('gives a selection checkbox column no name, and reads a checkbox in a data cell as true or false', () => {
+    mount(AG_GRID_DEMO);
+    const t = rowsOf('#t');
+    expect(t.names).toEqual(['', 'Name']);
+    expect(t.cells.map((r) => r[0])).toEqual(['false', 'true']);
+  });
+
+  it('finds a row by a column that has no header text, through its key', () => {
+    mount(AG_GRID_DEMO);
+    const spec = specFor({ type: 'cell', row: { by: 'cell', column: { name: 'Name', key: 'name' }, value: 'Amelia Brock' }, column: { name: '', key: 'select' }, match: { op: 'equals', value: 'true' } }, { source: 'aria', columns: [{ name: '', key: 'select' }, { name: 'Name', key: 'name' }] });
+    expect(rt.run(document.getElementById('t') as Element, spec).status).toBe('pass');
+  });
 });

@@ -68,6 +68,11 @@ export function tableRuntime() {
   function norm(s: string): string {
     return squash(stripSort(s)).toLowerCase();
   }
+  /** A header's name: a selection checkbox has no name, so the "false" read from it is not one. */
+  function headerName(slot: { el: Element; text: string }): string {
+    if ((slot.text === 'true' || slot.text === 'false') && slot.el.querySelector('input[type=checkbox],input[type=radio]')) return '';
+    return squash(stripSort(slot.text));
+  }
   function textOf(el: Element): string {
     const inner = (el as HTMLElement).innerText;
     return squash(typeof inner === 'string' ? inner : el.textContent || '');
@@ -278,7 +283,7 @@ export function tableRuntime() {
     const columns: ModelColumn[] = [];
     for (let i = 0; i < count; i += 1) {
       const slot = headerSlots[i];
-      const col: ModelColumn = { name: slot ? squash(stripSort(slot.text)) : '' };
+      const col: ModelColumn = { name: slot ? headerName(slot) : '' };
       const key = slot ? keyOf(slot.el) : undefined;
       if (key) col.key = key;
       columns.push(col);
@@ -333,9 +338,13 @@ export function tableRuntime() {
   }
 
   function readAria(root: Element): TableModel {
-    const rows = Array.from(root.querySelectorAll('[role=row]')).filter(
-      (r) => r.closest(GRID) === root && (r.getAttribute('class') || '').indexOf('floating-filter') < 0,
-    );
+    // A row of filter inputs under the header (AG Grid's floating filters) is neither a header nor data.
+    const isFilterRow = (r: Element) => /floating-filter|row-filter|column-filter/.test(r.getAttribute('class') || '') || !!r.querySelector('[class*="floating-filter"]');
+    const inGrid = Array.from(root.querySelectorAll('[role=row]')).filter((r) => r.closest(GRID) === root);
+    const filterRows = inGrid.filter(isFilterRow);
+    const rows = inGrid.filter((r) => !isFilterRow(r));
+    // Pinned containers split one filter row in several; they share an aria-rowindex.
+    const filterRowCount = filterRows.length ? new Set(filterRows.map((r, i) => r.getAttribute('aria-rowindex') || 'f' + i)).size : 0;
     // Rows that share an aria-rowindex are one row split over containers (AG Grid pinned columns).
     const groups: Array<{ index: number; rows: Element[]; header: boolean }> = [];
     const byIndex: Record<string, number> = {};
@@ -367,7 +376,7 @@ export function tableRuntime() {
     const columns: ModelColumn[] = [];
     for (let i = 0; i < count; i += 1) {
       const slot = headerSlots[i];
-      const col: ModelColumn = { name: slot ? squash(stripSort(slot.text)) : '' };
+      const col: ModelColumn = { name: slot ? headerName(slot) : '' };
       const key = slot ? keyOf(slot.el) : undefined;
       if (key) col.key = key;
       columns.push(col);
@@ -391,8 +400,8 @@ export function tableRuntime() {
       out.push({ cells, attrs, el: b.g.rows[0], cellEls });
     }
     const declared = intAttr(root, 'aria-rowcount');
-    const partial = declared > 0 && declared > out.length + headers.length;
-    const model: TableModel = { columns, rows: out, headerless: headers.length === 0, partial, truncated, pending: isBusy(root), headerRows: headers.length };
+    const partial = declared > 0 && declared > out.length + headers.length + filterRowCount;
+    const model: TableModel = { columns, rows: out, headerless: headers.length === 0, partial, truncated, pending: isBusy(root), headerRows: headers.length + filterRowCount };
     fillKeys(model);
     return model;
   }
