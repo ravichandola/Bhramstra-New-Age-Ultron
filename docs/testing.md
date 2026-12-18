@@ -4,6 +4,7 @@
 | --- | --- | --- |
 | `pnpm test` | Unit tests (Vitest), including the database rules in PGlite (`supabase/tests`) | Nothing |
 | `pnpm test:e2e` | Extension E2E (`e2e/`), built extension in `.output/chrome-mv3` | `pnpm build` first |
+| `pnpm test:e2e e2e/table-checks-live.spec.ts` | Table checks in Chromium: native, ARIA, div/CSS-grid and virtualised tables, live result against the exported `checkTable` helper | `pnpm build` first (loads `dist/`) |
 | `pnpm test:e2e:backend` | Sign-in, workspaces, Admin Console and access rules (`e2e-backend/`) against a local Supabase | Docker |
 | `pnpm lint:design` | No new hard-coded colours outside `packages/ui` | Nothing |
 | `pnpm lint:workflow` | Claude agents, skills and `CLAUDE.md` are valid ([Agentic workflow](./agentic-workflow.md)) | Nothing |
