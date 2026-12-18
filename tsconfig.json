@@ -24,12 +24,6 @@
     "dist",
     "dist-server",
     "server",
-    "tests",
-    "src/background",
-    "src/content",
-    "src/exporters",
-    "src/shared",
-    "src/storage/journeyStore.ts",
-    "src/panel"
+    "tests"
   ]
 }

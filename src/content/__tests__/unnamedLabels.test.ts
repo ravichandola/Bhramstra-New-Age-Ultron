@@ -64,7 +64,7 @@ describe('steps for elements with no name', () => {
 
   it('leaves the area out of the name of a field inside it', () => {
     const field = render('<form aria-label="Checkout"><input data-t type="text"></form>');
-    expect(formatInputStep(field, 'x', false).label).not.toContain('Checkout');
+    expect(formatInputStep(field, 'x', false, 'PARAM_1').label).not.toContain('Checkout');
   });
 });
 

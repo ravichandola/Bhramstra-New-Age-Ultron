@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { gestureSurfaceFor, looksPersonal, modifiersOf } from '../gestureSurface';
+import type { GesturePoint } from '../../gestures/types';
 import { formatGestureStep } from '../stepFormatter';
 
 afterEach(() => {
@@ -67,8 +68,9 @@ describe('modifiersOf', () => {
 describe('formatGestureStep', () => {
   it('names the surface and the result', () => {
     document.body.innerHTML = '<canvas id="c" aria-label="Signature"></canvas><canvas id="u"></canvas>';
-    const g = { type: 'path', path: [[0, 0, 0], [0.5, 0.5, 5], [1, 0, 10]], box: { width: 1, height: 1 }, holdMs: 0, durationMs: 10 } as const;
-    expect(formatGestureStep(el('c'), { ...g, path: [...g.path] })).toMatchObject({ label: 'Draw on "Signature" canvas', result: 'Drawn', elementType: 'canvas' });
+    const path: GesturePoint[] = [[0, 0, 0], [0.5, 0.5, 5], [1, 0, 10]];
+    const g = { type: 'path' as const, path, box: { width: 1, height: 1 }, holdMs: 0, durationMs: 10 };
+    expect(formatGestureStep(el('c'), g)).toMatchObject({ label: 'Draw on "Signature" canvas', result: 'Drawn', elementType: 'canvas' });
     expect(formatGestureStep(el('u'), { type: 'wheel', at: [0.5, 0.5], deltaX: 0, deltaY: 5, box: { width: 1, height: 1 } }).label).toBe('Zoom out on unnamed canvas (needs review)');
   });
 });
