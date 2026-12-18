@@ -23,3 +23,9 @@ export {
   type CheckType, type MatchOp,
 } from '../../../src/tables/form';
 export type { Cmp, ColumnRef, RowRef, TableCheck, TableMatch, TableSpec } from '../../../src/tables/types';
+export { describePdfCheck } from '../../../src/pdf/describe';
+export { validatePdfSpec } from '../../../src/pdf/validate';
+export {
+  blankPdfSpec, withPdfType, PDF_COUNT_OPTIONS, PDF_NAME_OPTIONS, PDF_TEXT_OPTIONS, PDF_TYPE_OPTIONS, type PdfCheckType,
+} from '../../../src/pdf/form';
+export type { PdfSpec } from '../../../src/pdf/types';

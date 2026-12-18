@@ -1,6 +1,9 @@
 // src/locators/playwright.ts
 var COUNT = String.raw`[(\[]?\d{1,3}\+?[)\]]?`;
 
+// src/pdf/types.ts
+var PDF_LIMITS = { bytes: 25 * 1024 * 1024, pages: 500, characters: 1e6 };
+
 // src/shared/checkpointKinds.ts
 var CHECKPOINT_KIND_LABELS = {
   visible: "Visible",
@@ -51,9 +54,6 @@ function activeSteps(steps) {
   const keep = (nodes) => nodes.filter((n) => n.step.included).map((n) => ({ step: n.step, then: keep(n.then), else: keep(n.else) }));
   return hasBranching(steps) ? fromTree(keep(toTree(steps))) : steps.filter((s) => s.included);
 }
-
-// src/pdf/types.ts
-var PDF_LIMITS = { bytes: 25 * 1024 * 1024, pages: 500, characters: 1e6 };
 
 // src/regression/redact.ts
 var SENSITIVE_LABEL = /\b(password|passcode|passwd|pwd|secret|token|api[-_ ]?key|otp|one[- ]time|verification code|cvv|cvc|pin|ssn)\b/i;
