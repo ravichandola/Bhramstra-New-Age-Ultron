@@ -1,3 +1,4 @@
+import { pdfChecksAvailable } from './pdfCapability.ts';
 import crypto from 'node:crypto';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import { fileURLToPath } from 'node:url';
@@ -230,7 +231,7 @@ export async function startScanCompanionServer(
         protocolVersion: 1,
         status: 'ready',
         // What this companion can run beyond the basics; the panel refuses a replay that needs one it lacks.
-        capabilities: ['table-checks'],
+        capabilities: (await pdfChecksAvailable()) ? ['table-checks', 'pdf-checks'] : ['table-checks'],
         allowedOrigins: configuredAllowedOrigins(),
         allowPublicReadonly,
         // Lets the native host recognise a companion that is older than the file on disk, and not stop one that is working.
