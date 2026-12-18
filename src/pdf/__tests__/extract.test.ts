@@ -21,6 +21,11 @@ describe('extractPdfFacts with the real pdf.js', () => {
     expect(facts.text.indexOf('Thank you')).toBeGreaterThanOrEqual(facts.pageStarts![1]! - 1);
   });
 
+  it('reads a Node Buffer, which readFile returns and pdf.js refuses as it is', async () => {
+    const facts = await extractPdfFacts(Buffer.from(buildPdf([['From a file']])), await realPdfJs(), 'f.pdf');
+    expect(facts.text).toContain('From a file');
+  });
+
   it('reports a page with no text as empty text', async () => {
     const facts = await extractPdfFacts(buildPdf([[]]), await realPdfJs());
     expect(facts).toMatchObject({ pageCount: 1, text: '' });

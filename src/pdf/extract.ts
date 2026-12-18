@@ -33,7 +33,8 @@ export async function extractPdfFacts(bytes: Uint8Array, pdfjs: PdfJs, fileName 
     const word = start.trim().split(' ')[0] ?? '';
     throw new Error(`The file is not a PDF (${word ? `starts with ${word}` : 'has no readable start'})`);
   }
-  const task = pdfjs.getDocument({ data: bytes.slice(), isEvalSupported: false, useSystemFonts: false, disableFontFace: true, verbosity: 0 });
+  // A plain Uint8Array copy: pdf.js refuses a Node Buffer (what readFile returns), and takes over the array it is given.
+  const task = pdfjs.getDocument({ data: new Uint8Array(bytes), isEvalSupported: false, useSystemFonts: false, disableFontFace: true, verbosity: 0 });
   let doc: Awaited<typeof task.promise>;
   try {
     doc = await task.promise;
