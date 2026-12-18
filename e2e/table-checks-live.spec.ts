@@ -186,7 +186,8 @@ test('table checks: the live evaluation and the exported helper agree on every t
         let exported: 'pass' | 'fail' = 'pass';
         let exportedMessage = '';
         try {
-          await checkTable(root, table, 1500);
+          // The scroll search shares the check's time limit, so a grid with 200 rows is given room to be walked.
+          await checkTable(root, table, /virtual/i.test(fixture.name) ? 6000 : 1500);
         } catch (error) {
           exported = 'fail';
           exportedMessage = (error as Error).message;
