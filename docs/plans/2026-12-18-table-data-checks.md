@@ -260,7 +260,7 @@ What the implementation did differently from the text above:
 
 ## What could not be verified
 
-- Checked on 2026-12-18 against the public demo pages of AG Grid, MUI Data Grid, Angular Material and Ant Design (`e2e/table-checks-demo-sites.spec.ts`, run by hand). That found two bugs, now fixed: AG Grid's floating filter row was read as data, and a selection checkbox header was named "false". Other demos of the same libraries (grouping, tree data, editable cells, server-side rows) were not tried.
+- Checked on 2026-12-18 against the public demo pages of AG Grid, MUI Data Grid, Angular Material and Ant Design (`e2e/table-checks-demo-sites.spec.ts`, run by hand). That found two bugs, now fixed: AG Grid's floating filter row was read as data, and a selection checkbox header was named "false". The real recording flow (pick with the picker, save, export, stop) was also run in the built extension on a local page and, by hand, on the AG Grid and Ant Design demo pages (`e2e/table-checks-recording.spec.ts`). When the clicked cell is in the key column, the pre-filled check keys the row on that same cell (AG Grid: Name = Andrew Connell, Name equals Andrew Connell), which says little; the tester picks another key or cell. Other demos of the same libraries (grouping, tree data, editable cells, server-side rows) were not tried.
 - Playwright serialising a function whose source is minified (panel exports) and the `innerText` path: both are covered by the E2E slice.
 - Who consumes the `ci-suites` JSON in customer CI; a runner built from an older Bhramastra copy would skip the check.
 - Whether an old extension with an old companion could still replay a synced case holding a table check (single replays do not check kinds).
