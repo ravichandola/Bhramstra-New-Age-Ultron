@@ -1,3 +1,4 @@
+import { neutralStroke } from '../gestures/edit';
 import { typedPreview } from '../shared/typedValue';
 import type { SharedElement } from '../elements/types';
 import type { LocatorStep } from '../locators/types';
@@ -95,6 +96,7 @@ export function redactRecordingForUpload(recording: TestCaseRecording): TestCase
       result: text(a.result, refs),
       ...(a.aiLabel ? { aiLabel: text(a.aiLabel, refs) } : {}),
       ...(typed !== undefined ? { inputValue: typed } : {}),
+      ...(a.gesture?.type === 'path' && a.gesture.personal ? { gesture: neutralStroke(a.gesture), position: { x: 0.8, y: 0.5 } } : {}),
     };
   });
   // Variables travel without their values: whoever runs the test supplies them.
