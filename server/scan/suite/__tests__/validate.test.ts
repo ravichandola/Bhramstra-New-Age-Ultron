@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_SUITE_ITEMS, validateSuiteRunRequest, validateTestCase } from '../validate.ts';
+import { MAX_ITEMS_PER_RECORDING, MAX_STEPS_PER_TEST, MAX_SUITE_ITEMS, validateSuiteRunRequest, validateTestCase } from '../validate.ts';
 import { authorizedTestCase } from './fixtures.ts';
 
 const ok = (items = [authorizedTestCase('a')]) => ({ suiteId: 'default-suite', items: items.map((testCase) => ({ testCase })) });
@@ -99,5 +99,26 @@ describe('table checks', () => {
     const big = { ...table, layout: { rowSelector: 'tr', cellSelector: 'td', headerSelector: 'x'.repeat(20_001) } };
     expect(validateTestCase(withStep({ assertion: 'table', table: big })).ok).toBe(false);
     expect(validateTestCase(withCheckpoint({ table: big })).ok).toBe(false);
+  });
+});
+
+describe('validateTestCase limits', () => {
+  const tc = authorizedTestCase('lim');
+  const stepsOf = (n: number) => Array.from({ length: n }, (_, i) => ({ ...tc.steps[0], id: `s${i}`, step: i + 1 }));
+  const actionsOf = (n: number) => Array.from({ length: n }, (_, i) => ({ ...tc.recording!.actions[0], id: `a${i}`, step: i + 1 }));
+
+  it('accepts exactly the step maximum and names the limit and count one past it', () => {
+    expect(validateTestCase({ ...tc, steps: stepsOf(MAX_STEPS_PER_TEST) }).ok).toBe(true);
+    const r = validateTestCase({ ...tc, steps: stepsOf(MAX_STEPS_PER_TEST + 1) });
+    expect(!r.ok && r.error).toContain(`${MAX_STEPS_PER_TEST + 1} steps`);
+    expect(!r.ok && r.error).toContain(`up to ${MAX_STEPS_PER_TEST}`);
+  });
+
+  it('accepts exactly 2,000 recorded items and names the limit and count one past it', () => {
+    const rec = (n: number) => ({ ...tc.recording!, actions: actionsOf(n), checkpoints: [] });
+    expect(validateTestCase({ ...tc, recording: rec(MAX_ITEMS_PER_RECORDING) }).ok).toBe(true);
+    const r = validateTestCase({ ...tc, recording: rec(MAX_ITEMS_PER_RECORDING + 1) });
+    expect(!r.ok && r.error).toContain('2001');
+    expect(!r.ok && r.error).toContain('2000');
   });
 });

@@ -56,3 +56,4 @@ Thumbs.db
 
 # Functional test runs started from the Admin Console (pnpm admin:dev)
 .functional-runs/
+.bench/
