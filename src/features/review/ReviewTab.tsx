@@ -51,6 +51,33 @@ function stepState(step: TestCaseStep): { text: string; tone: BadgeTone } {
   return { text: 'To verify', tone: 'accent' };
 }
 
+/** Clicks the recorder was unsure about: leave them all out at once, and bring them back if that was too much. */
+function UnsureClicksBar({ testCase }: { testCase: TestCase }) {
+  const updateStep = useTestCaseStore((s) => s.updateStep);
+  const unsure = testCase.steps.filter((s) => s.unsureClick);
+  const kept = unsure.filter((s) => s.included);
+  const left = unsure.filter((s) => !s.included);
+  if (!unsure.length) return null;
+  const setIncluded = async (steps: TestCaseStep[], included: boolean) => {
+    for (const s of steps) await updateStep(testCase.id, s.id, { included });
+  };
+  return (
+    <div role="note" data-testid="tc-unsure-bar" className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line bg-warning/10 px-4 py-2 text-[12.5px] text-text">
+      <span>{kept.length > 0 ? `${kept.length} ${kept.length === 1 ? 'click' : 'clicks'} the recorder was unsure about. They are skipped on replay if the element is missing.` : 'Unsure clicks are left out.'}</span>
+      {kept.length > 0 && (
+        <button type="button" data-testid="tc-unsure-leave-out" className="min-h-[44px] font-semibold text-accent-text hover:underline" onClick={() => void setIncluded(kept, false)}>
+          Leave out all {kept.length}
+        </button>
+      )}
+      {left.length > 0 && (
+        <button type="button" data-testid="tc-unsure-bring-back" className="min-h-[44px] font-semibold text-accent-text hover:underline" onClick={() => void setIncluded(left, true)}>
+          Bring back {left.length}
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** Drag data type for reordering steps, so a drop of anything else (text, files) is ignored. */
 const STEP_DRAG = 'application/x-bhramastra-step';
 /** The test case the dragged step is in, so a drop on another card moves it there. */
@@ -201,6 +228,20 @@ function StepRow({ tcId, step, index, count, locked, open, onToggle, page, onOpe
           </span>
           <Badge tone={state.tone} size="small" className="mt-0.5 shrink-0">{state.text}</Badge>
         </button>
+        {step.unsureClick && !locked && (
+          <span className="flex shrink-0 items-start gap-2 py-2.5 pr-3">
+            <Badge tone="warning" size="small" className="mt-1" data-testid={`tc-unsure-${step.step}`}>Unsure click</Badge>
+            <button
+              type="button"
+              data-testid={`tc-keep-${step.step}`}
+              title="This click was meant: replay it and fail if the element is missing"
+              className="min-h-[44px] px-1 text-[12px] font-semibold text-accent-text hover:underline"
+              onClick={() => void updateStep(tcId, step.id, { unsureClick: undefined, optional: undefined })}
+            >
+              Keep
+            </button>
+          </span>
+        )}
       </div>
 
       {page && !locked && (
@@ -644,6 +685,7 @@ function TestCaseCard({ testCase, defaultOpen }: { testCase: TestCase; defaultOp
           {!locked && blockMode && blockError && !error && (
             <p role="alert" data-testid="tc-block-error" className="m-0 px-4 py-2 text-[12.5px] text-danger">{blockError}</p>
           )}
+          {!locked && stepsOpen && <UnsureClicksBar testCase={testCase} />}
           <ol id={`tc-steps-${testCase.id}`} hidden={!stepsOpen} className="m-0 list-none p-0" data-testid="tc-steps">
             {testCase.steps.map((step, index) =>
               isBlockStep(step) ? (

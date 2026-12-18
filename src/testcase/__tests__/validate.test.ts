@@ -82,3 +82,24 @@ describe('validateTestCase', () => {
     expect(res.blockers.some((b) => b.target.kind === 'dataSet' && b.target.rowId === 'row-1')).toBe(true);
   });
 });
+
+describe('validateTestCase length', () => {
+  const many = (n: number) => Array.from({ length: n }, (_, i) => step({ id: `s${i}`, step: i + 1, actionId: `a${i}` }));
+  const longIssue = (tc: TestCase, blocks?: ReusableBlock[]) => validateTestCase(tc, { blocks }).readiness.find((r) => r.id === 'case-too-long');
+
+  it('is fine at exactly 2,000 included steps and a readiness issue at 2,001', () => {
+    expect(longIssue(baseCase({ steps: many(2000) }))).toBeUndefined();
+    expect(longIssue(baseCase({ steps: many(2001) }))?.message).toContain('2001 steps');
+  });
+
+  it('does not count steps that are left out', () => {
+    expect(longIssue(baseCase({ steps: [...many(2000), step({ id: 'x', included: false })] }))).toBeUndefined();
+  });
+
+  it('counts the steps of a reusable block after it is inlined', () => {
+    const block = { id: 'b', name: 'Pay', updatedAt: 0, steps: many(1500), recording: { session: {}, actions: [], checkpoints: [] } } as unknown as ReusableBlock;
+    const uses = (id: string) => step({ id, actionId: undefined, blockId: 'b' });
+    expect(longIssue(baseCase({ steps: [uses('u1')] }), [block])).toBeUndefined();
+    expect(longIssue(baseCase({ steps: [uses('u1'), uses('u2')] }), [block])?.message).toContain('3000 steps');
+  });
+});

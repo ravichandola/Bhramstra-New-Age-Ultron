@@ -9,6 +9,7 @@ import {
 } from '../../shared-kernel/testCases';
 import { GestureSummary } from './GestureSummary';
 import { StepWaitField } from './StepWaitField';
+import { PdfCheckEditor } from './PdfCheckEditor';
 import { TableCheckEditor } from './TableCheckEditor';
 import type { StepEditing } from './stepEditing';
 
@@ -136,6 +137,7 @@ export function StepInspector({ steps, step, recording, onSelect, onChangeSteps,
               <Input id="flow-step-expected" data-testid="flow-step-expected-input" value={step.expected} onChange={(e) => onChangeStep(step.id, { expected: e.target.value })} />
             </Field>
             {step.assertion === 'table' && <TableCheckEditor step={step} index={index} onChangeStep={onChangeStep} />}
+            {step.assertion === 'pdf' && <PdfCheckEditor step={step} index={index} onChangeStep={onChangeStep} />}
             <GestureSummary gesture={recording?.actions.find((a) => a.id === step.actionId)?.gesture} />
             {!step.actionId && !step.blockId && <Note>This step has no recorded action, so automation does not perform it.</Note>}
               {(step.actionId || step.blockId) && <p className="m-0 text-[12px] text-muted">The words do not change what is clicked or typed. For that, record the step again.</p>}

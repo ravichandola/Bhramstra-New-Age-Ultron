@@ -13,6 +13,11 @@ import { EnvironmentSelector } from './EnvironmentSelector';
 import { PageSelector } from './PageSelector';
 import { SessionDetailsCard } from './SessionDetailsCard';
 import { SavedStrip } from './NextStepCard';
+import { RecordingLimitBanner } from './RecordingLimitBanner';
+import { MAX_RUN_STEPS } from '../../regression/limits';
+import { LEGACY_MAX_STEPS, LONG_RECORDINGS_CAPABILITY, stepCapFor } from '../../regression/longRecordings';
+import { getDefaultScanService } from '../../services/scanService';
+import { RecordSettings } from './RecordSettings';
 
 export function OverviewTab() {
   const targets = useSessionStore((state) => state.targets);
@@ -35,6 +40,7 @@ export function OverviewTab() {
   const pauseRecording = useSessionStore((state) => state.pauseRecording);
   const resumeRecording = useSessionStore((state) => state.resumeRecording);
   const stopRecording = useSessionStore((state) => state.stopRecording);
+  const splitRecording = useSessionStore((state) => state.splitRecording);
 
   const selectedTarget =
     targets.find((target) => target.id === selectedTargetId) ?? null;
@@ -45,6 +51,8 @@ export function OverviewTab() {
   const hasFinished = session?.status === 'stopped' && (actions.length > 0 || checkpoints.length > 0);
   const phase: Phase = isLive ? 'live' : hasFinished ? 'finished' : 'idle';
   const [open, toggle] = usePhaseSections(phase, actions.length);
+  const items = actions.length + checkpoints.length;
+  const companion = useCompanionStepCap(isLive && items >= LEGACY_MAX_STEPS * 0.8);
 
   if (isLive && session) {
     return (
@@ -113,6 +121,7 @@ export function OverviewTab() {
         />
 
         <ExternalOriginBanner gaps={session.gaps} />
+        <RecordingLimitBanner items={items} maxSteps={companion.maxSteps} companionOutdated={companion.outdated} disabled={isBusy} onSplit={() => void splitRecording()} />
         <AddCheckpoint />
         <RecordSections phase="live" open={open} onToggle={toggle} actions={actions} checkpoints={checkpoints} gaps={session.gaps} />
       </div>
@@ -189,6 +198,33 @@ export function OverviewTab() {
   );
 }
 
+/** What the companion lets a test case hold. Asked when a recording is long enough for it to matter. */
+function useCompanionStepCap(enabled: boolean): { maxSteps: number; outdated: boolean } {
+  const [cap, setCap] = useState<{ maxSteps: number; outdated: boolean } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!enabled || cap) return;
+    let live = true;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    void getDefaultScanService()
+      .checkCompanionHealth()
+      .then((health) => {
+        if (!live) return;
+        // A companion that does not answer is not remembered: the limit is unknown, so ask again in a while.
+        if (health.ok) setCap({ maxSteps: stepCapFor(health.capabilities), outdated: !health.capabilities?.includes(LONG_RECORDINGS_CAPABILITY) });
+        else retry = setTimeout(() => setAttempt((n) => n + 1), 30_000);
+      })
+      .catch(() => {
+        if (live) retry = setTimeout(() => setAttempt((n) => n + 1), 30_000);
+      });
+    return () => {
+      live = false;
+      clearTimeout(retry);
+    };
+  }, [enabled, cap, attempt]);
+  return cap ?? { maxSteps: MAX_RUN_STEPS, outdated: false };
+}
+
 type Phase = 'idle' | 'live' | 'finished';
 
 /** What opens by itself: the live timeline while recording. After Stop everything starts folded. */
@@ -242,6 +278,9 @@ function RecordSections({
       </AccordionSection>
       <AccordionSection id="gaps" title="Capture gaps" count={gaps.length} testId="capture-gaps-collapsible" open={open === 'gaps'} onToggle={onToggle}>
         <CaptureGapsSection gaps={gaps} />
+      </AccordionSection>
+      <AccordionSection id="settings" title="Record settings" open={open === 'settings'} onToggle={onToggle}>
+        <RecordSettings />
       </AccordionSection>
       {details && (
         <AccordionSection id="details" title="Session details" open={open === 'details'} onToggle={onToggle}>

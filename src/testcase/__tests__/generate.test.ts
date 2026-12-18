@@ -174,3 +174,17 @@ describe('iframe and fragile selectors', () => {
     expect(store.getState().testCases[0]!.steps[0]).toMatchObject({ target: '[data-testid="paid"]', fragile: false });
   });
 });
+
+describe('generateTestCase for a recording that continues another', () => {
+  const part = (title: string) => generateTestCase({ ...session, id: 's2', continuesFrom: { sessionId: 's1', title } }, [act({ id: 'b1', sessionId: 's2' })], []);
+
+  it('is titled part 2 and says where it carries on and how it starts', () => {
+    const tc = part('Shop: /login journey');
+    expect(tc.title).toBe('Shop: /login journey (part 2)');
+    expect(tc.preconditions).toBe('Continues after Shop: /login journey; starts in a fresh browser, signed in only.');
+  });
+
+  it('counts on from the part it continues', () => {
+    expect(part('Shop: /login journey (part 2)').title).toBe('Shop: /login journey (part 3)');
+  });
+});

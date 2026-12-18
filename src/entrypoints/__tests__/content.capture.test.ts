@@ -1,12 +1,14 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CLOSED_SHADOW_GAP, MISSED_CLICK_GAP, PDF_GAP } from '../../content/gaps';
 
+vi.mock('../../content/trusted', () => ({ isTrusted: () => true }));
 vi.mock('wxt/utils/define-content-script', () => ({ defineContentScript: (d: { main: () => void }) => d }));
 
-const sent: Array<{ type: string; reason?: string; payload?: { kind: string; label: string; inputValue?: string } }> = [];
-const actions = () => sent.filter((m) => m.type === 'BHRAMASTRA_CONTENT_ACTION').map((m) => m.payload!);
+const storageListeners: Array<(c: Record<string, { newValue?: unknown }>, area: string) => void> = [];
+const sent: Array<{ type: string; actionId?: string; outcome?: { appeared: Array<{ text: string }> }; reason?: string; payload?: { kind: string; label: string; inputValue?: string; inferred?: unknown } }> = [];
+const actions = () => sent.filter((m) => m.type === 'BHRAMASTRA_CONTENT_ACTION').map((m) => m.payload as any); // eslint-disable-line @typescript-eslint/no-explicit-any -- test reads the wire shape loosely
 const gaps = () => sent.filter((m) => m.type === 'BHRAMASTRA_CONTENT_GAP').map((m) => m.reason);
-const click = (id: string) => document.getElementById(id)!.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+const click = (id: string, detail = 1) => document.getElementById(id)!.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, detail }));
 const type = (id: string, text: string) => {
   const el = document.getElementById(id)!;
   el.textContent = text;
@@ -24,6 +26,7 @@ beforeAll(async () => {
       }),
       onMessage: { addListener: vi.fn() },
     },
+    storage: { local: { get: async () => ({}) }, onChanged: { addListener: (l: never) => storageListeners.push(l) } },
   });
   // jsdom has no layout; give everything a size so visible page changes are seen.
   Element.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 100, 20);
@@ -87,17 +90,34 @@ describe('content script capture', () => {
     expect(actions()[0]!.label).toContain('Submit order');
   });
 
-  it('clicks the host, at the point, for a closed shadow root', () => {
+  const closedHost = (inner: string) => {
     document.body.innerHTML = '<div id="h"></div>';
     const host = document.getElementById('h')!;
     const root = host.attachShadow({ mode: 'closed' });
-    root.innerHTML = '<button>Pay now</button>';
-    root.elementFromPoint = () => root.querySelector('button');
-    Object.assign(chrome, { dom: { openOrClosedShadowRoot: (el: Element) => (el === host ? root : null) } });
+    root.innerHTML = inner;
+    root.elementFromPoint = () => root.querySelector('button, input');
+    return { host, root };
+  };
+  const withDom = (host: Element, root: ShadowRoot) => Object.assign(chrome, { dom: { openOrClosedShadowRoot: (el: Element) => (el === host ? root : null) } });
+
+  it('records a named control in a closed shadow root by role and name, with no point', () => {
+    const { host, root } = closedHost('<button>Pay now</button>');
+    withDom(host, root);
+    host.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 50, clientY: 10 }));
+    Object.assign(chrome, { dom: undefined });
+    const [action] = actions();
+    expect(action).toMatchObject({ kind: 'click', locator: { closedShadow: true, selector: 'role=button[name="Pay now"]' } });
+    expect(action!.position).toBeUndefined();
+    expect(action!.locator?.unsupported).toBeUndefined();
+    expect(action!.label).toContain('Pay now');
+  });
+
+  it('falls back to the host and the point when the inner control has no name', () => {
+    const { host, root } = closedHost('<button><svg></svg></button>');
+    withDom(host, root);
     host.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 50, clientY: 10 }));
     Object.assign(chrome, { dom: undefined });
     expect(actions()).toEqual([expect.objectContaining({ kind: 'click', position: { x: 0.5, y: 0.5 }, locator: expect.objectContaining({ unsupported: expect.stringContaining('closed shadow') }) })]);
-    expect(actions()[0]!.label).toContain('Pay now');
   });
 
   it('records an option that is removed on press', async () => {
@@ -131,43 +151,156 @@ describe('content script capture', () => {
   });
 });
 
-describe('unrecorded clicks', () => {
-  // Waits out the outcome window of the steps recorded above.
-  beforeAll(() => new Promise((resolve) => setTimeout(resolve, 5600)), 8000);
+describe('clicks on plain elements', () => {
+  it('records a div with a pointer cursor at once, as likely', () => {
+    document.body.innerHTML = '<div id="d" style="cursor:pointer"><span>Dark mode</span></div>';
+    click('d');
+    expect(actions()).toEqual([expect.objectContaining({ kind: 'click', inferred: { confidence: 'likely', signals: ['pointer'] } })]);
+    expect(actions()[0]!.label).toContain('Dark mode');
+  });
 
-  it('stays quiet when nothing changes', async () => {
-    document.body.innerHTML = '<div id="d">plain text</div>';
+  it('records text with no sign as unsure, after the page had its say', async () => {
+    document.body.innerHTML = '<p id="d">Welcome back</p>';
+    click('d');
+    expect(actions()).toEqual([]);
+    await vi.waitFor(() => expect(actions()).toHaveLength(1));
+    expect(actions()[0]).toMatchObject({ inferred: { confidence: 'unsure', signals: [] } });
+  });
+
+  it('turns an unsure click likely when the page stops it from bubbling', async () => {
+    document.body.innerHTML = '<p id="d">Track</p>';
+    document.getElementById('d')!.addEventListener('click', (e) => e.stopPropagation());
+    click('d');
+    await vi.waitFor(() => expect(actions()).toHaveLength(1));
+    expect(actions()[0]).toMatchObject({ inferred: { confidence: 'likely', signals: ['handled'] } });
+  });
+
+  it('records a click the page prevented as likely', async () => {
+    document.body.innerHTML = '<p id="d">Track</p>';
+    document.getElementById('d')!.addEventListener('click', (e) => e.preventDefault());
+    document.getElementById('d')!.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, detail: 1, cancelable: true }));
+    await vi.waitFor(() => expect(actions()).toHaveLength(1));
+    expect(actions()[0]!.inferred).toMatchObject({ signals: ['handled'] });
+  });
+
+  it('skips unsure clicks, not likely ones, when the setting is off', async () => {
+    const set = (on: boolean) => storageListeners.forEach((l) => l({ 'bhramastra:recorderPrefs': { newValue: { recordUnsureClicks: on } } }, 'local'));
+    set(false);
+    document.body.innerHTML = '<p id="d">Welcome back</p><div id="p" style="cursor:pointer">Open</div>';
+    click('d');
+    click('p');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    set(true);
+    expect(actions().map((a) => a.label)).toEqual([expect.stringContaining('Open')]);
+  });
+
+  it('gives an unsure click the change its own handler made, not the step before', async () => {
+    document.body.innerHTML = '<p id="d">Track</p>';
+    document.getElementById('d')!.addEventListener('click', () => {
+      document.body.insertAdjacentHTML('beforeend', '<div role="dialog" style="opacity:1">Saved</div>');
+    });
+    click('d');
+    await vi.waitFor(() => expect(actions()).toHaveLength(1));
+    const id = (sent.find((m) => m.type === 'BHRAMASTRA_CONTENT_ACTION') as unknown as { payload: { id: string } }).payload.id;
+    await vi.waitFor(() => {
+      const outcome = sent.find((m) => m.type === 'BHRAMASTRA_CONTENT_OUTCOME' && m.actionId === id);
+      expect(outcome?.outcome?.appeared.map((a) => a.text)).toContain('Saved');
+    }, { timeout: 4000 });
+  });
+
+  it('records the second click of a double-click on text as a double-click', () => {
+    document.body.innerHTML = '<div id="d" style="cursor:pointer">Open item</div>';
+    click('d');
+    const range = document.createRange();
+    range.selectNodeContents(document.getElementById('d')!);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    click('d', 2);
+    window.getSelection()!.removeAllRanges();
+    expect(actions().map((a) => a.label.startsWith('Double-click'))).toEqual([false, true]);
+  });
+
+  it('records a menu checkbox option once, though the widget removes it on press', async () => {
+    document.body.innerHTML = '<div role="menu"><div id="o" role="menuitemcheckbox" style="cursor:pointer">Bold</div></div>';
+    const o = document.getElementById('o')!;
+    o.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }));
+    click('o');
+    o.remove();
+    document.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    expect(actions()).toHaveLength(1);
+  });
+
+  it('keeps an unsure click the page reacted to when the setting is off, and no stray hover', async () => {
+    const set = (on: boolean) => storageListeners.forEach((l) => l({ 'bhramastra:recorderPrefs': { newValue: { recordUnsureClicks: on } } }, 'local'));
+    set(false);
+    document.body.innerHTML = '<p id="d">Filter</p>';
+    document.getElementById('d')!.addEventListener('click', (e) => (e.target as Element).classList.add('on'));
+    click('d');
+    await vi.waitFor(() => expect(actions()).toHaveLength(1), { timeout: 3000 });
+    set(true);
+    expect(actions().map((a) => a.kind)).toEqual(['click']);
+  }, 10_000);
+
+  it('records a row with its sign', () => {
+    document.body.innerHTML = '<table><tbody><tr id="r"><td>Ann</td></tr></tbody></table><div id="c" class="card"><p>Plan</p></div>';
+    click('r');
+    click('c');
+    expect(actions().map((a) => a.inferred)).toEqual([
+      { confidence: 'likely', signals: ['row'] },
+      { confidence: 'likely', signals: ['hint'] },
+    ]);
+  });
+
+  it('marks the second click of a double-click', () => {
+    document.body.innerHTML = '<div id="d" style="cursor:pointer">Open</div>';
+    click('d', 2);
+    expect(actions()[0]!.label.toLowerCase()).toContain('double');
+  });
+
+  it('ignores key presses and triple-clicks', async () => {
+    document.body.innerHTML = '<div id="d" style="cursor:pointer">Open</div>';
+    click('d', 0);
+    click('d', 3);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(actions()).toEqual([]);
+  });
+
+  it('ignores the click that ends a drag', async () => {
+    document.body.innerHTML = '<div id="d" style="cursor:pointer">Open</div>';
+    const d = document.getElementById('d')!;
+    const fire = (type: string, x: number, buttons: number) => {
+      const event = new MouseEvent(type, { bubbles: true, button: 0, buttons, clientX: x, clientY: 5 });
+      Object.defineProperty(event, 'isPrimary', { value: true });
+      d.dispatchEvent(event);
+    };
+    fire('pointerdown', 5, 1);
+    fire('pointermove', 60, 1);
+    fire('pointerup', 60, 0);
+    click('d');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(actions().filter((a) => a.kind === 'click')).toEqual([]);
+  });
+
+  it('stays quiet about a click on nothing when nothing changes', async () => {
+    document.body.innerHTML = '<div id="d"></div>';
     click('d');
     await new Promise((resolve) => setTimeout(resolve, 900));
     expect(gaps()).toEqual([]);
     expect(actions()).toEqual([]);
   });
+});
 
-  const approve = (id: string) => document.getElementById(id)!.addEventListener('click', () => {
-    document.body.insertAdjacentHTML('beforeend', '<div role="dialog" style="opacity:1">Approved</div>');
-  });
+describe('unrecorded clicks', () => {
+  // Waits out the outcome window of the steps recorded above.
+  beforeAll(() => new Promise((resolve) => setTimeout(resolve, 5600)), 8000);
 
-  it('records a plain div as a step when the page reacts to it', async () => {
-    document.body.innerHTML = '<div id="d">Approve</div>';
-    approve('d');
-    click('d');
-    await vi.waitFor(() => expect(actions()).toHaveLength(1), { timeout: 3000 });
-    expect(actions()[0]!.label).toContain('Approve');
-    expect(gaps()).toEqual([]);
-  }, 10_000);
-
-  it('records it when only its own look changes', async () => {
-    document.body.innerHTML = '<div id="d">Filter</div>';
-    document.getElementById('d')!.addEventListener('click', (e) => (e.target as Element).classList.add('on'));
-    click('d');
-    await vi.waitFor(() => expect(actions()).toHaveLength(1), { timeout: 3000 });
-  }, 10_000);
-
-  it('warns, without a step, when a big block of text changes the page', async () => {
-    // The dialog of the step above must not count as already open.
+  it('warns, without a step, when a click on a blank block changes the page', async () => {
     await new Promise((resolve) => setTimeout(resolve, 5600));
     document.body.innerHTML = `<div id="d">${'long text '.repeat(20)}</div>`;
-    approve('d');
+    document.getElementById('d')!.addEventListener('click', () => {
+      document.body.insertAdjacentHTML('beforeend', '<div role="dialog" style="opacity:1">Approved</div>');
+    });
     click('d');
     await vi.waitFor(() => expect(gaps()).toEqual([MISSED_CLICK_GAP]), { timeout: 3000 });
     expect(actions()).toEqual([]);
@@ -175,7 +308,7 @@ describe('unrecorded clicks', () => {
 });
 
 describe('closed shadow fields and PDFs', () => {
-  it('records typing inside a closed shadow root on its host', async () => {
+  it('records typing inside a closed shadow root by its own locator', async () => {
     await new Promise((resolve) => setTimeout(resolve, 700));
     sent.length = 0;
     document.body.innerHTML = '<div id="h"></div>';
@@ -189,7 +322,27 @@ describe('closed shadow fields and PDFs', () => {
     field.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
     field.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
     Object.assign(chrome, { dom: undefined });
-    expect(actions()).toEqual([expect.objectContaining({ kind: 'input', inputValue: 'Pune', position: expect.anything(), locator: expect.objectContaining({ unsupported: expect.stringContaining('closed shadow') }) })]);
+    const [action] = actions();
+    expect(action).toMatchObject({ kind: 'input', inputValue: 'Pune', locator: { closedShadow: true } });
+    expect(action!.position).toBeUndefined();
+    expect(action!.locator?.unsupported).toBeUndefined();
+  });
+
+  it('types into an unnamed closed-root field by the host and the point', async () => {
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    sent.length = 0;
+    document.body.innerHTML = '<div id="h"></div>';
+    const host = document.getElementById('h')!;
+    const root = host.attachShadow({ mode: 'closed' });
+    root.innerHTML = '<input>';
+    Object.assign(chrome, { dom: { openOrClosedShadowRoot: (el: Element) => (el === host ? root : null) } });
+    host.dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true }));
+    const field = root.querySelector('input')!;
+    field.value = 'Pune';
+    field.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    field.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    Object.assign(chrome, { dom: undefined });
+    expect(actions()).toEqual([expect.objectContaining({ kind: 'input', position: expect.anything(), locator: expect.objectContaining({ unsupported: expect.stringContaining('closed shadow') }) })]);
   });
 
   it('says when the page shows a PDF', () => {

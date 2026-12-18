@@ -3,6 +3,7 @@ import { ArrowUpDown, MousePointerClick, Trash2 } from 'lucide-react';
 import { confirmAndDelete } from '../../shared/confirm';
 import { useMemo, useState } from 'react';
 import { useSessionStore } from '../../store/useSessionStore';
+import { unsureActions } from '../../testcase/clickReview';
 import type { ActionKind } from '../../types/session';
 import { ActionRow } from './ActionRow';
 import { VirtualizedActionList } from './VirtualizedActionList';
@@ -18,17 +19,24 @@ export function StepsPanel() {
   const resetSession = useSessionStore((state) => state.resetSession);
   const checkpointCount = useSessionStore((state) => state.checkpoints.length);
   const live = useSessionStore((state) => state.session?.status === 'recording' || state.session?.status === 'paused');
+  const deleteActions = useSessionStore((state) => state.deleteActions);
+  const [needsReview, setNeedsReview] = useState(false);
   const [filterKind, setFilterKind] = useState<FilterKind>('all');
   const [sortOrder, setSortOrder] = useState<SortOrder>('oldest');
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
 
+  const unsure = useMemo(() => unsureActions(actions), [actions]);
+  // Once the last unsure step is confirmed or deleted the filter has nothing left to show.
+  const reviewing = needsReview && unsure.length > 0;
+
   const visibleActions = useMemo(() => {
-    const filtered =
+    const byKind =
       filterKind === 'all'
         ? actions
         : actions.filter((action) => action.kind === filterKind);
+    const filtered = reviewing ? unsureActions(byKind) : byKind;
     return sortOrder === 'oldest' ? filtered : [...filtered].reverse();
-  }, [actions, filterKind, sortOrder]);
+  }, [actions, filterKind, sortOrder, reviewing]);
 
   const toggleExpand = (id: string) => {
     setExpandedIds((prev) => {
@@ -101,6 +109,36 @@ export function StepsPanel() {
           <span>{sortOrder === 'oldest' ? 'Oldest first' : 'Newest first'}</span>
         </button>
       </div>
+
+      {unsure.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2" data-testid="actions-review-bar">
+          <button
+            type="button"
+            aria-pressed={reviewing}
+            data-testid="actions-needs-review"
+            onClick={() => setNeedsReview((on) => !on)}
+            className="inline-flex min-h-[36px] items-center rounded-[var(--radius-btn)] border border-line bg-card px-3 text-[12px] font-medium text-text aria-pressed:border-accent hover:border-accent"
+          >
+            Needs review ({unsure.length})
+          </button>
+          <button
+            type="button"
+            disabled={live}
+            data-testid="actions-delete-unsure"
+            title={live ? 'Stop recording to delete steps' : 'Delete the clicks the recorder was unsure about'}
+            onClick={() => void confirmAndDelete({
+              title: `Delete ${unsure.length} unsure ${unsure.length === 1 ? 'click' : 'clicks'}?`,
+              description: 'These clicks had no visible effect and nothing marked them as controls. The steps after them are renumbered.',
+              details: unsure.slice(0, 5).map((a) => a.label),
+              confirmLabel: 'Delete clicks',
+            }, () => deleteActions(unsure.map((a) => a.id)), `${unsure.length} unsure ${unsure.length === 1 ? 'click' : 'clicks'} deleted`)}
+            className="btn-ghost inline-flex min-h-[36px] items-center gap-1 rounded-[var(--radius-btn)] border border-line bg-bg px-2.5 text-[11.5px] font-semibold text-muted hover:border-danger/50 hover:text-danger disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            <Trash2 size={13} aria-hidden="true" />
+            Delete {unsure.length} unsure {unsure.length === 1 ? 'click' : 'clicks'}
+          </button>
+        </div>
+      )}
 
       {visibleActions.length === 0 ? (
         <EmptyState

@@ -8,9 +8,13 @@ import { cleanStepWait } from './waits';
 
 /** A recorded table check takes the reviewer's edits of its details; other kinds never carry any. */
 const withTable = (cp: CheckpointItem, s: TestCaseStep): CheckpointItem => {
-  const { table: _old, ...rest } = cp;
-  return s.assertion === 'table' && s.table ? { ...rest, table: s.table } : rest;
+  const { table: _old, pdf: _oldPdf, ...rest } = cp;
+  return { ...rest, ...detailsOf(s) };
 };
+
+/** The details a table or PDF step carries into its check; other kinds carry none. */
+const detailsOf = (s: TestCaseStep): Pick<CheckpointItem, 'table' | 'pdf'> =>
+  s.assertion === 'table' && s.table ? { table: s.table } : s.assertion === 'pdf' && s.pdf ? { pdf: s.pdf } : {};
 
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
@@ -190,24 +194,24 @@ export function planTestCase(tc: TestCase, actions: ActionItem[], checkpoints: C
         actualValue: s.assertValue,
         status: 'pass',
         createdAt,
-        ...(s.assertion === 'table' && s.table ? { table: s.table } : {}),
+        ...detailsOf(s),
       });
     }
-    if (!action && !s.actionId && s.assertion === 'table' && automated) {
-      // A table check added in the console is not tied to a recorded action: it runs at its place in the order.
+    if (!action && !s.actionId && (s.assertion === 'table' || s.assertion === 'pdf') && automated) {
+      // A table or PDF check added in the console is not tied to a recorded action: it runs at its place in the order.
       step += 1;
       lastAt += 0.0001;
       const id = `check-${s.id}`;
       const selector = s.target;
       if (s.expected.trim()) expected[step] = s.expected.trim();
       outActions.push({
-        id, sessionId: tc.sessionId, step, kind: 'checkpoint', elementType: 'checkpoint', label: `${CHECKPOINT_KIND_LABELS.table}: ${s.assertValue}`,
+        id, sessionId: tc.sessionId, step, kind: 'checkpoint', elementType: 'checkpoint', label: `${CHECKPOINT_KIND_LABELS[s.assertion]}: ${s.assertValue}`,
         selector, timestamp: lastAt, durationMs: 0, result: 'Passed', ...(s.frameSelector ? { frameSelector: s.frameSelector } : {}),
         ...(s.optional ? { optional: true } : {}), ...guard,
       });
       outChecks.push({
-        id, sessionId: tc.sessionId, kind: 'table', selector, ...(s.frameSelector ? { frameSelector: s.frameSelector } : {}),
-        expectedValue: s.assertValue, actualValue: s.assertValue, status: 'pass', createdAt: lastAt, table: s.table,
+        id, sessionId: tc.sessionId, kind: s.assertion, selector, ...(s.frameSelector ? { frameSelector: s.frameSelector } : {}),
+        expectedValue: s.assertValue, actualValue: s.assertValue, status: 'pass', createdAt: lastAt, ...detailsOf(s),
       });
     }
   }

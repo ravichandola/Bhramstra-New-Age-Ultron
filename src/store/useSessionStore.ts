@@ -27,6 +27,7 @@ import type {
   TabId,
   TargetApp,
 } from '../types/session';
+import { splitRecording } from './splitRecording';
 import { computeActiveDurationMs } from './timer';
 import { notify } from '../shared/confirm';
 import { useTestCaseStore } from './useTestCaseStore';
@@ -68,12 +69,16 @@ interface SessionStoreState {
   selectPage: (pageName: string | null) => Promise<void>;
   addPage: (name: string) => Promise<string | null>;
   /** `tabId` records that tab instead of the one the person is looking at. */
-  startRecording: (tabId?: number) => Promise<void>;
+  startRecording: (tabId?: number, continuesFrom?: RecordingSession['continuesFrom']) => Promise<void>;
   pauseRecording: () => Promise<void>;
   resumeRecording: () => Promise<void>;
-  stopRecording: () => Promise<void>;
+  /** `stay` keeps the tester on this tab instead of opening the new test case in Review. */
+  stopRecording: (opts?: { stay?: boolean }) => Promise<void>;
+  /** Stop this recording and carry on in a new one on the same tab (it got too long). */
+  splitRecording: () => Promise<void>;
   resetSession: () => Promise<void>;
   deleteAction: (actionId: string) => Promise<void>;
+  deleteActions: (actionIds: string[]) => Promise<void>;
   deleteCheckpoint: (checkpointId: string) => Promise<void>;
   clearRunHistory: () => Promise<void>;
   deleteEnvironment: (environmentId: string) => Promise<void>;
@@ -371,7 +376,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
     return trimmed;
   },
 
-  startRecording: async (tabId) => {
+  startRecording: async (tabId, continuesFrom) => {
     const { targets, selectedTargetId, currentPageName } = get();
     const target = targets.find((t) => t.id === selectedTargetId);
     if (!target) {
@@ -384,7 +389,8 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
       const snapshot = await activeService.startSession(
         target,
         currentPageName ?? undefined,
-        tabId
+        tabId,
+        continuesFrom
       );
       set({
         session: snapshot.session,
@@ -435,7 +441,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
     attachStreamIfRecording(snapshot.session, set);
   },
 
-  stopRecording: async () => {
+  stopRecording: async (opts) => {
     const { session } = get();
     if (!session || (session.status !== 'recording' && session.status !== 'paused')) {
       return;
@@ -460,10 +466,20 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
       await useTestCaseStore
         .getState()
         .generate(snapshot.session, snapshot.actions, snapshot.checkpoints);
-      set({ activeTab: 'review' });
+      if (!opts?.stay) set({ activeTab: 'review' });
       const tc = useTestCaseStore.getState().testCases.find((t) => t.sessionId === snapshot.session?.id);
       if (tc) notify(`Test case drafted: ${tc.steps.length} steps. Fix anything marked, then authorize it.`, 'info');
     }
+  },
+
+  splitRecording: async () => {
+    await splitRecording({
+      session: get().session,
+      stop: () => get().stopRecording({ stay: true }),
+      start: (tabId, continuesFrom) => get().startRecording(tabId, continuesFrom),
+      captureTabId: () => activeService.getCaptureTabId?.() ?? Promise.resolve(undefined),
+      titleOf: (sessionId) => useTestCaseStore.getState().testCases.find((t) => t.sessionId === sessionId)?.title,
+    });
   },
 
   resetSession: async () => {
@@ -487,6 +503,17 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
   deleteAction: async (actionId) => {
     if (!activeService.deleteAction) return;
     const snapshot = await activeService.deleteAction(actionId);
+    set({
+      session: snapshot.session,
+      actions: snapshot.actions,
+      checkpoints: snapshot.checkpoints,
+      stepVitals: snapshot.stepVitals ?? snapshot.session?.stepVitals ?? [],
+    });
+  },
+
+  deleteActions: async (actionIds) => {
+    if (!activeService.deleteActions || actionIds.length === 0) return;
+    const snapshot = await activeService.deleteActions(actionIds);
     set({
       session: snapshot.session,
       actions: snapshot.actions,

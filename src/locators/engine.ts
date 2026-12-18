@@ -5,13 +5,51 @@ import { counterNameRegex, selectorOf } from './playwright';
 import { isRow, rowHasText, uniqueRowKey } from './rowKey';
 import type { LocatorOption, LocatorPlan, LocatorStep } from './types';
 
-function elements(root: Document | ShadowRoot | Element): Element[] {
+/** Finds the shadow root of an element, open or closed. In the extension this is `chrome.dom.openOrClosedShadowRoot`. */
+export type ShadowRootOf = (el: Element) => ShadowRoot | null;
+const openRootOf: ShadowRootOf = (el) => el.shadowRoot;
+
+const memoized = new WeakSet<ShadowRootOf>();
+/** A resolver that asks once per element for the length of one walk, however many times the walk revisits it. */
+function memoize(shadowRootOf: ShadowRootOf): ShadowRootOf {
+  if (shadowRootOf === openRootOf || memoized.has(shadowRootOf)) return shadowRootOf;
+  const cache = new Map<Element, ShadowRoot | null>();
+  const wrapped: ShadowRootOf = (el) => {
+    if (!cache.has(el)) cache.set(el, shadowRootOf(el));
+    return cache.get(el) ?? null;
+  };
+  memoized.add(wrapped);
+  return wrapped;
+}
+
+const BUILT_IN_HOSTS = new Set(['article', 'aside', 'blockquote', 'body', 'div', 'footer', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'main', 'nav', 'p', 'section', 'span']);
+/** Whether the spec lets this element have a shadow root: a custom element, or one of the built-ins that may. */
+export function canHostShadow(el: Element): boolean {
+  const tag = el.localName;
+  return tag.includes('-') || BUILT_IN_HOSTS.has(tag);
+}
+
+/** The root of an element's shadow tree, asking the resolver only for elements that can have one. */
+function rootOf(el: Element, shadowRootOf: ShadowRootOf): ShadowRoot | null {
+  if (shadowRootOf === openRootOf) return el.shadowRoot;
+  try {
+    return canHostShadow(el) ? shadowRootOf(el) : null;
+  } catch {
+    return null;
+  }
+}
+
+function elements(root: Document | ShadowRoot | Element, shadowRootOf: ShadowRootOf = openRootOf): Element[] {
   const result: Element[] = [];
   // A scope root that is itself a shadow host must also expose its own shadow tree.
-  if (root instanceof Element && root.shadowRoot) result.push(...elements(root.shadowRoot));
+  if (root instanceof Element) {
+    const own = rootOf(root, shadowRootOf);
+    if (own) result.push(...elements(own, shadowRootOf));
+  }
   for (const el of Array.from(root.querySelectorAll('*'))) {
     result.push(el);
-    if (el.shadowRoot) result.push(...elements(el.shadowRoot));
+    const inner = rootOf(el, shadowRootOf);
+    if (inner) result.push(...elements(inner, shadowRootOf));
   }
   return result;
 }
@@ -49,11 +87,12 @@ function rowAttribute(el: Element): LocatorStep | undefined {
   return undefined;
 }
 
-export function matchSteps(steps: LocatorStep[], doc: Document = document): Element[] {
+export function matchSteps(steps: LocatorStep[], doc: Document = document, resolver: ShadowRootOf = openRootOf): Element[] {
+  const shadowRootOf = memoize(resolver);
   let roots: (Document | Element)[] = [doc];
   for (const step of steps) {
     roots = [...new Set(roots.flatMap((root) => {
-      const pool = elements(root);
+      const pool = elements(root, shadowRootOf);
       return pool.filter((el) => {
         if (step.kind === 'css') { try { return el.matches(step.value); } catch { return false; } }
         if (step.kind === 'row') return isRow(el) && rowHasText(el, step.value);
@@ -119,7 +158,24 @@ export function crossOriginFrameSelector(win: Window): string | null {
   return null;
 }
 
-export function captureLocator(el: Element, documentId: string): LocatorPlan {
+/** Whether the plan's selected candidate finds exactly this element and will survive a layout change. */
+export function isSolid(plan: LocatorPlan): boolean {
+  const selected = plan.candidates.find((c) => c.id === plan.selectedId);
+  return !!selected && selected.matchCount === 1 && !selected.fragile;
+}
+
+/** Whether the element sits inside a closed shadow root, at any depth. */
+function inClosedRoot(el: Element): boolean {
+  let root = el.getRootNode();
+  while (root instanceof ShadowRoot) {
+    if (root.mode === 'closed') return true;
+    root = root.host.getRootNode();
+  }
+  return false;
+}
+
+export function captureLocator(el: Element, documentId: string, options: { shadowRootOf?: ShadowRootOf } = {}): LocatorPlan {
+  const shadowRootOf = memoize(options.shadowRootOf ?? openRootOf);
   const doc = el.ownerDocument;
   const candidates: LocatorOption[] = [];
   let volatile = false;
@@ -131,7 +187,7 @@ export function captureLocator(el: Element, documentId: string): LocatorPlan {
     const counterStep = volatile && steps.find((st) => (st.kind === 'role' ? !st.counter && st.name === name : ['text', 'label'].includes(st.kind) && 'value' in st && counterStem(st.value) !== null));
     const fragile = givenFragile || !!dataStep || !!generatedId || !!counterStep;
     const reason = givenFragile ? givenReason : generatedId ? GENERATED_TEST_ID_REASON : dataStep ? DATA_DEPENDENT_REASON : counterStep ? COUNTER_FRAGILE_REASON : givenReason;
-    const matches = matchSteps(steps, doc);
+    const matches = matchSteps(steps, doc, shadowRootOf);
     if (!matches.includes(el)) return;
     candidates.push({ id: `candidate-${candidates.length}`, steps, matchCount: matches.length, fragile, reason });
   };
@@ -148,7 +204,7 @@ export function captureLocator(el: Element, documentId: string): LocatorPlan {
   // they find several (Page 1, Page 2) the number is what tells them apart, and the exact name stays.
   const stem = name ? counterStem(name) : null;
   const stemStep: LocatorStep | undefined = role && stem && safe(stem) ? { kind: 'role', role, name: stem, counter: true } : undefined;
-  volatile = !!stemStep && matchSteps([stemStep], doc).length === 1;
+  volatile = !!stemStep && matchSteps([stemStep], doc, shadowRootOf).length === 1;
   const semantic = volatile ? stemStep : exactStep;
   // Inside a row without an id, name the row by a value in it. This goes before the plain role, which would
   // find whichever record is left when the table is filtered.
@@ -157,6 +213,12 @@ export function captureLocator(el: Element, documentId: string): LocatorPlan {
     const key = uniqueRowKey(row, el);
     if (key) add(row === el || !semantic ? [{ kind: 'row', value: key }] : [{ kind: 'row', value: key }, semantic], 'Row with this value');
   }
+  if (row && !semantic && row !== el && !rowAttribute(row) && !row.getAttribute('data-testid')) {
+    // A custom control in a row has no role or name; its text inside the row still finds it.
+    const key = uniqueRowKey(row, el);
+    const ownText = normalize(el.textContent ?? '');
+    if (key && ownText && ownText.length <= 120 && safe(ownText) && !editingHost(el)) add([{ kind: 'row', value: key }, { kind: 'text', value: ownText }], 'Text inside the row with this value');
+  }
   if (semantic) add([semantic], volatile ? COUNTER_REASON : 'Exact role and accessible name');
   if (volatile && exactStep) add([exactStep], 'Exact role and accessible name');
   if (el.matches('input, textarea, select') && name && safe(name) && (el.hasAttribute('aria-label') || el.hasAttribute('aria-labelledby') || (el as HTMLInputElement).labels?.length)) add([{ kind: 'label', value: name }], 'Associated label');
@@ -164,6 +226,12 @@ export function captureLocator(el: Element, documentId: string): LocatorPlan {
   if (placeholder && safe(placeholder)) add([{ kind: 'placeholder', value: placeholder }], 'Exact placeholder');
   const text = normalize(el.textContent ?? '');
   if (!el.matches('input, textarea, select') && !editingHost(el) && text && text.length <= 120 && safe(text)) add([{ kind: 'text', value: text }], 'Exact visible text');
+  // Custom controls are named by an attribute only when it is stable.
+  for (const key of ['aria-label', 'title', 'alt']) {
+    const value = el.getAttribute(key);
+    if (value && safe(value) && !generatedValue(value) && !el.matches('input, textarea, select')) add([{ kind: 'css', value: attr(key, value) }], `Exact ${key}`);
+  }
+  const plainText = !semantic && !el.matches('input, textarea, select') && !editingHost(el) && text && text.length <= 120 && safe(text) ? text : '';
   let ancestor = el.parentElement;
   while (ancestor && ancestor !== doc.documentElement) {
     let scope: LocatorStep | undefined;
@@ -177,10 +245,11 @@ export function captureLocator(el: Element, documentId: string): LocatorPlan {
     else if (testAttribute && !generatedValue(ancestor.getAttribute(testAttribute)!)) scope = { kind: 'css', value: attr(testAttribute, ancestor.getAttribute(testAttribute)!) };
     else if (['dialog', 'form', 'region'].includes(ancestorRole ?? '') && ancestorName && safe(ancestorName)) scope = { kind: 'role', role: ancestorRole!, name: ancestorName };
     if (scope && semantic) add([scope, semantic], 'Scoped to a named container or stable row');
+    else if (scope && plainText) add([scope, { kind: 'text', value: plainText }], 'Text inside a named container');
     ancestor = ancestor.parentElement;
   }
   const shadow = shadowScope(el);
-  if (shadow.length && semantic) add([...shadow, semantic], 'Scoped to an open shadow host');
+  if (shadow.length && semantic) add([...shadow, semantic], 'Scoped to a shadow host');
   if (el.id && isStableId(el.id) && safe(el.id)) add([...shadow, { kind: 'css', value: `#${CSS.escape(el.id)}` }], 'Stable element ID');
   const fieldName = el.getAttribute('name');
   if (fieldName && safe(fieldName) && !generatedValue(fieldName)) add([...shadow, { kind: 'css', value: `${el.tagName.toLowerCase()}${attr('name', fieldName)}` }], 'Named element');
@@ -211,6 +280,6 @@ export function captureLocator(el: Element, documentId: string): LocatorPlan {
       win = win.parent;
     }
   } catch { unsupported = 'Cross-origin frame ancestry cannot be verified.'; }
-  if (el.getRootNode() instanceof ShadowRoot && (el.getRootNode() as ShadowRoot).mode === 'closed') unsupported = 'Closed shadow roots cannot be replayed with standard locators.';
-  return { version: 1, selector: selected ? selectorOf(selected.steps) : '', candidates, selectedId: selected?.id ?? '', frames, documentId, unsupported };
+  const closedShadow = inClosedRoot(el);
+  return { version: 1, selector: selected ? selectorOf(selected.steps) : '', candidates, selectedId: selected?.id ?? '', frames, documentId, unsupported, ...(closedShadow ? { closedShadow: true as const } : {}) };
 }

@@ -5,6 +5,7 @@ import type {
   PickedElement,
   PickedTable,
   RecordingRunSnapshot,
+  RecordingSession,
   SessionSnapshot,
   TargetApp,
 } from '../types/session';
@@ -18,7 +19,9 @@ export interface SessionService {
   getTargets(): Promise<TargetApp[]>;
   getCurrentSession(): Promise<SessionSnapshot>;
   /** `tabId` pins the recording to a specific tab (the AI tester's own window) instead of the one the person is on. */
-  startSession(target: TargetApp, pageName?: string, tabId?: number): Promise<SessionSnapshot>;
+  startSession(target: TargetApp, pageName?: string, tabId?: number, continuesFrom?: RecordingSession['continuesFrom']): Promise<SessionSnapshot>;
+  /** The tab the live recording is on, so Split here can carry on in it. */
+  getCaptureTabId?(): Promise<number | undefined>;
   setSessionPage(sessionId: string, pageName: string | null): Promise<SessionSnapshot>;
   pauseSession(sessionId: string): Promise<SessionSnapshot>;
   resumeSession(sessionId: string): Promise<SessionSnapshot>;
@@ -30,6 +33,8 @@ export interface SessionService {
   pickTable(options?: { manual?: boolean }): Promise<PickedTable>;
   addCheckpoint(input: NewCheckpointInput): Promise<CheckpointItem>;
   deleteAction?(actionId: string): Promise<SessionSnapshot>;
+  /** Remove several steps at once and renumber the rest once. */
+  deleteActions?(actionIds: string[]): Promise<SessionSnapshot>;
   deleteCheckpoint?(checkpointId: string): Promise<SessionSnapshot>;
   clearRunHistory?(): Promise<void>;
   getRunHistory?(): Promise<RecordingRunSnapshot[]>;

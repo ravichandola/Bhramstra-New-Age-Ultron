@@ -1,4 +1,4 @@
-/** Lays out the folder that gets installed: Node, the built companion and Playwright. */
+/** Lays out the folder that gets installed: Node, the built companion, Playwright and the PDF reader. */
 import { execFileSync } from 'node:child_process';
 import { chmodSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -11,11 +11,14 @@ const SERVER_FILES = ['companion.mjs', 'nativeHost.mjs', 'install.mjs'];
  * serves every target; optional (platform specific) packages are left out.
  */
 export function installDependencies(rootDir, dir) {
-  const version = createRequire(join(rootDir, 'package.json'))('playwright/package.json').version;
+  const require = createRequire(join(rootDir, 'package.json'));
+  const version = require('playwright/package.json').version;
+  // Generated PDF checks import it, and the companion reports `pdf-checks` only when it resolves.
+  const pdfjs = JSON.parse(readFileSync(join(rootDir, 'package.json'), 'utf8')).dependencies['pdfjs-dist'];
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     join(dir, 'package.json'),
-    `${JSON.stringify({ name: 'bhramastra-companion', private: true, type: 'module', dependencies: { playwright: version, '@playwright/test': version } }, null, 2)}\n`
+    `${JSON.stringify({ name: 'bhramastra-companion', private: true, type: 'module', dependencies: { playwright: version, '@playwright/test': version, 'pdfjs-dist': pdfjs } }, null, 2)}\n`
   );
   execFileSync('npm', ['install', '--omit=dev', '--omit=optional', '--ignore-scripts', '--no-audit', '--no-fund'], {
     cwd: dir,

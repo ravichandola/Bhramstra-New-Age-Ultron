@@ -267,6 +267,20 @@ describe('offline, large recordings and deletes', () => {
     expect(find('rec-big')!.recordingPath).toBeUndefined();
   });
 
+  it('a test case of 2,000 steps submits: the database has no step cap', async () => {
+    const tc = await draft('rec-long');
+    const steps = Array.from({ length: 2000 }, (_, i) => ({ ...tc.steps[0]!, id: `st${i}`, step: i + 1, actionId: undefined, action: `Click Next ${i}`, expected: 'It works' }));
+    await local.testCases.put({ ...tc, steps });
+    await store().loadAll();
+    expect(await store().submit('rec-long', '')).toBe(true);
+    await sync();
+    expect(errors).toEqual([]);
+    await use(kiran);
+    await sync();
+    expect(find('rec-long')).toMatchObject({ status: 'submitted' });
+    expect(find('rec-long')!.steps).toHaveLength(2000);
+  });
+
   it('a delete reaches the other computers as a tombstone', async () => {
     await draft();
     await store().submit('rec-1', '');

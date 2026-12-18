@@ -1,6 +1,8 @@
 import { isBlockStep } from '../blocks/model';
 import type { ReusableBlock } from '../blocks/types';
+import { MAX_RUN_STEPS, tooManyStepsMessage } from '../regression/limits';
 import { CHECKPOINT_KINDS, kindNeedsValue } from '../shared/checkpointKinds';
+import { validatePdfSpec } from '../pdf/validate';
 import { validateTableSpec } from '../tables/validate';
 import { pageProblems } from './pages';
 import type { TestCase, TestCaseRecording, TestCaseStep, TestDataRow } from './types';
@@ -81,6 +83,16 @@ function validateStep(
           id: `step-assertion-table-${step.id}`,
           severity: 'blocker',
           message: `Step ${stepNum} table check: ${problems[0]}`,
+          target,
+        });
+      }
+    } else if (step.assertion === 'pdf') {
+      const problems = validatePdfSpec(step.pdf);
+      if (problems.length) {
+        issues.push({
+          id: `step-assertion-pdf-${step.id}`,
+          severity: 'blocker',
+          message: `Step ${stepNum} PDF check: ${problems[0]}`,
           target,
         });
       }
@@ -257,6 +269,20 @@ export function validateTestCase(
   const stepIds = new Set(tc.steps.map((s) => s.id));
   if (tc.dataSets?.length) {
     issues.push(...validateDataSets(tc.dataSets, stepIds, actionIds));
+  }
+
+  // The companion counts steps after reusable blocks are inlined, so count them the same way.
+  const runSteps = includedSteps.reduce((sum, s) => {
+    const block = isBlockStep(s) ? blocks?.find((b) => b.id === s.blockId) : undefined;
+    return sum + (block ? block.steps.filter((x) => x.included).length : 1);
+  }, 0);
+  if (runSteps > MAX_RUN_STEPS) {
+    issues.push({
+      id: 'case-too-long',
+      severity: 'readiness',
+      message: tooManyStepsMessage(tc.title || 'This test case', runSteps),
+      target: { kind: 'steps' },
+    });
   }
 
   const needsRecording = includedSteps.some((s) => Boolean(s.actionId) || isBlockStep(s));

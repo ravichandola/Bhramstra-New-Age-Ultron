@@ -13,4 +13,4 @@ export function editorText(el: HTMLElement): string {
 }
 
 /** The most typed text a step keeps: suites and submissions refuse longer values. */
-export const MAX_TYPED = 10_000;
+export { MAX_TYPED } from '../regression/limits';

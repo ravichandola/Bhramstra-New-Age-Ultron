@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_SUITE_ITEMS, validateSuiteRunRequest, validateTestCase } from '../validate.ts';
+import { MAX_ITEMS_PER_RECORDING, MAX_STEPS_PER_TEST, MAX_SUITE_ITEMS, validateSuiteRunRequest, validateTestCase } from '../validate.ts';
 import { authorizedTestCase } from './fixtures.ts';
 
 const ok = (items = [authorizedTestCase('a')]) => ({ suiteId: 'default-suite', items: items.map((testCase) => ({ testCase })) });
@@ -113,5 +113,67 @@ describe('canvas gestures', () => {
     expect(validateTestCase(withGesture({ ...gesture, path: [[Number.NaN, 0, 0]] })).ok).toBe(false);
     expect(validateTestCase(withGesture({ ...gesture, type: 'eval' })).ok).toBe(false);
     expect(validateTestCase(withGesture('x')).ok).toBe(false);
+  });
+});
+
+describe('validateTestCase limits', () => {
+  const tc = authorizedTestCase('lim');
+  const stepsOf = (n: number) => Array.from({ length: n }, (_, i) => ({ ...tc.steps[0], id: `s${i}`, step: i + 1 }));
+  const actionsOf = (n: number) => Array.from({ length: n }, (_, i) => ({ ...tc.recording!.actions[0], id: `a${i}`, step: i + 1 }));
+
+  it('accepts exactly the step maximum and names the limit and count one past it', () => {
+    expect(validateTestCase({ ...tc, steps: stepsOf(MAX_STEPS_PER_TEST) }).ok).toBe(true);
+    const r = validateTestCase({ ...tc, steps: stepsOf(MAX_STEPS_PER_TEST + 1) });
+    expect(!r.ok && r.error).toContain(`${MAX_STEPS_PER_TEST + 1} steps`);
+    expect(!r.ok && r.error).toContain(`up to ${MAX_STEPS_PER_TEST}`);
+  });
+
+  it('accepts exactly 2,000 recorded items and names the limit and count one past it', () => {
+    const rec = (n: number) => ({ ...tc.recording!, actions: actionsOf(n), checkpoints: [] });
+    expect(validateTestCase({ ...tc, recording: rec(MAX_ITEMS_PER_RECORDING) }).ok).toBe(true);
+    const r = validateTestCase({ ...tc, recording: rec(MAX_ITEMS_PER_RECORDING + 1) });
+    expect(!r.ok && r.error).toContain('2001');
+    expect(!r.ok && r.error).toContain('2000');
+  });
+});
+
+describe('typed text', () => {
+  const withValue = (n: number) => {
+    const tc = authorizedTestCase('typed');
+    return { ...tc, recording: { ...tc.recording!, actions: [{ ...tc.recording!.actions[0], kind: 'input', inputValue: 'x'.repeat(n) }] } };
+  };
+  it('accepts a typed value of exactly 100,000 characters and refuses one more', () => {
+    expect(validateTestCase(withValue(100_000)).ok).toBe(true);
+    expect(validateTestCase(withValue(100_001)).ok).toBe(false);
+  });
+});
+
+describe('PDF checks', () => {
+  const pdf = { version: 1, from: 'download', check: { type: 'text', op: 'contains', value: 'Total' } };
+  const withStep = (over: Record<string, unknown>) => {
+    const tc = authorizedTestCase('a');
+    return { ...tc, steps: [{ ...tc.steps[0], ...over }] };
+  };
+  const withCheckpoint = (over: Record<string, unknown>) => {
+    const tc = authorizedTestCase('a');
+    const cp = { id: 'c', kind: 'pdf', selector: 'body', expectedValue: '', actualValue: '', createdAt: 1, pdf, ...over };
+    return { ...tc, recording: { ...tc.recording!, checkpoints: [cp] } };
+  };
+
+  it('accepts a PDF step and a PDF checkpoint with a valid payload', () => {
+    expect(validateTestCase(withStep({ assertion: 'pdf', pdf })).ok).toBe(true);
+    expect(validateTestCase(withCheckpoint({})).ok).toBe(true);
+  });
+
+  it('refuses a PDF kind with no payload, a malformed one, an unknown check or an oversized one', () => {
+    expect(validateTestCase(withStep({ assertion: 'pdf' })).ok).toBe(false);
+    expect(validateTestCase(withStep({ assertion: 'pdf', pdf: 'x' })).ok).toBe(false);
+    expect(validateTestCase(withStep({ assertion: 'pdf', pdf: { ...pdf, check: { type: 'ocr' } } })).ok).toBe(false);
+    expect(validateTestCase(withCheckpoint({ pdf: undefined })).ok).toBe(false);
+    expect(validateTestCase(withCheckpoint({ pdf: { ...pdf, check: { type: 'text', op: 'contains', value: 'x'.repeat(2001) } } })).ok).toBe(false);
+  });
+
+  it('does not take a table payload for a PDF check', () => {
+    expect(validateTestCase(withStep({ assertion: 'pdf', table: pdf })).ok).toBe(false);
   });
 });

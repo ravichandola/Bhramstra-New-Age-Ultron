@@ -55,7 +55,8 @@ All routes need the pairing token.
 
 | Route | Purpose |
 | --- | --- |
-| `POST /v1/replays` | Replay one recording |
+| `POST /v1/replays` | Replay one recording. A replay from the panel (it sends `X-Bhramastra-Replay-Async: 1`) with a time budget over 60 s answers `202 {jobId}`; any other caller gets the result in the same request |
+| `GET /v1/replays/:id`, `DELETE /v1/replays/:id` | Poll or cancel a replay job (404 once the companion has restarted). A job nobody polls for 60 s is stopped |
 | `POST /v1/suites` | Start a run; one at a time |
 | `GET /v1/runs/:id` and its report and artifact routes | Status, reports, screenshots |
 | `POST /v1/runs/:id/stop` | Stop |
@@ -64,6 +65,7 @@ Exact request shapes are in `server/scan/suite/routes.ts` and `validate.ts`.
 
 ## Limits
 
+- **Length.** A test case can have up to 2,000 steps after reusable blocks are inlined, and a recording up to 2,000 actions plus checkpoints. A suite has up to 200 test cases; one suite request is up to 24 MB, and so is a replay request. Each refusal names the limit and the count. A test gets 60 s, plus 2 s per step past 20, plus its steps' own waits, up to 30 min; a suite run still ends after 60 min. Details and the benchmark: [Recorder capture and replay](./recorder-capture-and-replay.md#long-recordings).
 - The recorder does not yet capture which API calls and loaders follow an action. The spec generator can wait on them, but recordings do not supply them, so specs rely on Playwright's auto-waiting and a bounded network-idle wait. Use a per-step wait for slow steps.
 - Tests run one after another by default. A run can select 2–8 workers for parallel execution; each test has an isolated browser context. Parallel tests must not depend on shared mutable data or execution order.
 - Real Google, Microsoft and GitHub sign-in have not been verified in automated runs.
