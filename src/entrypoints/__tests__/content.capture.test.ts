@@ -4,6 +4,7 @@ import { CLOSED_SHADOW_GAP, MISSED_CLICK_GAP, PDF_GAP } from '../../content/gaps
 vi.mock('../../content/trusted', () => ({ isTrusted: () => true }));
 vi.mock('wxt/utils/define-content-script', () => ({ defineContentScript: (d: { main: () => void }) => d }));
 
+const storageListeners: Array<(c: Record<string, { newValue?: unknown }>, area: string) => void> = [];
 const sent: Array<{ type: string; reason?: string; payload?: { kind: string; label: string; inputValue?: string; inferred?: unknown } }> = [];
 const actions = () => sent.filter((m) => m.type === 'BHRAMASTRA_CONTENT_ACTION').map((m) => m.payload!);
 const gaps = () => sent.filter((m) => m.type === 'BHRAMASTRA_CONTENT_GAP').map((m) => m.reason);
@@ -25,6 +26,7 @@ beforeAll(async () => {
       }),
       onMessage: { addListener: vi.fn() },
     },
+    storage: { local: { get: async () => ({}) }, onChanged: { addListener: (l: never) => storageListeners.push(l) } },
   });
   // jsdom has no layout; give everything a size so visible page changes are seen.
   Element.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 100, 20);
@@ -152,6 +154,17 @@ describe('clicks on plain elements', () => {
     document.getElementById('d')!.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, detail: 1, cancelable: true }));
     await vi.waitFor(() => expect(actions()).toHaveLength(1));
     expect(actions()[0]!.inferred).toMatchObject({ signals: ['handled'] });
+  });
+
+  it('skips unsure clicks, not likely ones, when the setting is off', async () => {
+    const set = (on: boolean) => storageListeners.forEach((l) => l({ 'bhramastra:recorderPrefs': { newValue: { recordUnsureClicks: on } } }, 'local'));
+    set(false);
+    document.body.innerHTML = '<p id="d">Welcome back</p><div id="p" style="cursor:pointer">Open</div>';
+    click('d');
+    click('p');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    set(true);
+    expect(actions().map((a) => a.label)).toEqual([expect.stringContaining('Open')]);
   });
 
   it('records a row with its sign', () => {

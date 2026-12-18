@@ -8,6 +8,7 @@ import { collectHoverRules, hoverTriggerFor, type HoverRule } from '../content/h
 import { createInferredClicks, looksLikeControl } from '../content/inferredClick';
 import { isNoiseClick, pickPlainTarget } from '../content/plainClick';
 import { isTrusted } from '../content/trusted';
+import { RECORDER_PREFS_KEY, parseRecorderPrefs, readRecorderPrefs, unsureClicksOn } from '../shared/recorderPrefs';
 import { createPressTracker, OPTION_LIKE } from '../content/pressTracker';
 import { createScrollTracker } from '../content/scrollReveal';
 import { editingHost, editorText, MAX_TYPED } from '../content/editable';
@@ -461,6 +462,10 @@ export default defineContentScript({
 
     /** Whether clicks the recorder is unsure about become steps (Record settings). On unless a person switched it off. */
     let recordUnsure = true;
+    void readRecorderPrefs().then((prefs) => { recordUnsure = unsureClicksOn(prefs); });
+    chrome.storage?.onChanged?.addListener((changes, area) => {
+      if (area === 'local' && changes[RECORDER_PREFS_KEY]) recordUnsure = unsureClicksOn(parseRecorderPrefs(changes[RECORDER_PREFS_KEY].newValue));
+    });
     /** How far the pointer went between press and release of the gesture that ends in the click being handled. */
     let gestureMoved = false;
     /** The click being finished in the page's own handlers: `handled` is read once they have run. */
