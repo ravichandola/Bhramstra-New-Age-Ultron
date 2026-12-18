@@ -1,4 +1,6 @@
 import { healCandidates, renderLocator } from '../locators/playwright';
+import { tableCheckLines, tableHelperLines } from '../tables/playwright';
+import { validateTableSpec } from '../tables/validate';
 import { flowKindOf, VOLATILE_RETURN_PARAM } from '../shared/flowProviders';
 import { fieldNameOf } from '../testdata/classify';
 import { computeCoverage } from '../regression/coverage';
@@ -298,8 +300,12 @@ function checkpointLines(cp: CheckpointItem, indent: string, data?: DynamicData)
     lines.push(`${indent}await expect(${loc}).toHaveCount(${Number.parseInt(cp.expectedValue, 10) || 0});`);
   } else if (cp.kind === 'enabled') {
     lines.push(`${indent}await expect(${loc}).toBeEnabled();`);
+  } else if (cp.kind === 'table') {
+    if (cp.table && validateTableSpec(cp.table).length === 0) lines.push(...tableCheckLines(cp.table, loc, indent));
+    else lines.push(`${indent}throw new Error('Unsupported check: this table check has no valid details, so it cannot run.');`);
   } else {
-    lines.push(`${indent}// UNSUPPORTED checkpoint kind "${String(cp.kind)}" was not exported.`);
+    // An unknown kind must fail the run, never be skipped: a skipped check looks like a pass.
+    lines.push(`${indent}throw new Error(${JSON.stringify(`Unsupported check: this spec has a checkpoint of kind "${String(cp.kind)}" that this version of Bhramastra cannot run.`)});`);
   }
   return lines;
 }
@@ -983,7 +989,8 @@ export function buildPlaywrightSpec(
   const steps = collapseDoubleClicks(actions);
   const heals = regression && steps.some((a) => healableCandidates(a).length > 0);
   const hasEnter = steps.some(pressesEnter);
-  const needsLocatorType = hasDropdowns || hasDrags || heals || hasEnter;
+  const hasTables = checkpoints.some((c) => c.kind === 'table');
+  const needsLocatorType = hasDropdowns || hasDrags || heals || hasEnter || hasTables;
   const captures = findCaptures(steps);
   /** Optional steps written so far: action id -> the spec variable that says whether it appeared. */
   const optionalFlags = new Map<string, string>();
@@ -1035,6 +1042,7 @@ export function buildPlaywrightSpec(
     ...(actions.some((a) => !!a.position && a.kind === 'input') ? typeAtLines() : []),
     ...(actions.some((a) => !!a.scrollReveal) ? revealLines() : []),
     ...(heals ? healTargetLines() : []),
+    ...(hasTables ? tableHelperLines() : []),
     ...(hasEnter ? suggestionLines() : []),
     ...(signIn.size > 0 ? signInHelperLines() : []),
     ...testDataLines(session, data),
