@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -27,6 +27,16 @@ describe('RunsStore', () => {
     expect(folder).toBe(join(dir, r.id));
     expect(await store.get(r.id)).toEqual(r);
     expect(existsSync(join(folder, 'run.json.tmp'))).toBe(false);
+  });
+
+  it('keeps the exit record when an async save is still in flight, and leaves no temporary file', async () => {
+    const r = run(1);
+    await store.create(r);
+    const late = store.save({ ...r, status: 'running', message: 'x'.repeat(200_000) });
+    store.saveSync({ ...r, status: 'interrupted' });
+    await late;
+    expect(JSON.parse(readFileSync(join(dir, r.id, 'run.json'), 'utf8')).status).toBe('interrupted');
+    expect(readdirSync(join(dir, r.id)).filter((n) => n.endsWith('.tmp'))).toEqual([]);
   });
 
   it('saves changes, also synchronously', async () => {

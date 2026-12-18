@@ -14,6 +14,14 @@ export const KEEP_RUNS = 30;
 export class RunsStore {
   constructor(readonly dir: string) {}
 
+  /** Each write gets its own temporary file, so two writes at once (an async save and the exit save) never share one. */
+  private writes = 0;
+  private tmpName(file: string): string {
+    return `${file}.${process.pid}.${this.writes++}.tmp`;
+  }
+  /** Runs saved by `saveSync`: a save still in flight must not overwrite that last record when it lands later. */
+  private sealed = new Set<string>();
+
   runDir(id: string): string {
     if (!RUN_ID.test(id)) throw new Error(`Not a run id: ${id}`);
     return join(this.dir, id);
@@ -28,15 +36,19 @@ export class RunsStore {
 
   async save(run: StoredRun): Promise<void> {
     const file = join(this.runDir(run.id), 'run.json');
-    await writeFile(`${file}.tmp`, JSON.stringify(run, null, 2));
-    await rename(`${file}.tmp`, file);
+    const tmp = this.tmpName(file);
+    await writeFile(tmp, JSON.stringify(run, null, 2));
+    if (this.sealed.has(run.id)) return void (await rm(tmp, { force: true }));
+    await rename(tmp, file);
   }
 
   /** For the dev server's exit, when there is no time to wait. */
   saveSync(run: StoredRun): void {
     const file = join(this.runDir(run.id), 'run.json');
-    writeFileSync(`${file}.tmp`, JSON.stringify(run, null, 2));
-    renameSync(`${file}.tmp`, file);
+    const tmp = this.tmpName(file);
+    writeFileSync(tmp, JSON.stringify(run, null, 2));
+    renameSync(tmp, file);
+    this.sealed.add(run.id);
   }
 
   async ids(): Promise<string[]> {
