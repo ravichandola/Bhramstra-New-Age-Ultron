@@ -99,7 +99,7 @@ sequenceDiagram
 
 The packaged extension starts at `src/entrypoints/background.ts`, `src/entrypoints/content.ts`, and `src/entrypoints/sidepanel/`. The main runtime uses the `BHRAMASTRA_*` message family and the `bhramastra_panel_db` database. It records actions and route changes with best-effort collection. Review [data and recording collector](./data-layer-and-collector.md) for coverage limits. [WXT configuration](../wxt.config.ts)
 
-The earlier collector (its worker, recorder, selector resolver, storage, JSON and Markdown exporters, and old specs) was removed: nothing imported it. The content entrypoint records through `src/locators/engine.ts`. [TypeScript config](../tsconfig.json)
+The earlier collector (its worker, recorder, selector resolver, storage, JSON and Markdown exporters, and old specs) was removed: nothing imported it. The content entrypoint records through `src/locators/engine.ts`.
 
 The Scan tab shares the extension worker and content entrypoints with recording. Quick requests a top-frame snapshot from the active tab. Deep submits a job to the companion, which launches a fresh browser context; without a companion it runs inside Chrome. Scan runs use their own Dexie table and report format. [Exploratory Scan architecture](./exploratory-scan-implementation.md#choose-a-mode)
 
