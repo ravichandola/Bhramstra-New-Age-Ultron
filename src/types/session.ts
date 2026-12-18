@@ -353,12 +353,6 @@ export interface EvaluateCheckpointMessage {
   expectedValue: string;
   requireExists?: boolean;
   table?: TableSpec;
-  pdf?: PdfSpec;
-  /**
-   * A PDF the tester chose (a downloaded file). Read once, in the panel, and never stored. Without it the bound
-   * tab's URL is fetched.
-   */
-  pdfFile?: Blob;
 }
 
 export interface NewCheckpointInput {
@@ -372,6 +366,12 @@ export interface NewCheckpointInput {
   expectedValue: string;
   requireExists?: boolean;
   table?: TableSpec;
+  pdf?: PdfSpec;
+  /**
+   * A PDF the tester chose (a downloaded file). Read once, in the panel, and never stored. Without it the bound
+   * tab's URL is fetched.
+   */
+  pdfFile?: Blob;
 }
 
 export interface MockStreamUpdate {
