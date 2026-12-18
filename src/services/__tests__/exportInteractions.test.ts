@@ -36,6 +36,15 @@ describe('interaction export', () => {
     expect(out).not.toContain('goto(`${BASE_URL}/c');
   });
 
+  it('answers a browser sign-in dialog from the environment, never from stored values', () => {
+    const step: any = { ...nav(1, 1000, '/'), label: 'Sign in with browser dialog', result: 'The browser asked http://x.test for a username and password.' };
+    const out = buildPlaywrightSpec(session, [step, nav(2, 2000, '/home')], []);
+    expect(out).toContain('httpCredentials');
+    expect(out).toContain('process.env.BASIC_AUTH_PASS');
+    expect(out).not.toMatch(/\.click\(\)/);
+    expect(buildPlaywrightSpec(session, [nav(1, 1000, '/home')], [])).not.toContain('httpCredentials');
+  });
+
   it('collapses click+click(detail 2) into one dblclick and supports right-click', () => {
     const out = buildPlaywrightSpec(session, [
       act(1, 1000, { selector: '#r' }),

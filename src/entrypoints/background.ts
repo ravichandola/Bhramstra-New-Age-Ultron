@@ -10,6 +10,7 @@ import {
   isSupportedPageUrl,
 } from '../shared/sanitize';
 import { flowKindOf } from '../shared/flowProviders';
+import { BASIC_AUTH_LABEL, basicAuthOrigin } from '../shared/basicAuth';
 import { classifyNavigation } from '../shared/classifyNavigation';
 import { advanceTrail, historyNavigationLabel, historyNavigationOf, type NavTrail } from '../shared/historyNavigation';
 import type { VitalsEvent } from '../features/metrics/webVitalsTypes';
@@ -32,6 +33,8 @@ export interface LiveCaptureBinding {
   followKinds?: Record<string, 'sign-in' | 'payment'>;
   /** Per tab: the routes visited, so a Back or Forward can be told apart. */
   navTrails?: Record<number, NavTrail>;
+  /** Origins that already asked for a browser sign-in dialog, noted once each. */
+  authOrigins?: string[];
 }
 
 /** The app itself, or a sign-in or payment page the app sent this recording to. */
@@ -568,6 +571,36 @@ export default defineBackground(() => {
     }
   };
 
+  // The server asked for HTTP basic auth: the browser shows its own dialog, which no page script can see.
+  // Observing only (no blocking, no credentials read), and it needs no permission warning.
+  if (chrome.webRequest?.onAuthRequired) {
+    chrome.webRequest.onAuthRequired.addListener(
+      (details) => {
+        void (async () => {
+          const binding = await getBinding();
+          if (!binding || binding.status !== 'recording' || !isSessionTab(binding, details.tabId)) return;
+          const origin = basicAuthOrigin(details);
+          if (!origin || !isCaptureOrigin(binding, origin) || (binding.authOrigins ?? []).includes(origin)) return;
+          await chrome.storage.local.set({ [LIVE_CAPTURE_KEY]: { ...binding, authOrigins: [...(binding.authOrigins ?? []), origin].slice(-10) } });
+          await enqueuePendingEvent({
+            kind: 'action',
+            payload: {
+              id: crypto.randomUUID(),
+              recordingId: binding.recordingId,
+              kind: 'navigation',
+              elementType: 'navigation',
+              label: BASIC_AUTH_LABEL,
+              selector: 'window.location.pathname',
+              durationMs: 0,
+              result: `The browser asked ${origin} for a username and password. Replay: set BASIC_AUTH_USER and BASIC_AUTH_PASS.`,
+              timestamp: Date.now(),
+            },
+          });
+        })();
+      },
+      { urls: ['http://*/*', 'https://*/*'] }
+    );
+  }
   if (chrome.webNavigation?.onCommitted) {
     chrome.webNavigation.onCommitted.addListener((details) => {
       void handleNav(details.tabId, details.frameId, details.url, 'committed', historyNavigationOf(details.transitionType, details.transitionQualifiers));

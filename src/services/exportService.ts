@@ -8,6 +8,7 @@ import { HEAL_ANNOTATION } from '../regression/heal';
 import { PII_LABEL, redactSensitiveText, redactTypedValue, SENSITIVE_LABEL } from '../regression/redact';
 import { clampDetail, MAX_STEP_DETAILS, STEP_DETAILS_ANNOTATION, type StepDetail } from '../regression/stepDetail';
 import { captureLines, dynamicDataHelperLines, findCaptures, signupValues, valueExpression, type DynamicData } from './dynamicData';
+import { basicAuthLines, isBasicAuthStep } from '../shared/basicAuth';
 import { historyNavigationOfLabel } from '../shared/historyNavigation';
 import { brandFooter, brandHeader, escapeHtml, htmlDocument } from '../exporters/brandHtml';
 import type {
@@ -1038,6 +1039,7 @@ export function buildPlaywrightSpec(
     '',
     ...browserContextLines(session),
     ...permissionLines(actions),
+    ...basicAuthLines(actions),
     // The test signs in itself: a saved login would skip past its form. No trace, which would hold the password.
     ...(regression && typesOwnPassword(actions) ? [`test.use({ storageState: { cookies: [], origins: [] }, trace: 'off' });`, ''] : []),
     DATA_HELPERS_AT,
@@ -1276,6 +1278,8 @@ export function buildPlaywrightSpec(
         const runPassword = regression && isPasswordStep(action) ? ' ?? process.env.BH_STEP_PASS' : '';
         lines.push(`    await ${fill(`process.env.PARAM_${inputCounter}${runPassword} ?? ''`)};`);
       }
+    } else if (action.kind === 'navigation' && isBasicAuthStep(action)) {
+      lines.push('    // The app asked for a browser sign-in dialog; httpCredentials (BASIC_AUTH_USER, BASIC_AUTH_PASS) answers it.');
     } else if (action.kind === 'navigation') {
       const navRoute = navigationRoute(action);
       const prev = previousOnPath(steps, index);
