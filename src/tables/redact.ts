@@ -1,4 +1,5 @@
 import { redactSensitiveText } from '../regression/redact';
+import { looksPersonal } from './form';
 import type { ColumnRef, RowRef, TableCheck, TableMatch, TableSpec } from './types';
 
 /** Rewrites a piece of text; the default is the report redaction (emails, phones, long numbers, tokens). */
@@ -28,11 +29,17 @@ function check(c: TableCheck, redact: TextRedactor): TableCheck {
   }
 }
 
+/** The report redaction, plus whatever the form warned about as personal (bare phone digits, long numbers). */
+export const redactTableText: TextRedactor = (text) => {
+  const redacted = redactSensitiveText(text);
+  return redacted === text && looksPersonal(text) ? '[redacted]' : redacted;
+};
+
 /**
  * A table check as it leaves the computer on team upload: the row key value, the expected text or pattern, and the
  * column names pass the redaction, so a personal value is replaced (the shared check then fails, by design) and a
  * plain one is kept. Layout selectors and the locale carry no cell data and stay.
  */
-export function redactTableSpec(spec: TableSpec, redact: TextRedactor = redactSensitiveText): TableSpec {
+export function redactTableSpec(spec: TableSpec, redact: TextRedactor = redactTableText): TableSpec {
   return { ...spec, columns: spec.columns.map((c) => column(c, redact)), check: check(spec.check, redact) };
 }

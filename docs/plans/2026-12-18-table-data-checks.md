@@ -238,10 +238,10 @@ Change: `src/types/session.ts`, `src/testcase/{types,generate,export,validate}.t
 What the implementation did differently from the text above:
 
 - `runAsync` is the entry point for the live check and for exports; `run` is synchronous and does not scroll. The exported helper calls `runAsync`.
-- The two-click manual pick relies on a heuristic to find the lowest common ancestor of the clicked header and row. It can choose a wrapper that is too wide or too narrow on unusual markup; the panel shows the columns it found so the tester can see this.
+- The two-click manual pick relies on a heuristic to find the lowest common ancestor of the clicked header and row. It can choose a wrapper that is too wide or too narrow on unusual markup. The form's column lists show the columns it found, so the tester can spot a wrong pick, but nothing warns about it.
 - `src/tables/form.ts` has its own `looksPersonal` (email, phone, card, token) for expected values, instead of reusing the `rowKey.ts` filter.
 - `src/locators/rowKey.ts` now exports `VOLATILE` and `looksLikeIdentifier`, which `suggest.ts` reuses.
-- `redactSensitiveText` does not catch phone numbers written with spaces, so such a value is caught by `looksPersonal` only when it matches that pattern.
+- `redactSensitiveText` alone misses bare phone digits (`9876543210`), `98765 43210` and `030-123456`. `redactTableSpec` therefore also replaces anything `looksPersonal` flags (any number of six or more digits, so a long numeric row key is replaced on upload too and the shared check then fails).
 - **Add table check** in the console shows only when the draft already has a table step (a table recorded in the extension), as decision 3 said, and the control is a button above the step list.
 
 ## Decisions for the user

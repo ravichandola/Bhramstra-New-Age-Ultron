@@ -20,6 +20,12 @@ describe('redactTableSpec', () => {
     expect(out.check).toMatchObject({ type: 'cell', row: { by: 'cell', value: '[email]' } });
   });
 
+  it('also replaces what the form warns about but the report redaction misses, such as bare phone digits', () => {
+    const text = JSON.stringify(redactTableSpec(cell('9876543210', '98765 43210')));
+    expect(text).not.toContain('9876543210');
+    expect(text).not.toContain('98765 43210');
+  });
+
   it('keeps a plain value, the layout and the locale', () => {
     const plain = { ...cell('INV-001', 'Paid'), layout: { rowSelector: '.r', cellSelector: '.c' } };
     expect(redactTableSpec(plain)).toEqual(plain);
