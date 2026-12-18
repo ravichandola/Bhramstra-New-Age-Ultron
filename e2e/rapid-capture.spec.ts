@@ -2,6 +2,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect, test } from '@playwright/test';
+import { waitForPanel } from './panel';
 
 // A fast agent clicks like a script: many untrusted clicks back to back, on a page that is also busy on the network.
 // Every one of them must reach the Review draft. Events used to be lost when the panel emptied the shared queue
@@ -33,6 +34,7 @@ test('a burst of scripted clicks on a busy page is all recorded', async () => {
     const panel = await context.newPage();
     await panel.setViewportSize({ width: 420, height: 900 });
     await panel.goto(`chrome-extension://${extensionId}/sidepanel.html`);
+    await waitForPanel(panel);
     await panel.getByTestId('environment-select').click();
     await panel.getByTestId('environment-option-staging').click();
     await panel.getByTestId('start-recording-btn').click();

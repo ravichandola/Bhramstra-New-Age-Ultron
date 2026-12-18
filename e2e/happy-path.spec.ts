@@ -2,6 +2,7 @@ import { chromium, expect, test, type BrowserContext, type Page } from '@playwri
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { waitForPanel } from './panel';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const EXTENSION_PATH = path.resolve(__dirname, '../.output/chrome-mv3');
@@ -55,7 +56,7 @@ async function openSidePanel(
   const page = await context.newPage();
   await page.setViewportSize({ width, height: 780 });
   await page.goto(`chrome-extension://${extensionId}/sidepanel.html`);
-  await expect(page.getByTestId('bhramastra-panel')).toBeVisible();
+  await waitForPanel(page);
   return page;
 }
 
@@ -138,19 +139,23 @@ test.describe('Bhramastra Chrome Side Panel Happy Path', () => {
       // 2. Idle state: Start disabled until environment selected
       await expect(panel.getByTestId('status-pill')).toHaveText('Ready');
       await expect(panel.getByTestId('start-recording-btn')).toBeDisabled();
-      await expect(panel.getByTestId('detail-duration')).toHaveText('00:00');
 
       // Select environment "Staging"
       await panel.getByTestId('environment-select').click();
       await panel.getByTestId('environment-option-staging').click();
-      await expect(panel.getByTestId('detail-origin')).toHaveText('staging.example.com');
-      await expect(panel.getByTestId('detail-entry-route')).toHaveText('/orders');
+      await expect(panel.getByTestId('detail-origin')).toHaveText('Will record on staging.example.com');
       await expect(panel.getByTestId('start-recording-btn')).toBeEnabled();
 
       // 3. Start recording -> live timer & real user interactions only (no fake auto-actions)
       await panel.getByTestId('start-recording-btn').click();
       await expect(panel.getByTestId('status-pill')).toHaveText('Recording');
       await expect(panel.getByTestId('live-timer')).toBeVisible();
+      // The steps fold under "All steps"; while recording the live timeline is the section that is open.
+      const openSteps = async () => {
+        const section = panel.getByTestId('section-steps');
+        if ((await section.getAttribute('aria-expanded')) !== 'true') await section.click();
+      };
+      await openSteps();
       await expect(panel.getByTestId('actions-empty')).toBeVisible();
 
       // Perform a real click on the bound webpage tab
@@ -158,13 +163,16 @@ test.describe('Bhramastra Chrome Side Panel Happy Path', () => {
       await appPage.getByTestId('sign-in-btn').click();
       await panel.bringToFront();
 
-      await expect(panel.getByText('Click on "Sign in button" button')).toBeVisible({ timeout: 5000 });
+      await expect(panel.getByTestId('actions-list').getByText('Click on "Sign in button" button')).toBeVisible({ timeout: 5000 });
       await panel.waitForTimeout(1200);
       const timerBeforePause = await panel.getByTestId('live-timer').textContent();
       expect(timerBeforePause).not.toBe('00:00');
 
       // Add a checkpoint (pick element from live page and evaluate)
       await panel.getByTestId('toggle-add-checkpoint').click();
+      // A new checkpoint checks that the element is visible; this one compares its text, which asks for an expected value.
+      await panel.getByTestId('cp-kind-select').click();
+      await panel.getByTestId('cp-kind-select-option-text_equals').click();
       await panel.getByTestId('pick-element-btn').click();
       await appPage.bringToFront();
       await appPage.getByTestId('report-title').click();
@@ -173,6 +181,7 @@ test.describe('Bhramastra Chrome Side Panel Happy Path', () => {
         'Monthly Orders Summary'
       );
       await panel.getByTestId('submit-checkpoint-btn').click();
+      await panel.getByTestId('checkpoints-collapsible').click();
       await expect(panel.getByTestId('checkpoints-list')).toContainText('Pass');
 
       // 4. Pause & Resume
@@ -193,6 +202,7 @@ test.describe('Bhramastra Chrome Side Panel Happy Path', () => {
       // 6. Actions tab + 420px width verification
       await panel.setViewportSize({ width: 420, height: 780 });
       await assertNoHorizontalOverflow(panel);
+      await openSteps();
       await expect(panel.getByTestId('actions-list')).toBeVisible();
       await panel.getByTestId('action-row-1').click();
       await expect(panel.getByTestId('action-details-1')).toBeVisible();
@@ -225,8 +235,19 @@ test.describe('Bhramastra Chrome Side Panel Happy Path', () => {
       // 9. Stop recording back to idle/stopped controls (Record restores Actions tab)
       await panel.getByTestId('tab-overview').click();
       await panel.getByTestId('stop-btn').click();
+      // Stop hands the recording to Review as a draft test case; the Record tab shows the saved session.
+      await expect(panel.getByTestId('tab-review')).toHaveAttribute('aria-selected', 'true');
+      await panel.getByTestId('tab-overview').click();
       await expect(panel.getByTestId('status-pill')).toHaveText('Ready');
+      // Setting up another recording is folded under "Record again".
+      await panel.getByTestId('section-again').click();
       await expect(panel.getByTestId('start-recording-btn')).toBeVisible();
+      // The session's details fold under "Session details" once it is saved.
+      await panel.getByTestId('section-details').click();
+      // The saved session keeps the origin of the page that was recorded (the local test app), not the environment's name.
+      await expect(panel.getByTestId('detail-origin')).toHaveText(/^127\.0\.0\.1:\d+$/);
+      await expect(panel.getByTestId('detail-entry-route')).toHaveText('/orders');
+      await expect(panel.getByTestId('detail-duration')).not.toHaveText('00:00');
       await expect(panel.getByTestId('detail-collector')).toHaveText('Stopped');
     } finally {
       await context.close();

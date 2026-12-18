@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect, test } from '@playwright/test';
 import { runDeepCrawl } from '../server/scan/crawler';
+import { waitForPanel } from './panel';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const EXTENSION_PATH = path.resolve(__dirname, '../dist');
@@ -81,7 +82,7 @@ test('live built extension runs zero-setup Deep Scan and displays Web Vitals + C
     const panel = await context.newPage();
     await panel.setViewportSize({ width: 420, height: 820 });
     await panel.goto(`chrome-extension://${extensionId}/sidepanel.html`);
-    await expect(panel.getByTestId('bhramastra-panel')).toBeVisible();
+    await waitForPanel(panel);
     console.log('[E2E] panel opened');
 
     await panel.getByTestId('tab-scan').click();

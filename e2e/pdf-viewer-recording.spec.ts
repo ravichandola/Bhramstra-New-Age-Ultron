@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { buildPdf } from '../src/pdf/__tests__/fixtures';
+import { waitForPanel } from './panel';
 
 /**
  * The real recording flow with the built extension (`pnpm build`) on a page that has a pdf.js style viewer (a
@@ -40,15 +41,7 @@ async function openPanel(context: BrowserContext, extensionId: string): Promise<
   const panel = await context.newPage();
   await panel.setViewportSize({ width: 420, height: 900 });
   await panel.goto(`chrome-extension://${extensionId}/sidepanel.html`);
-  const ready = panel.getByTestId('bhramastra-panel');
-  const login = panel.getByTestId('login-screen');
-  await ready.or(login).first().waitFor({ timeout: 15_000 });
-  if (await login.isVisible()) {
-    const skip = panel.getByTestId('login-skip');
-    if (await skip.isVisible().catch(() => false)) await skip.click().catch(() => {});
-    await panel.getByRole('button', { name: 'Continue without account' }).click({ timeout: 20_000 });
-  }
-  await expect(panel.getByTestId('bhramastra-panel')).toBeVisible();
+  await waitForPanel(panel);
   return panel;
 }
 

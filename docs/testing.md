@@ -3,7 +3,7 @@
 | Command | What it runs | Needs |
 | --- | --- | --- |
 | `pnpm test` | Unit tests (Vitest), including the database rules in PGlite (`supabase/tests`) | Nothing |
-| `pnpm test:e2e` | Extension E2E (`e2e/`), built extension in `.output/chrome-mv3` | `pnpm build` first |
+| `pnpm test:e2e` | Extension E2E (`e2e/`), real Chromium with the extension from `dist/` or `.output/chrome-mv3` (both written by `pnpm build`) | `pnpm build` first |
 | `pnpm test:e2e e2e/table-checks-live.spec.ts` | Table checks in Chromium: native, ARIA, div/CSS-grid and virtualised tables, live result against the exported `checkTable` helper | `pnpm build` first (loads `dist/`) |
 | `BHRAMASTRA_DEMO_SITES=1 pnpm exec playwright test e2e/table-checks-demo-sites.spec.ts` | Table checks on the public demo pages of AG Grid, MUI Data Grid, Angular Material and Ant Design (needs the network; skipped otherwise) | Pages are not ours: if one fails, look at the page first |
 | `pnpm test:e2e e2e/table-checks-recording.spec.ts` | The real recording flow in the side panel: start recording, pick a table, edit and save table checks (pass and fail), read them in the exported spec, stop and see them in the drafted test case. With `BHRAMASTRA_DEMO_SITES=1` it also picks a table on the AG Grid and Ant Design demo pages | `pnpm build` first; the panel's "Continue without account" is clicked when the build has a backend |
@@ -17,6 +17,23 @@
 | `pnpm test:visual` | Screenshots of the Admin Console and the side panel (`e2e-visual/`), compared in the Playwright Docker image | Docker, local Supabase |
 
 To click through the app by hand against a local database, use `pnpm start` (see [Testing and deployment](./testing-and-deployment.md#local-development-with-the-database)).
+
+## Extension E2E (`e2e/`)
+
+Most specs load the extension from `dist/` (run `pnpm build` again after changing extension code). CI does not run
+them; run them before you change the side panel, the recorder or the AI tester.
+
+- **Sign-in screen.** `pnpm build` reads your local `.env`. If it has a backend, the panel opens on the sign-in screen
+  and `bhramastra-panel` does not exist yet. Call `waitForPanel(panel)` from `e2e/panel.ts` after opening
+  `sidepanel.html`; it clicks "Continue without account" when the sign-in screen shows, and does nothing otherwise.
+- **Record tab sections.** The Record tab is an accordion and only one section is open. Click `section-steps` before
+  reading `actions-list`, `checkpoints-collapsible` before `checkpoints-list`, and `section-details` or `section-again`
+  after a stop. Stop moves the panel to Review when something was recorded, so click `tab-overview` to see the status pill again.
+- **Checkpoints.** The composer starts on `visible`. Choose `text_equals` in `cp-kind-select` to get `cp-expected-input`.
+- **AI tester.** It works in its own window, which closes when the run ends, so check the page while the run is
+  paused on an approval. Turn off `agent-clean` ("Fresh browser"); Incognito needs "Allow in Incognito".
+- **Serial groups.** After one failure in a `describe.serial` group (for example `scan`, `extension-cdp-diagnostics-live`, `regression-suite`) the rest
+  report "did not run". Fix the first failure first.
 
 ## Backend E2E against a local Supabase
 

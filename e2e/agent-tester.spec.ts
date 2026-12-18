@@ -3,6 +3,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect, test, type Route } from '@playwright/test';
+import { waitForPanel } from './panel';
 
 // Real browser, real extension, real side-panel UI, real cloud-provider code. Only the model's answers are scripted:
 // the Anthropic endpoint is intercepted, so the loop, content script, recorder and Review hand-off all run for real.
@@ -91,7 +92,7 @@ test(`agent logs in, skips a risky delete, reports a bug, and hands a draft test
     const panel = await context.newPage();
     await panel.setViewportSize({ width: 420, height: 900 });
     await panel.goto(`chrome-extension://${extensionId}/sidepanel.html`);
-    await expect(panel.getByTestId('bhramastra-panel')).toBeVisible();
+    await waitForPanel(panel);
     await panel.getByTestId('environment-select').click();
     await panel.getByTestId('environment-option-staging').click();
 
@@ -105,11 +106,18 @@ test(`agent logs in, skips a risky delete, reports a bug, and hands a draft test
     await panel.getByTestId('agent-goal').fill('Log in and look around');
     await panel.getByTestId('agent-username').fill('tester');
     await panel.getByTestId('agent-password').fill('secret-pw-123');
+    // The test browser has no Incognito access (the run would stop with an error) and Playwright cannot drive an
+    // Incognito window, so use the normal profile.
+    await panel.getByTestId('agent-clean').uncheck();
     await app.waitForTimeout(800); // content scripts settle
     await panel.getByTestId('agent-start').click();
 
     await expect(panel.getByTestId('agent-approval')).toBeVisible({ timeout: 30_000 });
     await expect(panel.getByTestId('agent-approval')).toContainText('Delete account');
+    // The agent works in its own window, not in `app`. It is closed when the run ends, so check the page now.
+    const agentPage = context.pages().find((p) => p !== app && p !== panel && p.url().startsWith(origin));
+    expect(agentPage, 'the agent opened its own window on the site').toBeTruthy();
+    await expect(agentPage!.locator('#danger')).toBeVisible(); // real login happened (it unlocks this button)
     await panel.screenshot({ path: path.join(SHOTS, '2-risky-approval.png') });
     await panel.getByTestId('agent-approve-skip').click();
 
@@ -117,8 +125,9 @@ test(`agent logs in, skips a risky delete, reports a bug, and hands a draft test
     await expect(panel.getByTestId('agent-bugs')).toContainText('Sign in gives no loading feedback');
     await expect(panel.getByTestId('agent-summary')).toContainText('Delete account'); // listed as skipped
     await panel.screenshot({ path: path.join(SHOTS, '3-finished.png') });
-    await expect(app.locator('#danger')).toBeVisible(); // real login happened (it unlocks this button)...
-    await expect(app.locator('#msg')).not.toHaveText('Account deleted'); // ...and the delete did not run
+    // The delete did not run: the agent's window is closed by now, so the model's own record is the evidence.
+    expect(sentToModel.join('\n')).toContain('Now playing: Intro to Rust'); // control: page text does reach the model
+    expect(sentToModel.join('\n')).not.toContain('Account deleted');
     // The page really got the secrets; the model never did.
     expect(sentToModel.join('\n')).not.toContain('secret-pw-123');
     expect(sentToModel.join('\n')).toContain('{{password}}');
