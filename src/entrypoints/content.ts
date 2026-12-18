@@ -300,6 +300,10 @@ export default defineContentScript({
         return;
       }
       if (data.kind === 'print') return reportGap(activeRecordingId, PRINT_GAP);
+      if (data.kind === 'history') {
+        chrome.runtime.sendMessage({ type: 'BHRAMASTRA_PAGE_HISTORY', recordingId: activeRecordingId }).catch(() => {});
+        return;
+      }
       if (!lastAction || lastAction.recordingId !== activeRecordingId) return;
       let pageEvent: ActionPageEvent | null = null;
       if (data.kind === 'permission') {

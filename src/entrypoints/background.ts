@@ -10,9 +10,9 @@ import {
   isSupportedPageUrl,
 } from '../shared/sanitize';
 import { flowKindOf } from '../shared/flowProviders';
-import { BASIC_AUTH_LABEL, basicAuthOrigin } from '../shared/basicAuth';
+import { BASIC_AUTH_LABEL, basicAuthToNote } from '../shared/basicAuth';
 import { classifyNavigation } from '../shared/classifyNavigation';
-import { advanceTrail, historyNavigationLabel, historyNavigationOf, type NavTrail } from '../shared/historyNavigation';
+import { planHistoryStep, historyNavigationLabel, historyNavigationOf, type NavTrail } from '../shared/historyNavigation';
 import type { VitalsEvent } from '../features/metrics/webVitalsTypes';
 import type { ActionKind, ActionOutcome, ActionPageEvent, DropTarget } from '../types/session';
 
@@ -35,6 +35,8 @@ export interface LiveCaptureBinding {
   navTrails?: Record<number, NavTrail>;
   /** Origins that already asked for a browser sign-in dialog, noted once each. */
   authOrigins?: string[];
+  /** When a page script last asked for Back, Forward or Go: the traversal that follows is its own click's. */
+  pageHistoryAt?: number;
 }
 
 /** The app itself, or a sign-in or payment page the app sent this recording to. */
@@ -276,6 +278,15 @@ export default defineBackground(() => {
           return;
         }
 
+        case 'BHRAMASTRA_PAGE_HISTORY': {
+          const binding = await getBinding();
+          if (binding && binding.status === 'recording' && message.recordingId === binding.recordingId && isSessionTab(binding, sender.tab?.id)) {
+            await chrome.storage.local.set({ [LIVE_CAPTURE_KEY]: { ...binding, pageHistoryAt: Date.now() } });
+          }
+          sendResponse({ ok: true });
+          return;
+        }
+
         case 'BHRAMASTRA_CONTENT_GAP': {
           const binding = await getBinding();
           if (
@@ -499,8 +510,8 @@ export default defineBackground(() => {
         await enqueuePendingEvent({ kind: 'gap', recordingId: binding.recordingId, reason: PDF_GAP, route, timestamp: now });
       }
       // A reload lands on the route it was already on; the browser's Back and Forward are steps of their own.
-      if (history === 'reload' && binding.startedAt && now - binding.startedAt < 2500) return;
-      const { trail, navigation } = advanceTrail(binding.navTrails?.[tabId], route, history);
+      const { skip, trail, navigation } = planHistoryStep({ binding, tabId, route, history, now });
+      if (skip) return;
       const withTrail = { ...binding, navTrails: { ...binding.navTrails, [tabId]: trail } };
       if (!navigation && binding.lastRoute === route) {
         return;
@@ -573,14 +584,15 @@ export default defineBackground(() => {
 
   // The server asked for HTTP basic auth: the browser shows its own dialog, which no page script can see.
   // Observing only (no blocking, no credentials read), and it needs no permission warning.
+  const notedAuthOrigins = new Set<string>(); // fast path; the stored list stays the source of truth
   if (chrome.webRequest?.onAuthRequired) {
     chrome.webRequest.onAuthRequired.addListener(
       (details) => {
         void (async () => {
           const binding = await getBinding();
-          if (!binding || binding.status !== 'recording' || !isSessionTab(binding, details.tabId)) return;
-          const origin = basicAuthOrigin(details);
-          if (!origin || !isCaptureOrigin(binding, origin) || (binding.authOrigins ?? []).includes(origin)) return;
+          if (!binding) return;
+          const origin = basicAuthToNote(binding, details, isSessionTab(binding, details.tabId), notedAuthOrigins);
+          if (!origin) return;
           await chrome.storage.local.set({ [LIVE_CAPTURE_KEY]: { ...binding, authOrigins: [...(binding.authOrigins ?? []), origin].slice(-10) } });
           await enqueuePendingEvent({
             kind: 'action',

@@ -249,7 +249,7 @@ test('clicks inside srcdoc and script-made about:blank frames are recorded with 
 test('the browser Back, Forward and Reload buttons are recorded as such', async () => {
   const app = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/html' });
-    res.end(req.url === '/b' ? '<h1>Page B</h1>' : '<a href="/b">Go to B</a>');
+    res.end(req.url === '/b' ? '<h1>Page B</h1><button onclick="history.back()">Back by page</button>' : '<a href="/b">Go to B</a>');
   });
   await new Promise<void>((r) => app.listen(0, '127.0.0.1', r));
   const origin = `http://127.0.0.1:${(app.address() as { port: number }).port}`;
@@ -265,11 +265,12 @@ test('the browser Back, Forward and Reload buttons are recorded as such', async 
     const tabId = await sw.evaluate(async (o) => (await chrome.tabs.query({ url: `${o}/*` }))[0]!.id!, origin);
     await sw.evaluate(
       async ({ key, tabId, origin }) => {
-        await chrome.storage.local.set({ [key]: { recordingId: 'rec1', tabId, sessionTabIds: [tabId], allowedOrigin: origin, status: 'recording', startedAt: 1 } });
+        await chrome.storage.local.set({ [key]: { recordingId: 'rec1', tabId, sessionTabIds: [tabId], allowedOrigin: origin, status: 'recording', startedAt: 1, lastRoute: '/' } });
       },
       { key: LIVE_KEY, tabId, origin }
     );
-    await page.reload();
+    // No reload to start the recorder: the session begins on a page that is already open.
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await page.waitForTimeout(800);
     await page.getByRole('link', { name: 'Go to B' }).click();
     await page.waitForURL('**/b');
@@ -279,12 +280,19 @@ test('the browser Back, Forward and Reload buttons are recorded as such', async 
     await page.goForward();
     await page.waitForTimeout(800);
     await page.reload();
+    await page.waitForTimeout(800);
+    await page.getByRole('button', { name: 'Back by page' }).click();
+    await page.waitForURL(`${origin}/`);
+    await page.waitForTimeout(800);
     const labels = async () => ((await sw.evaluate(async (key) => ((await chrome.storage.local.get(key))[key] as any[] | undefined) ?? [], PENDING_KEY)))
       .filter((e) => e.kind === 'action' && e.payload.kind === 'navigation').map((e) => e.payload.label as string);
     await expect.poll(async () => (await labels()).includes('Reload'), { timeout: 5000 }).toBe(true);
     const all = await labels();
     expect(all).toContain('Back → /');
     expect(all).toContain('Forward → /b');
+    // The page's own Back button is the click that caused it, not a browser Back.
+    expect(all.filter((l) => l.startsWith('Back'))).toHaveLength(1);
+    expect(all[all.length - 1]).toBe('Navigate to /');
   } finally {
     await context.close();
     app.close();

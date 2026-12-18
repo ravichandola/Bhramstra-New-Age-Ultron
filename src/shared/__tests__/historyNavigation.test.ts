@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advanceTrail, historyNavigationLabel, historyNavigationOf, historyNavigationOfLabel, type NavTrail } from '../historyNavigation';
+import { planHistoryStep, advanceTrail, historyNavigationLabel, historyNavigationOf, historyNavigationOfLabel, type NavTrail } from '../historyNavigation';
 
 describe('historyNavigationOf', () => {
   it('reads reload from the transition type and back or forward from the qualifier', () => {
@@ -58,5 +58,35 @@ describe('labels', () => {
     expect(historyNavigationLabel('reload', '/c')).toBe('Reload');
     for (const n of ['back', 'forward', 'reload'] as const) expect(historyNavigationOfLabel(historyNavigationLabel(n, '/x'))).toBe(n);
     expect(historyNavigationOfLabel('Navigate to /b')).toBeNull();
+  });
+});
+
+describe('planHistoryStep', () => {
+  const run = (binding: any, route: string, history: 'reload' | 'back-or-forward' | null, now = 100_000) =>
+    planHistoryStep({ binding, tabId: 1, route, history, now });
+
+  it('starts the trail from the route the session opened on, so Forward is not taken for Back', () => {
+    let binding: any = { lastRoute: '/a', startedAt: 1 };
+    const to = (route: string, history: 'reload' | 'back-or-forward' | null) => {
+      const r = run(binding, route, history);
+      binding = { ...binding, navTrails: { 1: r.trail }, lastRoute: route };
+      return r.navigation;
+    };
+    expect(to('/b', null)).toBeNull();
+    expect(to('/a', 'back-or-forward')).toBe('back');
+    expect(to('/b', 'back-or-forward')).toBe('forward');
+  });
+
+  it('ignores a reload right after Start, but records a later one', () => {
+    expect(run({ lastRoute: '/a', startedAt: 99_000 }, '/a', 'reload').skip).toBe(true);
+    expect(run({ lastRoute: '/a', startedAt: 1 }, '/a', 'reload')).toMatchObject({ skip: false, navigation: 'reload' });
+  });
+
+  it('keeps a traversal the page asked for as plain navigation, but still moves the trail', () => {
+    const binding = { lastRoute: '/b', navTrails: { 1: { routes: ['/a', '/b'], index: 1 } }, pageHistoryAt: 99_500, startedAt: 1 };
+    const r = run(binding, '/a', 'back-or-forward');
+    expect(r.navigation).toBeNull();
+    expect(r.trail.index).toBe(0);
+    expect(run({ ...binding, pageHistoryAt: 10_000 }, '/a', 'back-or-forward').navigation).toBe('back');
   });
 });

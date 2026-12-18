@@ -55,3 +55,31 @@ export function historyNavigationOfLabel(label: string): HistoryNavigation | nul
   if (/^Forward →/.test(label)) return 'forward';
   return null;
 }
+
+/** A page script that calls history.back() or similar is followed by a traversal within this long. */
+export const PAGE_HISTORY_WINDOW_MS = 2000;
+/** A Reload this soon after Start is the page the recording began on, not a step. */
+export const START_RELOAD_WINDOW_MS = 2500;
+
+/**
+ * What one in-app commit means for the history trail. `skip` is true for a reload right after Start.
+ * A traversal the page asked for itself (its own Back button) moves the trail but is not labelled Back or
+ * Forward: it stays the click that caused it. A trail not started yet begins at the route the session opened on.
+ */
+export function planHistoryStep(input: {
+  binding: { navTrails?: Record<number, NavTrail>; lastRoute?: string; startedAt?: number; pageHistoryAt?: number };
+  tabId: number;
+  route: string;
+  history: 'reload' | 'back-or-forward' | null;
+  now: number;
+}): { skip: boolean; trail: NavTrail; navigation: HistoryNavigation | null } {
+  const { binding, tabId, route, history, now } = input;
+  const known = binding.navTrails?.[tabId];
+  const seeded = known?.routes.length ? known : binding.lastRoute ? { routes: [binding.lastRoute], index: 0 } : undefined;
+  if (history === 'reload' && binding.startedAt && now - binding.startedAt < START_RELOAD_WINDOW_MS) {
+    return { skip: true, trail: seeded ?? { routes: [], index: -1 }, navigation: null };
+  }
+  const moved = advanceTrail(seeded, route, history);
+  const byPage = !!history && !!binding.pageHistoryAt && now - binding.pageHistoryAt >= 0 && now - binding.pageHistoryAt < PAGE_HISTORY_WINDOW_MS;
+  return { skip: false, trail: moved.trail, navigation: byPage ? null : moved.navigation };
+}

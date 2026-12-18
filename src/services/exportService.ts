@@ -418,12 +418,12 @@ const signInHelperLines = (): string[] => [
 ];
 
 /** A navigation shortly after a click/keypress was caused by it: wait for it, don't reload. */
-function isCausedByPreviousStep(prev: ActionItem | undefined, nav: ActionItem): boolean {
+function isCausedByPreviousStep(prev: ActionItem | undefined, nav: ActionItem, windowMs = 5000): boolean {
   return (
     !!prev &&
     (prev.kind === 'click' || prev.kind === 'input') &&
     nav.timestamp - prev.timestamp >= 0 &&
-    nav.timestamp - prev.timestamp < 5000
+    nav.timestamp - prev.timestamp < windowMs
   );
 }
 
@@ -1286,11 +1286,13 @@ export function buildPlaywrightSpec(
       const history = historyNavigationOfLabel(action.label);
       // Back from a sign-in or payment provider: the provider decides when, and the address carries a fresh code.
       const returning = !!prev && (!!prev.pageOrigin || (!!prev.externalOrigin && !!flowKindOf(prev.externalOrigin)));
-      if (history) {
+      // A Back or Reload a moment after a click is what the click did (a page's own Back button, location.reload()): wait for it.
+      const pageCaused = !!history && isCausedByPreviousStep(prev, action, 1000);
+      if (history && !pageCaused) {
         // The browser's own Back, Forward or Reload: never "caused by" the click before it, so a quick Back does not wait for a URL it already has.
         lines.push(`    await page.${history === 'back' ? 'goBack' : history === 'forward' ? 'goForward' : 'reload'}();`);
         if (navRoute && history !== 'reload') lines.push(`    await page.waitForURL(${urlMatcher(navRoute)});`);
-      } else if (navRoute && (isCausedByPreviousStep(prev, action) || returning || hasVolatileParams(navRoute))) {
+      } else if (navRoute && (isCausedByPreviousStep(prev, action, 5000) || returning || hasVolatileParams(navRoute))) {
         // Caused by the previous step: wait for it instead of reloading the page.
         const after = prev ? signIn.get(prev.id) : undefined;
         lines.push(`    await page.waitForURL(${urlMatcher(navRoute)}${returning ? ', { timeout: 60000 }' : ''})${after ? '.catch(async (error) => { await assertSignInNotBlocked(page); throw error; })' : ''};`);
