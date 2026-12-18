@@ -321,6 +321,8 @@ export interface PickedTable {
   samples: string[][];
   /** The row and column (0-based) the tester clicked, when it was a cell. */
   clicked?: { row: number; col: number };
+  /** More than one table on the page has these columns: which of them this one is (1 is the first in the page). */
+  sameColumns?: { nth: number; of: number };
   partial: { ariaRowCount?: number; virtualized: boolean; paginated: boolean };
   locale: string;
   warnings: string[];

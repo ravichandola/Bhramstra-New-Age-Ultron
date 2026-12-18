@@ -54,6 +54,18 @@ describe('table checks in an exported spec', () => {
     expect(framed).toContain('await checkTable(page.frameLocator("iframe#app").locator("#grid"), ');
   });
 
+  it('searches the page body for a table that is found by its columns, and does not warn about its path', () => {
+    const fragile = { ...plan([{ kind: 'css', value: '#myGrid > div > div:nth-of-type(2)' }]), candidates: [{ id: 'c0', steps: [{ kind: 'css', value: '#myGrid > div > div:nth-of-type(2)' }], matchCount: 1, fragile: true, reason: 'DOM position fallback; review after layout changes' }] };
+    const out = build([cp('c1', 100, { locator: fragile, table: { ...check, locate: 'columns' } })]);
+    expect(out).toContain('await checkTable(page.locator(\'body\'), ');
+    expect(out).toContain('"locate":"columns"');
+    expect(out).not.toContain('Positional CSS locator');
+    const framed = build([cp('c2', 100, { locator: { ...fragile, frames: ['iframe#app'] }, table: { ...check, locate: 'columns' } })]);
+    expect(framed).toContain('await checkTable(page.frameLocator("iframe#app").locator(\'body\'), ');
+    // Without the flag the recorded path is used, with its warning.
+    expect(build([cp('c3', 100, { locator: fragile })])).toContain('Positional CSS locator');
+  });
+
   it('says when only the rows on the page are seen', () => {
     const partial = build([cp('c1', 100, { table: { ...check, scope: 'rendered' } })]);
     expect(partial).toContain('// Rows on the page only');

@@ -70,4 +70,28 @@ describe('specFromPicked', () => {
     expect(applyChange(plain, { type: 'column' }).scope).toBe('all');
     expect(applyChange({ ...plain, scope: 'rendered' }, { type: 'column' }).scope).toBe('rendered');
   });
+
+  const plan = (fragile: boolean, matchCount = 1) => ({ version: 1 as const, selector: '#g', candidates: [{ id: 'c0', steps: [{ kind: 'css' as const, value: '#g' }], matchCount, fragile, reason: '' }], selectedId: 'c0', frames: [], documentId: 'd' });
+
+  it('finds the table by its columns when the locator holds only a position in the page', () => {
+    expect(specFromPicked(picked({ locator: plan(true) })).locate).toBe('columns');
+    expect(specFromPicked(picked({ locator: plan(false, 2) })).locate).toBe('columns');
+  });
+
+  it('keeps the locator when the page gives the table something stable to find it by', () => {
+    expect(specFromPicked(picked({ locator: plan(false) })).locate).toBeUndefined();
+  });
+
+  it('never finds a div or manual table by columns, nor a table without a named column', () => {
+    expect(specFromPicked(picked({ source: 'structural', locator: plan(true) })).locate).toBeUndefined();
+    expect(specFromPicked(picked({ source: 'manual', locator: plan(true) })).locate).toBeUndefined();
+    expect(specFromPicked(picked({ columns: [{ name: '' }, { name: ' ' }], samples: [['a', 'b']], locator: plan(true) })).locate).toBeUndefined();
+  });
+
+  it('records which of several same-column tables it is', () => {
+    const spec = specFromPicked(picked({ locator: plan(true), sameColumns: { nth: 2, of: 3 } }));
+    expect(spec).toMatchObject({ locate: 'columns', locateNth: 2 });
+    expect(specFromPicked(picked({ locator: plan(true) })).locateNth).toBeUndefined();
+    expect(specFromPicked(picked({ locator: plan(false), sameColumns: { nth: 2, of: 3 } })).locateNth).toBeUndefined();
+  });
 });

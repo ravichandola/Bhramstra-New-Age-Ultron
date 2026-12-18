@@ -249,6 +249,7 @@ What the implementation did differently from the text above:
 - The capability guard also starts a companion that is not running and asks again; if it still does not answer, a table replay is refused.
 - The table picker switches the recorder's hover and click capture off while it is active and is cancelled when the wait times out.
 - Left for later: the console editor (`TableCheckEditor.tsx`) repeats about 150 lines of the panel form (`TableCheckForm.tsx`); `ColumnSelect` matches columns by name, so two columns with the same header collapse into the first.
+- A native or ARIA table that the page gives no test id, id or label is found by its columns, not by the recorded position (`TableSpec.locate: 'columns'`, `locateNth` when several tables share the columns). Found by checking the public demos of four grid libraries: none of their tables has a stable locator, so the recorded path was always the fragile fallback. The exported call uses the page body as the search root. Div tables and the manual pick keep the recorded locator.
 - **Add table check** in the console shows only when the draft already has a table step (a table recorded in the extension), as decision 3 said, and the control is a button above the step list.
 
 ## Decisions for the user

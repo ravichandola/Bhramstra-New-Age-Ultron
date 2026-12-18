@@ -111,4 +111,12 @@ describe('pickedTableFor', () => {
     expect(picked.partial.paginated).toBe(true);
     expect(picked.partial.ariaRowCount).toBe(90);
   });
+
+  it('says which of several tables with the same columns was picked', () => {
+    mount(INVOICES + INVOICES.replace('id="t"', 'id="t2"'));
+    const second = pickedTableFor(q('#t2'), q('#t2 tbody tr td'), 'native');
+    expect(second.sameColumns).toEqual({ nth: 2, of: 2 });
+    mount(INVOICES);
+    expect(pickedTableFor(q('#t'), q('#t tbody tr td'), 'native').sameColumns).toBeUndefined();
+  });
 });

@@ -73,9 +73,12 @@ for (const site of SITES) {
       const model = rt.readTable(found.root, spec);
       const column = (name: string) => model.columns.find((c: { name: string }) => c.name === name);
       const ref = (name: string) => { const c = column(name); return { name, ...(c?.key ? { key: c.key } : {}) }; };
-      const run = async (check: unknown, extra = {}) => (await rt.runAsync(found.root, { ...spec, ...extra, check })).status as string;
+      // A table the page gives no test id or label is found by its columns: search the whole page, as an export does.
+      const searchRoot = spec.locate === 'columns' ? document.body : found.root;
+      const run = async (check: unknown, extra = {}) => (await rt.runAsync(searchRoot, { ...spec, ...extra, check })).status as string;
       const key = firstRow[0];
       return {
+        locate: spec.locate ?? null,
         names: model.columns.map((c: { name: string }) => c.name),
         headerless: model.headerless,
         rowCountPass: await run({ type: 'rowCount', cmp: 'gte', value: 1 }),
@@ -93,6 +96,8 @@ for (const site of SITES) {
     const r = result as Record<string, unknown>;
     expect((r.names as string[]).slice(0, site.columns.length)).toEqual(site.columns);
     expect(r.headerless).toBe(false);
+    // None of these demo tables has a test id, an id or a label, so each is found by its columns.
+    expect(r.locate).toBe('columns');
     expect(r.rowCountPass).toBe('pass');
     if (site.rows) expect(r.rowCountExact).toBe('pass');
     expect(r.rowCountWrong).toBe('fail');

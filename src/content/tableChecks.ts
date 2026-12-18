@@ -150,7 +150,8 @@ export async function evaluateTableCheck(
   const runtime = tableRuntime();
   const deadline = Date.now() + waitMs;
   for (;;) {
-    const found = resolveTableRoot(input, doc);
+    // A check that finds its table by columns searches the whole page; the runtime picks the table.
+    const found = spec.locate === 'columns' ? { root: doc.body ?? doc.documentElement } : resolveTableRoot(input, doc);
     if ('error' in found) return respond('fail', found.error);
     const result = await runtime.runAsync(found.root, spec);
     if (result.status === 'pass') return respond('pass', result.message);

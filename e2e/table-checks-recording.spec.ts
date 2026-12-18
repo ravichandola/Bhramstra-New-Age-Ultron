@@ -14,7 +14,7 @@ const EXTENSION_PATH = path.resolve(__dirname, '../dist');
 const PAGE = `<!doctype html><title>Orders</title>
 <h1>Orders</h1>
 <button type="button" data-testid="refresh">Refresh</button>
-<table data-testid="invoices"><thead><tr><th>Invoice</th><th>Customer</th><th>Status</th><th>Amount</th></tr></thead>
+<table><thead><tr><th>Invoice</th><th>Customer</th><th>Status</th><th>Amount</th></tr></thead>
 <tbody>
 <tr data-row-id="r1"><td>INV-001</td><td>Acme</td><td>Paid</td><td>$1,200.50</td></tr>
 <tr data-row-id="r2"><td>INV-002</td><td>Globex</td><td>Open</td><td>$310.00</td></tr>
@@ -120,6 +120,10 @@ test('record: pick a table in the page, check it from the panel, and find the ch
     expect(preview).toContain('"value":"INV-002"');
     expect(preview).toContain('"value":"Overdue"');
     expect(preview).toContain('"type":"rowCount"');
+    // The table has no test id, id or label, so it is found by its columns, not by a path through the page.
+    expect(preview).toContain('"locate":"columns"');
+    expect(preview.match(/await checkTable\(page\.locator\('body'\), /g)).toHaveLength(3);
+    expect(preview).not.toContain('Positional CSS locator');
 
     // Stop: the recording becomes a drafted test case whose steps are the table checks, with their outcomes.
     await panel.getByTestId('tab-overview').click();

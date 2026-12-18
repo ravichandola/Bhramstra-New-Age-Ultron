@@ -19,6 +19,20 @@ function modelOf(picked: PickedTable): TableModel {
 }
 
 /**
+ * The table has no test id, id or label the locator could use, so the plan holds only a position in the page. Such a
+ * table is found by its columns instead (see `TableSpec.locate`). Only tables the reader finds by role or tag, and that
+ * have a named column to look for.
+ */
+function findsByColumns(picked: PickedTable, columns: ColumnRef[]): boolean {
+  if (picked.source !== 'native' && picked.source !== 'aria') return false;
+  if (!columns.some((c) => c.name.trim() || c.key)) return false;
+  const plan = picked.locator;
+  if (!plan) return true;
+  const chosen = plan.candidates.find((c) => c.id === plan.selectedId);
+  return !chosen || chosen.fragile || chosen.matchCount !== 1;
+}
+
+/**
  * The check a tester most likely wants from a picked table, ready to edit. A clicked cell becomes "this cell in the
  * row with this key shows this value" (a personal-looking value starts as "is not empty", so it is never copied);
  * no clicked cell becomes a row count. The sample values are read here and are not kept in the spec.
@@ -36,6 +50,9 @@ export function specFromPicked(picked: PickedTable): TableSpec {
     ...(picked.locale ? { locale: picked.locale } : {}),
     scope,
     ...partialInfo,
+    ...(findsByColumns(picked, columns)
+      ? { locate: 'columns' as const, ...(picked.sameColumns ? { locateNth: picked.sameColumns.nth } : {}) }
+      : {}),
   };
   const headerless = columns.every((c) => !c.name);
   const clicked = picked.clicked;

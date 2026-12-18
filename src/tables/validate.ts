@@ -93,6 +93,8 @@ export function validateTableSpec(spec: unknown): string[] {
   if (!SOURCES.includes(String(spec.source))) problems.push('The table kind is not supported.');
   if (!Array.isArray(spec.columns) || spec.columns.length > MAX_COLUMNS) problems.push(`A table has at most ${MAX_COLUMNS} columns.`);
   else spec.columns.forEach((c, i) => problems.push(...listedColumn(c, `Column ${i + 1}`)));
+  if (spec.locate !== undefined && spec.locate !== 'columns') problems.push('The way to find the table is not supported.');
+  if (spec.locateNth !== undefined && !(Number.isInteger(spec.locateNth) && (spec.locateNth as number) >= 1 && (spec.locateNth as number) <= 1000)) problems.push('The position among tables with the same columns is not valid.');
   if (spec.scope !== 'all' && spec.scope !== 'rendered') problems.push('Say whether all rows or the rows on the page are checked.');
   if (spec.layout !== undefined) {
     const l = spec.layout;

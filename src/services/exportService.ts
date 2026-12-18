@@ -1,4 +1,4 @@
-import { healCandidates, renderLocator } from '../locators/playwright';
+import { healCandidates, renderBodyLocator, renderLocator } from '../locators/playwright';
 import { tableCheckLines, tableHelperLines } from '../tables/playwright';
 import { validateTableSpec } from '../tables/validate';
 import { flowKindOf, VOLATILE_RETURN_PARAM } from '../shared/flowProviders';
@@ -276,10 +276,13 @@ function checkpointLines(cp: CheckpointItem, indent: string, data?: DynamicData)
     return lines;
   }
   const resolved = cp.locator ? renderLocator(cp.locator) : null;
-  for (const warning of locatorWarnings({ locator: cp.locator, kind: 'checkpoint' })) {
+  // A table that is found by its columns is searched for in the whole page (of the frame it was in), not at a path,
+  // so the warning about the path being a position does not apply.
+  const byColumns = cp.kind === 'table' && cp.table?.locate === 'columns' && cp.locator;
+  for (const warning of byColumns ? [] : locatorWarnings({ locator: cp.locator, kind: 'checkpoint' })) {
     lines.push(`${indent}// WARNING: ${warning.replace(/\s+/g, ' ')}`);
   }
-  const loc = resolved?.expression ?? toPlaywrightLocator(cp.selector, cp.frameSelector);
+  const loc = byColumns ? renderBodyLocator(cp.locator!) : resolved?.expression ?? toPlaywrightLocator(cp.selector, cp.frameSelector);
   if (cp.kind === 'text_equals') {
     // Matches the live check: exact text, or contains when the sample was truncated at 120 chars.
     const method = cp.expectedValue.length >= 120 ? 'toContainText' : 'toHaveText';

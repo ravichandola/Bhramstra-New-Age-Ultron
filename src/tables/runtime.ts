@@ -789,7 +789,60 @@ export function tableRuntime() {
     } catch (e) { /* highlighting is a nicety; never fail the check for it */ }
   }
 
-  function run(root: Element, spec: TableSpec): TableResult {
+  // ---- finding the table by its columns ---------------------------------------------------------------------
+
+  const TABLE_ROOTS = 'table:not([role=presentation]):not([role=none]),[role=table],[role=grid],[role=treegrid]';
+  const MAX_TABLES_SCANNED = 60;
+
+  /** Every table in `scope` whose header has all of `wanted`, innermost of nested ones, in page order; and those with most of them. */
+  function tablesWithColumns(scope: Element, wanted: ColumnRef[]): { whole: Element[]; closest: Element[] } {
+    const found = (scope.matches(TABLE_ROOTS) ? [scope] : []).concat(Array.from(scope.querySelectorAll(TABLE_ROOTS)));
+    const read: Array<{ el: Element; hits: number }> = [];
+    for (const el of found.slice(0, MAX_TABLES_SCANNED)) {
+      const model = readRaw(el, undefined);
+      if (model.error) continue;
+      read.push({ el, hits: wanted.filter((c) => findCol(model, c) >= 0).length });
+    }
+    const whole = read.filter((r) => r.hits === wanted.length).map((r) => r.el);
+    const best = read.reduce((m, r) => Math.max(m, r.hits), 0);
+    return {
+      whole: whole.filter((el) => !whole.some((other) => other !== el && el.contains(other))),
+      closest: best > 0 && best < wanted.length ? read.filter((r) => r.hits === best).map((r) => r.el) : [],
+    };
+  }
+  /**
+   * The table a check is about when the page gives it no id or label: the table or grid inside `scope` whose header
+   * has every recorded column (by key, else by name). Of tables nested in each other the innermost is taken, as the
+   * picker does. When several separate tables have the columns, the one recorded as the nth is taken; with no
+   * position recorded that is ambiguous and fails. When none has them all, the one with most of them is returned,
+   * so the check can say which column is missing.
+   */
+  function locateTable(scope: Element, spec: TableSpec): { root?: Element; error?: string; pending?: boolean } {
+    const wanted = spec.columns.filter((c) => norm(c.name) || c.key);
+    if (wanted.length === 0) return { error: 'This check has no column names to find its table by.' };
+    const names = wanted.map((c) => c.name || c.key).join(', ');
+    const { whole, closest } = tablesWithColumns(scope, wanted);
+    if (whole.length === 1) return { root: whole[0] };
+    if (whole.length > 1) {
+      const nth = spec.locateNth;
+      if (nth && whole[nth - 1]) return { root: whole[nth - 1] };
+      return { error: `${whole.length} tables on the page have the columns ${names}${nth ? `, but table number ${nth} is not there` : ''}. Give the table a test id or an accessible name to tell them apart.` };
+    }
+    if (closest.length === 1) return { root: closest[0] };
+    return { error: `No table on the page has the columns ${names}.`, pending: true };
+  }
+  /** The table to run on: the one given, or, for a check that finds its table by columns, the one found in it. */
+  function resolveRoot(root: Element, spec: TableSpec): { root: Element } | { result: TableResult } {
+    if (spec.locate !== 'columns') return { root };
+    const r = locateTable(root, spec);
+    if (r.root) return { root: r.root };
+    return { result: { status: r.pending ? 'pending' : 'fail', message: r.error ?? 'The table was not found.', failures: [] } };
+  }
+
+  function run(given: Element, spec: TableSpec): TableResult {
+    const resolved = resolveRoot(given, spec);
+    if ('result' in resolved) return resolved.result;
+    const root = resolved.root;
     const model = readTable(root, spec);
     const o = withPending(model, spec, checkOutcome(model, spec, root));
     if (o.status === 'fail') highlight(o.target);
@@ -866,7 +919,10 @@ export function tableRuntime() {
    * Like `run`, but a row or cell check on a grid that scrolls looks through the whole grid by scrolling it.
    * A paginated grid is never navigated. Use this from `locator.evaluate`, which may be async.
    */
-  async function runAsync(root: Element, spec: TableSpec, budgetMs?: number): Promise<TableResult> {
+  async function runAsync(given: Element, spec: TableSpec, budgetMs?: number): Promise<TableResult> {
+    const resolved = resolveRoot(given, spec);
+    if ('result' in resolved) return resolved.result;
+    const root = resolved.root;
     const first = readTable(root, spec);
     const c = spec.check;
     let model = first;
@@ -881,5 +937,5 @@ export function tableRuntime() {
     return strip(o);
   }
 
-  return { readTable, evaluate, run, runAsync };
+  return { readTable, evaluate, run, runAsync, tablesWithColumns };
 }

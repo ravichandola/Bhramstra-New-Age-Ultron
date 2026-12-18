@@ -48,6 +48,14 @@ export interface TableSpec {
   scope: 'all' | 'rendered';
   /** When picked, the table showed only part of its rows (virtualised or paginated). Lets the scope follow the check type. */
   partial?: { declaredRows: boolean };
+  /**
+   * `columns`: the table is the one on the page whose header has the recorded columns, not the one at a recorded
+   * position. Set when the page gives the table no test id, id or label to find it by. The run is then given a
+   * search root (the page body) instead of the table.
+   */
+  locate?: 'columns';
+  /** With `locate`: when several tables on the page have the columns, which of them (1 is the first in the page). */
+  locateNth?: number;
   /** The row is found by position, or the table has no header. */
   fragile?: boolean;
   check: TableCheck;

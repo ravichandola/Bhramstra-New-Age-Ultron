@@ -35,6 +35,10 @@ describe('validateTableSpec', () => {
     }
   });
 
+  it('accepts a table that is found by its columns', () => {
+    expect(validateTableSpec(spec(valid.rowCount!, { locate: 'columns' }))).toEqual([]);
+  });
+
   it('accepts a structural table with its layout', () => {
     expect(validateTableSpec(spec(valid.rowCount!, { source: 'structural', layout: { rowSelector: ':scope > .row', cellSelector: ':scope > .cell' }, fragile: true }))).toEqual([]);
   });
@@ -48,6 +52,9 @@ describe('validateTableSpec', () => {
     ['no scope', { ...spec(valid.rowCount!), scope: undefined }],
     ['columns that are not a list', { ...spec(valid.rowCount!), columns: 'a' }],
     ['a column with no name text', { ...spec(valid.rowCount!), columns: [{}] }],
+    ['a position among tables that is not a whole number', { ...spec(valid.rowCount!), locate: 'columns', locateNth: 1.5 }],
+    ['a position among tables below 1', { ...spec(valid.rowCount!), locate: 'columns', locateNth: 0 }],
+    ['an unknown way to find the table', { ...spec(valid.rowCount!), locate: 'xpath' }],
     ['a fractional column count', { ...spec(valid.rowCount!, { layout: { rowSelector: 'x', cellSelector: 'y', chunk: 0.5 } }) }],
     ['a nested repeat in a pattern', { ...spec({ type: 'column', column: col('Status'), quantifier: 'every', match: { op: 'matches', pattern: '^(a+)+$' } }) }],
     ['a nested repeat inside a group', { ...spec({ type: 'column', column: col('Status'), quantifier: 'every', match: { op: 'matches', pattern: '((\\w+\\s?)+)x' } }) }],

@@ -16,6 +16,6 @@ describe('tableRuntime source', () => {
   });
   it('can be rebuilt from its own text', () => {
     const rebuilt = new Function(`return (${source})`)() as typeof tableRuntime;
-    expect(Object.keys(rebuilt())).toEqual(['readTable', 'evaluate', 'run', 'runAsync']);
+    expect(Object.keys(rebuilt())).toEqual(['readTable', 'evaluate', 'run', 'runAsync', 'tablesWithColumns']);
   });
 });

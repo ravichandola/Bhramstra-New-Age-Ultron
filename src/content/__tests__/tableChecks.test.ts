@@ -20,6 +20,12 @@ describe('evaluateTableCheck', () => {
     expect(bad.observedResult).toContain('Paid');
   });
 
+  it('finds the table by its columns when the check says so, whatever the selector is', async () => {
+    mount(`<div><p>menu</p></div>${INVOICES}`);
+    const r = await evaluateTableCheck({ table: { ...cell, locate: 'columns', columns: [{ name: 'Invoice' }, { name: 'Status' }] }, selector: '#moved-away > div > div:nth-of-type(7)' });
+    expect(r).toMatchObject({ status: 'pass' });
+  });
+
   it('refuses an invalid payload', async () => {
     mount(INVOICES);
     const r = await evaluateTableCheck({ table: { version: 2 }, selector: '#t' });

@@ -193,6 +193,24 @@ test('table checks: the live evaluation and the exported helper agree on every t
           exportedMessage = (error as Error).message;
         }
         expect(exported, `exported ${label} (${exportedMessage})`).toBe(verdict);
+
+        // The same check with the table found by its columns, not by where it is: a selector that finds nothing, and
+        // the page body as the search root, must give the same verdict (not for div tables, which have no role to find).
+        if (fixture.source !== 'structural') {
+          const byColumns: TableSpec = { ...table, locate: 'columns' };
+          const liveByColumns = (await sw.evaluate(
+            async (a) => chrome.tabs.sendMessage(a.tabId, { type: 'BHRAMASTRA_EVALUATE_CHECKPOINT', kind: 'table', selector: '#moved-away > div:nth-of-type(9)', table: a.table }, { frameId: 0 }),
+            { tabId, table: byColumns },
+          )) as { status: 'pass' | 'fail'; actualValue: string };
+          expect(liveByColumns.status, `live by columns ${label} (${liveByColumns.actualValue})`).toBe(verdict);
+          let exportedByColumns: 'pass' | 'fail' = 'pass';
+          try {
+            await checkTable(page.locator('body'), byColumns, fixture.name === 'virtualised grid' ? 6000 : 1500);
+          } catch {
+            exportedByColumns = 'fail';
+          }
+          expect(exportedByColumns, `exported by columns ${label}`).toBe(verdict);
+        }
       }
     }
   } finally {
