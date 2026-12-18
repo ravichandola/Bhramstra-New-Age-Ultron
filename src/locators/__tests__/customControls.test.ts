@@ -1,9 +1,5 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { captureLocator } from '../engine';
-
-beforeAll(() => {
-  if (!globalThis.CSS?.escape) Object.assign(globalThis, { CSS: { escape: (v: string) => v.replace(/(["\\])/g, '\\$1') } });
-});
 
 const render = (html: string) => {
   document.body.innerHTML = html;

@@ -1,12 +1,8 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { stableKey } from '../../elements/key';
 import { captureLocator, COUNTER_FRAGILE_REASON, COUNTER_REASON, counterStem, matchSteps } from '../engine';
 import { counterNameRegex, renderSteps, selectorOf } from '../playwright';
 import type { LocatorPlan } from '../types';
-
-beforeAll(() => {
-  if (!globalThis.CSS?.escape) Object.assign(globalThis, { CSS: { escape: (v: string) => v.replace(/(["\\])/g, '\\$1') } });
-});
 
 const render = (html: string) => {
   document.body.innerHTML = html;

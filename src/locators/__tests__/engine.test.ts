@@ -1,11 +1,7 @@
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { canHostShadow, captureLocator, crossOriginFrameSelector, DATA_DEPENDENT_REASON, isSolid, matchSteps } from '../engine';
 import type { LocatorOption, LocatorPlan } from '../types';
 
-beforeAll(() => {
-  // jsdom has no CSS.escape; the values used here only need quotes escaped.
-  if (!globalThis.CSS?.escape) Object.assign(globalThis, { CSS: { escape: (v: string) => v.replace(/(["\\])/g, '\\$1') } });
-});
 afterEach(() => {
   document.body.innerHTML = '';
 });
@@ -130,15 +126,26 @@ describe('which candidate is selected', () => {
 });
 
 describe('text that holds data is fragile', () => {
-  it.each([['Order 12345'], ['Due 2024-05-01'], ['Total $12.50'], ['Paid on 01/02/2024'], ['Due 1.2.24'], ['Total 12.50']])('flags %s', (name) => {
+  it.each([['Order 12345'], ['Ticket A12345'], ['Due 2024-05-01'], ['Total $12.50'], ['Paid on 01/02/2024'], ['Due 1.2.24'], ['Total 12.50'], ['Mail me@example.com']])('flags %s', (name) => {
     const plan = capture(`<button data-pick>${name}</button>`);
     const option = byReason(plan, DATA_DEPENDENT_REASON) as LocatorOption;
     expect(option.fragile).toBe(true);
     expect(isSolid(plan)).toBe(false);
   });
 
-  it('does not flag a name with a short number', () => {
-    expect(byReason(capture('<button data-pick>Step 2 of 3</button>'), DATA_DEPENDENT_REASON)).toBeUndefined();
+  it.each([['Step 2 of 3'], ['Plan 2025'], ['Save 1999'], ['Class of 2030']])('does not flag %s', (name) => {
+    expect(byReason(capture(`<button data-pick>${name}</button>`), DATA_DEPENDENT_REASON)).toBeUndefined();
+  });
+
+  it('flags a number of five digits that starts like a year', () => {
+    expect(byReason(capture('<button data-pick>Order 20251</button>'), DATA_DEPENDENT_REASON)?.fragile).toBe(true);
+  });
+
+  it('flags an email address in an attribute value too, and selects a stable candidate instead', () => {
+    const plan = capture('<button data-pick aria-label="me@example.com" data-testid="account-menu">Account</button>');
+    expect(plan.candidates.filter((c) => c.reason === DATA_DEPENDENT_REASON || c.steps.some((st) => st.kind === 'css' && st.value.includes('example')))
+      .every((c) => c.fragile)).toBe(true);
+    expect(selected(plan).steps).toEqual([{ kind: 'testId', value: 'account-menu' }]);
   });
 });
 
@@ -244,6 +251,40 @@ describe('a frame whose parent cannot be read', () => {
   });
 });
 
+describe('frames that need care', () => {
+  it('has no frame path when the iframe element cannot be found again in its page', () => {
+    document.body.innerHTML = '<iframe id="real"></iframe><iframe></iframe>';
+    const frame = (document.getElementById('real') as HTMLIFrameElement).contentWindow!;
+    frame.document.body.innerHTML = '<button data-pick>Pay</button>';
+    // The frame element sits in a tree of its own, as an iframe inside a shadow root does: its path is "iframe",
+    // which finds two elements in the page.
+    const detached = document.createElement('div');
+    detached.innerHTML = '<iframe></iframe>';
+    Object.defineProperty(frame, 'frameElement', { value: detached.firstElementChild });
+    const plan = captureLocator(frame.document.querySelector('[data-pick]')!, 'doc');
+    expect(plan.unsupported).toBe('Frame locator is ambiguous.');
+    expect(plan.frames).toEqual([]);
+  });
+
+  it('records the frame by its name when the parent is another origin', () => {
+    document.body.innerHTML = '<button data-pick>Pay</button>';
+    // jsdom cannot make a frame with a real origin, so the window of this document is replaced by a stand-in.
+    const top = {} as Window & { top: Window };
+    top.top = top;
+    const standIn = { frameElement: null, name: 'stripe-card', location: { origin: 'https://pay.example' }, parent: top, top, getComputedStyle: window.getComputedStyle.bind(window) };
+    Object.defineProperty(document, 'defaultView', { value: standIn, configurable: true });
+    try {
+      const plan = captureLocator(document.querySelector('[data-pick]')!, 'doc');
+      expect(plan.frames).toEqual(['iframe[name="stripe-card"]']);
+      expect(plan.unsupported).toBeUndefined();
+    } finally {
+      delete (document as { defaultView?: unknown }).defaultView;
+    }
+  });
+});
+
+const PAY = 'iframe:is([src="https://pay.example"], [src^="https://pay.example/"], [src^="https://pay.example?"], [src^="https://pay.example#"])';
+
 describe('crossOriginFrameSelector', () => {
   type Fake = { location: { origin: string }; name: string; parent: { frames: Fake[]; length: number } };
   const win = (origin: string | (() => never), name = ''): Fake => ({
@@ -265,11 +306,24 @@ describe('crossOriginFrameSelector', () => {
     expect(crossOriginFrameSelector(asWindow(w))).toBe('iframe[name="stripe-card"]');
   });
 
+  it('matches the frames of that origin only: not another port, a longer host or a lookalike', () => {
+    document.body.innerHTML = [
+      'https://pay.example', 'https://pay.example/a', 'https://pay.example?x=1', 'https://pay.example#h',
+      'https://pay.example:8443/b', 'https://pay.example.evil.test/c', 'https://pay.examples/d',
+    ].map((src) => `<iframe src="${src}"></iframe>`).join('');
+    const w = win('https://pay.example');
+    inParent([w]);
+    const selector = crossOriginFrameSelector(asWindow(w))!.split(' >> ')[0]!;
+    expect(Array.from(document.querySelectorAll(selector), (el) => el.getAttribute('src'))).toEqual([
+      'https://pay.example', 'https://pay.example/a', 'https://pay.example?x=1', 'https://pay.example#h',
+    ]);
+  });
+
   it('counts frames instead when the name is longer than 80 characters or carries a URL query', () => {
     for (const name of ['n'.repeat(81), 'https://x.test/p?token=abc']) {
       const w = win('https://pay.example', name);
       inParent([w]);
-      expect(crossOriginFrameSelector(asWindow(w))).toBe('iframe[src^="https://pay.example"] >> nth=0');
+      expect(crossOriginFrameSelector(asWindow(w))).toBe(`${PAY} >> nth=0`);
     }
     const w = win('https://pay.example', 'n'.repeat(80));
     inParent([w]);
@@ -281,14 +335,14 @@ describe('crossOriginFrameSelector', () => {
     const other = win('https://ads.example');
     const b = win('https://pay.example', '__frame_4821');
     inParent([a, other, b]);
-    expect(crossOriginFrameSelector(asWindow(b))).toBe('iframe[src^="https://pay.example"] >> nth=1');
+    expect(crossOriginFrameSelector(asWindow(b))).toBe(`${PAY} >> nth=1`);
   });
 
   it('does not count a sibling it cannot read', () => {
     const hidden = win(unreadable);
     const target = win('https://pay.example');
     inParent([hidden, target]);
-    expect(crossOriginFrameSelector(asWindow(target))).toBe('iframe[src^="https://pay.example"] >> nth=0');
+    expect(crossOriginFrameSelector(asWindow(target))).toBe(`${PAY} >> nth=0`);
   });
 
   it('gives up when the frame itself cannot be read, or has an opaque origin', () => {
