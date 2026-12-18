@@ -2,6 +2,8 @@
 
 The companion is a Node.js program on the tester's computer. It replays recordings and runs test suites with Playwright, and can run Deep scans. Chrome extensions cannot start programs, so Chrome starts a **native messaging host**, and the host starts the companion.
 
+For an overview and a performance improvement plan, see [The Bhramastra Companion](./infrastructure/companion-complete-guide.md).
+
 ## Parts
 
 ```mermaid

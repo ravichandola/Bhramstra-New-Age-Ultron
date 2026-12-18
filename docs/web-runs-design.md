@@ -2,6 +2,8 @@
 
 **Status:** built. Run `supabase/migrations/20261219090000_run_requests.sql` and then `20261220090000_run_options.sql`, once each; use an extension and a companion built from the same code (`pnpm run build:server`).
 
+For the proposed server execution path, see [Scheduled regression pipelines](./infrastructure/scheduled-regression-pipelines.md).
+
 ## Goal
 
 A member runs a shared automation suite from **Test runs** in the console, follows it, and reads its report under **Reports**. Nothing new to install or set up.

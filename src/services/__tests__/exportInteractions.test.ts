@@ -23,6 +23,37 @@ describe('interaction export', () => {
     expect(out).not.toContain('goto(`${BASE_URL}/cart');
   });
 
+  it('exports Back, Forward and Reload as the browser actions, even a few seconds after a click', () => {
+    const named = (step: number, t: number, label: string, route: string): any => ({ ...nav(step, t, route), label });
+    const out = buildPlaywrightSpec(session, [
+      act(1, 1000, {}), nav(2, 1500, '/b'), act(3, 2000, {}),
+      named(4, 4000, 'Back → /b', '/b'), named(5, 60000, 'Forward → /c', '/c'), named(6, 120000, 'Reload', '/c'),
+    ], []);
+    expect(out).toContain('await page.goBack();');
+    expect(out).toContain('await page.waitForURL((url) => url.pathname + url.search === "/b");');
+    expect(out).toContain('await page.goForward();');
+    expect(out).toContain('await page.reload();');
+    expect(out).not.toContain('goto(`${BASE_URL}/c');
+  });
+
+  it('waits for the URL when Back or Reload follows a click within a second (a button on the page)', () => {
+    const named = (step: number, t: number, label: string, route: string): any => ({ ...nav(step, t, route), label });
+    const out = buildPlaywrightSpec(session, [act(1, 1000, {}), nav(2, 1200, '/b'), act(3, 3000, {}), named(4, 3400, 'Back → /b', '/b'), act(5, 9000, {}), named(6, 9300, 'Reload', '/b')], []);
+    expect(out).not.toContain('goBack');
+    expect(out).not.toContain('page.reload()');
+    expect(out).toContain('await page.waitForURL(');
+  });
+
+  it('answers a browser sign-in dialog from the environment, never from stored values', () => {
+    const step: any = { ...nav(1, 1000, '/'), label: 'Sign in with browser dialog', result: 'The browser asked http://x.test for a username and password.' };
+    const out = buildPlaywrightSpec(session, [step, nav(2, 2000, '/home')], []);
+    expect(out).toContain('httpCredentials');
+    expect(out).toContain('process.env.BASIC_AUTH_PASS');
+    expect(out).toContain('origin: new URL(BASE_URL).origin');
+    expect(out).not.toMatch(/\.click\(\)/);
+    expect(buildPlaywrightSpec(session, [nav(1, 1000, '/home')], [])).not.toContain('httpCredentials');
+  });
+
   it('collapses click+click(detail 2) into one dblclick and supports right-click', () => {
     const out = buildPlaywrightSpec(session, [
       act(1, 1000, { selector: '#r' }),

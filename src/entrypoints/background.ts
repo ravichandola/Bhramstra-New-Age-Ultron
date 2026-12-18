@@ -10,7 +10,9 @@ import {
   isSupportedPageUrl,
 } from '../shared/sanitize';
 import { flowKindOf } from '../shared/flowProviders';
+import { BASIC_AUTH_LABEL, basicAuthToNote } from '../shared/basicAuth';
 import { classifyNavigation } from '../shared/classifyNavigation';
+import { planHistoryStep, historyNavigationLabel, historyNavigationOf, type NavTrail } from '../shared/historyNavigation';
 import type { VitalsEvent } from '../features/metrics/webVitalsTypes';
 import type { ActionKind, ActionOutcome, ActionPageEvent, DropTarget } from '../types/session';
 
@@ -29,6 +31,12 @@ export interface LiveCaptureBinding {
   followOrigins?: string[];
   /** What each followed origin is for. */
   followKinds?: Record<string, 'sign-in' | 'payment'>;
+  /** Per tab: the routes visited, so a Back or Forward can be told apart. */
+  navTrails?: Record<number, NavTrail>;
+  /** Origins that already asked for a browser sign-in dialog, noted once each. */
+  authOrigins?: string[];
+  /** When a page script last asked for Back, Forward or Go: the traversal that follows is its own click's. */
+  pageHistoryAt?: number;
 }
 
 /** The app itself, or a sign-in or payment page the app sent this recording to. */
@@ -271,6 +279,15 @@ export default defineBackground(() => {
           return;
         }
 
+        case 'BHRAMASTRA_PAGE_HISTORY': {
+          const binding = await getBinding();
+          if (binding && binding.status === 'recording' && message.recordingId === binding.recordingId && isSessionTab(binding, sender.tab?.id)) {
+            await chrome.storage.local.set({ [LIVE_CAPTURE_KEY]: { ...binding, pageHistoryAt: Date.now() } });
+          }
+          sendResponse({ ok: true });
+          return;
+        }
+
         case 'BHRAMASTRA_CONTENT_GAP': {
           const binding = await getBinding();
           if (
@@ -437,7 +454,8 @@ export default defineBackground(() => {
     tabId: number,
     frameId: number,
     url: string,
-    source: 'committed' | 'history'
+    source: 'committed' | 'history',
+    history: 'reload' | 'back-or-forward' | null = null
   ) => {
     const binding = await getBinding();
     if (!binding || binding.status !== 'recording' || !isSessionTab(binding, tabId)) return;
@@ -492,7 +510,11 @@ export default defineBackground(() => {
       if (frameId === 0 && /\.pdf($|\?)/i.test(route) && binding.lastRoute !== route) {
         await enqueuePendingEvent({ kind: 'gap', recordingId: binding.recordingId, reason: PDF_GAP, route, timestamp: now });
       }
-      if (binding.lastRoute === route) {
+      // A reload lands on the route it was already on; the browser's Back and Forward are steps of their own.
+      const { skip, trail, navigation } = planHistoryStep({ binding, tabId, route, history, now });
+      if (skip) return;
+      const withTrail = { ...binding, navTrails: { ...binding.navTrails, [tabId]: trail } };
+      if (!navigation && binding.lastRoute === route) {
         return;
       }
       // Ignore initial client-side URL normalization right after pressing Start (e.g. /ref=nav_logo -> /)
@@ -503,11 +525,12 @@ export default defineBackground(() => {
         route === '/'
       ) {
         await chrome.storage.local.set({
-          [LIVE_CAPTURE_KEY]: { ...binding, tabId, lastRoute: route },
+          [LIVE_CAPTURE_KEY]: { ...withTrail, tabId, lastRoute: route },
         });
         return;
       }
       if (
+        !navigation &&
         lastNavRecord &&
         lastNavRecord.tabId === tabId &&
         (lastNavRecord.route === route ||
@@ -516,13 +539,13 @@ export default defineBackground(() => {
             now - lastNavRecord.at < 1500))
       ) {
         await chrome.storage.local.set({
-          [LIVE_CAPTURE_KEY]: { ...binding, tabId, lastRoute: route },
+          [LIVE_CAPTURE_KEY]: { ...withTrail, tabId, lastRoute: route },
         });
         return;
       }
       lastNavRecord = { tabId, route, at: now };
       await chrome.storage.local.set({
-        [LIVE_CAPTURE_KEY]: { ...binding, tabId, lastRoute: route },
+        [LIVE_CAPTURE_KEY]: { ...withTrail, tabId, lastRoute: route },
       });
       await enqueuePendingEvent({
         kind: 'action',
@@ -531,7 +554,7 @@ export default defineBackground(() => {
           recordingId: binding.recordingId,
           kind: 'navigation',
           elementType: 'navigation',
-          label: `Navigate to ${route}`,
+          label: navigation ? historyNavigationLabel(navigation, route) : `Navigate to ${route}`,
           selector: 'window.location.pathname',
           durationMs: 0,
           result: `Route changed → ${route}`,
@@ -560,14 +583,45 @@ export default defineBackground(() => {
     }
   };
 
+  // The server asked for HTTP basic auth: the browser shows its own dialog, which no page script can see.
+  // Observing only (no blocking, no credentials read), and it needs no permission warning.
+  const notedAuthOrigins = new Set<string>(); // fast path; the stored list stays the source of truth
+  if (chrome.webRequest?.onAuthRequired) {
+    chrome.webRequest.onAuthRequired.addListener(
+      (details) => {
+        void (async () => {
+          const binding = await getBinding();
+          if (!binding) return;
+          const origin = basicAuthToNote(binding, details, isSessionTab(binding, details.tabId), notedAuthOrigins);
+          if (!origin) return;
+          await chrome.storage.local.set({ [LIVE_CAPTURE_KEY]: { ...binding, authOrigins: [...(binding.authOrigins ?? []), origin].slice(-10) } });
+          await enqueuePendingEvent({
+            kind: 'action',
+            payload: {
+              id: crypto.randomUUID(),
+              recordingId: binding.recordingId,
+              kind: 'navigation',
+              elementType: 'navigation',
+              label: BASIC_AUTH_LABEL,
+              selector: 'window.location.pathname',
+              durationMs: 0,
+              result: `The browser asked ${origin} for a username and password. Replay: set BASIC_AUTH_USER and BASIC_AUTH_PASS.`,
+              timestamp: Date.now(),
+            },
+          });
+        })();
+      },
+      { urls: ['http://*/*', 'https://*/*'] }
+    );
+  }
   if (chrome.webNavigation?.onCommitted) {
     chrome.webNavigation.onCommitted.addListener((details) => {
-      void handleNav(details.tabId, details.frameId, details.url, 'committed');
+      void handleNav(details.tabId, details.frameId, details.url, 'committed', historyNavigationOf(details.transitionType, details.transitionQualifiers));
     });
   }
   if (chrome.webNavigation?.onHistoryStateUpdated) {
     chrome.webNavigation.onHistoryStateUpdated.addListener((details) => {
-      void handleNav(details.tabId, details.frameId, details.url, 'history');
+      void handleNav(details.tabId, details.frameId, details.url, 'history', historyNavigationOf(details.transitionType, details.transitionQualifiers));
     });
   }
 });

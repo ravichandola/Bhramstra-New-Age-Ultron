@@ -13,7 +13,7 @@ export default defineConfig({
       'Record user sessions, timings, checkpoints, and coverage gaps in a Chrome Side Panel.',
     // The version comes from package.json. 116 is the first Chrome with everything the side panel uses.
     minimum_chrome_version: '116',
-    permissions: ['sidePanel', 'storage', 'downloads', 'tabs', 'scripting', 'webNavigation', 'nativeMessaging', 'debugger', 'identity'],
+    permissions: ['sidePanel', 'storage', 'downloads', 'tabs', 'scripting', 'webNavigation', 'webRequest', 'nativeMessaging', 'debugger', 'identity'],
     host_permissions: ['http://*/*', 'https://*/*'],
     icons: {
       16: 'icons/icon-16.png',
