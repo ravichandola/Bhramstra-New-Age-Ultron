@@ -22,7 +22,9 @@ export function PanelHeader() {
         <BrandLogo />
         <span
           data-testid="brand-wordmark"
-          className="truncate bg-gradient-to-r from-text to-accent-text bg-clip-text text-[30px] font-bold leading-none tracking-[0.06em] text-transparent"
+          // While recording or paused the pill needs the room: below 440 px the logo alone stands for the name
+          // (half a word, "hra…", reads worse than none).
+          className={`truncate bg-gradient-to-r from-text to-accent-text bg-clip-text text-[30px] font-bold leading-none tracking-[0.06em] text-transparent ${isRecording || isPaused ? 'max-[440px]:hidden' : ''}`}
           style={{ fontFamily: 'var(--font-brand)' }}
         >
           <span className="sr-only">B</span>

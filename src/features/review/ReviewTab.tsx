@@ -648,20 +648,20 @@ function TestCaseCard({ testCase, defaultOpen }: { testCase: TestCase; defaultOp
             </label>
           </div>
 
-          <div className="flex items-center justify-between gap-2 border-t border-line bg-bg/40 px-4 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 border-t border-line bg-bg/40 px-4 py-2">
             <button
               type="button"
               aria-expanded={stepsOpen}
               aria-controls={`tc-steps-${testCase.id}`}
               data-testid="tc-steps-toggle"
               onClick={() => setStepsOpen((value) => !value)}
-              className="inline-flex min-h-[44px] min-w-0 items-center gap-1 text-left text-[12.5px] font-semibold text-accent-text"
+              className="inline-flex min-h-[44px] items-center gap-1 text-left text-[12.5px] font-semibold text-accent-text"
             >
               <ChevronDown size={15} aria-hidden="true" className={`shrink-0 transition-transform ${stepsOpen ? '' : '-rotate-90'}`} />
               {stepsOpen ? 'Hide' : 'Show'} {testCase.steps.length} steps{toVerify > 0 ? ` · ${toVerify} to verify` : ''}
             </button>
             {!locked && (
-              <div className="flex shrink-0 items-center">
+              <div className="ml-auto flex items-center">
                 <button type="button" aria-pressed={blockMode === 'save'} className="inline-flex min-h-[44px] items-center px-2 text-[12.5px] font-semibold text-accent-text hover:underline" data-testid="tc-save-block-open" onClick={() => { setStepsOpen(true); setBlockMode(blockMode === 'save' ? null : 'save'); }}>
                   Save as block
                 </button>
