@@ -184,10 +184,10 @@ export interface ActionItem {
   outcome?: ActionOutcome;
   /** Waits the replay should use instead of fixed sleeps. */
   waits?: ActionWaits;
-  /** Origin of the sign-in or payment provider page this step was recorded on. Absent for steps in the app. */
+  /** Origin of the page this step was recorded on when it is not the app: a sign-in or payment provider, or another site. */
   pageOrigin?: string;
-  /** What that provider page is for. */
-  pageFlow?: 'sign-in' | 'payment';
+  /** What that page is for. `site` is an ordinary other site the recording followed; a missing value on an old recording means a provider. */
+  pageFlow?: 'sign-in' | 'payment' | 'site';
   /** Seconds this step may take (set by the export layer from the reviewed test case). */
   timeoutSec?: number;
   /** Set when a test is planned: wait this long before the step, whatever the page shows. */
