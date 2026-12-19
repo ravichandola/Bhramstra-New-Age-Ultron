@@ -40,3 +40,26 @@ describe('classifyNavigation', () => {
     });
   });
 });
+
+describe('classifyNavigation: third-party frames and the tab top page', () => {
+  const frame = (tabTopIsApp?: boolean, url = 'https://ads.other.net/x') =>
+    classifyNavigation({ frameId: 4, url, allowedOrigin: APP, isSupportedUrl: true, originOf: getOrigin, ...(tabTopIsApp === undefined ? {} : { tabTopIsApp }) });
+  it('reports a third-party frame while the top page is the app, and by default', () => {
+    expect(frame(true)).toEqual({ kind: 'external', origin: 'https://ads.other.net', frame: true });
+    expect(frame()).toEqual({ kind: 'external', origin: 'https://ads.other.net', frame: true });
+  });
+  it('ignores a third-party frame while the top page is a followed site', () => {
+    expect(frame(false)).toEqual({ kind: 'ignore' });
+    expect(frame(false, 'https://[bad')).toEqual({ kind: 'ignore' });
+  });
+  it('still reports a main-frame commit to another origin when the top page is not the app', () => {
+    expect(classifyNavigation({ frameId: 0, url: 'https://en.wikipedia.org/', allowedOrigin: APP, tabTopIsApp: false, isSupportedUrl: true, originOf: getOrigin })).toEqual({
+      kind: 'external',
+      origin: 'https://en.wikipedia.org',
+      frame: false,
+    });
+  });
+  it('keeps app frames ignored and the app main frame in-app', () => {
+    expect(classifyNavigation({ frameId: 0, url: `${APP}/x`, allowedOrigin: APP, tabTopIsApp: false, isSupportedUrl: true, originOf: getOrigin })).toEqual({ kind: 'in-app' });
+  });
+});

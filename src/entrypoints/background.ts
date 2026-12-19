@@ -491,11 +491,22 @@ export default defineBackground(() => {
     let binding = await getBinding();
     if (!binding || binding.status !== 'recording' || !isSessionTab(binding, tabId)) return;
 
+    // Third-party frames matter only while the tab's top page is the app, not on a followed site.
+    let tabTopIsApp = true;
+    if (frameId !== 0) {
+      try {
+        const tab = await chrome.tabs.get(tabId);
+        tabTopIsApp = !tab.url || getOrigin(tab.url) === binding.allowedOrigin;
+      } catch {
+        tabTopIsApp = true;
+      }
+    }
     const cls = classifyNavigation({
       frameId,
       url,
       allowedOrigin: binding.allowedOrigin,
       captureOrigins: (binding.followOrigins ?? []).filter((o) => binding!.followKinds?.[o] === 'site'),
+      tabTopIsApp,
       isSupportedUrl: isSupportedPageUrl(url),
       originOf: getOrigin,
     });

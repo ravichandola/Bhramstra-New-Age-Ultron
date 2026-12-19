@@ -64,6 +64,35 @@ describe('steps recorded on another site', () => {
   });
 });
 
+describe('redirect hops', () => {
+  it('turns a site navigation followed within 3 s by another into a comment', () => {
+    const spec = buildPlaywrightSpec(session, [act({ timestamp: 1000 }), nav('/hop', onSite({ timestamp: 2000 })), nav('/wiki/Talk', onSite({ timestamp: 3000 }))], []);
+    expect(spec).toContain('// Redirect: /hop');
+    expect(spec).not.toContain('"/hop"');
+    expect(spec).toContain('/wiki/Talk');
+  });
+
+  it('collapses a hop that crosses origins', () => {
+    const spec = buildPlaywrightSpec(session, [nav('/out', { timestamp: 1000 }), nav('/wiki/Talk', onSite({ timestamp: 2000 }))], []);
+    expect(spec).toContain('// Redirect: /out');
+    expect(spec).not.toContain('${BASE_URL}/out');
+  });
+
+  it('keeps both navigations when the second is 3 s or more later, or a user step sits between', () => {
+    const late = buildPlaywrightSpec(session, [nav('/hop', onSite({ timestamp: 1000 })), nav('/wiki/Talk', onSite({ timestamp: 4000 }))], []);
+    expect(late).not.toContain('// Redirect');
+    const between = buildPlaywrightSpec(session, [nav('/hop', onSite({ timestamp: 1000 })), act(onSite({ timestamp: 1500 })), nav('/wiki/Talk', onSite({ timestamp: 2000 }))], []);
+    expect(between).not.toContain('// Redirect');
+  });
+
+  it('leaves two close navigations on one origin as they were', () => {
+    const spec = buildPlaywrightSpec(session, [nav('/a', { timestamp: 1000 }), nav('/b', { timestamp: 2000 })], []);
+    expect(spec).not.toContain('// Redirect');
+    expect(spec).toContain('await page.goto(`${BASE_URL}/a`);');
+    expect(spec).toContain('await page.goto(`${BASE_URL}/b`);');
+  });
+});
+
 describe('passwords typed on another site', () => {
   const password = (over: Record<string, unknown> = {}) => act({ kind: 'input', elementType: 'password', label: 'Enter password', ...over });
 

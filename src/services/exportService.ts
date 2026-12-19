@@ -456,6 +456,19 @@ function isCausedByPreviousStep(prev: ActionItem | undefined, nav: ActionItem, w
   );
 }
 
+/**
+ * A navigation that another navigation follows within 3 s, with no user step between, is a redirect hop
+ * (for example t.co): replay never sees it. Only where it ran on another site or the pair crosses origins,
+ * so a recording on one origin exports as before.
+ */
+function isRedirectHop(action: ActionItem, next: ActionItem | undefined): boolean {
+  if (!next || next.kind !== 'navigation') return false;
+  if (historyNavigationOfLabel(action.label) || historyNavigationOfLabel(next.label)) return false;
+  const gap = next.timestamp - action.timestamp;
+  if (gap < 0 || gap >= 3000) return false;
+  return action.pageFlow === 'site' || siteOriginOf(action) !== siteOriginOf(next);
+}
+
 /** Dev servers on loopback, private networks or .local/.localhost almost never serve https. */
 function isLocalHost(host: string): boolean {
   const name = host.replace(/:\d+$/, '').toLowerCase();
@@ -1346,6 +1359,8 @@ export function buildPlaywrightSpec(
       }
     } else if (action.kind === 'navigation' && isBasicAuthStep(action)) {
       lines.push('    // The app asked for a browser sign-in dialog; httpCredentials (BASIC_AUTH_USER, BASIC_AUTH_PASS) answers it.');
+    } else if (action.kind === 'navigation' && isRedirectHop(action, steps[index + 1])) {
+      lines.push(`    // Redirect: ${(navigationRoute(action) ?? action.label).replace(/[\r\n]+/g, ' ').replace(/\*\//g, '')} led straight on to the next page; replay never sees this hop.`);
     } else if (action.kind === 'navigation') {
       const navRoute = navigationRoute(action);
       const prev = previousOnPath(steps, index);
