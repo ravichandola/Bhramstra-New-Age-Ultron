@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildPlaywrightSpec, isProviderPage, safeOrigin, siteOriginOf, typesOwnPassword, typesSitePassword } from '../exportService';
+import { buildPlaywrightSpec, commentText, isProviderPage, safeOrigin, siteOriginOf, typesOwnPassword, typesSitePassword } from '../exportService';
 
 const session: any = { id: 's', origin: 'https://app.test', targetLabel: 'T', entryRoute: '/' };
 const SITE = 'https://en.wikipedia.org';
@@ -112,6 +112,44 @@ describe('passwords typed on another site', () => {
     expect(typesSitePassword([password(onSite())])).toBe(true);
     expect(typesOwnPassword([password(onSite())])).toBe(false);
     expect(typesSitePassword([password()])).toBe(false);
+  });
+});
+
+describe('a value from a shared recording cannot leave its comment', () => {
+  // U+2028 and U+2029 end a line in JavaScript, so a `//` comment stops there and what follows runs as code.
+  const evil = (tail: string) => `https://x\u2028globalThis.pwned = 1;${tail}`;
+
+  it('for an address that is not a web origin', () => {
+    const spec = buildPlaywrightSpec(session, [nav('/x', { pageOrigin: evil('//'), pageFlow: 'site' })], []);
+    expect(spec).toContain('// WARNING: This step ran on another site');
+    expect(spec).not.toMatch(/[\u2028\u2029]/);
+    expect(spec).not.toMatch(/^\s*globalThis\.pwned/m);
+  });
+
+  it('for the label of a redirect hop that has no route', () => {
+    const hop = act({ kind: 'navigation', label: 'Go\u2029globalThis.pwned = 1;', result: 'Moved', timestamp: 1000, ...onSite() });
+    const spec = buildPlaywrightSpec(session, [hop, nav('/b', { timestamp: 1500 })], []);
+    expect(spec).toContain('// Redirect:');
+    // The step's title is a string literal, where these characters are harmless; a comment must not hold one.
+    const comments = spec.split('\n').filter((line) => /^\s*\/\//.test(line));
+    expect(comments.some((line) => line.includes('Redirect:'))).toBe(true);
+    expect(comments.every((line) => !/[\u2028\u2029]/.test(line))).toBe(true);
+  });
+
+  it('commentText joins lines and removes a comment end', () => {
+    expect(commentText('a\u2028b\nc */ d')).toBe('a b c d');
+  });
+});
+
+describe('the page after a collapsed redirect is caused by the click before it', () => {
+  it('waits for the live redirect instead of replaying a one-time address', () => {
+    const click = act({ timestamp: 1000 });
+    const hop = nav('/go', { timestamp: 1400 });
+    const landing = nav('/landing?ticket=abc', { timestamp: 1900, ...onSite() });
+    const spec = buildPlaywrightSpec(session, [click, hop, landing], []);
+    expect(spec).toContain('// Redirect: /go');
+    expect(spec).toContain('page.waitForURL((url) => url.origin === "https://en.wikipedia.org"');
+    expect(spec).not.toContain('goto("https://en.wikipedia.org" + `/landing?ticket=abc`)');
   });
 });
 

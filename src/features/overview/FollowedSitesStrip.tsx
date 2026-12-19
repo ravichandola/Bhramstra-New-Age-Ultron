@@ -2,15 +2,14 @@ import { Button } from '@bhramastra/ui';
 import { Globe } from 'lucide-react';
 import type { CaptureGap } from '../../types/session';
 
-const stoppedReason = (origin: string) => `Stopped recording on ${origin}`;
-
 /** The other sites still being recorded: followed ones the user has not stopped, once each, in the order they were reached. */
 export function followedSites(gaps: CaptureGap[]): string[] {
   const sites: string[] = [];
   for (const gap of gaps) {
     if (gap.followed && gap.externalOrigin && !sites.includes(gap.externalOrigin)) sites.push(gap.externalOrigin);
   }
-  return sites.filter((origin) => !gaps.some((gap) => gap.reason.startsWith(stoppedReason(origin))));
+  // Exact origins: stopping https://shop.com.au must not hide https://shop.com.
+  return sites.filter((origin) => !gaps.some((gap) => gap.stoppedOrigin === origin));
 }
 
 const hostOf = (origin: string): string => {

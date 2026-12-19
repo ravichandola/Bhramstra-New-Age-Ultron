@@ -31,6 +31,13 @@ describe('ExternalOriginBanner', () => {
 });
 
 describe('ExternalOriginBanner with followed sites', () => {
+  it('stops saying a site is not captured once the recording follows it', () => {
+    const left = { id: '1', reason: 'Left the app for https://b.test. NOT captured.', route: 'https://b.test', timestamp: 1, externalOrigin: 'https://b.test' };
+    const followedLater = { id: '2', reason: 'Also recording on https://b.test', route: 'https://b.test', timestamp: 2, externalOrigin: 'https://b.test', followed: true };
+    const { container } = render(<ExternalOriginBanner gaps={[left, followedLater]} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
   it('leaves followed gaps out', () => {
     const { container } = render(<ExternalOriginBanner gaps={[{ id: '1', reason: 'Also recording on https://a.example', route: 'x', timestamp: 1, externalOrigin: 'https://a.example', followed: true }]} />);
     expect(container).toBeEmptyDOMElement();

@@ -40,6 +40,16 @@ export function decideFollow(input: { origin: string; state: FollowState; record
   return { follow: 'site' };
 }
 
+/**
+ * Whether a request to stop recording on `origin` is allowed: it comes from the extension's own panel (a page cannot
+ * stop a site), names the recording that is running, and the origin is an ordinary site (a sign-in or payment
+ * provider is part of the journey).
+ */
+export function canStopSite(input: { fromPanel: boolean; binding: (FollowState & { recordingId: string }) | null; recordingId: unknown; origin: string }): boolean {
+  const { fromPanel, binding, recordingId, origin } = input;
+  return fromPanel && !!binding && binding.recordingId === recordingId && binding.followKinds?.[origin] === 'site';
+}
+
 /** The state with `origin` no longer followed and never followed again. Not followed as a site: unchanged. */
 export function withUnfollowedSite<T extends FollowState>(state: T, origin: string): T {
   if (state.followKinds?.[origin] !== 'site') return state;

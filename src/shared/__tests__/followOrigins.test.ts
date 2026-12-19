@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_FOLLOWED_ORIGINS, decideFollow, isCaptureOrigin, pageKeyOf, withFollowed, withUnfollowedSite, type FollowState } from '../followOrigins';
+import { MAX_FOLLOWED_ORIGINS, canStopSite, decideFollow, isCaptureOrigin, pageKeyOf, withFollowed, withUnfollowedSite, type FollowState } from '../followOrigins';
 
 const APP = 'https://app.test';
 const state = (over: Partial<FollowState> = {}): FollowState => ({ allowedOrigin: APP, ...over });
@@ -94,5 +94,36 @@ describe('withUnfollowedSite', () => {
   it('leaves a provider alone', () => {
     const s = state({ followOrigins: ['https://id.test'], followKinds: { 'https://id.test': 'sign-in' } });
     expect(withUnfollowedSite(s, 'https://id.test')).toBe(s);
+  });
+});
+
+describe('canStopSite', () => {
+  const binding = (): FollowState & { recordingId: string } => ({
+    recordingId: 'rec1',
+    allowedOrigin: APP,
+    followOrigins: ['https://a.test', 'https://id.test'],
+    followKinds: { 'https://a.test': 'site', 'https://id.test': 'sign-in' },
+  });
+  const ask = (over: Partial<Parameters<typeof canStopSite>[0]> = {}) =>
+    canStopSite({ fromPanel: true, binding: binding(), recordingId: 'rec1', origin: 'https://a.test', ...over });
+
+  it('allows the panel to stop an ordinary site of the running recording', () => {
+    expect(ask()).toBe(true);
+  });
+
+  it('refuses a page: only the extension panel may stop a site', () => {
+    expect(ask({ fromPanel: false })).toBe(false);
+  });
+
+  it('refuses another recording and no recording', () => {
+    expect(ask({ recordingId: 'rec2' })).toBe(false);
+    expect(ask({ recordingId: undefined })).toBe(false);
+    expect(ask({ binding: null })).toBe(false);
+  });
+
+  it('refuses a sign-in provider, the app and a site that is not followed', () => {
+    expect(ask({ origin: 'https://id.test' })).toBe(false);
+    expect(ask({ origin: APP })).toBe(false);
+    expect(ask({ origin: 'https://nobody.test' })).toBe(false);
   });
 });

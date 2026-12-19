@@ -1,6 +1,6 @@
 # Recording on other sites: design brief
 
-Size: L. Author: architect subagent (read-only). Status: proposed, not approved. Not yet checked line by line against the code.
+Size: L. Author: architect subagent (read-only). Status: built in `fix/multi-origin-recording`; see "What was built differently" at the end.
 
 ## Problem
 A recording is tied to the origin it started on (`allowedOrigin`). If the session tab moves to another origin that is not a sign-in or payment page:
@@ -105,3 +105,19 @@ Rollback: set the default back to off (one line) or revert slices 3 and 2. Do no
 4. Block sensitive sites by default? Recommended: no deny list in this version.
 
 Known limitation to document: a password typed on another site is supplied as `PARAM_n`, which has no input in the companion today.
+
+## What was built differently
+Checked against the code and reviewed after building:
+- The brief assumed a serialised `updateBinding`. It did not exist; it was added in `background.ts`, and every write to the live-capture binding on the recording path now goes through it.
+- The follow state is `followOrigins`, `followKinds` and `skipOrigins` in the binding. `tabOrigins` was not added: Stop asks `chrome.tabs.get` for each session tab. `lastNavRecord` stays a module variable, so its duplicate-navigation guard is lost when the worker restarts (the same as before this change).
+- The step that caused a move to a followed site does not get `externalOrigin`. That field means "left the app, not captured" and would add the wrong warnings; the navigation step on the site records the move instead.
+- A followed site's stopped state is a structured field on the gap (`stoppedOrigin`), not its wording.
+- Frames: third-party frames are reported only while the tab is on the app; a followed site's own frames are ignored.
+- Other sites' load-time metrics are not recorded, so they do not mix into the app's performance summary.
+- Stopping a site is allowed only from the extension's own pages, for the running recording, and only for ordinary sites.
+
+Not done (follow-ups):
+- The text when a site is not followed does not yet say why (setting off, site limit reached, or stopped).
+- Stop gives no feedback until the next refresh of the panel; the button stays clickable for a moment.
+- `OverviewTab` calls `liveSessionService` directly; in mock mode (no `chrome`) Stop would reject.
+- A password typed on another site is supplied as `PARAM_n`, which the companion has no input for.

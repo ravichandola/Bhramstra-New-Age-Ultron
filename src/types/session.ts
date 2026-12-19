@@ -40,6 +40,8 @@ export interface CaptureGap {
   embedded?: boolean;
   /** The recording follows this other site: its steps are recorded and replay there. Not a warning. */
   followed?: boolean;
+  /** The user stopped recording on this site; its steps are no longer captured. */
+  stoppedOrigin?: string;
 }
 
 export interface RecordingSession {

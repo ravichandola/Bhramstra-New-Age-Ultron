@@ -151,3 +151,56 @@ test('records nothing on another site when the setting is off', async () => {
     await close();
   }
 });
+
+test('stopping a site ends its steps, and the site is not followed again', async () => {
+  const { page, sw, site, close } = await recordOnApp(true);
+  try {
+    await page.goto(`${site.origin}/`);
+    await page.waitForTimeout(800);
+    await page.click('#menu');
+    await expect.poll(async () => (await pendingEvents(sw)).some((e) => e.kind === 'action' && e.payload.kind === 'click' && e.payload.pageOrigin === site.origin), { timeout: 10_000 }).toBe(true);
+
+    // The panel is an extension page: it asks the background to stop the site.
+    const extensionId = new URL(sw.url()).host;
+    const panel = await page.context().newPage();
+    await panel.goto(`chrome-extension://${extensionId}/sidepanel.html`);
+    const stopAt = Date.now();
+    const reply = await panel.evaluate((origin) => chrome.runtime.sendMessage({ type: 'BHRAMASTRA_UNFOLLOW_ORIGIN', recordingId: 'rec1', origin }), site.origin);
+    expect(reply).toMatchObject({ ok: true });
+    await panel.close();
+
+    const binding = await sw.evaluate(async (key) => (await chrome.storage.local.get(key))[key] as any, LIVE_KEY);
+    expect(binding.followOrigins ?? []).not.toContain(site.origin);
+    expect(binding.skipOrigins).toContain(site.origin);
+
+    // The same site again, even after a new page load: nothing is recorded and it is not followed again.
+    await page.bringToFront();
+    await page.reload();
+    await page.waitForTimeout(800);
+    await page.click('#menu');
+    await page.waitForTimeout(1000);
+    const after = (await pendingEvents(sw)).filter((e) => e.kind === 'action' && e.payload.timestamp >= stopAt && e.payload.pageOrigin === site.origin);
+    expect(after).toEqual([]);
+    const bindingAfter = await sw.evaluate(async (key) => (await chrome.storage.local.get(key))[key] as any, LIVE_KEY);
+    expect(bindingAfter.followOrigins ?? []).not.toContain(site.origin);
+  } finally {
+    await close();
+  }
+});
+
+test('a page cannot stop a site', async () => {
+  const { page, sw, site, close } = await recordOnApp(true);
+  try {
+    await page.goto(`${site.origin}/`);
+    await page.waitForTimeout(800);
+    await page.click('#menu');
+    await expect.poll(async () => (await pendingEvents(sw)).some((e) => e.kind === 'action' && e.payload.pageOrigin === site.origin), { timeout: 10_000 }).toBe(true);
+    // A page script has no chrome.runtime to message the extension with; a content script is refused by sender.
+    const hasRuntime = await page.evaluate(() => typeof (globalThis as any).chrome?.runtime?.sendMessage === 'function');
+    expect(hasRuntime).toBe(false);
+    const binding = await sw.evaluate(async (key) => (await chrome.storage.local.get(key))[key] as any, LIVE_KEY);
+    expect(binding.followOrigins).toContain(site.origin);
+  } finally {
+    await close();
+  }
+});

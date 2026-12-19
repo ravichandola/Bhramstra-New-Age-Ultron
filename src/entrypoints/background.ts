@@ -11,7 +11,7 @@ import {
   isSupportedPageUrl,
 } from '../shared/sanitize';
 import { flowKindOf } from '../shared/flowProviders';
-import { decideFollow, isCaptureOrigin, pageKeyOf, withFollowed, withUnfollowedSite, type FollowKind } from '../shared/followOrigins';
+import { canStopSite, decideFollow, isCaptureOrigin, pageKeyOf, withFollowed, withUnfollowedSite, type FollowKind } from '../shared/followOrigins';
 import { otherSitesOn, readRecorderPrefs } from '../shared/recorderPrefs';
 import { BASIC_AUTH_LABEL, basicAuthToNote } from '../shared/basicAuth';
 import { classifyNavigation } from '../shared/classifyNavigation';
@@ -73,7 +73,7 @@ export interface LiveCapturedActionPayload {
 
 export type PendingLiveEvent =
   | { kind: 'action'; payload: LiveCapturedActionPayload }
-  | { kind: 'gap'; recordingId: string; reason: string; route: string; timestamp: number }
+  | { kind: 'gap'; recordingId: string; reason: string; route: string; timestamp: number; stoppedOrigin?: string }
   | { kind: 'external'; recordingId: string; origin: string; timestamp: number; frame?: boolean; followed?: FollowKind }
   | { kind: 'vitals'; recordingId: string; event: VitalsEvent }
   | { kind: 'outcome'; recordingId: string; actionId: string; outcome: ActionOutcome }
@@ -248,8 +248,9 @@ export default defineBackground(() => {
         case 'BHRAMASTRA_UNFOLLOW_ORIGIN': {
           // Only the side panel may stop a site; a page cannot.
           const origin = typeof message.origin === 'string' ? message.origin : '';
-          const before = sender.tab ? null : await getBinding();
-          if (!before || before.recordingId !== message.recordingId || before.followKinds?.[origin] !== 'site') {
+          const fromPanel = !sender.tab || !!sender.url?.startsWith(chrome.runtime.getURL(''));
+          const before = await getBinding();
+          if (!canStopSite({ fromPanel, binding: before, recordingId: message.recordingId, origin })) {
             sendResponse({ ok: false });
             return;
           }
@@ -271,6 +272,7 @@ export default defineBackground(() => {
             reason: `Stopped recording on ${origin}. Steps there are not captured.`,
             route: after.lastRoute ?? '/',
             timestamp: Date.now(),
+            stoppedOrigin: origin,
           });
           sendResponse({ ok: true });
           return;
@@ -305,9 +307,8 @@ export default defineBackground(() => {
             (!senderOrigin || isCaptureOrigin(binding, senderOrigin))
           ) {
             if (typeof sender.tab?.id === 'number' && sender.tab.id !== binding.tabId) {
-              await chrome.storage.local.set({
-                [LIVE_CAPTURE_KEY]: { ...binding, tabId: sender.tab.id },
-              });
+              const senderTabId = sender.tab.id;
+              await updateBinding((b) => ({ ...b, tabId: senderTabId }));
             }
             const enrichedPayload: LiveCapturedActionPayload =
               typeof sender.frameId === 'number' &&
@@ -421,7 +422,8 @@ export default defineBackground(() => {
             event &&
             message.recordingId === binding.recordingId &&
             isSessionTab(binding, sender.tab?.id) &&
-            (!senderOrigin || isCaptureOrigin(binding, senderOrigin))
+            // Another site's load times are not the app's: they would be mixed into its performance summary.
+            (!senderOrigin || (isCaptureOrigin(binding, senderOrigin) && binding.followKinds?.[senderOrigin] !== 'site'))
           ) {
             await enqueuePendingEvent({
               kind: 'vitals',
@@ -446,16 +448,11 @@ export default defineBackground(() => {
     if (!binding || binding.status !== 'recording') return;
     if (!isSessionTab(binding, parentTabId)) return;
 
-    const nextIds = binding.sessionTabIds.includes(childTabId)
-      ? binding.sessionTabIds
-      : [...binding.sessionTabIds, childTabId];
-    await chrome.storage.local.set({
-      [LIVE_CAPTURE_KEY]: {
-        ...binding,
-        tabId: childTabId,
-        sessionTabIds: nextIds,
-      },
-    });
+    await updateBinding((b) => ({
+      ...b,
+      tabId: childTabId,
+      sessionTabIds: b.sessionTabIds.includes(childTabId) ? b.sessionTabIds : [...b.sessionTabIds, childTabId],
+    }));
     await ensureContentScriptAndState(childTabId, binding.recordingId);
   };
 
@@ -480,13 +477,8 @@ export default defineBackground(() => {
         const tab = await chrome.tabs.get(activeInfo.tabId).catch(() => null);
         const activeOrigin = tab?.url ? getOrigin(tab.url) : null;
         if (tab?.url && activeOrigin && isCaptureOrigin(binding, activeOrigin)) {
-          await chrome.storage.local.set({
-            [LIVE_CAPTURE_KEY]: {
-              ...binding,
-              tabId: activeInfo.tabId,
-              lastRoute: pageKeyOf(activeOrigin, binding.allowedOrigin, formatNavigationRoute(tab.url)),
-            },
-          });
+          const lastRoute = pageKeyOf(activeOrigin, binding.allowedOrigin, formatNavigationRoute(tab.url));
+          await updateBinding((b) => ({ ...b, tabId: activeInfo.tabId, lastRoute }));
           await ensureContentScriptAndState(activeInfo.tabId, binding.recordingId);
         }
       })();
@@ -560,13 +552,13 @@ export default defineBackground(() => {
     const route = formatNavigationRoute(url);
 
     // The app sent this tab to its sign-in or payment provider: keep recording there, it is part of the journey.
-    const flow = cls.kind === 'external' ? flowKindOf(url) : null;
+    // A site already followed as an ordinary site stays one, even for a page whose path looks like a sign-in.
+    const knownSite = cls.kind === 'external' && binding.followKinds?.[cls.origin] === 'site';
+    const flow = cls.kind === 'external' && !knownSite ? flowKindOf(url) : null;
     if (cls.kind === 'external' && origin && flow) {
       const followed = (binding.followOrigins ?? []).includes(origin);
       if (!followed) {
-        await chrome.storage.local.set({
-          [LIVE_CAPTURE_KEY]: { ...binding, followOrigins: [...(binding.followOrigins ?? []), origin].slice(-10), followKinds: { ...binding.followKinds, [origin]: flow } },
-        });
+        await updateBinding((b) => withFollowed(b, origin, flow));
         // Ties the departure to the step that caused it (or records it), like any other external page.
         await enqueuePendingEvent({ kind: 'external', recordingId: binding.recordingId, origin, timestamp: Date.now() });
       }
@@ -606,7 +598,8 @@ export default defineBackground(() => {
       // A reload lands on the route it was already on; the browser's Back and Forward are steps of their own.
       const { skip, trail, navigation } = planHistoryStep({ binding, tabId, route: key, history, now });
       if (skip) return;
-      const withTrail = { ...binding, navTrails: { ...binding.navTrails, [tabId]: trail } };
+      // Written to the stored binding as it is now: a follow or a Stop made while this ran must not be undone.
+      const saveRoute = () => updateBinding((b) => ({ ...b, navTrails: { ...b.navTrails, [tabId]: trail }, tabId, lastRoute: key }));
       if (!navigation && binding.lastRoute === key) {
         return;
       }
@@ -617,9 +610,7 @@ export default defineBackground(() => {
         now - binding.startedAt < 2500 &&
         key === '/'
       ) {
-        await chrome.storage.local.set({
-          [LIVE_CAPTURE_KEY]: { ...withTrail, tabId, lastRoute: key },
-        });
+        await saveRoute();
         return;
       }
       if (
@@ -631,15 +622,11 @@ export default defineBackground(() => {
             lastNavRecord.route.split('?')[0] === key.split('?')[0] &&
             now - lastNavRecord.at < 1500))
       ) {
-        await chrome.storage.local.set({
-          [LIVE_CAPTURE_KEY]: { ...withTrail, tabId, lastRoute: key },
-        });
+        await saveRoute();
         return;
       }
       lastNavRecord = { tabId, route: key, at: now };
-      await chrome.storage.local.set({
-        [LIVE_CAPTURE_KEY]: { ...withTrail, tabId, lastRoute: key },
-      });
+      await saveRoute();
       await enqueuePendingEvent({
         kind: 'action',
         payload: {

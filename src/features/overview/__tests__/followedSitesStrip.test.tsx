@@ -27,7 +27,19 @@ describe('FollowedSitesStrip', () => {
   });
 
   it('drops a site once a stopped note exists for it', () => {
-    const stopped: CaptureGap = { id: '9', reason: 'Stopped recording on https://a.test. Steps there are not captured.', route: '/', timestamp: 5 };
+    const stopped: CaptureGap = { id: '9', reason: 'Stopped recording on https://a.test. Steps there are not captured.', route: '/', timestamp: 5, stoppedOrigin: 'https://a.test' };
     expect(followedSites([followed('1', 'https://a.test'), followed('2', 'https://b.test'), stopped])).toEqual(['https://b.test']);
+  });
+
+  it('stopping one site keeps another whose address starts the same way', () => {
+    const stop = (origin: string): CaptureGap => ({ id: 's', reason: `Stopped recording on ${origin}.`, route: '/', timestamp: 5, stoppedOrigin: origin });
+    const both = [followed('1', 'https://shop.com'), followed('2', 'https://shop.com.au')];
+    expect(followedSites([...both, stop('https://shop.com.au')])).toEqual(['https://shop.com']);
+    expect(followedSites([followed('1', 'https://a.test'), followed('2', 'https://a.test:8443'), stop('https://a.test:8443')])).toEqual(['https://a.test']);
+  });
+
+  it('does not read the wording of a note: only its stopped origin counts', () => {
+    const wording: CaptureGap = { id: '9', reason: 'Stopped recording on https://a.test.', route: '/', timestamp: 5 };
+    expect(followedSites([followed('1', 'https://a.test'), wording])).toEqual(['https://a.test']);
   });
 });

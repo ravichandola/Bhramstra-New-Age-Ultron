@@ -64,6 +64,8 @@ interface PendingLiveGap {
   reason: string;
   route: string;
   timestamp: number;
+  /** Set when the gap says the user stopped recording on this origin. */
+  stoppedOrigin?: string;
 }
 
 interface PendingLiveVitals {
@@ -315,7 +317,7 @@ export class LiveSessionService extends MockSessionService {
             // A site the recording follows: its steps are recorded, so this is a note, not a warning, and nothing caused it.
             const followed = item.followed === 'site';
             // Always tell the user, once per origin and kind, so they are never left guessing.
-            if (!nextGaps.some((g) => g.externalOrigin === item.origin && Boolean(g.embedded) === embedded)) {
+            if (!nextGaps.some((g) => g.externalOrigin === item.origin && Boolean(g.embedded) === embedded && Boolean(g.followed) === followed)) {
               const gap: CaptureGap = {
                 id: createId(),
                 reason: followed
@@ -398,6 +400,7 @@ export class LiveSessionService extends MockSessionService {
               reason: item.reason,
               route: item.route,
               timestamp: item.timestamp,
+              ...(item.stoppedOrigin ? { stoppedOrigin: item.stoppedOrigin } : {}),
             };
             nextGaps = [...nextGaps, gap];
             gapsChanged = true;

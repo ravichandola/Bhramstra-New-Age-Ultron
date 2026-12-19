@@ -378,6 +378,12 @@ export const isProviderPage = (a: Pick<ActionItem, 'pageOrigin' | 'pageFlow'> | 
 /** The origin of the ordinary other site a step ran on; undefined for the app and for provider pages. */
 export const siteOriginOf = (a: Pick<ActionItem, 'pageOrigin' | 'pageFlow'> | undefined): string | undefined => (a?.pageFlow === 'site' ? a.pageOrigin : undefined);
 
+/**
+ * Text for a `//` comment in a generated spec. Any run of whitespace becomes one space: that covers U+2028 and U+2029,
+ * which JavaScript treats as line ends, so a value from a shared recording cannot end the comment and start code.
+ */
+export const commentText = (value: string): string => value.replace(/\*\//g, '').replace(/\s+/g, ' ').trim();
+
 /** `value` when it is exactly an http(s) origin, else null. It ends up in a generated spec, so nothing else passes. */
 export function safeOrigin(value: string | undefined): string | null {
   if (!value) return null;
@@ -1251,7 +1257,7 @@ export function buildPlaywrightSpec(
           ? `page.waitForURL((url) => url.origin === ${JSON.stringify(block.origin)}, { timeout: 8000 }).then(() => true, () => false)`
           : `${loc}.waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false)`;
       lines.push(
-        `    // Sign-in through ${block.origin.replace(/\*\//g, '')}: done only when the run is not already signed in.`,
+        `    // Sign-in through ${commentText(block.origin)}: done only when the run is not already signed in.`,
         `    ${block.flag} = await ${probe};`,
         `    if (!${block.flag}) {`,
         `      test.info().annotations.push({ type: 'sign-in', description: 'Already signed in: the recorded sign-in steps were skipped' });`,
@@ -1360,10 +1366,14 @@ export function buildPlaywrightSpec(
     } else if (action.kind === 'navigation' && isBasicAuthStep(action)) {
       lines.push('    // The app asked for a browser sign-in dialog; httpCredentials (BASIC_AUTH_USER, BASIC_AUTH_PASS) answers it.');
     } else if (action.kind === 'navigation' && isRedirectHop(action, steps[index + 1])) {
-      lines.push(`    // Redirect: ${(navigationRoute(action) ?? action.label).replace(/[\r\n]+/g, ' ').replace(/\*\//g, '')} led straight on to the next page; replay never sees this hop.`);
+      lines.push(`    // Redirect: ${commentText(navigationRoute(action) ?? action.label)} led straight on to the next page; replay never sees this hop.`);
     } else if (action.kind === 'navigation') {
       const navRoute = navigationRoute(action);
-      const prev = previousOnPath(steps, index);
+      // A hop written as a comment never happens in the replay, so what caused this page is the step before it.
+      let prev = previousOnPath(steps, index);
+      for (let at = prev ? steps.indexOf(prev) : -1; prev && prev.kind === 'navigation' && isRedirectHop(prev, steps[at + 1]); at = prev ? steps.indexOf(prev) : -1) {
+        prev = previousOnPath(steps, at);
+      }
       const history = historyNavigationOfLabel(action.label);
       // Back from a sign-in or payment provider: the provider decides when, and the address carries a fresh code.
       const returning = !!prev && (isProviderPage(prev) || (!!prev.externalOrigin && !!flowKindOf(prev.externalOrigin)));
@@ -1378,14 +1388,14 @@ export function buildPlaywrightSpec(
         lines.push(`    await page.${history === 'back' ? 'goBack' : history === 'forward' ? 'goForward' : 'reload'}();`);
         if (navRoute && history !== 'reload') lines.push(`    await page.waitForURL(${urlMatcher(navRoute)});`);
       } else if (site !== undefined && !siteOrigin) {
-        lines.push(`    // WARNING: This step ran on another site, but its address (${JSON.stringify(site).replace(/\*\//g, '')}) is not a web origin. Nothing to replay.`);
+        lines.push(`    // WARNING: This step ran on another site, but its address (${commentText(JSON.stringify(site))}) is not a web origin. Nothing to replay.`);
       } else if (navRoute && (isCausedByPreviousStep(prev, action, 5000) || returning || hasVolatileParams(navRoute))) {
         // Caused by the previous step: wait for it instead of reloading the page.
         const after = prev ? signIn.get(prev.id) : undefined;
         lines.push(`    await page.waitForURL(${urlMatcher(navRoute, originCheck)}${returning ? ', { timeout: 60000 }' : ''})${after ? '.catch(async (error) => { await assertSignInNotBlocked(page); throw error; })' : ''};`);
       } else if (navRoute) {
         if (siteOrigin) {
-          lines.push(`    // Runs on ${siteOrigin.replace(/\*\//g, '')}, another site than the app.`);
+          lines.push(`    // Runs on ${commentText(siteOrigin)}, another site than the app.`);
           lines.push(`    await page.goto(${JSON.stringify(siteOrigin)} + \`${inTemplate(navRoute)}\`);`);
         } else {
           lines.push(`    await page.goto(\`\${BASE_URL}${inTemplate(navRoute)}\`);`);

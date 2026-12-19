@@ -8,7 +8,9 @@ import type { CaptureGap } from '../../types/session';
  */
 export function ExternalOriginBanner({ gaps }: { gaps: CaptureGap[] }) {
   const [open, setOpen] = useState(false);
-  const external = gaps.filter((gap) => gap.externalOrigin && !gap.followed);
+  // A site that is recorded now (it was turned away earlier, then followed) is not "outside the app" any more.
+  const followedNow = new Set(gaps.filter((gap) => gap.followed && gap.externalOrigin).map((gap) => gap.externalOrigin));
+  const external = gaps.filter((gap) => gap.externalOrigin && !gap.followed && !followedNow.has(gap.externalOrigin));
   if (external.length === 0) return null;
   const first = external[0]!;
   return (

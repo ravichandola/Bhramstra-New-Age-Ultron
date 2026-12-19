@@ -80,6 +80,12 @@ describe('recording on another site', () => {
     expect(spec).toContain('page.waitForURL((url) => url.origin === "https://en.wikipedia.org"');
   });
 
+  it('lists a site as followed even when it was turned away earlier, and says it was stopped by origin', async () => {
+    const { session } = await run([left(SITE, 1000), followed(SITE, 5000), { kind: 'gap' as const, recordingId: 's1', reason: 'Stopped recording on x', route: '/', timestamp: 6000, stoppedOrigin: SITE }]);
+    expect(session.gaps.filter((g) => g.externalOrigin === SITE).map((g) => Boolean(g.followed)).sort()).toEqual([false, true]);
+    expect(session.gaps.find((g) => g.stoppedOrigin)?.stoppedOrigin).toBe(SITE);
+  });
+
   it('still warns about a site that is not followed', async () => {
     const { session, rows } = await run([click('c1', 'Open wiki', 1000), left(SITE, 1200)]);
     expect(session.gaps[0]).toMatchObject({ externalOrigin: SITE });
