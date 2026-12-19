@@ -1,4 +1,4 @@
-import { isPasswordStep } from '../services/exportService';
+import { isPasswordStep, siteOriginOf } from '../services/exportService';
 import { planTestCase } from '../testcase/export';
 import { hasRecording } from '../testcase/recording';
 import type { TestCase } from '../testcase/types';
@@ -48,7 +48,7 @@ export function testCaseSecrets(tc: TestCase, signedIn: boolean): { name: string
   const { session, actions, checkpoints } = tc.recording;
   const { outActions } = planTestCase(tc, actions, checkpoints);
   const out: { name: string; purpose: string }[] = [];
-  if (outActions.some((a) => isPasswordStep(a) && (!a.pageOrigin || !signedIn))) {
+  if (outActions.some((a) => isPasswordStep(a) && !siteOriginOf(a) && (!a.pageOrigin || !signedIn))) {
     out.push({ name: STEP_PASSWORD_ENV, purpose: 'Password the recorded steps type. It is never stored in the specs.' });
   }
   const used = new Set(outActions.map((a) => a.dataRef).filter((ref): ref is string => !!ref));

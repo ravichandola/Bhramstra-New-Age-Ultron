@@ -137,6 +137,15 @@ When a flow produces an invoice, a report or an export, check what the PDF conta
 
 Tests: `src/pdf/__tests__/`, `e2e/pdf-checks-live.spec.ts` (inline, attached and blob PDFs against the exported helper) and `e2e/pdf-viewer-recording.spec.ts` ([Testing](./testing.md)). Design: [PDF checks](./plans/2026-12-18-pdf-checks.md).
 
+## Other sites
+
+When the recording tab goes to another site than the app, the recorder keeps recording there. This is on by default and can be turned off under **Record settings**: **Keep recording when the tab goes to another site**. Sign-in and payment providers are always followed.
+
+- Steps on another site carry the site's address and replay there. The step list shows the site's host on the step. A route of another site is told apart from the app's by its origin.
+- While recording, the panel shows "Also recording on <host>" with **Stop recording there**. Stopping removes the site from the recording, tells open tabs on it to stop, adds a gap, and the site is not followed again in that recording. Sign-in and payment providers cannot be stopped; they are part of the journey.
+- At most 20 other sites are followed in one recording.
+- Limit: a password typed on another site is supplied as `PARAM_n`, and the companion has no input for it yet. Replay of that step needs the value set by hand.
+
 ## AI tester visibility
 
 The AI tester's page observation walks open shadow roots and same-origin frames and can act on the controls it finds there. The browser blocks this traversal into cross-origin frames, and closed shadow roots are not exposed by this observation path. This is separate from the recorder's handling of closed shadow controls.

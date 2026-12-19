@@ -64,6 +64,8 @@ interface PendingLiveGap {
   reason: string;
   route: string;
   timestamp: number;
+  /** Set when the gap says the user stopped recording on this origin. */
+  stoppedOrigin?: string;
 }
 
 interface PendingLiveVitals {
@@ -78,6 +80,8 @@ interface PendingLiveExternal {
   origin: string;
   timestamp: number;
   frame?: boolean;
+  /** Set when the recording follows this origin, so its steps are recorded. */
+  followed?: 'sign-in' | 'payment' | 'site';
 }
 
 interface PendingLiveOutcome {
@@ -310,22 +314,29 @@ export class LiveSessionService extends MockSessionService {
           } else if (item.kind === 'external') {
             if (item.recordingId !== session.id) continue;
             const embedded = item.frame === true;
+            // A site the recording follows: its steps are recorded, so this is a note, not a warning, and nothing caused it.
+            const followed = item.followed === 'site';
             // Always tell the user, once per origin and kind, so they are never left guessing.
-            if (!nextGaps.some((g) => g.externalOrigin === item.origin && Boolean(g.embedded) === embedded)) {
+            if (!nextGaps.some((g) => g.externalOrigin === item.origin && Boolean(g.embedded) === embedded && Boolean(g.followed) === followed)) {
               const gap: CaptureGap = {
                 id: createId(),
-                reason: embedded
+                reason: followed
+                  ? `Also recording on ${item.origin} (another site than the app). Its steps replay there.`
+                  : embedded
                   ? `Embedded frame from ${item.origin} (outside the app). Steps inside it are recorded, but replaying them depends on that third-party page.`
                   : `Left the app for ${item.origin}. Recording does not continue there: steps on that site are NOT captured. Return to the app to keep recording.`,
                 route: item.origin,
                 timestamp: item.timestamp,
                 externalOrigin: item.origin,
                 embedded,
+                ...(followed ? { followed: true } : {}),
               };
               nextGaps = [...nextGaps, gap];
               gapsChanged = true;
               onUpdate?.({ gap });
             }
+            // The navigation step the recorder queues next is the record of the move; nothing is added for it here.
+            if (followed) continue;
             const last = currentCount > 0
               ? await db.actions
                   .where('sessionId')
@@ -389,6 +400,7 @@ export class LiveSessionService extends MockSessionService {
               reason: item.reason,
               route: item.route,
               timestamp: item.timestamp,
+              ...(item.stoppedOrigin ? { stoppedOrigin: item.stoppedOrigin } : {}),
             };
             nextGaps = [...nextGaps, gap];
             gapsChanged = true;
@@ -546,6 +558,15 @@ export class LiveSessionService extends MockSessionService {
       })
       .catch(() => {});
     return super.stopSession(sessionId);
+  }
+
+  /** Stops recording on one other site; the rest of the recording goes on. */
+  async unfollowOrigin(origin: string): Promise<void> {
+    const session = await this.getCurrentSession();
+    const id = session.session?.id;
+    if (!id) return;
+    // The gap about it reaches the panel with the next pending events.
+    await chrome.runtime.sendMessage({ type: 'BHRAMASTRA_UNFOLLOW_ORIGIN', recordingId: id, origin }).catch(() => {});
   }
 
   override async resetSession(): Promise<void> {

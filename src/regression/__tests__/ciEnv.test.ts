@@ -44,6 +44,13 @@ describe('testCaseSecrets', () => {
     expect(testCaseSecrets(tc, false).map((s) => s.name)).toEqual([STEP_PASSWORD_ENV]);
   });
 
+  it('does not ask for the app password for a password typed on another site', () => {
+    const sitePassword = { ...password, id: 'a6', timestamp: 6, pageOrigin: 'https://other.example', pageFlow: 'site' as const };
+    const tc = approved('t6', 'Other site', [click, sitePassword]);
+    expect(testCaseSecrets(tc, false)).toEqual([]);
+    expect(testCaseSecrets(tc, true)).toEqual([]);
+  });
+
   it('lists secret test data the steps use, and not personal data that has a recorded value', () => {
     const tc = approved('t4', 'Key', [click, secretInput, emailInput], [apiKey, email]);
     expect(testCaseSecrets(tc, false).map((s) => s.name)).toEqual(['TEST_API_KEY']);

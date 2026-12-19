@@ -176,7 +176,7 @@ export function buildTestStepsMarkdown(
   if (externalGaps.length > 0) {
     lines.push('');
     lines.push('## Warnings');
-    for (const gap of externalGaps) lines.push(`- ⚠ ${escapeMarkdownCell(gap.reason)}`);
+    for (const gap of externalGaps) lines.push(`- ${gap.followed ? 'ℹ' : '⚠'} ${escapeMarkdownCell(gap.reason)}`);
   }
 
   if (session.testData?.length) {
@@ -245,7 +245,7 @@ function gapWarningLines(session: RecordingSession, indent: string): string[] {
   const external = (session.gaps ?? []).filter((gap) => gap.externalOrigin);
   if (external.length === 0) return [];
   return [
-    ...external.map((gap) => `${indent}// WARNING: ${gap.reason.replace(/\s+/g, ' ')}`),
+    ...external.map((gap) => `${indent}// ${gap.followed ? 'NOTE' : 'WARNING'}: ${gap.reason.replace(/\s+/g, ' ')}`),
     '',
   ];
 }
@@ -364,10 +364,36 @@ function hasVolatileParams(route: string): boolean {
 }
 
 /** waitForURL predicate: the exact path and query, or the path alone when the query holds per-run values. */
-function urlMatcher(route: string): string {
-  if (!hasVolatileParams(route)) return `(url) => url.pathname + url.search === ${JSON.stringify(route)}`;
+/** `origin` is a JavaScript expression for the origin the address must be on; left out, only the path is checked. */
+function urlMatcher(route: string, origin?: string): string {
+  const onOrigin = origin ? `url.origin === ${origin} && ` : '';
+  if (!hasVolatileParams(route)) return `(url) => ${onOrigin}url.pathname + url.search === ${JSON.stringify(route)}`;
   const path = route.split('?')[0] || '/';
-  return `(url) => url.pathname === ${JSON.stringify(path)}`;
+  return `(url) => ${onOrigin}url.pathname === ${JSON.stringify(path)}`;
+}
+
+/** A step recorded on a sign-in or payment provider's page, as opposed to the app or an ordinary other site. */
+export const isProviderPage = (a: Pick<ActionItem, 'pageOrigin' | 'pageFlow'> | undefined): boolean => !!a?.pageOrigin && a.pageFlow !== 'site';
+
+/** The origin of the ordinary other site a step ran on; undefined for the app and for provider pages. */
+export const siteOriginOf = (a: Pick<ActionItem, 'pageOrigin' | 'pageFlow'> | undefined): string | undefined => (a?.pageFlow === 'site' ? a.pageOrigin : undefined);
+
+/**
+ * Text for a `//` comment in a generated spec. Any run of whitespace becomes one space: that covers U+2028 and U+2029,
+ * which JavaScript treats as line ends, so a value from a shared recording cannot end the comment and start code.
+ */
+export const commentText = (value: string): string => value.replace(/\*\//g, '').replace(/\s+/g, ' ').trim();
+
+/** `value` when it is exactly an http(s) origin, else null. It ends up in a generated spec, so nothing else passes. */
+export function safeOrigin(value: string | undefined): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    // Letters, digits, dots, dashes, a port or an IPv6 address: nothing a script could be built from.
+    return /^https?:$/.test(url.protocol) && url.origin === value && /^https?:\/\/[A-Za-z0-9.:[\]-]+$/.test(value) ? value : null;
+  } catch {
+    return null;
+  }
 }
 
 export interface SignInBlock {
@@ -434,6 +460,19 @@ function isCausedByPreviousStep(prev: ActionItem | undefined, nav: ActionItem, w
     nav.timestamp - prev.timestamp >= 0 &&
     nav.timestamp - prev.timestamp < windowMs
   );
+}
+
+/**
+ * A navigation that another navigation follows within 3 s, with no user step between, is a redirect hop
+ * (for example t.co): replay never sees it. Only where it ran on another site or the pair crosses origins,
+ * so a recording on one origin exports as before.
+ */
+function isRedirectHop(action: ActionItem, next: ActionItem | undefined): boolean {
+  if (!next || next.kind !== 'navigation') return false;
+  if (historyNavigationOfLabel(action.label) || historyNavigationOfLabel(next.label)) return false;
+  const gap = next.timestamp - action.timestamp;
+  if (gap < 0 || gap >= 3000) return false;
+  return action.pageFlow === 'site' || siteOriginOf(action) !== siteOriginOf(next);
 }
 
 /** Dev servers on loopback, private networks or .local/.localhost almost never serve https. */
@@ -961,6 +1000,11 @@ export function typesOwnPassword(actions: readonly ActionItem[]): boolean {
   return actions.some((a) => isPasswordStep(a) && !a.pageOrigin);
 }
 
+/** Whether the recording types a password on an ordinary other site (read from a PARAM_n input, never the app's password). */
+export function typesSitePassword(actions: readonly ActionItem[]): boolean {
+  return actions.some((a) => isPasswordStep(a) && !!siteOriginOf(a));
+}
+
 /**
  * A step that was given longer: every action, page load and check inside it may take that long. The timeouts set
  * for the whole run are put back after it, also when the step is skipped.
@@ -1075,6 +1119,8 @@ export function buildPlaywrightSpec(
     ...basicAuthLines(actions),
     // The test signs in itself: a saved login would skip past its form. No trace, which would hold the password.
     ...(regression && typesOwnPassword(actions) ? [`test.use({ storageState: { cookies: [], origins: [] }, trace: 'off' });`, ''] : []),
+    // A password typed on another site: no trace, which would hold it. The saved login of the app stays.
+    ...(regression && !typesOwnPassword(actions) && typesSitePassword(actions) ? [`test.use({ trace: 'off' });`, ''] : []),
     DATA_HELPERS_AT,
     ...(hasDropdowns ? selectRecordedLines() : []),
     ...(hasDrags ? dragAndDropLines() : []),
@@ -1211,7 +1257,7 @@ export function buildPlaywrightSpec(
           ? `page.waitForURL((url) => url.origin === ${JSON.stringify(block.origin)}, { timeout: 8000 }).then(() => true, () => false)`
           : `${loc}.waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false)`;
       lines.push(
-        `    // Sign-in through ${block.origin.replace(/\*\//g, '')}: done only when the run is not already signed in.`,
+        `    // Sign-in through ${commentText(block.origin)}: done only when the run is not already signed in.`,
         `    ${block.flag} = await ${probe};`,
         `    if (!${block.flag}) {`,
         `      test.info().annotations.push({ type: 'sign-in', description: 'Already signed in: the recorded sign-in steps were skipped' });`,
@@ -1313,31 +1359,49 @@ export function buildPlaywrightSpec(
       } else {
         inputCounter += 1;
         runtimeInputs.push(`PARAM_${inputCounter}: value for "${action.label.replace(/\s+/g, ' ')}"`);
-        const runPassword = regression && isPasswordStep(action) ? ' ?? process.env.BH_STEP_PASS' : '';
+        // BH_STEP_PASS is the app's password; another site's password is its own input.
+        const runPassword = regression && isPasswordStep(action) && !siteOriginOf(action) ? ' ?? process.env.BH_STEP_PASS' : '';
         lines.push(`    await ${fill(`process.env.PARAM_${inputCounter}${runPassword} ?? ''`)};`);
       }
     } else if (action.kind === 'navigation' && isBasicAuthStep(action)) {
       lines.push('    // The app asked for a browser sign-in dialog; httpCredentials (BASIC_AUTH_USER, BASIC_AUTH_PASS) answers it.');
+    } else if (action.kind === 'navigation' && isRedirectHop(action, steps[index + 1])) {
+      lines.push(`    // Redirect: ${commentText(navigationRoute(action) ?? action.label)} led straight on to the next page; replay never sees this hop.`);
     } else if (action.kind === 'navigation') {
       const navRoute = navigationRoute(action);
-      const prev = previousOnPath(steps, index);
+      // A hop written as a comment never happens in the replay, so what caused this page is the step before it.
+      let prev = previousOnPath(steps, index);
+      for (let at = prev ? steps.indexOf(prev) : -1; prev && prev.kind === 'navigation' && isRedirectHop(prev, steps[at + 1]); at = prev ? steps.indexOf(prev) : -1) {
+        prev = previousOnPath(steps, at);
+      }
       const history = historyNavigationOfLabel(action.label);
       // Back from a sign-in or payment provider: the provider decides when, and the address carries a fresh code.
-      const returning = !!prev && (!!prev.pageOrigin || (!!prev.externalOrigin && !!flowKindOf(prev.externalOrigin)));
+      const returning = !!prev && (isProviderPage(prev) || (!!prev.externalOrigin && !!flowKindOf(prev.externalOrigin)));
+      // Another site than the previous step's: the address must be on that origin. Steps on one origin keep the path-only check.
+      const site = siteOriginOf(action);
+      const siteOrigin = safeOrigin(site) ?? undefined;
+      const originCheck = siteOriginOf(prev) !== site ? (siteOrigin ? JSON.stringify(siteOrigin) : 'new URL(BASE_URL).origin') : undefined;
       // A Back or Reload a moment after a click is what the click did (a page's own Back button, location.reload()): wait for it.
       const pageCaused = !!history && isCausedByPreviousStep(prev, action, 1000);
       if (history && !pageCaused) {
         // The browser's own Back, Forward or Reload: never "caused by" the click before it, so a quick Back does not wait for a URL it already has.
         lines.push(`    await page.${history === 'back' ? 'goBack' : history === 'forward' ? 'goForward' : 'reload'}();`);
         if (navRoute && history !== 'reload') lines.push(`    await page.waitForURL(${urlMatcher(navRoute)});`);
+      } else if (site !== undefined && !siteOrigin) {
+        lines.push(`    // WARNING: This step ran on another site, but its address (${commentText(JSON.stringify(site))}) is not a web origin. Nothing to replay.`);
       } else if (navRoute && (isCausedByPreviousStep(prev, action, 5000) || returning || hasVolatileParams(navRoute))) {
         // Caused by the previous step: wait for it instead of reloading the page.
         const after = prev ? signIn.get(prev.id) : undefined;
-        lines.push(`    await page.waitForURL(${urlMatcher(navRoute)}${returning ? ', { timeout: 60000 }' : ''})${after ? '.catch(async (error) => { await assertSignInNotBlocked(page); throw error; })' : ''};`);
+        lines.push(`    await page.waitForURL(${urlMatcher(navRoute, originCheck)}${returning ? ', { timeout: 60000 }' : ''})${after ? '.catch(async (error) => { await assertSignInNotBlocked(page); throw error; })' : ''};`);
       } else if (navRoute) {
-        lines.push(`    await page.goto(\`\${BASE_URL}${inTemplate(navRoute)}\`);`);
+        if (siteOrigin) {
+          lines.push(`    // Runs on ${commentText(siteOrigin)}, another site than the app.`);
+          lines.push(`    await page.goto(${JSON.stringify(siteOrigin)} + \`${inTemplate(navRoute)}\`);`);
+        } else {
+          lines.push(`    await page.goto(\`\${BASE_URL}${inTemplate(navRoute)}\`);`);
+        }
         if (regression) {
-          lines.push(`    await expect(page).toHaveURL((url) => url.pathname + url.search === ${JSON.stringify(navRoute)});`);
+          lines.push(`    await expect(page).toHaveURL(${urlMatcher(navRoute, siteOrigin ? JSON.stringify(siteOrigin) : undefined)});`);
         }
       } else if (action.externalOrigin && flowKindOf(`${action.externalOrigin}/`) === 'payment') {
         lines.push(`    await page.waitForURL((url) => url.origin === ${JSON.stringify(action.externalOrigin)}, { timeout: 30000 });`);

@@ -4,16 +4,25 @@ export const RECORDER_PREFS_KEY = 'bhramastra:recorderPrefs';
 export interface RecorderPrefs {
   /** Record clicks with no visible effect and no sign of being a control, marked unsure. On unless set to false. */
   recordUnsureClicks?: boolean;
+  /** Keep recording when the tab goes to another site than the app (not a sign-in or payment provider, which are always followed). */
+  recordOtherSites?: boolean;
 }
 
 /** What a stored value means; anything that is not an object is the defaults. */
 export function parseRecorderPrefs(value: unknown): RecorderPrefs {
   if (!value || typeof value !== 'object') return {};
-  const raw = (value as Record<string, unknown>).recordUnsureClicks;
-  return typeof raw === 'boolean' ? { recordUnsureClicks: raw } : {};
+  const raw = value as Record<string, unknown>;
+  return {
+    ...(typeof raw.recordUnsureClicks === 'boolean' ? { recordUnsureClicks: raw.recordUnsureClicks } : {}),
+    ...(typeof raw.recordOtherSites === 'boolean' ? { recordOtherSites: raw.recordOtherSites } : {}),
+  };
 }
 
 export const unsureClicksOn = (prefs: RecorderPrefs): boolean => prefs.recordUnsureClicks !== false;
+
+/** What the setting means when nobody has set it. */
+export const OTHER_SITES_DEFAULT = true;
+export const otherSitesOn = (prefs: RecorderPrefs): boolean => prefs.recordOtherSites ?? OTHER_SITES_DEFAULT;
 
 export async function readRecorderPrefs(): Promise<RecorderPrefs> {
   try {
@@ -24,6 +33,8 @@ export async function readRecorderPrefs(): Promise<RecorderPrefs> {
   }
 }
 
+/** Saves the settings given and keeps the ones not given, so one switch never resets another. */
 export async function saveRecorderPrefs(next: RecorderPrefs): Promise<void> {
-  await chrome.storage.local.set({ [RECORDER_PREFS_KEY]: parseRecorderPrefs(next) });
+  const current = await readRecorderPrefs();
+  await chrome.storage.local.set({ [RECORDER_PREFS_KEY]: { ...current, ...parseRecorderPrefs(next) } });
 }
