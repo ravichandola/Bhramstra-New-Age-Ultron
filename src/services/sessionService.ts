@@ -38,6 +38,8 @@ export interface SessionService {
   deleteCheckpoint?(checkpointId: string): Promise<SessionSnapshot>;
   clearRunHistory?(): Promise<void>;
   getRunHistory?(): Promise<RecordingRunSnapshot[]>;
+  /** Why the recorder paused this recording by itself, so the panel can explain it after being reopened. */
+  getPauseReason?(sessionId: string): Promise<'tab-closed' | null>;
   getVitalsEvents?(sessionId: string): Promise<VitalsEvent[]>;
   updateVitalsSettleWindow?(sessionId: string, settleWindowMs: number): Promise<SessionSnapshot>;
   subscribeActions(

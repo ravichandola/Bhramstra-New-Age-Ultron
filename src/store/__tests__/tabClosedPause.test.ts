@@ -68,4 +68,29 @@ describe('the recorded tab was closed', () => {
     await useSessionStore.getState().pauseRecording();
     expect(useSessionStore.getState().pauseReason).toBeNull();
   });
+
+  it('leaves it to a Pause or Stop already running', async () => {
+    useSessionStore.setState({ isBusy: true });
+    push!({ tabClosed: true });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(useSessionStore.getState().session?.status).toBe('recording');
+    expect(useSessionStore.getState().pauseReason).toBeNull();
+  });
+
+  it('says the tab closed, not "could not pause", when the automatic pause fails', async () => {
+    setSessionService(Object.assign(Object.create(service), { pauseSession: async () => { throw new Error('port closed'); } }) as SessionService);
+    push!({ tabClosed: true });
+    await expect.poll(() => useSessionStore.getState().error).toMatch(/recorded tab was closed/i);
+    expect(useSessionStore.getState().error).toMatch(/steps are still saved/i);
+    expect(useSessionStore.getState().isBusy).toBe(false);
+  });
+
+  it('explains a pause that happened while the panel was closed, when it opens again', async () => {
+    await useSessionStore.getState().pauseRecording();
+    useSessionStore.setState({ pauseReason: null, hydrated: false });
+    setSessionService(Object.assign(Object.create(service), { getPauseReason: async () => 'tab-closed' as const }) as SessionService);
+    await useSessionStore.getState().hydrate();
+    expect(useSessionStore.getState().session?.status).toBe('paused');
+    expect(useSessionStore.getState().pauseReason).toBe('tab-closed');
+  });
 });

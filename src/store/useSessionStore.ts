@@ -48,6 +48,12 @@ function recorderFailure(action: 'pause' | 'resume' | 'stop', err: unknown): str
   return `Could not ${action} the recording.${reason} ${next}`.replace(/\s+/g, ' ');
 }
 
+/** The recorded tab closed and pausing the recording failed: the person did not press Pause, so say what happened. */
+function tabClosedFailure(err: unknown): string {
+  const reason = err instanceof Error && err.message ? ` ${err.message}` : '';
+  return `The recorded tab was closed, and the recording could not be paused.${reason} Your steps are still saved. Press Pause, or Stop to keep what you have.`.replace(/\s+/g, ' ');
+}
+
 export function setSessionService(service: SessionService): void {
   activeService = service;
 }
@@ -121,7 +127,8 @@ function attachStreamIfRecording(
 
   unsubscribeStream = activeService.subscribeActions(session.id, (update) => {
     if (update.tabClosed) {
-      void useSessionStore.getState().pauseRecording({ reason: 'tab-closed' });
+      // A Pause or Stop already running covers it.
+      if (!useSessionStore.getState().isBusy) void useSessionStore.getState().pauseRecording({ reason: 'tab-closed' });
       return;
     }
     set((state) => {
@@ -273,6 +280,11 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
       });
 
       attachStreamIfRecording(snapshot.session, set);
+      // A recording the recorder paused while the panel was closed still says why.
+      if (snapshot.session?.status === 'paused' && activeService.getPauseReason) {
+        const pauseReason = await activeService.getPauseReason(snapshot.session.id).catch(() => null);
+        set({ pauseReason });
+      }
       await get().refreshShared();
     } catch (err) {
       set({
@@ -441,7 +453,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
         pauseReason: opts?.reason ?? null,
       });
     } catch (err) {
-      set({ error: recorderFailure('pause', err) });
+      set({ error: opts?.reason === 'tab-closed' ? tabClosedFailure(err) : recorderFailure('pause', err) });
     } finally {
       set({ isBusy: false });
     }

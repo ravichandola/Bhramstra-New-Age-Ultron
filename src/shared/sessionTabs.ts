@@ -1,3 +1,5 @@
+import { formatNavigationRoute, getOrigin } from './sanitize';
+
 /** The part of the live capture binding that says which tabs a recording is on. */
 export interface SessionTabs {
   tabId: number;
@@ -5,6 +7,11 @@ export interface SessionTabs {
   status: 'recording' | 'paused' | 'stopped';
   /** Why the background paused the recording by itself. */
   pausedReason?: 'tab-closed';
+  /** A tab Resume bound after the recorded one closed, and the recorded tab it stands in for (see `canonicalTabId`). */
+  replacedTabs?: Record<number, number>;
+  recordingId?: string;
+  allowedOrigin?: string;
+  lastRoute?: string;
 }
 
 /**
@@ -37,4 +44,36 @@ export const hasNoSessionTab = (binding: Pick<SessionTabs, 'sessionTabIds'>): bo
 export function isTabClosedPause(value: unknown, recordingId: string): boolean {
   const binding = value as { recordingId?: unknown; status?: unknown; pausedReason?: unknown } | null | undefined;
   return binding?.recordingId === recordingId && binding.status === 'paused' && binding.pausedReason === 'tab-closed';
+}
+
+/**
+ * The id a step is recorded under. A tab bound by Resume after the recorded one closed counts as that same tab, so the
+ * exported test does not wait for a "new tab" that a replay never opens.
+ */
+export function canonicalTabId(replacedTabs: Record<number, number> | undefined, tabId: number | undefined): number | undefined {
+  return typeof tabId === 'number' ? (replacedTabs?.[tabId] ?? tabId) : undefined;
+}
+
+export type RebindResult<T> =
+  | { ok: true; binding: T; /** Set when the new tab is on another page than the last one recorded: it becomes a navigation step. */ navigatedTo?: string }
+  | { ok: false; reason: 'no-recording' | 'origin'; allowedOrigin?: string };
+
+/**
+ * Resume after the recorded tab closed: record `tabId`, which is showing `url`. Only a page of the recorded site is
+ * accepted, because that is what the person is told to open.
+ */
+export function rebind<T extends SessionTabs>(binding: T | null, request: { recordingId: unknown; tabId: unknown; url: unknown }): RebindResult<T> {
+  if (!binding || binding.recordingId !== request.recordingId || typeof request.tabId !== 'number') return { ok: false, reason: 'no-recording' };
+  const url = typeof request.url === 'string' ? request.url : '';
+  if (!binding.allowedOrigin || getOrigin(url) !== binding.allowedOrigin) return { ok: false, reason: 'origin', allowedOrigin: binding.allowedOrigin };
+
+  const { pausedReason: _reason, ...rest } = binding;
+  const route = formatNavigationRoute(url);
+  const replaces = canonicalTabId(binding.replacedTabs, binding.tabId);
+  const replacedTabs = replaces !== undefined && replaces !== request.tabId ? { ...binding.replacedTabs, [request.tabId]: replaces } : binding.replacedTabs;
+  return {
+    ok: true,
+    binding: { ...rest, tabId: request.tabId, sessionTabIds: [request.tabId], lastRoute: route, ...(replacedTabs ? { replacedTabs } : {}) } as unknown as T,
+    ...(route !== binding.lastRoute ? { navigatedTo: route } : {}),
+  };
 }

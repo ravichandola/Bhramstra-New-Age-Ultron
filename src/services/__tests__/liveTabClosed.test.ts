@@ -33,7 +33,11 @@ beforeEach(async () => {
       onChanged: { addListener: (fn: typeof listener) => { listener = fn; }, removeListener: vi.fn() },
     },
     tabs: {
-      get: async (id: number) => tabs.find((t) => t.id === id),
+      get: async (id: number) => {
+        const tab = tabs.find((t) => t.id === id);
+        if (!tab) throw new Error(`No tab with id: ${id}`);
+        return tab;
+      },
       query: async () => tabs.filter((t) => t.active),
     },
   };
@@ -77,10 +81,17 @@ describe('Resume after the recorded tab closed', () => {
     const types = sent.map((m) => m.type);
     expect(types.indexOf('BHRAMASTRA_REBIND_CAPTURE')).toBeGreaterThanOrEqual(0);
     expect(types.indexOf('BHRAMASTRA_REBIND_CAPTURE')).toBeLessThan(types.indexOf('BHRAMASTRA_SET_CAPTURE_STATUS'));
-    expect(sent.find((m) => m.type === 'BHRAMASTRA_REBIND_CAPTURE')).toMatchObject({ recordingId: 's1', tabId: 7, url: 'https://shop.test/cart' });
+    expect(sent.find((m) => m.type === 'BHRAMASTRA_REBIND_CAPTURE')).toEqual({ type: 'BHRAMASTRA_REBIND_CAPTURE', recordingId: 's1', tabId: 7 });
+  });
+
+  it('rebinds when the stored tab no longer exists in the browser (it closed with the browser)', async () => {
+    binding = live({ sessionTabIds: [42], tabId: 42 });
+    await new LiveSessionService().resumeSession('s1');
+    expect(sent.some((m) => m.type === 'BHRAMASTRA_REBIND_CAPTURE')).toBe(true);
   });
 
   it('does not rebind when a recorded tab is still open', async () => {
+    tabs = [{ id: 1, url: 'https://shop.test/', active: true }];
     await new LiveSessionService().resumeSession('s1');
     expect(sent.some((m) => m.type === 'BHRAMASTRA_REBIND_CAPTURE')).toBe(false);
   });
@@ -98,5 +109,16 @@ describe('Resume after the recorded tab closed', () => {
     binding = live({ status: 'paused', pausedReason: 'tab-closed', sessionTabIds: [] });
     tabs = [];
     await expect(new LiveSessionService().resumeSession('s1')).rejects.toThrow(/http or https/);
+  });
+});
+
+describe('getPauseReason', () => {
+  it('names a pause made for a closed tab, for this recording only', async () => {
+    binding = live({ status: 'paused', pausedReason: 'tab-closed', sessionTabIds: [] });
+    const service = new LiveSessionService();
+    expect(await service.getPauseReason('s1')).toBe('tab-closed');
+    expect(await service.getPauseReason('other')).toBeNull();
+    binding = live({ status: 'paused' });
+    expect(await service.getPauseReason('s1')).toBeNull();
   });
 });

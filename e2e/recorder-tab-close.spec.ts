@@ -13,6 +13,13 @@ test('closing the last recorded tab pauses the recording, and Resume carries on 
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/orders`;
+  // Another origin: the same machine on another port.
+  const other = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end('<!doctype html><h1>Elsewhere</h1>');
+  });
+  await new Promise<void>((resolve) => other.listen(0, '127.0.0.1', () => resolve()));
+  const otherUrl = `http://127.0.0.1:${(other.address() as { port: number }).port}/`;
   const context = await chromium.launchPersistentContext('', {
     headless: false,
     args: [`--disable-extensions-except=${EXTENSION_PATH}`, `--load-extension=${EXTENSION_PATH}`],
@@ -41,11 +48,20 @@ test('closing the last recorded tab pauses the recording, and Resume carries on 
     await panel.waitForTimeout(1500);
     await expect(panel.getByTestId('live-timer')).toHaveText(frozen);
 
-    // Resume with no page open on the recorded site is refused, and says what to do.
+    // Resume with no web page open is refused, and says what to do.
     await panel.getByTestId('resume-btn').click();
-    await expect(panel.getByTestId('panel-error')).toContainText(/http or https|Open a page on/);
+    await expect(panel.getByTestId('panel-error')).toContainText('http or https');
     await expect(panel.getByTestId('status-pill')).toHaveText('Paused');
     await expect(panel.getByTestId('resume-btn')).toBeEnabled();
+
+    // Resume while looking at another site is refused too, and names the recorded one.
+    const elsewhere = await context.newPage();
+    await elsewhere.goto(otherUrl);
+    await elsewhere.bringToFront();
+    await panel.getByTestId('resume-btn').click();
+    await expect(panel.getByTestId('panel-error')).toContainText(new RegExp(`Open a page on ${url.replace(/\/orders$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}, then press Resume`));
+    await expect(panel.getByTestId('status-pill')).toHaveText('Paused');
+    await elsewhere.close();
 
     // Reopen the page; Resume binds it and recording carries on.
     const again = await context.newPage();
@@ -54,8 +70,13 @@ test('closing the last recorded tab pauses the recording, and Resume carries on 
     await panel.getByTestId('resume-btn').click();
     await expect(panel.getByTestId('status-pill')).toHaveText('Recording');
     await expect(panel.getByTestId('paused-notice')).toHaveCount(0);
+
+    // The reopened page is recorded: a click there becomes a step.
+    await again.click('button');
+    await expect(panel.getByText('Click on', { exact: false }).first()).toBeVisible();
   } finally {
     await context.close();
     server.close();
+    other.close();
   }
 });
