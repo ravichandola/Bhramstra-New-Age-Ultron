@@ -184,7 +184,7 @@ export function App() {
             aria-label="Dismiss"
             data-testid="panel-error-dismiss"
             onClick={dismissVisibleError}
-            className="shrink-0 rounded px-1 text-[16px] leading-none text-danger hover:bg-danger/15"
+            className="-my-1 -mr-2 flex size-8 shrink-0 items-center justify-center rounded text-[18px] leading-none text-danger hover:bg-danger/15"
           >
             ×
           </button>
@@ -195,11 +195,14 @@ export function App() {
 
       <main
         key={activeTab}
-        id={`panel-${activeTab}`}
-        role="tabpanel"
-        aria-labelledby={`tab-${activeTab}`}
-        className="panel-scroll page-enter relative flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto overscroll-y-none p-4 [&>*]:shrink-0"
+        className="panel-scroll page-enter relative flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-y-none"
       >
+        <div
+          id={`panel-${activeTab}`}
+          role="tabpanel"
+          aria-labelledby={`tab-${activeTab}`}
+          className="flex flex-col gap-3 p-4 [&>*]:shrink-0"
+        >
         {tabAllowed && activeTab === 'overview' && <OverviewTab />}
         {tabAllowed && activeTab === 'review' && <ReviewTab />}
         {tabAllowed && activeTab === 'repository' && <TestRepositoryTab />}
@@ -207,6 +210,7 @@ export function App() {
         {tabAllowed && activeTab === 'export' && <ExportTab />}
         {tabAllowed && activeTab === 'scan' && <ScanTab />}
         {!firstTab && <p role="status" data-testid="no-features" className="m-0 text-center text-[13px] text-muted">Your workspace admin has switched off every tool for you.</p>}
+        </div>
       </main>
 
       <ConfirmHost />

@@ -378,7 +378,10 @@ describe('ScanTab configuration, progress, cancellation, and report UI', () => {
 
     // Unsupported tab is validated up front: the button is disabled and says why.
     expect(screen.getByTestId('start-scan-btn')).toBeDisabled();
-    expect(screen.getByTestId('start-scan-hint')).toHaveTextContent(/http or https/i);
+    expect(screen.getByTestId('quick-active-tab-url')).toHaveTextContent(/http or https/i);
+    // The reason is said once: in the box, not again as a hint under it.
+    expect(screen.queryByTestId('start-scan-hint')).not.toBeInTheDocument();
+    expect(screen.getByTestId('start-scan-btn')).toHaveAttribute('aria-describedby', 'quick-active-tab-url');
 
     // Switch to Deep mode and trigger runner unavailable error
     await user.click(screen.getByTestId('scan-mode-deep'));

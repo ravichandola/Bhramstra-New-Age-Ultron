@@ -90,7 +90,7 @@ export function StepVitalsDrawer({ record, onClose }: StepVitalsDrawerProps) {
                   </span>
                   {applicable && sample?.rating && (
                     <span
-                      className={`rounded-full border px-1.5 py-0 text-[10px] font-semibold ${RATING_BADGE_CLASS[sample.rating]}`}
+                      className={`rounded-full border px-1.5 py-0 text-[11px] font-semibold ${RATING_BADGE_CLASS[sample.rating]}`}
                     >
                       {RATING_LABEL[sample.rating]}
                     </span>

@@ -12,7 +12,7 @@ function theme(name: string): Record<string, string> {
   const block = new RegExp(`(?::root,\\s*)?\\[data-theme='${name}'\\]\\s*\\{([^}]*)\\}`).exec(css);
   if (!block) throw new Error(`no ${name} theme`);
   const tokens = Object.fromEntries([...block[1]!.matchAll(/--([\w-]+):\s*(#[0-9a-fA-F]{6})\s*;/g)].map((m) => [m[1]!, m[2]!]));
-  for (const needed of ['bg', 'card', 'muted', 'accent', 'accent-text', 'success']) {
+  for (const needed of ['bg', 'card', 'muted', 'accent', 'accent-text', 'success', 'warning', 'danger']) {
     if (!tokens[needed]) throw new Error(`${name} theme: --${needed} is missing or is not a 6-digit hex colour, which this test reads`);
   }
   return tokens;
@@ -46,5 +46,13 @@ describe.each(['dark', 'light', 'reading', 'matrix'])('%s theme text contrast', 
 
   it('success text is readable on the page, cards and success tints', () => {
     for (const surface of surfaces('success')) expect(ratio(t.success!, surface), `${t.success} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('warning text is readable on the page, cards and warning tints', () => {
+    for (const surface of surfaces('warning')) expect(ratio(t.warning!, surface), `${t.warning} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('danger text is readable on the page, cards and danger tints', () => {
+    for (const surface of surfaces('danger')) expect(ratio(t.danger!, surface), `${t.danger} on ${surface}`).toBeGreaterThanOrEqual(4.5);
   });
 });

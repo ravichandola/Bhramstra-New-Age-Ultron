@@ -22,14 +22,14 @@ function PerformanceCard({ title, value, label, icon: Icon, children, testId, ra
         </div>
         <span className="block text-[11px] font-semibold text-text">{title}</span>
         <span className="mt-1 block break-words font-mono text-[21px] font-bold leading-tight tracking-tight text-text">{value}</span>
-        <span className="mt-1 block text-[10px] text-muted">{label}</span>
+        <span className="mt-1 block text-[11px] text-muted">{label}</span>
         {ratio !== undefined && Number.isFinite(ratio) && (
           <span className="mt-3 block">
             <span className="block h-1.5 overflow-hidden rounded-full bg-line" aria-hidden="true"><span className="block h-full rounded-full bg-accent" style={{ width: `${Math.max(0, Math.min(100, ratio))}%` }} /></span>
-            <span className="mt-1 block text-[10px] text-muted">{ratioLabel}</span>
+            <span className="mt-1 block text-[11px] text-muted">{ratioLabel}</span>
           </span>
         )}
-        <span className="mt-3 block text-[10px] font-medium text-accent-text"><span className="group-open:hidden">View details</span><span className="hidden group-open:inline">Hide details</span></span>
+        <span className="mt-3 block text-[11px] font-medium text-accent-text"><span className="group-open:hidden">View details</span><span className="hidden group-open:inline">Hide details</span></span>
       </summary>
       <div className="border-t border-line p-3 text-[11px] [overflow-wrap:anywhere]">{children}</div>
     </details>
@@ -79,7 +79,7 @@ function CpuProfileExplorer({ profile, pageOrigin }: { profile: CpuProfileSummar
           </button>
         ))}
       </div>
-      <p className="m-0 text-[10px] text-muted">Share of page JavaScript execution time. Select a card for details.</p>
+      <p className="m-0 text-[11px] text-muted">Share of page JavaScript execution time. Select a card for details.</p>
       {view === 'scripts' ? (
         scripts.length ? scripts.map((script) => {
           const info = getScriptDisplayInfo(script.url, pageOrigin);
@@ -251,7 +251,7 @@ export function ClientPerfPanel({
         </h2>
         <span
           data-testid="client-perf-source"
-          className="rounded-full border border-line bg-bg px-2 py-0.5 font-mono text-[10px] text-muted"
+          className="rounded-full border border-line bg-bg px-2 py-0.5 font-mono text-[11px] text-muted"
         >
           {perf.source === 'cdp' ? 'CDP + Browser' : 'Browser API'}
         </span>
@@ -397,7 +397,7 @@ export function ClientPerfPanel({
               <div className="flex min-w-0 flex-col gap-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span
-                  className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${verdict.badgeClass}`}
+                  className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${verdict.badgeClass}`}
                 >
                   {verdict.badge} · {formatMs(cpuProfile.totalPageJsMs)}
                 </span>

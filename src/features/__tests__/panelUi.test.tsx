@@ -62,6 +62,7 @@ describe('Bhramastra Side Panel UI', () => {
     await user.keyboard('{ArrowRight}');
     expect(screen.getByRole('tab', { name: 'Review' })).toHaveFocus();
     expect(screen.getByTestId('tc-empty')).toBeVisible();
+    expect(screen.getByRole('heading', { level: 1, name: 'Test cases' })).toBeVisible();
 
     await user.keyboard('{ArrowRight}');
     expect(screen.getByRole('tab', { name: 'Export' })).toHaveFocus();
@@ -134,12 +135,23 @@ describe('Bhramastra Side Panel UI', () => {
     expect(['steps', 'checkpoints', 'gaps'].some(open)).toBe(false);
   });
 
+  it('puts the tab page in one main landmark, as a tabpanel tied to its tab', () => {
+    render(<App />);
+    const main = screen.getByRole('main');
+    const panel = screen.getByRole('tabpanel');
+    expect(main).toContainElement(panel);
+    expect(main).not.toHaveAttribute('role');
+    expect(panel).toHaveAttribute('id', 'panel-overview');
+    expect(panel).toHaveAttribute('aria-labelledby', 'tab-overview');
+  });
+
   it('keeps a panel error outside the scrolling page so it is always visible, and lets it be dismissed', async () => {
     const user = userEvent.setup();
     useSessionStore.setState({ error: 'Select an environment before starting.' });
     render(<App />);
     const banner = screen.getByTestId('panel-error');
     expect(banner.closest('main')).toBeNull();
+    expect(screen.getByTestId('panel-error-dismiss')).toHaveClass('size-8');
     await user.click(screen.getByTestId('panel-error-dismiss'));
     expect(screen.queryByTestId('panel-error')).not.toBeInTheDocument();
   });

@@ -112,7 +112,7 @@ export function VitalsTable({ records, selectedKey, onSelect }: VitalsTableProps
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-[11.5px]" data-testid="vitals-breakdown-table">
             <thead>
-              <tr className="border-b border-line bg-accent/5 text-left text-[10px] uppercase tracking-[0.08em] text-muted">
+              <tr className="border-b border-line bg-accent/5 text-left text-[11px] uppercase tracking-[0.08em] text-muted">
                 <th className="px-2.5 py-2 font-semibold">Target</th>
                 <th className="px-2 py-2 font-semibold">Nav</th>
                 <th className="px-2 py-2 text-right font-semibold">LCP</th>
@@ -146,7 +146,7 @@ export function VitalsTable({ records, selectedKey, onSelect }: VitalsTableProps
                       </button>
                     </td>
                     <td className="px-2 py-3">
-                      <span className="inline-block whitespace-nowrap rounded-md border border-line bg-bg px-1.5 py-0.5 text-[10px] font-medium text-muted">{isSpa ? 'SPA' : rec.navigationType === 'navigate' ? 'Page load' : rec.navigationType}</span>
+                      <span className="inline-block whitespace-nowrap rounded-md border border-line bg-bg px-1.5 py-0.5 text-[11px] font-medium text-muted">{isSpa ? 'SPA' : rec.navigationType === 'navigate' ? 'Page load' : rec.navigationType}</span>
                     </td>
                     <td className="px-2 py-3 text-right"><MetricValue metric="LCP" value={isSpa ? null : rec.lcp?.value} /></td>
                     <td className="px-2 py-3 text-right"><MetricValue metric="INP" value={rec.inp?.value} /></td>
@@ -154,7 +154,7 @@ export function VitalsTable({ records, selectedKey, onSelect }: VitalsTableProps
                     <td className="px-2 py-2 text-right">
                       {rec.overallRating ? (
                         <span
-                          className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold ${RATING_BADGE_CLASS[rec.overallRating]}`}
+                          className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold ${RATING_BADGE_CLASS[rec.overallRating]}`}
                         >
                           <span aria-hidden="true" className="h-1 w-1 rounded-full bg-current" />
                           {RATING_LABEL[rec.overallRating]}

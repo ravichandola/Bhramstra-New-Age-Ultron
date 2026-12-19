@@ -186,7 +186,7 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
       await assertNoHorizontalOverflow(panel);
 
       await panel.evaluate(() => {
-        const main = document.querySelector('main[role="tabpanel"]')!;
+        const main = document.querySelector('main')!;
         main.scrollTop = main.scrollHeight;
       });
       // The last thing on the page is the button that clears the history, below the report and its coverage section.
@@ -197,7 +197,7 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
       expect(bottomGap).toBeLessThanOrEqual(21);
       await panel.mouse.move(180, 620);
       await panel.mouse.wheel(0, 1800);
-      await expect.poll(() => panel.getByRole('tabpanel').evaluate((main) =>
+      await expect.poll(() => panel.getByRole('main').evaluate((main) =>
         Math.abs(main.scrollHeight - main.clientHeight - main.scrollTop)
       )).toBeLessThanOrEqual(1);
       const shellScroll = await panel.getByTestId('bhramastra-panel').evaluate((shell) => ({
