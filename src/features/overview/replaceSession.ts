@@ -7,7 +7,7 @@ export function replaceSessionPrompt(actionCount: number, checkpointCount: numbe
   return {
     tone: 'warning',
     title: 'Replace the saved session?',
-    description: `${plural(actionCount, 'step', 'steps')} and ${plural(checkpointCount, 'checkpoint', 'checkpoints')} from this recording will be replaced. Your draft test case stays; the raw recording does not.`,
+    description: `${plural(actionCount, 'step', 'steps')} and ${plural(checkpointCount, 'checkpoint', 'checkpoints')} from this recording will be replaced.${actionCount > 0 ? ' Your draft test case stays; the raw recording does not.' : ''}`,
     confirmLabel: 'Replace and record',
     cancelLabel: 'Keep it',
   };

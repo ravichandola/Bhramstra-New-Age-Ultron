@@ -13,6 +13,11 @@ describe('replaceSessionPrompt', () => {
     expect(p.cancelLabel).toBe('Keep it');
   });
 
+  it('mentions the draft only when there are steps', () => {
+    expect(replaceSessionPrompt(2, 1).description).toContain('draft test case stays');
+    expect(replaceSessionPrompt(0, 2).description).not.toContain('draft');
+  });
+
   it('uses the singular for one', () => {
     expect(replaceSessionPrompt(1, 1).description).toContain('1 step and 1 checkpoint ');
   });
