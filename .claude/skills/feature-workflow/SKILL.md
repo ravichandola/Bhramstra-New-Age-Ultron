@@ -25,14 +25,20 @@ This project enables the `superpowers` and `frontend-design` plugins ([.claude/s
 Their skills overlap with these stages, so the rule is: **this workflow decides the order and the gates; the plugin's
 skills only help inside a stage.**
 
-**`frontend-design`**: use `frontend-design:frontend-design` in Stage 6 when a slice builds or reshapes UI (the side
-panel in `src/features/`, the Admin Console in `web/`). It helps with layout, hierarchy and spacing. It never overrides
-the repository's rules, which win wherever they differ:
+**`frontend-design`**: use `frontend-design:frontend-design` when a change builds or reshapes UI (the side panel in
+`src/features/`, the Admin Console in `web/`). It helps with layout, hierarchy and spacing. For new UI or a redesign,
+decide how it should look in Stage 4 (the plan says what each screen shows and how it is laid out) and use the skill
+again in Stage 6 when writing it. For a small fix to existing UI, Stage 6 is enough. It never overrides the
+repository's rules, which win wherever they differ:
 
 - Colours only from tokens (`var(--token)` or theme classes). A new colour is a token in `packages/ui/src/tokens.css`
   for all four themes. Do not add a font, palette or brand style of its own.
 - Use `Button`, `EmptyState`, `AccordionSection` and the rest of `@bhramastra/ui`, never a local copy.
 - Follow [docs/ux-rules.md](../../../docs/ux-rules.md), and run `pnpm lint:design` in Stage 8 for any UI slice.
+
+A **small fix to existing UI** (spacing, a label, a state that looks wrong, a wrong colour) stays size S and stays light:
+no architecture stage, a plan of a few lines, one slice. It still gets a component test for the behaviour it changes,
+`pnpm lint:design`, and a review. Do not skip those because the change is small.
 
 **`superpowers`:**
 
