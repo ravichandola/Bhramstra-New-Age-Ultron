@@ -24,6 +24,7 @@ import type {
   PickedTable,
   RecordingRunSnapshot,
   RecordingSession,
+  SessionSnapshot,
   TabId,
   TargetApp,
 } from '../types/session';
@@ -39,6 +40,13 @@ let activeService: SessionService = isLiveChromeExtensionRuntime()
   ? liveSessionService
   : mockSessionService;
 let unsubscribeStream: (() => void) | null = null;
+
+/** What the panel says when the recorder could not pause, resume or stop: the steps are safe, and what to do next. */
+function recorderFailure(action: 'pause' | 'resume' | 'stop', err: unknown): string {
+  const reason = err instanceof Error && err.message ? ` ${err.message}` : '';
+  const next = action === 'resume' ? 'Try again.' : 'Your steps are still saved. Try again.';
+  return `Could not ${action} the recording.${reason} ${next}`.replace(/\s+/g, ' ');
+}
 
 export function setSessionService(service: SessionService): void {
   activeService = service;
@@ -412,33 +420,43 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
   pauseRecording: async () => {
     const { session } = get();
     if (!session || session.status !== 'recording') return;
-    set({ isBusy: true });
-    const snapshot = await activeService.pauseSession(session.id);
-    attachStreamIfRecording(snapshot.session, set);
-    set({
-      session: snapshot.session,
-      actions: snapshot.actions,
-      checkpoints: snapshot.checkpoints,
-      stepVitals: snapshot.stepVitals ?? snapshot.session?.stepVitals ?? [],
-      activeDurationMs: computeActiveDurationMs(snapshot.session),
-      isBusy: false,
-    });
+    set({ isBusy: true, error: null });
+    try {
+      const snapshot = await activeService.pauseSession(session.id);
+      attachStreamIfRecording(snapshot.session, set);
+      set({
+        session: snapshot.session,
+        actions: snapshot.actions,
+        checkpoints: snapshot.checkpoints,
+        stepVitals: snapshot.stepVitals ?? snapshot.session?.stepVitals ?? [],
+        activeDurationMs: computeActiveDurationMs(snapshot.session),
+      });
+    } catch (err) {
+      set({ error: recorderFailure('pause', err) });
+    } finally {
+      set({ isBusy: false });
+    }
   },
 
   resumeRecording: async () => {
     const { session } = get();
     if (!session || session.status !== 'paused') return;
-    set({ isBusy: true });
-    const snapshot = await activeService.resumeSession(session.id);
-    set({
-      session: snapshot.session,
-      actions: snapshot.actions,
-      checkpoints: snapshot.checkpoints,
-      stepVitals: snapshot.stepVitals ?? snapshot.session?.stepVitals ?? [],
-      activeDurationMs: computeActiveDurationMs(snapshot.session),
-      isBusy: false,
-    });
-    attachStreamIfRecording(snapshot.session, set);
+    set({ isBusy: true, error: null });
+    try {
+      const snapshot = await activeService.resumeSession(session.id);
+      set({
+        session: snapshot.session,
+        actions: snapshot.actions,
+        checkpoints: snapshot.checkpoints,
+        stepVitals: snapshot.stepVitals ?? snapshot.session?.stepVitals ?? [],
+        activeDurationMs: computeActiveDurationMs(snapshot.session),
+      });
+      attachStreamIfRecording(snapshot.session, set);
+    } catch (err) {
+      set({ error: recorderFailure('resume', err) });
+    } finally {
+      set({ isBusy: false });
+    }
   },
 
   stopRecording: async (opts) => {
@@ -446,21 +464,30 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
     if (!session || (session.status !== 'recording' && session.status !== 'paused')) {
       return;
     }
-    set({ isBusy: true });
-    const snapshot = await activeService.stopSession(session.id);
-    attachStreamIfRecording(snapshot.session, set);
-    const runHistory = activeService.getRunHistory
-      ? await activeService.getRunHistory().catch(() => get().runHistory)
-      : get().runHistory;
-    set({
-      session: snapshot.session,
-      actions: snapshot.actions,
-      checkpoints: snapshot.checkpoints,
-      stepVitals: snapshot.stepVitals ?? snapshot.session?.stepVitals ?? [],
-      runHistory,
-      activeDurationMs: computeActiveDurationMs(snapshot.session),
-      isBusy: false,
-    });
+    set({ isBusy: true, error: null });
+    let snapshot: SessionSnapshot;
+    try {
+      snapshot = await activeService.stopSession(session.id);
+    } catch (err) {
+      set({ isBusy: false, error: recorderFailure('stop', err) });
+      return;
+    }
+    try {
+      attachStreamIfRecording(snapshot.session, set);
+      const runHistory = activeService.getRunHistory
+        ? await activeService.getRunHistory().catch(() => get().runHistory)
+        : get().runHistory;
+      set({
+        session: snapshot.session,
+        actions: snapshot.actions,
+        checkpoints: snapshot.checkpoints,
+        stepVitals: snapshot.stepVitals ?? snapshot.session?.stepVitals ?? [],
+        runHistory,
+        activeDurationMs: computeActiveDurationMs(snapshot.session),
+      });
+    } finally {
+      set({ isBusy: false });
+    }
     // Journey is over: turn it into a draft test case and send the user to review it.
     if (snapshot.session && snapshot.actions.length > 0) {
       await useTestCaseStore
