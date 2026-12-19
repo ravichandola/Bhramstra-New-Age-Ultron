@@ -195,13 +195,13 @@ export function App() {
 
       <main
         key={activeTab}
-        className="panel-scroll page-enter relative flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-y-none"
+        className="panel-scroll relative flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-y-none p-4"
       >
         <div
           id={`panel-${activeTab}`}
           role="tabpanel"
           aria-labelledby={`tab-${activeTab}`}
-          className="flex flex-col gap-3 p-4 [&>*]:shrink-0"
+          className="page-enter flex flex-col gap-3 [&>*]:shrink-0"
         >
         {tabAllowed && activeTab === 'overview' && <OverviewTab />}
         {tabAllowed && activeTab === 'review' && <ReviewTab />}
