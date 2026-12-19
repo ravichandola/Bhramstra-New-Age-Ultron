@@ -84,3 +84,70 @@ test('extension captures page, frame and nested-frame departures from the app or
     await external.close();
   }
 });
+
+// A tab that goes to an ordinary other site (not a sign-in or payment provider), like example.com -> Wikipedia.
+const PREFS_KEY = 'bhramastra:recorderPrefs';
+const SITE_PAGE = '<!doctype html><title>other site</title><button id="menu">Main menu</button><a id="talk" href="/talk">Talk</a>';
+
+async function recordOnApp(recordOtherSites: boolean | undefined) {
+  const site = await serveLocalhost((u) => (u.startsWith('/talk') ? '<h1>talk</h1><button id="menu">Main menu</button>' : u === '/' ? SITE_PAGE : undefined));
+  const app = await serve((u) => (u === '/' ? '<h1>app</h1>' : undefined));
+  const context = await chromium.launchPersistentContext('', {
+    headless: false,
+    args: [`--disable-extensions-except=${EXTENSION_PATH}`, `--load-extension=${EXTENSION_PATH}`],
+  });
+  let [sw] = context.serviceWorkers();
+  if (!sw) sw = await context.waitForEvent('serviceworker');
+  const page = await context.newPage();
+  await page.goto(`${app.origin}/`);
+  const tabId = await sw.evaluate(async (origin) => (await chrome.tabs.query({ url: `${origin}/*` }))[0]!.id!, app.origin);
+  await sw.evaluate(
+    async ({ key, prefsKey, tabId, origin, prefs }) => {
+      if (prefs !== undefined) await chrome.storage.local.set({ [prefsKey]: { recordOtherSites: prefs } });
+      await chrome.storage.local.set({ [key]: { recordingId: 'rec1', tabId, sessionTabIds: [tabId], allowedOrigin: origin, status: 'recording', startedAt: 1 } });
+    },
+    { key: LIVE_KEY, prefsKey: PREFS_KEY, tabId, origin: app.origin, prefs: recordOtherSites }
+  );
+  const close = async () => {
+    await context.close();
+    await app.close();
+    await site.close();
+  };
+  return { page, sw, app, site, close };
+}
+
+test('keeps recording on another site when the setting is on', async () => {
+  const { page, sw, site, close } = await recordOnApp(true);
+  try {
+    await page.goto(`${site.origin}/`);
+    await page.waitForTimeout(800);
+    await page.click('#menu');
+    await page.click('#talk');
+    await expect
+      .poll(async () => (await pendingEvents(sw)).filter((e) => e.kind === 'action' && e.payload.kind === 'click' && e.payload.pageOrigin === site.origin).length, { timeout: 10_000 })
+      .toBe(2);
+    const events = await pendingEvents(sw);
+    const actions = events.filter((e) => e.kind === 'action').map((e) => e.payload);
+    expect(actions.every((a) => a.pageFlow === 'site' || a.kind === 'navigation')).toBe(true);
+    expect(events.some((e) => e.kind === 'external' && e.origin === site.origin && e.followed === 'site')).toBe(true);
+    // The first page of the site is a step of its own, with the site's origin, so a replay can open it.
+    expect(actions.some((a) => a.kind === 'navigation' && a.pageOrigin === site.origin && a.pageFlow === 'site')).toBe(true);
+  } finally {
+    await close();
+  }
+});
+
+test('records nothing on another site when the setting is off', async () => {
+  const { page, sw, site, close } = await recordOnApp(false);
+  try {
+    await page.goto(`${site.origin}/`);
+    await page.waitForTimeout(800);
+    await page.click('#menu');
+    await page.waitForTimeout(800);
+    const events = await pendingEvents(sw);
+    expect(events.some((e) => e.kind === 'external' && e.origin === site.origin && !e.followed)).toBe(true);
+    expect(events.filter((e) => e.kind === 'action' && e.payload.kind === 'click')).toEqual([]);
+  } finally {
+    await close();
+  }
+});

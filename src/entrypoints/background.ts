@@ -11,6 +11,8 @@ import {
   isSupportedPageUrl,
 } from '../shared/sanitize';
 import { flowKindOf } from '../shared/flowProviders';
+import { decideFollow, isCaptureOrigin, pageKeyOf, withFollowed, type FollowKind } from '../shared/followOrigins';
+import { otherSitesOn, readRecorderPrefs } from '../shared/recorderPrefs';
 import { BASIC_AUTH_LABEL, basicAuthToNote } from '../shared/basicAuth';
 import { classifyNavigation } from '../shared/classifyNavigation';
 import { planHistoryStep, historyNavigationLabel, historyNavigationOf, type NavTrail } from '../shared/historyNavigation';
@@ -28,21 +30,16 @@ export interface LiveCaptureBinding {
   lastRoute?: string;
   startedAt?: number;
   status: 'recording' | 'paused' | 'stopped';
-  /** Sign-in and payment provider origins the journey went through; recorded like the app itself. */
+  /** Sign-in and payment providers the journey went through, and other sites the tab went to; recorded like the app itself. */
   followOrigins?: string[];
   /** What each followed origin is for. */
-  followKinds?: Record<string, 'sign-in' | 'payment'>;
+  followKinds?: Record<string, FollowKind>;
   /** Per tab: the routes visited, so a Back or Forward can be told apart. */
   navTrails?: Record<number, NavTrail>;
   /** Origins that already asked for a browser sign-in dialog, noted once each. */
   authOrigins?: string[];
   /** When a page script last asked for Back, Forward or Go: the traversal that follows is its own click's. */
   pageHistoryAt?: number;
-}
-
-/** The app itself, or a sign-in or payment page the app sent this recording to. */
-function isCaptureOrigin(binding: Pick<LiveCaptureBinding, 'allowedOrigin' | 'followOrigins'>, origin: string | null): boolean {
-  return !!origin && (origin === binding.allowedOrigin || (binding.followOrigins ?? []).includes(origin));
 }
 
 export interface LiveCapturedActionPayload {
@@ -67,15 +64,15 @@ export interface LiveCapturedActionPayload {
   position?: ActionItem['position'];
   inferred?: ActionItem['inferred'];
   scrollReveal?: ActionItem['scrollReveal'];
-  /** Set for a step recorded on a sign-in or payment provider's page rather than the app. */
+  /** Set for a step recorded on a page that is not the app: a sign-in or payment provider, or another site. */
   pageOrigin?: string;
-  pageFlow?: 'sign-in' | 'payment';
+  pageFlow?: FollowKind;
 }
 
 export type PendingLiveEvent =
   | { kind: 'action'; payload: LiveCapturedActionPayload }
   | { kind: 'gap'; recordingId: string; reason: string; route: string; timestamp: number }
-  | { kind: 'external'; recordingId: string; origin: string; timestamp: number; frame?: boolean }
+  | { kind: 'external'; recordingId: string; origin: string; timestamp: number; frame?: boolean; followed?: FollowKind }
   | { kind: 'vitals'; recordingId: string; event: VitalsEvent }
   | { kind: 'outcome'; recordingId: string; actionId: string; outcome: ActionOutcome }
   | { kind: 'actionEvent'; recordingId: string; actionId: string; event: ActionPageEvent };
@@ -119,6 +116,20 @@ async function getBinding(): Promise<LiveCaptureBinding | null> {
     // Ignore storage read failure
   }
   return null;
+}
+
+/** Follow changes are written one at a time: two quick hops must not overwrite each other and lose a site. */
+let followWrites: Promise<unknown> = Promise.resolve();
+function updateBinding(change: (binding: LiveCaptureBinding) => LiveCaptureBinding): Promise<LiveCaptureBinding | null> {
+  const run = followWrites.then(async () => {
+    const current = await getBinding();
+    if (!current) return null;
+    const next = change(current);
+    if (next !== current) await chrome.storage.local.set({ [LIVE_CAPTURE_KEY]: next });
+    return next;
+  });
+  followWrites = run.catch(() => {});
+  return run;
 }
 
 function isSessionTab(binding: LiveCaptureBinding, tabId: number | undefined): boolean {
@@ -434,12 +445,13 @@ export default defineBackground(() => {
         if (!binding || binding.status !== 'recording') return;
         if (!isSessionTab(binding, activeInfo.tabId)) return;
         const tab = await chrome.tabs.get(activeInfo.tabId).catch(() => null);
-        if (tab?.url && getOrigin(tab.url) === binding.allowedOrigin) {
+        const activeOrigin = tab?.url ? getOrigin(tab.url) : null;
+        if (tab?.url && activeOrigin && isCaptureOrigin(binding, activeOrigin)) {
           await chrome.storage.local.set({
             [LIVE_CAPTURE_KEY]: {
               ...binding,
               tabId: activeInfo.tabId,
-              lastRoute: formatNavigationRoute(tab.url),
+              lastRoute: pageKeyOf(activeOrigin, binding.allowedOrigin, formatNavigationRoute(tab.url)),
             },
           });
           await ensureContentScriptAndState(activeInfo.tabId, binding.recordingId);
@@ -476,13 +488,14 @@ export default defineBackground(() => {
     source: 'committed' | 'history',
     history: 'reload' | 'back-or-forward' | null = null
   ) => {
-    const binding = await getBinding();
+    let binding = await getBinding();
     if (!binding || binding.status !== 'recording' || !isSessionTab(binding, tabId)) return;
 
     const cls = classifyNavigation({
       frameId,
       url,
       allowedOrigin: binding.allowedOrigin,
+      captureOrigins: (binding.followOrigins ?? []).filter((o) => binding!.followKinds?.[o] === 'site'),
       isSupportedUrl: isSupportedPageUrl(url),
       originOf: getOrigin,
     });
@@ -516,24 +529,41 @@ export default defineBackground(() => {
       await ensureContentScriptAndState(tabId, binding.recordingId);
       return;
     }
-    if (cls.kind === 'external' && origin && (binding.followOrigins ?? []).includes(origin)) {
+    if (cls.kind === 'external' && origin && (binding.followOrigins ?? []).includes(origin) && binding.followKinds?.[origin] !== 'site') {
       // Still on a followed provider (its next page): nothing new to record about the navigation itself.
       await ensureContentScriptAndState(tabId, binding.recordingId);
       return;
     }
 
-    if (cls.kind === 'in-app') {
+    // An ordinary other site: followed when the setting allows it (or it already is), so its steps are recorded too.
+    let site = false;
+    if (cls.kind === 'external' && origin && !flow) {
+      const decision = decideFollow({ origin, state: binding, recordOtherSites: otherSitesOn(await readRecorderPrefs()), flow: null });
+      if (decision.follow === 'site') {
+        site = true;
+        if (!(binding.followOrigins ?? []).includes(origin)) {
+          const followedBinding = await updateBinding((b) => withFollowed(b, origin, 'site'));
+          if (!followedBinding) return;
+          binding = followedBinding;
+          await enqueuePendingEvent({ kind: 'external', recordingId: binding.recordingId, origin, timestamp: Date.now(), followed: 'site' });
+        }
+      }
+    }
+
+    if (cls.kind === 'in-app' || site) {
       await ensureContentScriptAndState(tabId, binding.recordingId);
       const now = Date.now();
+      // Routes of another site are told apart from the app's by their origin, so the same path on two sites is two pages.
+      const key = pageKeyOf(origin, binding.allowedOrigin, route);
       // A whole tab showing a PDF: the browser's viewer takes no content script, so say what will be missing.
-      if (frameId === 0 && /\.pdf($|\?)/i.test(route) && !/viewer\.html|[?&]file=/i.test(route) && binding.lastRoute !== route) {
+      if (frameId === 0 && /\.pdf($|\?)/i.test(route) && !/viewer\.html|[?&]file=/i.test(route) && binding.lastRoute !== key) {
         await enqueuePendingEvent({ kind: 'gap', recordingId: binding.recordingId, reason: PDF_GAP, route, timestamp: now });
       }
       // A reload lands on the route it was already on; the browser's Back and Forward are steps of their own.
-      const { skip, trail, navigation } = planHistoryStep({ binding, tabId, route, history, now });
+      const { skip, trail, navigation } = planHistoryStep({ binding, tabId, route: key, history, now });
       if (skip) return;
       const withTrail = { ...binding, navTrails: { ...binding.navTrails, [tabId]: trail } };
-      if (!navigation && binding.lastRoute === route) {
+      if (!navigation && binding.lastRoute === key) {
         return;
       }
       // Ignore initial client-side URL normalization right after pressing Start (e.g. /ref=nav_logo -> /)
@@ -541,10 +571,10 @@ export default defineBackground(() => {
         source === 'history' &&
         binding.startedAt &&
         now - binding.startedAt < 2500 &&
-        route === '/'
+        key === '/'
       ) {
         await chrome.storage.local.set({
-          [LIVE_CAPTURE_KEY]: { ...withTrail, tabId, lastRoute: route },
+          [LIVE_CAPTURE_KEY]: { ...withTrail, tabId, lastRoute: key },
         });
         return;
       }
@@ -552,19 +582,19 @@ export default defineBackground(() => {
         !navigation &&
         lastNavRecord &&
         lastNavRecord.tabId === tabId &&
-        (lastNavRecord.route === route ||
+        (lastNavRecord.route === key ||
           (source === 'history' &&
-            lastNavRecord.route.split('?')[0] === route.split('?')[0] &&
+            lastNavRecord.route.split('?')[0] === key.split('?')[0] &&
             now - lastNavRecord.at < 1500))
       ) {
         await chrome.storage.local.set({
-          [LIVE_CAPTURE_KEY]: { ...withTrail, tabId, lastRoute: route },
+          [LIVE_CAPTURE_KEY]: { ...withTrail, tabId, lastRoute: key },
         });
         return;
       }
-      lastNavRecord = { tabId, route, at: now };
+      lastNavRecord = { tabId, route: key, at: now };
       await chrome.storage.local.set({
-        [LIVE_CAPTURE_KEY]: { ...withTrail, tabId, lastRoute: route },
+        [LIVE_CAPTURE_KEY]: { ...withTrail, tabId, lastRoute: key },
       });
       await enqueuePendingEvent({
         kind: 'action',
@@ -573,11 +603,12 @@ export default defineBackground(() => {
           recordingId: binding.recordingId,
           kind: 'navigation',
           elementType: 'navigation',
-          label: navigation ? historyNavigationLabel(navigation, route) : `Navigate to ${route}`,
+          label: navigation ? historyNavigationLabel(navigation, route) : `Navigate to ${site ? new URL(origin).host : ''}${route}`,
           selector: 'window.location.pathname',
           durationMs: 0,
           result: `Route changed → ${route}`,
           timestamp: now,
+          ...(site ? { pageOrigin: origin, pageFlow: 'site' as const } : {}),
         },
       });
     } else {

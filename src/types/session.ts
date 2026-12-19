@@ -38,6 +38,8 @@ export interface CaptureGap {
   externalOrigin?: string;
   /** The external origin is an iframe inside the app (recorded) rather than a page we left (not recorded). */
   embedded?: boolean;
+  /** The recording follows this other site: its steps are recorded and replay there. Not a warning. */
+  followed?: boolean;
 }
 
 export interface RecordingSession {

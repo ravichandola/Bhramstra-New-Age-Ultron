@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { RECORDER_PREFS_KEY, parseRecorderPrefs, readRecorderPrefs, saveRecorderPrefs, unsureClicksOn } from '../recorderPrefs';
+import { OTHER_SITES_DEFAULT, RECORDER_PREFS_KEY, otherSitesOn, parseRecorderPrefs, readRecorderPrefs, saveRecorderPrefs, unsureClicksOn } from '../recorderPrefs';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -22,5 +22,30 @@ describe('recorder prefs', () => {
     expect(set).toHaveBeenCalledWith({ [RECORDER_PREFS_KEY]: { recordUnsureClicks: true } });
     vi.stubGlobal('chrome', { storage: { local: { get: async () => { throw new Error('gone'); } } } });
     expect(await readRecorderPrefs()).toEqual({});
+  });
+});
+
+describe('recording on other sites', () => {
+  it('reads the setting next to the other one and ignores values that are not booleans', () => {
+    expect(parseRecorderPrefs({ recordUnsureClicks: false, recordOtherSites: true })).toEqual({ recordUnsureClicks: false, recordOtherSites: true });
+    expect(parseRecorderPrefs({ recordOtherSites: 1 })).toEqual({});
+  });
+
+  it('follows the default until it is set', () => {
+    expect(otherSitesOn({})).toBe(OTHER_SITES_DEFAULT);
+    expect(otherSitesOn({ recordOtherSites: true })).toBe(true);
+    expect(otherSitesOn({ recordOtherSites: false })).toBe(false);
+  });
+
+  it('saving one setting keeps the other', async () => {
+    const store: Record<string, unknown> = {};
+    vi.stubGlobal('chrome', {
+      storage: { local: { get: async (k: string) => ({ [k]: store[k] }), set: async (o: Record<string, unknown>) => void Object.assign(store, o) } },
+    });
+    await saveRecorderPrefs({ recordUnsureClicks: false });
+    await saveRecorderPrefs({ recordOtherSites: true });
+    expect(await readRecorderPrefs()).toEqual({ recordUnsureClicks: false, recordOtherSites: true });
+    await saveRecorderPrefs({ recordOtherSites: false });
+    expect((await readRecorderPrefs()).recordOtherSites).toBe(false);
   });
 });

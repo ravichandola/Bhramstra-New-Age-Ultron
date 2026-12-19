@@ -26,4 +26,17 @@ describe('classifyNavigation', () => {
     expect(nav(5, 'about:srcdoc')).toEqual({ kind: 'ignore' });
     expect(nav(5, 'data:text/html,hi')).toEqual({ kind: 'ignore' });
   });
+  it('ignores frames of a followed site, but not frames of an origin that is not followed', () => {
+    const input = (frameId: number, url: string) =>
+      classifyNavigation({ frameId, url, allowedOrigin: APP, captureOrigins: ['https://en.wikipedia.org'], isSupportedUrl: true, originOf: getOrigin });
+    expect(input(4, 'https://en.wikipedia.org/embed')).toEqual({ kind: 'ignore' });
+    expect(input(4, 'https://ads.other.net/x')).toEqual({ kind: 'external', origin: 'https://ads.other.net', frame: true });
+  });
+  it('still sees the main frame of a followed site as another origin', () => {
+    expect(classifyNavigation({ frameId: 0, url: 'https://en.wikipedia.org/', allowedOrigin: APP, captureOrigins: ['https://en.wikipedia.org'], isSupportedUrl: true, originOf: getOrigin })).toEqual({
+      kind: 'external',
+      origin: 'https://en.wikipedia.org',
+      frame: false,
+    });
+  });
 });

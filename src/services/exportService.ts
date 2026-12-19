@@ -176,7 +176,7 @@ export function buildTestStepsMarkdown(
   if (externalGaps.length > 0) {
     lines.push('');
     lines.push('## Warnings');
-    for (const gap of externalGaps) lines.push(`- ⚠ ${escapeMarkdownCell(gap.reason)}`);
+    for (const gap of externalGaps) lines.push(`- ${gap.followed ? 'ℹ' : '⚠'} ${escapeMarkdownCell(gap.reason)}`);
   }
 
   if (session.testData?.length) {
@@ -245,7 +245,7 @@ function gapWarningLines(session: RecordingSession, indent: string): string[] {
   const external = (session.gaps ?? []).filter((gap) => gap.externalOrigin);
   if (external.length === 0) return [];
   return [
-    ...external.map((gap) => `${indent}// WARNING: ${gap.reason.replace(/\s+/g, ' ')}`),
+    ...external.map((gap) => `${indent}// ${gap.followed ? 'NOTE' : 'WARNING'}: ${gap.reason.replace(/\s+/g, ' ')}`),
     '',
   ];
 }
