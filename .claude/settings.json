@@ -33,5 +33,9 @@
       "Bash(supabase db push:*)",
       "Bash(pnpm exec supabase db push:*)"
     ]
+  },
+  "enabledPlugins": {
+    "frontend-design@claude-plugins-official": true,
+    "superpowers@claude-plugins-official": true
   }
 }
