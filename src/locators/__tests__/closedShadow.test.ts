@@ -91,6 +91,8 @@ describe('closed shadow roots', () => {
     expect(plan.closedShadow).toBeUndefined();
   });
 
+  // The count is the real check. The time limit only catches a runaway, so it is well above what a slow CI runner
+  // needs (about 1 s here, the whole CI run was 3.6 times slower), and the test's own timeout is above that limit.
   it('asks the resolver at most once per element on a large page', () => {
     document.body.innerHTML = `<main>${'<div><span>x</span><button>Go</button></div>'.repeat(1500)}</main>`;
     host(document.body, 'pay-widget', '<button>Pay now</button>');
@@ -99,6 +101,6 @@ describe('closed shadow roots', () => {
     const started = performance.now();
     captureLocator(document.querySelector('button')!, 'doc', { shadowRootOf: counting });
     expect(Math.max(...seen.values())).toBe(1);
-    expect(performance.now() - started).toBeLessThan(5000);
-  });
+    expect(performance.now() - started).toBeLessThan(20_000);
+  }, 30_000);
 });
