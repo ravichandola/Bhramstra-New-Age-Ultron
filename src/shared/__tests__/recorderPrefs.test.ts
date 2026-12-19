@@ -32,7 +32,8 @@ describe('recording on other sites', () => {
   });
 
   it('follows the default until it is set', () => {
-    expect(otherSitesOn({})).toBe(OTHER_SITES_DEFAULT);
+    expect(OTHER_SITES_DEFAULT).toBe(true);
+    expect(otherSitesOn({})).toBe(true);
     expect(otherSitesOn({ recordOtherSites: true })).toBe(true);
     expect(otherSitesOn({ recordOtherSites: false })).toBe(false);
   });

@@ -36,4 +36,16 @@ describe('RecordSettings', () => {
     act(() => listeners[0]!({ [RECORDER_PREFS_KEY]: { newValue: { recordUnsureClicks: true } } }, 'local'));
     expect(screen.getByTestId('pref-unsure-clicks')).toHaveAttribute('aria-checked', 'true');
   });
+
+  it('has a second switch that is on by default and saves without touching the first', async () => {
+    render(<RecordSettings />);
+    const sw = screen.getByTestId('pref-other-sites');
+    expect(sw).toHaveAttribute('aria-checked', 'true');
+    expect(sw).toHaveAccessibleName('Keep recording when the tab goes to another site');
+    fireEvent.click(screen.getByTestId('pref-unsure-clicks'));
+    await waitFor(() => expect(stored[RECORDER_PREFS_KEY]).toEqual({ recordUnsureClicks: false }));
+    fireEvent.click(sw);
+    expect(sw).toHaveAttribute('aria-checked', 'false');
+    await waitFor(() => expect(stored[RECORDER_PREFS_KEY]).toEqual({ recordUnsureClicks: false, recordOtherSites: false }));
+  });
 });

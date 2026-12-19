@@ -8,7 +8,7 @@ import type { CaptureGap } from '../../types/session';
  */
 export function ExternalOriginBanner({ gaps }: { gaps: CaptureGap[] }) {
   const [open, setOpen] = useState(false);
-  const external = gaps.filter((gap) => gap.externalOrigin);
+  const external = gaps.filter((gap) => gap.externalOrigin && !gap.followed);
   if (external.length === 0) return null;
   const first = external[0]!;
   return (

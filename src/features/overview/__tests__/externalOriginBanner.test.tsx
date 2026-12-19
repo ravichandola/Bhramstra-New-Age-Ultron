@@ -29,3 +29,19 @@ describe('ExternalOriginBanner', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
   });
 });
+
+describe('ExternalOriginBanner with followed sites', () => {
+  it('leaves followed gaps out', () => {
+    const { container } = render(<ExternalOriginBanner gaps={[{ id: '1', reason: 'Also recording on https://a.example', route: 'x', timestamp: 1, externalOrigin: 'https://a.example', followed: true }]} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('counts only the gaps that are not followed', () => {
+    render(<ExternalOriginBanner gaps={[
+      { id: '1', reason: 'Also recording on https://a.example', route: 'x', timestamp: 1, externalOrigin: 'https://a.example', followed: true },
+      { id: '2', reason: 'Left the app for https://b.example', route: 'y', timestamp: 2, externalOrigin: 'https://b.example' },
+    ]} />);
+    expect(screen.getByTestId('external-origin-toggle')).toHaveTextContent('Outside your app');
+    expect(screen.getByTestId('external-origin-toggle')).not.toHaveTextContent('(2)');
+  });
+});

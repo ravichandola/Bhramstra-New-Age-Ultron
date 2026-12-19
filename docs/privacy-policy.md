@@ -10,6 +10,8 @@ Everything stays on your computer, in the browser's storage and in the `.bhramas
 
 Only while you record, scan or run tests: the addresses of pages, the elements you use, text you type and text shown on the page, timings, errors, and screenshots of failed test steps. Recording starts and stops when you say.
 
+Pages of other sites that the recording tab visits are recorded too, unless the setting "Keep recording when the tab goes to another site" is off or you stop recording on that site. The panel lists each such site while you record.
+
 Values that look like passwords, one-time codes and card numbers are replaced before they are saved in steps. This detection is not perfect: check exports before sharing them, and use test data rather than real personal data.
 
 A stroke drawn on a canvas, such as a signature, is kept with the step on this computer. When a case is shared with the team, a stroke on something that looks like a signature pad is replaced by a plain line.

@@ -11,7 +11,7 @@ import {
   isSupportedPageUrl,
 } from '../shared/sanitize';
 import { flowKindOf } from '../shared/flowProviders';
-import { decideFollow, isCaptureOrigin, pageKeyOf, withFollowed, type FollowKind } from '../shared/followOrigins';
+import { decideFollow, isCaptureOrigin, pageKeyOf, withFollowed, withUnfollowedSite, type FollowKind } from '../shared/followOrigins';
 import { otherSitesOn, readRecorderPrefs } from '../shared/recorderPrefs';
 import { BASIC_AUTH_LABEL, basicAuthToNote } from '../shared/basicAuth';
 import { classifyNavigation } from '../shared/classifyNavigation';
@@ -34,6 +34,8 @@ export interface LiveCaptureBinding {
   followOrigins?: string[];
   /** What each followed origin is for. */
   followKinds?: Record<string, FollowKind>;
+  /** Sites the user stopped recording on; never followed again in this recording. */
+  skipOrigins?: string[];
   /** Per tab: the routes visited, so a Back or Forward can be told apart. */
   navTrails?: Record<number, NavTrail>;
   /** Origins that already asked for a browser sign-in dialog, noted once each. */
@@ -239,6 +241,37 @@ export default defineBackground(() => {
           }
           await pendingQueue.clear();
           await chrome.storage.local.remove([LIVE_CAPTURE_KEY]);
+          sendResponse({ ok: true });
+          return;
+        }
+
+        case 'BHRAMASTRA_UNFOLLOW_ORIGIN': {
+          // Only the side panel may stop a site; a page cannot.
+          const origin = typeof message.origin === 'string' ? message.origin : '';
+          const before = sender.tab ? null : await getBinding();
+          if (!before || before.recordingId !== message.recordingId || before.followKinds?.[origin] !== 'site') {
+            sendResponse({ ok: false });
+            return;
+          }
+          const after = await updateBinding((b) => withUnfollowedSite(b, origin));
+          if (!after) {
+            sendResponse({ ok: false });
+            return;
+          }
+          // Session tabs now on that site stop recording; the others are left alone.
+          await Promise.all(
+            after.sessionTabIds.map(async (id) => {
+              const tab = await chrome.tabs.get(id).catch(() => null);
+              if (tab?.url && getOrigin(tab.url) === origin) await ensureContentScriptAndState(id, null);
+            })
+          );
+          await enqueuePendingEvent({
+            kind: 'gap',
+            recordingId: after.recordingId,
+            reason: `Stopped recording on ${origin}. Steps there are not captured.`,
+            route: after.lastRoute ?? '/',
+            timestamp: Date.now(),
+          });
           sendResponse({ ok: true });
           return;
         }

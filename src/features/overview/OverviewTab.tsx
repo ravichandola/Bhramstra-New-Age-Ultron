@@ -7,6 +7,8 @@ import { useSessionStore } from '../../store/useSessionStore';
 import { StepsPanel } from '../actions/ActionsTab';
 import { ActionTimeline } from './ActionTimeline';
 import { ExternalOriginBanner } from './ExternalOriginBanner';
+import { FollowedSitesStrip } from './FollowedSitesStrip';
+import { liveSessionService } from '../../services/liveSessionService';
 import { CaptureGapsSection } from './CaptureGapsSection';
 import { AddCheckpoint, CheckpointSection } from './CheckpointSection';
 import { EnvironmentSelector } from './EnvironmentSelector';
@@ -121,6 +123,7 @@ export function OverviewTab() {
         />
 
         <ExternalOriginBanner gaps={session.gaps} />
+        <FollowedSitesStrip gaps={session.gaps} disabled={isBusy} onStop={(origin) => void liveSessionService.unfollowOrigin(origin)} />
         <RecordingLimitBanner items={items} maxSteps={companion.maxSteps} companionOutdated={companion.outdated} disabled={isBusy} onSplit={() => void splitRecording()} />
         <AddCheckpoint />
         <RecordSections phase="live" open={open} onToggle={toggle} actions={actions} checkpoints={checkpoints} gaps={session.gaps} />

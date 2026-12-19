@@ -11,6 +11,8 @@ export interface FollowState {
   allowedOrigin: string;
   followOrigins?: string[];
   followKinds?: Record<string, FollowKind>;
+  /** Sites the user chose to stop recording on: never followed again in this recording. */
+  skipOrigins?: string[];
 }
 
 /** More sites than this in one recording are not followed. Nothing is dropped to make room: a dropped site loses steps. */
@@ -21,7 +23,7 @@ export function isCaptureOrigin(state: Pick<FollowState, 'allowedOrigin' | 'foll
   return !!origin && (origin === state.allowedOrigin || (state.followOrigins ?? []).includes(origin));
 }
 
-export type FollowDecision = { follow: FollowKind } | { follow: null; reason: 'off' | 'limit' };
+export type FollowDecision = { follow: FollowKind } | { follow: null; reason: 'off' | 'limit' | 'skipped' };
 
 /**
  * What to do with a page of another origin that the session tab committed to.
@@ -30,11 +32,24 @@ export type FollowDecision = { follow: FollowKind } | { follow: null; reason: 'o
 export function decideFollow(input: { origin: string; state: FollowState; recordOtherSites: boolean; flow: 'sign-in' | 'payment' | null }): FollowDecision {
   const { origin, state, recordOtherSites, flow } = input;
   if (flow) return { follow: flow };
+  if ((state.skipOrigins ?? []).includes(origin)) return { follow: null, reason: 'skipped' };
   const known = state.followKinds?.[origin];
   if ((state.followOrigins ?? []).includes(origin)) return { follow: known ?? 'site' };
   if (!recordOtherSites) return { follow: null, reason: 'off' };
   if ((state.followOrigins ?? []).length >= MAX_FOLLOWED_ORIGINS) return { follow: null, reason: 'limit' };
   return { follow: 'site' };
+}
+
+/** The state with `origin` no longer followed and never followed again. Not followed as a site: unchanged. */
+export function withUnfollowedSite<T extends FollowState>(state: T, origin: string): T {
+  if (state.followKinds?.[origin] !== 'site') return state;
+  const { [origin]: _gone, ...kinds } = state.followKinds ?? {};
+  return {
+    ...state,
+    followOrigins: (state.followOrigins ?? []).filter((o) => o !== origin),
+    followKinds: kinds,
+    skipOrigins: [...(state.skipOrigins ?? []), origin],
+  };
 }
 
 /** The state with `origin` followed as `kind`. Already followed: unchanged. */

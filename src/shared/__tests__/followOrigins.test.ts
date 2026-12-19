@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_FOLLOWED_ORIGINS, decideFollow, isCaptureOrigin, pageKeyOf, withFollowed, type FollowState } from '../followOrigins';
+import { MAX_FOLLOWED_ORIGINS, decideFollow, isCaptureOrigin, pageKeyOf, withFollowed, withUnfollowedSite, type FollowState } from '../followOrigins';
 
 const APP = 'https://app.test';
 const state = (over: Partial<FollowState> = {}): FollowState => ({ allowedOrigin: APP, ...over });
@@ -63,5 +63,36 @@ describe('pageKeyOf', () => {
   it('leaves routes of the app as they are and puts the origin before routes of another site', () => {
     expect(pageKeyOf(APP, APP, '/cart')).toBe('/cart');
     expect(pageKeyOf('https://b.test', APP, '/cart')).toBe('https://b.test/cart');
+  });
+});
+
+describe('skipOrigins', () => {
+  const site = 'https://en.wikipedia.org';
+
+  it('never follows a skipped site, even with the setting on', () => {
+    const s = state({ skipOrigins: [site] });
+    expect(decideFollow({ origin: site, state: s, recordOtherSites: true, flow: null })).toEqual({ follow: null, reason: 'skipped' });
+  });
+
+  it('still follows other sites and providers', () => {
+    const s = state({ skipOrigins: [site] });
+    expect(decideFollow({ origin: 'https://b.test', state: s, recordOtherSites: true, flow: null })).toEqual({ follow: 'site' });
+    expect(decideFollow({ origin: site, state: s, recordOtherSites: true, flow: 'sign-in' })).toEqual({ follow: 'sign-in' });
+  });
+});
+
+describe('withUnfollowedSite', () => {
+  const site = 'https://b.test';
+  it('removes a followed site and remembers it as skipped', () => {
+    const s = state({ followOrigins: ['https://id.test', site], followKinds: { 'https://id.test': 'sign-in', [site]: 'site' } });
+    const next = withUnfollowedSite(s, site);
+    expect(next.followOrigins).toEqual(['https://id.test']);
+    expect(next.followKinds).toEqual({ 'https://id.test': 'sign-in' });
+    expect(next.skipOrigins).toEqual([site]);
+  });
+
+  it('leaves a provider alone', () => {
+    const s = state({ followOrigins: ['https://id.test'], followKinds: { 'https://id.test': 'sign-in' } });
+    expect(withUnfollowedSite(s, 'https://id.test')).toBe(s);
   });
 });

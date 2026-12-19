@@ -23,6 +23,14 @@ interface ActionRowProps {
   onToggle: (id: string) => void;
 }
 
+function hostOfOrigin(origin: string): string {
+  try {
+    return new URL(origin).host;
+  } catch {
+    return origin;
+  }
+}
+
 function ActionTypeIcon({ kind }: { kind: ActionKind }) {
   const props = { size: 15, className: 'shrink-0 text-accent-text', 'aria-hidden': true as const };
   switch (kind) {
@@ -70,6 +78,15 @@ export function ActionRow({ action, expanded, onToggle }: ActionRowProps) {
             >
               {effectiveConfidence(action) === 'unsure' ? 'Unsure' : 'Likely'}
             </Badge>
+          )}
+          {action.pageFlow === 'site' && action.pageOrigin && (
+            <span
+              data-testid={`action-site-${action.step}`}
+              title={`Recorded on another site: ${action.pageOrigin}`}
+              className="max-w-[120px] shrink-0 truncate rounded-full border border-line bg-bg px-2 py-0.5 text-[10.5px] font-medium text-muted"
+            >
+              {hostOfOrigin(action.pageOrigin)}
+            </span>
           )}
           {action.externalOrigin && (
             <span

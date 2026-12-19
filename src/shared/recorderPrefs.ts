@@ -21,7 +21,7 @@ export function parseRecorderPrefs(value: unknown): RecorderPrefs {
 export const unsureClicksOn = (prefs: RecorderPrefs): boolean => prefs.recordUnsureClicks !== false;
 
 /** What the setting means when nobody has set it. */
-export const OTHER_SITES_DEFAULT = false;
+export const OTHER_SITES_DEFAULT = true;
 export const otherSitesOn = (prefs: RecorderPrefs): boolean => prefs.recordOtherSites ?? OTHER_SITES_DEFAULT;
 
 export async function readRecorderPrefs(): Promise<RecorderPrefs> {

@@ -557,6 +557,15 @@ export class LiveSessionService extends MockSessionService {
     return super.stopSession(sessionId);
   }
 
+  /** Stops recording on one other site; the rest of the recording goes on. */
+  async unfollowOrigin(origin: string): Promise<void> {
+    const session = await this.getCurrentSession();
+    const id = session.session?.id;
+    if (!id) return;
+    // The gap about it reaches the panel with the next pending events.
+    await chrome.runtime.sendMessage({ type: 'BHRAMASTRA_UNFOLLOW_ORIGIN', recordingId: id, origin }).catch(() => {});
+  }
+
   override async resetSession(): Promise<void> {
     await chrome.runtime
       .sendMessage({ type: 'BHRAMASTRA_CLEAR_CAPTURE' })
