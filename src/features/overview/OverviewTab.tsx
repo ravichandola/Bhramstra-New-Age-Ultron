@@ -21,6 +21,7 @@ import { MAX_RUN_STEPS } from '../../regression/limits';
 import { LEGACY_MAX_STEPS, LONG_RECORDINGS_CAPABILITY, stepCapFor } from '../../regression/longRecordings';
 import { getDefaultScanService } from '../../services/scanService';
 import { RecordSettings } from './RecordSettings';
+import { confirmReplaceSession } from './replaceSession';
 
 export function OverviewTab() {
   const targets = useSessionStore((state) => state.targets);
@@ -58,6 +59,10 @@ export function OverviewTab() {
   const items = actions.length + checkpoints.length;
   const companion = useCompanionStepCap(isLive && items >= LEGACY_MAX_STEPS * 0.8);
 
+  const startAfterConfirm = async () => {
+    if (await confirmReplaceSession(hasFinished, actions.length, checkpoints.length)) await startRecording();
+  };
+
   if (isLive && session) {
     return (
       <div className="flex flex-col gap-3">
@@ -66,7 +71,7 @@ export function OverviewTab() {
             <h1 className="m-0 text-[18px] font-bold tracking-tight text-text">
               {isRecording ? 'Recording…' : 'Paused'}
             </h1>
-            <p className="mt-0.5 truncate text-[12.5px] text-muted">
+            <p className="mt-0.5 line-clamp-2 text-[12.5px] text-muted">
               {isRecording
                 ? 'Use your app as normal — every click and input is captured.'
                 : 'Nothing is captured while paused.'}
@@ -156,7 +161,7 @@ export function OverviewTab() {
         className="disabled:cursor-not-allowed disabled:opacity-45"
         disabled={!selectedTarget || isBusy}
         data-testid="start-recording-btn"
-        onClick={() => void startRecording()}
+        onClick={() => void startAfterConfirm()}
       >
         <Circle size={14} strokeWidth={2.5} aria-hidden="true" />
         <span>{hasFinished ? 'Record a new session' : 'Start recording'}</span>
@@ -165,7 +170,7 @@ export function OverviewTab() {
         {!selectedTarget
           ? 'Choose an environment above to begin.'
           : hasFinished
-            ? 'Starting again replaces the saved session. Export it first if you need it.'
+            ? 'Starting again replaces the saved session; you will be asked first. Export it if you need it.'
             : 'The page you are on right now will be recorded.'}
       </p>
     </div>
