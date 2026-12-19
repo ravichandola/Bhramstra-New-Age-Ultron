@@ -217,7 +217,7 @@ export function ScanConfigForm({
             }`}
           >
             <span className="text-[13px] font-semibold">This page</span>
-            <span className="text-[11px] opacity-80">Quick audit of your open tab</span>
+            <span className="text-[11px]">Quick audit of your open tab</span>
           </button>
 
           <button
@@ -233,7 +233,7 @@ export function ScanConfigForm({
             }`}
           >
             <span className="text-[13px] font-semibold">Whole site</span>
-            <span className="text-[11px] opacity-80">Deep scan, follows links</span>
+            <span className="text-[11px]">Deep scan, follows links</span>
           </button>
         </div>
       </fieldset>
