@@ -273,7 +273,9 @@ test.describe.serial('Bhramastra Domain-Aware Exploratory Scan E2E', () => {
       await expect(panel.getByTestId('quick-active-tab-url')).toContainText(/not supported/i);
       // The form blocks the start instead of letting the scan fail, and says what to do.
       await expect(panel.getByTestId('start-scan-btn')).toBeDisabled();
-      await expect(panel.getByTestId('start-scan-hint')).toContainText(/Open an http or https page/i);
+      // The instruction is shown once, in the box above; the separate hint is not repeated for this case.
+      await expect(panel.getByTestId('quick-active-tab-url')).toContainText(/Open an http or https/i);
+      await expect(panel.getByTestId('start-scan-hint')).toHaveCount(0);
     } finally {
       await context.close();
       await fixture.close();
