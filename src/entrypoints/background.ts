@@ -14,6 +14,7 @@ import { flowKindOf } from '../shared/flowProviders';
 import { canStopSite, decideFollow, isCaptureOrigin, pageKeyOf, withFollowed, withUnfollowedSite, type FollowKind } from '../shared/followOrigins';
 import { otherSitesOn, readRecorderPrefs } from '../shared/recorderPrefs';
 import { BASIC_AUTH_LABEL, basicAuthToNote } from '../shared/basicAuth';
+import { afterTabClosed, canonicalTabId, rebind, type RebindResult } from '../shared/sessionTabs';
 import { classifyNavigation } from '../shared/classifyNavigation';
 import { planHistoryStep, historyNavigationLabel, historyNavigationOf, type NavTrail } from '../shared/historyNavigation';
 import type { VitalsEvent } from '../features/metrics/webVitalsTypes';
@@ -30,6 +31,10 @@ export interface LiveCaptureBinding {
   lastRoute?: string;
   startedAt?: number;
   status: 'recording' | 'paused' | 'stopped';
+  /** Set when the background paused the recording itself: the last recorded tab was closed. */
+  pausedReason?: 'tab-closed';
+  /** A tab Resume bound after the recorded one closed, and the recorded tab it stands in for. */
+  replacedTabs?: Record<number, number>;
   /** Sign-in and payment providers the journey went through, and other sites the tab went to; recorded like the app itself. */
   followOrigins?: string[];
   /** What each followed origin is for. */
@@ -213,20 +218,53 @@ export default defineBackground(() => {
         }
 
         case 'BHRAMASTRA_SET_CAPTURE_STATUS': {
-          const current = await getBinding();
-          if (current && current.recordingId === message.recordingId) {
-            const status = message.status as LiveCaptureBinding['status'];
-            const updated: LiveCaptureBinding = { ...current, status };
-            await chrome.storage.local.set({ [LIVE_CAPTURE_KEY]: updated });
-            const targetRecordingId =
-              status === 'recording' ? updated.recordingId : null;
-            await Promise.all(
-              updated.sessionTabIds.map((id) =>
-                ensureContentScriptAndState(id, targetRecordingId)
-              )
-            );
+          const status = message.status as LiveCaptureBinding['status'];
+          // Through the write queue, so a tab closing at the same moment cannot be overwritten by this write.
+          // Only the background pauses for a closed tab, so any status the panel sets clears that reason.
+          const updated = await updateBinding((b) => {
+            if (b.recordingId !== message.recordingId) return b;
+            const { pausedReason: _pausedReason, ...rest } = b;
+            return { ...rest, status };
+          });
+          if (updated && updated.recordingId === message.recordingId) {
+            const targetRecordingId = status === 'recording' ? updated.recordingId : null;
+            await Promise.all(updated.sessionTabIds.map((id) => ensureContentScriptAndState(id, targetRecordingId)));
           }
           sendResponse({ ok: true });
+          return;
+        }
+
+        case 'BHRAMASTRA_REBIND_CAPTURE': {
+          // Resume after the recorded tab closed: record the tab the person is on, if it shows the recorded site.
+          // Only the panel asks, and the page is read here, not taken from the message.
+          const fromPanel = !sender.tab || !!sender.url?.startsWith(chrome.runtime.getURL(''));
+          const tab = fromPanel && typeof message.tabId === 'number' ? await chrome.tabs.get(message.tabId).catch(() => null) : null;
+          const outcome: { result: RebindResult<LiveCaptureBinding> } = { result: { ok: false, reason: 'no-recording' } };
+          if (tab?.id !== undefined) {
+            await updateBinding((b) => {
+              outcome.result = rebind(b, { recordingId: message.recordingId, tabId: tab.id, url: tab.url });
+              return outcome.result.ok ? outcome.result.binding : b;
+            });
+          }
+          const result = outcome.result;
+          if (result.ok && result.navigatedTo) {
+            // The new tab is on another page: replay has to go there too.
+            await enqueuePendingEvent({
+              kind: 'action',
+              payload: {
+                id: crypto.randomUUID(),
+                recordingId: message.recordingId as string,
+                kind: 'navigation',
+                elementType: 'navigation',
+                label: `Navigate to ${result.navigatedTo}`,
+                selector: 'window.location.pathname',
+                durationMs: 0,
+                result: `Route changed → ${result.navigatedTo}`,
+                timestamp: Date.now(),
+              },
+            });
+          }
+          sendResponse(result.ok ? { ok: true } : { ok: false, reason: result.reason, allowedOrigin: result.allowedOrigin });
           return;
         }
 
@@ -325,7 +363,7 @@ export default defineBackground(() => {
                 : payload;
             const pageOrigin = senderOrigin && senderOrigin !== binding.allowedOrigin ? senderOrigin : undefined;
             const pageFlow = pageOrigin ? binding.followKinds?.[pageOrigin] : undefined;
-            await enqueuePendingEvent({ kind: 'action', payload: { ...enrichedPayload, sourceTabId: sender.tab?.id, sourceFrameId: sender.frameId, ...(pageOrigin ? { pageOrigin } : {}), ...(pageFlow ? { pageFlow } : {}) } });
+            await enqueuePendingEvent({ kind: 'action', payload: { ...enrichedPayload, sourceTabId: canonicalTabId(binding.replacedTabs, sender.tab?.id), sourceFrameId: sender.frameId, ...(pageOrigin ? { pageOrigin } : {}), ...(pageFlow ? { pageFlow } : {}) } });
           }
           sendResponse({ ok: true });
           return;
@@ -487,22 +525,8 @@ export default defineBackground(() => {
 
   if (chrome.tabs?.onRemoved) {
     chrome.tabs.onRemoved.addListener((closedTabId) => {
-      void (async () => {
-        const binding = await getBinding();
-        if (!binding || !isSessionTab(binding, closedTabId)) return;
-        const remaining = binding.sessionTabIds.filter((id) => id !== closedTabId);
-        if (remaining.length > 0) {
-          const nextTabId =
-            binding.tabId === closedTabId ? remaining[remaining.length - 1]! : binding.tabId;
-          await chrome.storage.local.set({
-            [LIVE_CAPTURE_KEY]: {
-              ...binding,
-              tabId: nextTabId,
-              sessionTabIds: remaining,
-            },
-          });
-        }
-      })();
+      // The last recorded tab closing pauses the recording (see afterTabClosed); the panel then says why.
+      void updateBinding((b) => afterTabClosed(b, closedTabId) ?? b);
     });
   }
 

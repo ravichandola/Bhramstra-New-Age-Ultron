@@ -399,6 +399,8 @@ export interface MockStreamUpdate {
   replacesActionId?: string;
   gap?: CaptureGap;
   stepVitals?: StepVitalsRecord[];
+  /** The last recorded tab was closed, so the background paused the recording. */
+  tabClosed?: true;
 }
 
 /** Optional on-device AI metadata for a recording. Display/export only; never drives replay. */

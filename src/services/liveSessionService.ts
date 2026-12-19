@@ -24,6 +24,7 @@ import type {
   TargetApp,
 } from '../types/session';
 import { LOST_EVENTS_KEY, lostStepsReason } from '../shared/lostEvents';
+import { canonicalTabId, hasNoSessionTab, isTabClosedPause } from '../shared/sessionTabs';
 import { MockSessionService } from './mockSessionService';
 
 const LIVE_CAPTURE_KEY = 'bhramastra:liveCapture';
@@ -537,6 +538,7 @@ export class LiveSessionService extends MockSessionService {
   }
 
   override async resumeSession(sessionId: string): Promise<SessionSnapshot> {
+    await this.bindTabIfNoneLeft(sessionId);
     await chrome.runtime
       .sendMessage({
         type: 'BHRAMASTRA_SET_CAPTURE_STATUS',
@@ -545,6 +547,48 @@ export class LiveSessionService extends MockSessionService {
       })
       .catch(() => {});
     return super.resumeSession(sessionId);
+  }
+
+  /** The stored binding of this recording, if there is one. */
+  private async storedBinding(sessionId: string): Promise<{ sessionTabIds?: number[]; replacedTabs?: Record<number, number>; pausedReason?: string; status?: string } | undefined> {
+    const stored = (await chrome.storage.local.get(LIVE_CAPTURE_KEY))[LIVE_CAPTURE_KEY] as
+      | { recordingId?: string; sessionTabIds?: number[]; replacedTabs?: Record<number, number>; pausedReason?: string; status?: string }
+      | undefined;
+    return stored?.recordingId === sessionId ? stored : undefined;
+  }
+
+  /** Tabs Resume bound after the recorded one closed, with the recorded tab each stands in for. */
+  private async replacedTabs(): Promise<Record<number, number> | undefined> {
+    const stored = (await chrome.storage.local.get(LIVE_CAPTURE_KEY).catch(() => ({})) as Record<string, { replacedTabs?: Record<number, number> } | undefined>)[LIVE_CAPTURE_KEY];
+    return stored?.replacedTabs;
+  }
+
+  /** Why the background paused this recording, if it did: lets the panel explain it after it was closed and reopened. */
+  async getPauseReason(sessionId: string): Promise<'tab-closed' | null> {
+    const stored = await this.storedBinding(sessionId).catch(() => undefined);
+    return stored?.status === 'paused' && stored.pausedReason === 'tab-closed' ? 'tab-closed' : null;
+  }
+
+  /**
+   * The recorded tab was closed: record the tab the person is on now, as long as it shows the recorded site.
+   * A tab id the browser no longer has counts as closed too (the background never hears about tabs that closed with
+   * the browser).
+   */
+  private async bindTabIfNoneLeft(sessionId: string): Promise<void> {
+    const stored = await this.storedBinding(sessionId);
+    if (!stored) return;
+    const ids = stored.sessionTabIds ?? [];
+    const open = await Promise.all(ids.map((id) => chrome.tabs.get(id).then(() => true, () => false)));
+    if (!hasNoSessionTab({ sessionTabIds: ids.filter((_, i) => open[i]) })) return;
+    const tab = await resolveTargetTab();
+    const answer = (await chrome.runtime.sendMessage({
+      type: 'BHRAMASTRA_REBIND_CAPTURE',
+      recordingId: sessionId,
+      tabId: tab.id,
+    })) as { ok?: boolean; reason?: string; allowedOrigin?: string } | undefined;
+    if (answer?.ok) return;
+    if (answer?.reason === 'origin') throw new Error(`Open a page on ${answer.allowedOrigin ?? 'the recorded site'}, then press Resume.`);
+    throw new Error('The recording could not use this tab. Open the recorded page, then press Resume.');
   }
 
   override async stopSession(sessionId: string): Promise<SessionSnapshot> {
@@ -578,6 +622,7 @@ export class LiveSessionService extends MockSessionService {
 
   override async pickElement(target?: TargetApp): Promise<PickedElement> {
     const tabId = (await getBoundTabId()) ?? (await resolveTargetTab()).id!;
+    const replaced = await this.replacedTabs();
     return new Promise<PickedElement>((resolve) => {
       let settled = false;
       const timer = setTimeout(() => {
@@ -599,7 +644,7 @@ export class LiveSessionService extends MockSessionService {
           // checkpoint can be evaluated and replayed in the right frame.
           resolve({
             ...msg.picked,
-            sourceTabId: sender?.tab?.id ?? tabId,
+            sourceTabId: canonicalTabId(replaced, sender?.tab?.id ?? tabId),
             sourceFrameId: sender?.frameId ?? 0,
           });
         }
@@ -621,6 +666,7 @@ export class LiveSessionService extends MockSessionService {
 
   override async pickTable(options?: { manual?: boolean }): Promise<PickedTable> {
     const tabId = (await getBoundTabId()) ?? (await resolveTargetTab()).id!;
+    const replaced = await this.replacedTabs();
     // Never falls back to mock data: a table the tester did not pick must not become a check.
     return new Promise<PickedTable>((resolve, reject) => {
       let settled = false;
@@ -642,7 +688,7 @@ export class LiveSessionService extends MockSessionService {
         if (msg.picked) {
           const picked = msg.picked;
           done(() =>
-            resolve({ ...picked, sourceTabId: sender?.tab?.id ?? tabId, sourceFrameId: sender?.frameId ?? 0 })
+            resolve({ ...picked, sourceTabId: canonicalTabId(replaced, sender?.tab?.id ?? tabId), sourceFrameId: sender?.frameId ?? 0 })
           );
         } else {
           done(() => reject(new Error(msg.error || 'No table picked')));
@@ -755,10 +801,21 @@ export class LiveSessionService extends MockSessionService {
   ): () => void {
     void this.drainPendingEvents(sessionId, onUpdate);
 
+    // The recorded tab may have been closed while the panel was shut.
+    void chrome.storage.local
+      .get(LIVE_CAPTURE_KEY)
+      .then((stored) => {
+        if (isTabClosedPause(stored[LIVE_CAPTURE_KEY], sessionId)) onUpdate({ tabClosed: true });
+      })
+      .catch(() => {});
+
     const onStorageChange = (
       changes: Record<string, chrome.storage.StorageChange>,
       areaName: string
     ) => {
+      if (areaName === 'local' && isTabClosedPause(changes[LIVE_CAPTURE_KEY]?.newValue, sessionId)) {
+        onUpdate({ tabClosed: true });
+      }
       // Events were queued, or the background lost some and the count changed.
       const queued = areaName === 'local' && Boolean(changes[PENDING_EVENTS_KEY]);
       const lost = areaName === 'session' && Boolean(changes[LOST_EVENTS_KEY]);

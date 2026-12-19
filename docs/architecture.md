@@ -58,6 +58,7 @@ stateDiagram-v2
   [*] --> Idle
   Idle --> Recording: Start recording
   Recording --> Paused: Pause
+  Recording --> Paused: Last recorded tab closed
   Paused --> Recording: Resume
   Recording --> Stopped: Stop
   Paused --> Stopped: Stop
@@ -66,7 +67,7 @@ stateDiagram-v2
   Idle --> Stopped: Load demo session
 ```
 
-A new recording replaces the previous session data. The live service resolves the active HTTP(S) tab in the current window first and can fall back to another supported tab in that window. The worker records the tab ID, related tabs, and allowed origin as the capture binding. The environment chosen in the panel remains a session label. [Live session service](../src/services/liveSessionService.ts) · [Worker](../src/entrypoints/background.ts)
+When the last recorded tab closes, the worker pauses the capture binding and the panel pauses the session and says why; Resume then records the tab the person is on, if it shows the recorded site. A new recording replaces the previous session data. The live service resolves the active HTTP(S) tab in the current window first and can fall back to another supported tab in that window. The worker records the tab ID, related tabs, and allowed origin as the capture binding. The environment chosen in the panel remains a session label. [Live session service](../src/services/liveSessionService.ts) · [Worker](../src/entrypoints/background.ts)
 
 Recordings store time segments. A start or resume opens a segment. Pause or stop closes it. The displayed timer sums the elapsed time for each segment and refreshes every 500 ms while recording. When the panel reopens, it loads the stored session and recomputes the timer from those timestamps. [Timer](../src/store/timer.ts) · [Panel app](../src/entrypoints/sidepanel/App.tsx)
 
