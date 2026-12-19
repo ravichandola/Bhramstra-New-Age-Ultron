@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 /**
- * Text colours must stay readable (4.5:1) on the surfaces the panel puts them on, in every theme. axe found the light
+ * Text colours must stay readable (4.5:1) on the surfaces the panel puts them on, in each of the four panel themes (the Admin Console's own bg and muted overrides are not covered). axe found the light
  * theme's accent text at 3.9 to 4.4:1 on its own tinted backgrounds; this keeps a token edit from bringing that back.
  */
 const css = readFileSync(new URL('../tokens.css', import.meta.url), 'utf8');
@@ -11,7 +11,11 @@ const css = readFileSync(new URL('../tokens.css', import.meta.url), 'utf8');
 function theme(name: string): Record<string, string> {
   const block = new RegExp(`(?::root,\\s*)?\\[data-theme='${name}'\\]\\s*\\{([^}]*)\\}`).exec(css);
   if (!block) throw new Error(`no ${name} theme`);
-  return Object.fromEntries([...block[1]!.matchAll(/--([\w-]+):\s*(#[0-9a-fA-F]{6})\s*;/g)].map((m) => [m[1]!, m[2]!]));
+  const tokens = Object.fromEntries([...block[1]!.matchAll(/--([\w-]+):\s*(#[0-9a-fA-F]{6})\s*;/g)].map((m) => [m[1]!, m[2]!]));
+  for (const needed of ['bg', 'card', 'muted', 'accent', 'accent-text', 'success']) {
+    if (!tokens[needed]) throw new Error(`${name} theme: --${needed} is missing or is not a 6-digit hex colour, which this test reads`);
+  }
+  return tokens;
 }
 
 type Rgb = [number, number, number];

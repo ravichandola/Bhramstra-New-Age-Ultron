@@ -49,7 +49,7 @@ The source values are in `packages/ui/src/tokens.css`, shared with the Admin Con
 
 ## Accessibility and layout
 
-- Text tokens keep 4.5:1 contrast in every theme: `--accent-text`, `--muted` and `--success` on the page, on cards and on their own 10% and 15% tints. `packages/ui/src/__tests__/contrast.test.ts` reads `tokens.css` and fails when an edit breaks this. Do not lower the opacity of small muted text; it is checked at full strength.
+- Text tokens keep 4.5:1 contrast in each of the four panel themes (not the Admin Console's own background and muted overrides): `--accent-text`, `--muted` and `--success` on the page, on cards and on their own 10% and 15% tints. `packages/ui/src/__tests__/contrast.test.ts` reads `tokens.css` and fails when an edit breaks this. Do not lower the opacity of small muted text; it is checked at full strength.
 - The tab list supports arrow keys, Home, and End. The tab panel is labelled by the active tab.
 - The stylesheet applies a visible focus outline and uses the system highlight color in forced-colors mode.
 - Theme transitions and the recording pulse respect the reduced-motion preference.

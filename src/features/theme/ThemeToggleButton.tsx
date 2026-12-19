@@ -29,11 +29,11 @@ export function ThemeToggleButton() {
       data-testid="theme-toggle"
       aria-label={`Theme: ${meta.label}. Switch to ${meta.nextLabel}`}
       title={`Switch to ${meta.nextLabel}`}
-      className="theme-surface inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--radius-btn)] border border-line bg-card px-2.5 text-[11.5px] font-medium text-text hover:border-accent max-[480px]:px-0"
+      className="theme-surface inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--radius-btn)] border border-line bg-card px-2.5 text-[11.5px] font-medium text-text hover:border-accent max-[500px]:px-0"
     >
       <ThemeIcon mode={theme} />
-      {/* Icon only below 480 px: the name is in aria-label and title, and the header needs the room for the status pill. */}
-      <span className="max-[480px]:hidden">{meta.label}</span>
+      {/* Icon only below 500 px (the longest name, "Matrix mode", cut the wordmark at 480): the name is in aria-label and title, and the header needs the room for the status pill. */}
+      <span className="max-[500px]:hidden">{meta.label}</span>
     </button>
   );
 }
