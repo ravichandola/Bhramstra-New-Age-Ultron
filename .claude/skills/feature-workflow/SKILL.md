@@ -19,6 +19,21 @@ Intake → Context → Architecture → Plan → Branch → Implement ⇄ Unit t
            (read)    (M, L only)   (gate)                 (loop per slice)   (gate)   (gate)          (PR)
 ```
 
+## Other skills and plugins
+
+This project enables the `superpowers` plugin ([.claude/settings.json](../../settings.json)). Its skills overlap with
+these stages, so the rule is: **this workflow decides the order and the gates; the plugin's skills only help inside a stage.**
+
+- Do not start `superpowers:brainstorming`, `writing-plans` or `executing-plans` in place of Stages 1 to 4. You may use
+  them inside a stage, for example to think through a design, when the stage's own gate is still met.
+- `test-driven-development` and `verification-before-completion` agree with Stages 6 to 8 and may be used there.
+- Stage 9 uses the `code-reviewer` subagent. `requesting-code-review` does not replace it.
+- Branches follow Stage 5 (`git switch -c`). A worktree is for when the user asks for one, or when the working tree
+  holds work that is not part of this change and must stay untouched.
+- Stage 11 ends with an open pull request. Never use `finishing-a-development-branch` options that merge, whether
+  locally or on the host, or that discard work. Merging is the user's decision (see [CLAUDE.md](../../../CLAUDE.md)).
+- If this workflow and a plugin skill disagree, follow this workflow and say so in your next message.
+
 ## Stage 1: Intake and sizing
 
 1. Restate the request in two or three sentences: who it is for, what they can do afterwards, and what is out of scope.
@@ -52,7 +67,8 @@ Read before you design. Use the `Explore` agent for wide searches so file dumps 
 
 Think like an architect before you write code. Delegate to the `architect` subagent with the restated request,
 the size and the context you found; it returns a design brief that follows
-[references/design-brief.md](references/design-brief.md). Check it against what you read, and fix anything wrong.
+[references/design-brief.md](references/design-brief.md). Check it against what you read, and fix anything wrong. Open every file, function and "already exists" claim it
+makes: a brief can assume code that is not there (for example a helper it calls "existing" that you must write).
 
 The brief must decide, not list options: the chosen approach, at least one rejected alternative and why, data and
 API changes, failure modes, security and privacy, and how it will be tested and rolled back.
@@ -94,6 +110,8 @@ For each slice in the plan:
 2. Write the smallest change that passes, following [references/best-practices.md](references/best-practices.md).
 3. Cover it with tests that meet [references/testing-standards.md](references/testing-standards.md): the happy path,
    edge cases, error paths, and every branch you added. Use the `test-engineer` subagent for wide or fiddly coverage.
+   Before creating a test file, check it does not exist (`git ls-files <path>`). If it does, add to it and keep its
+   tests: writing a file over it silently deletes them.
 4. Run the tests for the area, then `pnpm typecheck` if you changed types across files.
 5. Commit the slice (`git add <files>`, never `git add -A` blindly) with the planned subject and the attribution
    line from your instructions.
@@ -113,6 +131,12 @@ pnpm verify             # run them
 Fix every failure at its cause and run it again. Each name under "changed source files with no unit test" gets a
 test, or a one-line reason in the PR (for example "UI wiring only, covered by `src/features/__tests__/x.test.tsx`").
 For M and L, finish with `pnpm verify --full`. If a check cannot run here (Docker, a browser), say so in the PR.
+
+If a check is killed (exit 137 is the machine running out of memory), do not count it as passed or as failed. Run the
+parts one at a time (`pnpm typecheck`, then `pnpm exec vitest run <paths>`, then a build) and report which did not finish.
+
+A file that changed and is not part of this work (a settings file, a lockfile) stays out of the commit: tell the user,
+and offer a separate branch for it.
 
 **Gate:** every planned check passes. Never report a check as passed that you did not run.
 
