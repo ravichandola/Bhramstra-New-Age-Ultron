@@ -16,7 +16,7 @@ test('owner signs in to the Admin Console, invites, changes a role, revokes an i
   // Sign in with email and password.
   await page.goto(ADMIN_URL);
   await page.getByLabel('Email').fill(owner.email);
-  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Pages' })).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('#ws-pick')).toContainText('Console E2E');
