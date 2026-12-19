@@ -190,15 +190,14 @@ export function ConfirmHost() {
 }
 
 function ToastItem({ toast, dismiss }: { toast: Toast; dismiss: (id: number) => void }) {
-  const [paused, setPaused] = useState(false);
-  const hold = () => {
-    setPaused(true);
-    pauseToast(toast.id);
-  };
-  const release = () => {
-    setPaused(false);
-    resumeToast(toast.id);
-  };
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const paused = hovered || focused;
+  // Pause while either is true; resume only when both have ended.
+  useEffect(() => {
+    if (paused) pauseToast(toast.id);
+    else resumeToast(toast.id);
+  }, [paused, toast.id]);
   const Icon = toast.tone === 'error' ? XCircle : toast.tone === 'warning' ? AlertTriangle : toast.tone === 'info' ? Info : CheckCircle2;
   const color = toast.tone === 'error' ? 'text-danger' : toast.tone === 'warning' ? 'text-warning' : toast.tone === 'info' ? 'text-accent-text' : 'text-success';
   const bar = toast.tone === 'error' ? 'bg-danger/70' : toast.tone === 'warning' ? 'bg-warning/70' : toast.tone === 'info' ? 'bg-accent/70' : 'bg-success/70';
@@ -207,11 +206,11 @@ function ToastItem({ toast, dismiss }: { toast: Toast; dismiss: (id: number) => 
       role={toast.tone === 'error' ? 'alert' : 'status'}
       data-testid="toast"
       data-tone={toast.tone}
-      onMouseEnter={hold}
-      onMouseLeave={release}
-      onFocus={hold}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={() => setFocused(true)}
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) release();
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false);
       }}
       className="toast surface pointer-events-auto relative flex max-w-full items-center gap-2 overflow-hidden px-3.5 py-2.5 text-[13px] font-medium text-text"
     >

@@ -70,3 +70,19 @@ describe('ConfirmHost', () => {
     expect(screen.queryByTestId('toast')).not.toBeInTheDocument();
   });
 });
+
+describe('ToastItem hover and focus together', () => {
+  it('stays paused when the pointer leaves while focus is inside', () => {
+    vi.useFakeTimers();
+    useFeedbackStore.setState({ request: null, toasts: [] });
+    render(<ConfirmHost />);
+    act(() => notify('Saved'));
+    const toast = screen.getByTestId('toast');
+    fireEvent.mouseEnter(toast);
+    fireEvent.focus(toast);
+    fireEvent.mouseLeave(toast);
+    act(() => void vi.advanceTimersByTime(20000));
+    expect(screen.getByTestId('toast')).toBeInTheDocument();
+    vi.useRealTimers();
+  });
+});

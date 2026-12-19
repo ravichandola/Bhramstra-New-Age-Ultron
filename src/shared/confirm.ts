@@ -93,12 +93,21 @@ export function resumeToast(id: number): void {
   startToastTimer(id, timer);
 }
 
-/** Which toasts to keep when `incoming` arrives: the oldest non-error goes first, an error only makes room for an error. */
-function makeRoom(current: Toast[], incoming: Toast['tone']): Toast[] {
-  if (current.length < MAX_TOASTS) return current;
-  let drop = current.findIndex((t) => t.tone !== 'error');
-  if (drop === -1 && incoming === 'error') drop = 0;
-  return drop === -1 ? current : current.filter((_, index) => index !== drop);
+/**
+ * Which toasts to keep when `incoming` arrives, or null when it must not be shown. The oldest non-error goes first;
+ * an error only makes room for an error; when three errors are unread, a non-error message is dropped.
+ */
+function makeRoom(current: Toast[], incoming: Toast['tone']): Toast[] | null {
+  let kept = current;
+  while (kept.length >= MAX_TOASTS) {
+    let drop = kept.findIndex((t) => t.tone !== 'error');
+    if (drop === -1) {
+      if (incoming !== 'error') return null;
+      drop = 0;
+    }
+    kept = kept.filter((_, index) => index !== drop);
+  }
+  return kept;
 }
 
 /**
@@ -123,6 +132,7 @@ export const toastDuration = (tone: Toast['tone'], hasAction: boolean): number =
 export function notify(message: string, tone: Toast['tone'] = 'success', action?: ToastAction): void {
   const id = nextId++;
   const kept = makeRoom(useFeedbackStore.getState().toasts, tone);
+  if (!kept) return;
   for (const old of useFeedbackStore.getState().toasts) if (!kept.includes(old)) clearToastTimer(old.id);
   useFeedbackStore.setState({ toasts: [...kept, { id, message, tone, ...(action ? { action } : {}) }] });
   startToastTimer(id, { remaining: toastDuration(tone, Boolean(action)), startedAt: null, handle: null });

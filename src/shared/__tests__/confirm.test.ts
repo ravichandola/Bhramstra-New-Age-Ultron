@@ -26,8 +26,7 @@ describe('toasts', () => {
     notify('e2', 'error');
     notify('e3', 'error');
     notify('ok');
-    expect(tones()).toEqual(['error:e1', 'error:e2', 'error:e3', 'success:ok']);
-    useFeedbackStore.setState({ toasts: useFeedbackStore.getState().toasts.slice(0, 3) });
+    expect(tones()).toEqual(['error:e1', 'error:e2', 'error:e3']);
     notify('e4', 'error');
     expect(tones()).toEqual(['error:e2', 'error:e3', 'error:e4']);
   });
