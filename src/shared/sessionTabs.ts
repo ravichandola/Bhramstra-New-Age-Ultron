@@ -32,3 +32,9 @@ export function afterTabClosed<T extends SessionTabs>(binding: T, closedTabId: n
 
 /** True when no open tab belongs to the recording, so Resume has to pick one. */
 export const hasNoSessionTab = (binding: Pick<SessionTabs, 'sessionTabIds'>): boolean => binding.sessionTabIds.length === 0;
+
+/** True when this stored binding is the background's "the last recorded tab was closed" pause for this recording. */
+export function isTabClosedPause(value: unknown, recordingId: string): boolean {
+  const binding = value as { recordingId?: unknown; status?: unknown; pausedReason?: unknown } | null | undefined;
+  return binding?.recordingId === recordingId && binding.status === 'paused' && binding.pausedReason === 'tab-closed';
+}

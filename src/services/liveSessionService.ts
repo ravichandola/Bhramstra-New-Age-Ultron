@@ -24,6 +24,7 @@ import type {
   TargetApp,
 } from '../types/session';
 import { LOST_EVENTS_KEY, lostStepsReason } from '../shared/lostEvents';
+import { hasNoSessionTab, isTabClosedPause } from '../shared/sessionTabs';
 import { MockSessionService } from './mockSessionService';
 
 const LIVE_CAPTURE_KEY = 'bhramastra:liveCapture';
@@ -537,6 +538,7 @@ export class LiveSessionService extends MockSessionService {
   }
 
   override async resumeSession(sessionId: string): Promise<SessionSnapshot> {
+    await this.bindTabIfNoneLeft(sessionId);
     await chrome.runtime
       .sendMessage({
         type: 'BHRAMASTRA_SET_CAPTURE_STATUS',
@@ -545,6 +547,24 @@ export class LiveSessionService extends MockSessionService {
       })
       .catch(() => {});
     return super.resumeSession(sessionId);
+  }
+
+  /** The recorded tab was closed: record the tab the person is on now, as long as it is on the recorded site. */
+  private async bindTabIfNoneLeft(sessionId: string): Promise<void> {
+    const stored = (await chrome.storage.local.get(LIVE_CAPTURE_KEY))[LIVE_CAPTURE_KEY] as
+      | { recordingId?: string; sessionTabIds?: number[] }
+      | undefined;
+    if (!stored || stored.recordingId !== sessionId || !hasNoSessionTab({ sessionTabIds: stored.sessionTabIds ?? [] })) return;
+    const tab = await resolveTargetTab();
+    const answer = (await chrome.runtime.sendMessage({
+      type: 'BHRAMASTRA_REBIND_CAPTURE',
+      recordingId: sessionId,
+      tabId: tab.id,
+      url: tab.url,
+    })) as { ok?: boolean; reason?: string; allowedOrigin?: string } | undefined;
+    if (answer?.ok) return;
+    if (answer?.reason === 'origin') throw new Error(`Open a page on ${answer.allowedOrigin ?? 'the recorded site'}, then press Resume.`);
+    throw new Error('The recording could not use this tab. Open the recorded page, then press Resume.');
   }
 
   override async stopSession(sessionId: string): Promise<SessionSnapshot> {
@@ -755,10 +775,21 @@ export class LiveSessionService extends MockSessionService {
   ): () => void {
     void this.drainPendingEvents(sessionId, onUpdate);
 
+    // The recorded tab may have been closed while the panel was shut.
+    void chrome.storage.local
+      .get(LIVE_CAPTURE_KEY)
+      .then((stored) => {
+        if (isTabClosedPause(stored[LIVE_CAPTURE_KEY], sessionId)) onUpdate({ tabClosed: true });
+      })
+      .catch(() => {});
+
     const onStorageChange = (
       changes: Record<string, chrome.storage.StorageChange>,
       areaName: string
     ) => {
+      if (areaName === 'local' && isTabClosedPause(changes[LIVE_CAPTURE_KEY]?.newValue, sessionId)) {
+        onUpdate({ tabClosed: true });
+      }
       // Events were queued, or the background lost some and the count changed.
       const queued = areaName === 'local' && Boolean(changes[PENDING_EVENTS_KEY]);
       const lost = areaName === 'session' && Boolean(changes[LOST_EVENTS_KEY]);

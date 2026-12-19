@@ -44,7 +44,7 @@ let unsubscribeStream: (() => void) | null = null;
 /** What the panel says when the recorder could not pause, resume or stop: the steps are safe, and what to do next. */
 function recorderFailure(action: 'pause' | 'resume' | 'stop', err: unknown): string {
   const reason = err instanceof Error && err.message ? ` ${err.message}` : '';
-  const next = action === 'resume' ? 'Try again.' : 'Your steps are still saved. Try again.';
+  const next = reason && action === 'resume' ? '' : action === 'resume' ? 'Try again.' : 'Your steps are still saved. Try again.';
   return `Could not ${action} the recording.${reason} ${next}`.replace(/\s+/g, ' ');
 }
 
@@ -67,6 +67,8 @@ interface SessionStoreState {
   hydrated: boolean;
   isBusy: boolean;
   error: string | null;
+  /** Why the recording is paused when the person did not ask for it: its last tab was closed. */
+  pauseReason: 'tab-closed' | null;
 
   setActiveTab: (tab: TabId) => void;
   hydrate: () => Promise<void>;
@@ -78,7 +80,7 @@ interface SessionStoreState {
   addPage: (name: string) => Promise<string | null>;
   /** `tabId` records that tab instead of the one the person is looking at. */
   startRecording: (tabId?: number, continuesFrom?: RecordingSession['continuesFrom']) => Promise<void>;
-  pauseRecording: () => Promise<void>;
+  pauseRecording: (opts?: { reason?: 'tab-closed' }) => Promise<void>;
   resumeRecording: () => Promise<void>;
   /** `stay` keeps the tester on this tab instead of opening the new test case in Review. */
   stopRecording: (opts?: { stay?: boolean }) => Promise<void>;
@@ -118,6 +120,10 @@ function attachStreamIfRecording(
   if (!session || session.status !== 'recording') return;
 
   unsubscribeStream = activeService.subscribeActions(session.id, (update) => {
+    if (update.tabClosed) {
+      void useSessionStore.getState().pauseRecording({ reason: 'tab-closed' });
+      return;
+    }
     set((state) => {
       const at = update.replacesActionId
         ? state.actions.findIndex((a) => a.id === update.replacesActionId)
@@ -178,6 +184,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
   hydrated: false,
   isBusy: false,
   error: null,
+  pauseReason: null,
 
   setActiveTab: (tab) => set({ activeTab: tab }),
 
@@ -406,6 +413,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
         checkpoints: snapshot.checkpoints,
         stepVitals: snapshot.stepVitals ?? snapshot.session?.stepVitals ?? [],
         activeDurationMs: computeActiveDurationMs(snapshot.session),
+        pauseReason: null,
         isBusy: false,
       });
       attachStreamIfRecording(snapshot.session, set);
@@ -417,7 +425,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
     }
   },
 
-  pauseRecording: async () => {
+  pauseRecording: async (opts) => {
     const { session } = get();
     if (!session || session.status !== 'recording') return;
     set({ isBusy: true, error: null });
@@ -430,6 +438,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
         checkpoints: snapshot.checkpoints,
         stepVitals: snapshot.stepVitals ?? snapshot.session?.stepVitals ?? [],
         activeDurationMs: computeActiveDurationMs(snapshot.session),
+        pauseReason: opts?.reason ?? null,
       });
     } catch (err) {
       set({ error: recorderFailure('pause', err) });
@@ -450,6 +459,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
         checkpoints: snapshot.checkpoints,
         stepVitals: snapshot.stepVitals ?? snapshot.session?.stepVitals ?? [],
         activeDurationMs: computeActiveDurationMs(snapshot.session),
+        pauseReason: null,
       });
       attachStreamIfRecording(snapshot.session, set);
     } catch (err) {
@@ -484,6 +494,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
         stepVitals: snapshot.stepVitals ?? snapshot.session?.stepVitals ?? [],
         runHistory,
         activeDurationMs: computeActiveDurationMs(snapshot.session),
+        pauseReason: null,
       });
     } finally {
       set({ isBusy: false });

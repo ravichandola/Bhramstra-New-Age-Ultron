@@ -15,6 +15,7 @@ import { EnvironmentSelector } from './EnvironmentSelector';
 import { PageSelector } from './PageSelector';
 import { SessionDetailsCard } from './SessionDetailsCard';
 import { SavedStrip } from './NextStepCard';
+import { PausedNotice } from './PausedNotice';
 import { RecordingLimitBanner } from './RecordingLimitBanner';
 import { MAX_RUN_STEPS } from '../../regression/limits';
 import { LEGACY_MAX_STEPS, LONG_RECORDINGS_CAPABILITY, stepCapFor } from '../../regression/longRecordings';
@@ -31,6 +32,7 @@ export function OverviewTab() {
   const checkpoints = useSessionStore((state) => state.checkpoints);
   const activeDurationMs = useSessionStore((state) => state.activeDurationMs);
   const isBusy = useSessionStore((state) => state.isBusy);
+  const pauseReason = useSessionStore((state) => state.pauseReason);
 
   const selectTarget = useSessionStore((state) => state.selectTarget);
   const addCustomEnvironment = useSessionStore(
@@ -113,6 +115,8 @@ export function OverviewTab() {
             <span>Stop</span>
           </Button>
         </div>
+
+        {isPaused && <PausedNotice reason={pauseReason} origin={session.origin} />}
 
         <PageSelector
           pages={pages}
