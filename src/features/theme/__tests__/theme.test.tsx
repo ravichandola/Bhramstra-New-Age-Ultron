@@ -83,3 +83,11 @@ describe('theme cycling and persistence', () => {
     vi.unstubAllGlobals();
   });
 });
+describe('ThemeToggleButton', () => {
+  it('shows only its icon below 500 px, and keeps its name for assistive technology', () => {
+    render(<ThemeToggleButton />);
+    const button = screen.getByTestId('theme-toggle');
+    expect(button).toHaveAccessibleName(/^Theme: .+\. Switch to /);
+    expect(button.querySelector('span')!.className).toContain('max-[500px]:hidden');
+  });
+});
