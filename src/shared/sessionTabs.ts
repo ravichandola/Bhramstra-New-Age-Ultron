@@ -44,6 +44,17 @@ export function afterTabClosed<T extends SessionTabs>(binding: T, closedTabId: n
 }
 
 /** True when no open tab belongs to the recording, so Resume has to pick one. */
+/**
+ * The panel set the capture status. Only the background pauses by itself, so going back to recording or stopping
+ * clears the reason. A pause keeps it: the panel pauses right after the background did, and a panel opened later
+ * still needs to say why the recording is paused.
+ */
+export function withPanelStatus<T extends SessionTabs>(binding: T, status: SessionTabs['status']): T {
+  if (status === 'paused') return { ...binding, status };
+  const { pausedReason: _pausedReason, ...rest } = binding;
+  return { ...rest, status } as T;
+}
+
 export const hasNoSessionTab = (binding: Pick<SessionTabs, 'sessionTabIds'>): boolean => binding.sessionTabIds.length === 0;
 
 /** True when this stored binding is the background's "the last recorded tab was closed" pause for this recording. */

@@ -233,7 +233,7 @@ function ToastItem({ toast, dismiss }: { toast: Toast; dismiss: (id: number) => 
         type="button"
         aria-label="Dismiss"
         onClick={() => dismiss(toast.id)}
-        className="ml-1 shrink-0 text-muted hover:text-text"
+        className="-my-1.5 -mr-2 ml-0.5 grid size-8 shrink-0 place-items-center rounded-md text-muted hover:text-text"
       >
         <X size={13} aria-hidden="true" />
       </button>

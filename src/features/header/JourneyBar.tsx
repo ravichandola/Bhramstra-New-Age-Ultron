@@ -28,7 +28,8 @@ export function stageOfTab(tab: TabId, sessionStatus?: string, actionCount = 0):
 export function JourneyBar({ stage, recorded, onSelect }: { stage: JourneyStage; /** Something was recorded, so the earlier stages really are done. */ recorded: boolean; onSelect: (tab: TabId) => void }) {
   const current = STAGES.findIndex((s) => s.id === stage);
   return (
-    <ol data-testid="journey-bar" aria-label="Where you are in the journey" className="m-0 flex shrink-0 list-none items-center gap-1 border-b border-line bg-card/60 px-3 py-1.5">
+    <nav aria-label="Where you are in the journey" className="shrink-0">
+    <ol data-testid="journey-bar" className="m-0 flex list-none items-center gap-1 border-b border-line bg-card/60 px-3 py-1.5">
       {STAGES.map((s, i) => {
         const done = recorded && i < current;
         const active = i === current;
@@ -51,5 +52,6 @@ export function JourneyBar({ stage, recorded, onSelect }: { stage: JourneyStage;
         );
       })}
     </ol>
+    </nav>
   );
 }

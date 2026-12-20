@@ -48,6 +48,12 @@ describe('ConfirmHost', () => {
     expect(screen.getByTestId('toast-region')).toBe(region);
   });
 
+  it('gives the Dismiss button a 32 px target', () => {
+    render(<ConfirmHost />);
+    act(() => notify('Saved', 'success'));
+    expect(screen.getByRole('button', { name: 'Dismiss' })).toHaveClass('size-8');
+  });
+
   it('holds a toast while hovered or focused, then lets it go', () => {
     vi.useFakeTimers();
     render(<ConfirmHost />);

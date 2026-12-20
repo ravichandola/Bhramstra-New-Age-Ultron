@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { afterBrowserRestart, afterTabClosed, autoPauseReason, canonicalTabId, hasNoSessionTab, pauseIfTabsGone, rebind, tabBelongsToRecording, type SessionTabs } from '../sessionTabs';
+import { withPanelStatus, afterBrowserRestart, afterTabClosed, autoPauseReason, canonicalTabId, hasNoSessionTab, pauseIfTabsGone, rebind, tabBelongsToRecording, type SessionTabs } from '../sessionTabs';
 
 const binding = (over: Partial<SessionTabs> = {}): SessionTabs => ({ tabId: 1, sessionTabIds: [1], status: 'recording', ...over });
 
@@ -154,5 +154,21 @@ describe('autoPauseReason', () => {
     expect(autoPauseReason(stored, 'other')).toBeNull();
     expect(autoPauseReason({ ...stored, status: 'recording' }, 'r')).toBeNull();
     expect(autoPauseReason(undefined, 'r')).toBeNull();
+  });
+});
+
+describe('withPanelStatus', () => {
+  it('keeps the pause reason when the panel pauses, so a panel opened later still says why', () => {
+    expect(withPanelStatus(binding({ status: 'paused', pausedReason: 'tab-closed' }), 'paused')).toMatchObject({ status: 'paused', pausedReason: 'tab-closed' });
+  });
+
+  it('clears the reason on Resume and on Stop', () => {
+    const paused = binding({ status: 'paused', pausedReason: 'browser-restarted' });
+    expect(withPanelStatus(paused, 'recording').pausedReason).toBeUndefined();
+    expect(withPanelStatus(paused, 'stopped').pausedReason).toBeUndefined();
+  });
+
+  it('a manual pause has no reason to keep', () => {
+    expect(withPanelStatus(binding(), 'paused').pausedReason).toBeUndefined();
   });
 });
