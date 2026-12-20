@@ -21,7 +21,20 @@ export interface RunQueue {
   /** True when the run should stop. */
   progress(workspaceId: string, id: string, done: number, total: number): Promise<boolean>;
   finish(workspaceId: string, id: string, end: QueuedRunEnd): Promise<void>;
+  /**
+   * Push, when the server offers it: `onSignal` when a run is queued or cancelled, `onStatus(true)` once the
+   * channel has joined and `onStatus(false)` when it fails or drops. Returns a function that leaves it.
+   */
+  listen?(workspaceId: string, handlers: RunQueueHandlers): () => void;
 }
+
+export interface RunQueueHandlers {
+  onSignal(): void;
+  onStatus(ok: boolean): void;
+}
+
+/** The private Realtime topic of one person's run queue in a workspace (see the run_request_push migration). */
+export const runQueueTopic = (workspaceId: string, userId: string): string => `runs:${workspaceId}:${userId}`;
 
 export interface LocalRunner {
   /** A run is going, whoever started it. */

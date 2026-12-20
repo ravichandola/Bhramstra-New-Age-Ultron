@@ -61,7 +61,8 @@ export const panelRunner: LocalRunner = {
 
 /**
  * While the side panel is open on a workspace, pick up the runs this person asked for in the console.
- * It asks when the panel opens, becomes visible or comes back online; see runPickup for when else it asks.
+ * It asks when the panel opens, becomes visible or comes back online, and when a push says a run was queued
+ * or cancelled; see runPickup for when else it asks.
  */
 export function useWebRuns(workspaceId: string | null, queue: RunQueue = supabaseRunQueue): void {
   useEffect(() => {
@@ -75,7 +76,10 @@ export function useWebRuns(workspaceId: string | null, queue: RunQueue = supabas
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('online', onOnline);
     pickup.wake();
+    // With push, nothing is asked while nothing is queued; the channel joining asks once for what it missed.
+    const leave = queue.listen?.(workspaceId, { onSignal: () => pickup.wake(), onStatus: (ok) => pickup.setPush(ok) });
     return () => {
+      leave?.();
       pickup.stop();
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('online', onOnline);
