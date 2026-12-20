@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { checkAgent, checkMarkdown, checkRepo, checkSkill, formatFindings, parseFrontmatter, relativeLinks } from './check-workflow.mjs';
+import { checkAgent, checkCodexAgent, checkMarkdown, checkRepo, checkSkill, formatFindings, parseFrontmatter, parseSimpleToml, relativeLinks } from './check-workflow.mjs';
 
 const BODY = 'You are a careful reviewer. Read the diff, find real defects, and report each with a file and line. '.repeat(2);
 const agent = (front: string, body = BODY) => `---\n${front}\n---\n\n${body}`;
@@ -104,6 +104,40 @@ describe('checkSkill and checkMarkdown', () => {
   });
 });
 
+const INSTRUCTIONS = 'Act as the reviewer. Read the diff, check correctness and report each finding with a file and line number.';
+const toml = (name: string, extra = '') => `name = "${name}"\ndescription = "Does a thing"\ndeveloper_instructions = \"\"\"\n${INSTRUCTIONS}${extra}\n\"\"\"\n`;
+
+describe('parseSimpleToml and checkCodexAgent', () => {
+  it('reads single-line and triple-quoted strings', () => {
+    const { data, errors } = parseSimpleToml(toml('code_reviewer'));
+    expect(errors).toEqual([]);
+    expect(data).toEqual({ name: 'code_reviewer', description: 'Does a thing', developer_instructions: INSTRUCTIONS });
+  });
+
+  it('reports a repeated key', () => {
+    expect(parseSimpleToml('name = "a"\nname = "b"\n').errors).toEqual(['key "name" appears twice']);
+  });
+
+  it('accepts an underscore role name for a hyphenated file', () => {
+    expect(checkCodexAgent('.codex/agents/code-reviewer.toml', toml('code_reviewer'), nothingExists)).toEqual([]);
+  });
+
+  it('reports a wrong name, missing fields and short instructions', () => {
+    expect(checkCodexAgent('.codex/agents/a.toml', toml('b'), nothingExists)).toEqual(['name "b" does not match "a"']);
+    expect(checkCodexAgent('.codex/agents/a.toml', '', nothingExists)).toEqual([
+      'name is missing',
+      'description is missing',
+      'developer_instructions is missing or too short to guide the agent',
+    ]);
+  });
+
+  it('reports a referenced Claude file that does not exist', () => {
+    const text = toml('a', ' See .claude/agents/a.md.');
+    expect(checkCodexAgent('.codex/agents/a.toml', text, nothingExists)).toEqual(['developer_instructions mention .claude/agents/a.md, which does not exist']);
+    expect(checkCodexAgent('.codex/agents/a.toml', text, (p: string) => p === '.claude/agents/a.md')).toEqual([]);
+  });
+});
+
 describe('checkRepo', () => {
   let root: string | undefined;
   afterEach(() => {
@@ -125,10 +159,17 @@ describe('checkRepo', () => {
     write('.claude/skills/ok/SKILL.md', agent('name: ok\ndescription: d'));
     mkdirSync(path.join(root, '.claude/skills/empty'), { recursive: true });
     write('CLAUDE.md', '[x](docs/missing.md)');
+    write('.codex/agents/bad.toml', toml('wrong'));
+    write('.agents/skills/ok/SKILL.md', agent('name: ok\ndescription: d'));
+    write('.agents/skills/bad/SKILL.md', agent('name: other\ndescription: d'));
+    write('AGENTS.md', '[x](docs/gone.md)');
     const findings = checkRepo(root);
     expect(formatFindings(findings).split('\n')).toEqual([
       '.claude/agents/bad.md: name "wrong" does not match "bad"',
       '.claude/skills/empty/SKILL.md: SKILL.md is missing',
+      '.codex/agents/bad.toml: name "wrong" does not match "bad"',
+      '.agents/skills/bad/SKILL.md: name "other" does not match "bad"',
+      'AGENTS.md: link to docs/gone.md points at nothing',
       'CLAUDE.md: link to docs/missing.md points at nothing',
     ]);
   });
