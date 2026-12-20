@@ -34,6 +34,13 @@ export function RunSuites({ workspaceId, onRunEnded }: { workspaceId: string; on
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  // Whether the side panel is present on the run channel right now; false until it says so.
+  const [live, setLive] = useState(false);
+  useEffect(() => {
+    setLive(false);
+    return runRequests.watchRunner?.(workspaceId, setLive);
+  }, [runRequests, workspaceId]);
+
   const { reload } = queue;
   useEffect(() => {
     const timer = setInterval(() => void reload(), QUEUE_POLL_MS);
@@ -70,7 +77,7 @@ export function RunSuites({ workspaceId, onRunEnded }: { workspaceId: string; on
 
   const requests = queue.data?.requests ?? [];
   const waiting = new Set(requests.filter(isActive).map((r) => r.suiteId));
-  const listening = !!queue.data && isListening(queue.data);
+  const listening = !!queue.data && isListening(queue.data, live);
   const chosen = suites.data?.find((x) => x.id === open);
   const run = (suite: SharedSuite, ids: string[] | null, workers: number) => {
     setOpen(null);

@@ -99,6 +99,12 @@ export interface RunRequestRepository {
   /** `testCaseIds` null runs the whole suite; `workers` is how many tests go at the same time. */
   request(workspaceId: string, suiteId: string, testCaseIds: string[] | null, workers: number): Promise<void>;
   cancel(workspaceId: string, id: string): Promise<void>;
+  /**
+   * Calls `onChange(true)` while the person's side panel is present on their run channel, `false` when it is
+   * not or the channel cannot be joined. Returns a function that stops watching. Optional: without it, the
+   * console goes by when the panel last asked for work.
+   */
+  watchRunner?(workspaceId: string, onChange: (live: boolean) => void): () => void;
 }
 
 export interface CiTokenRepository {
