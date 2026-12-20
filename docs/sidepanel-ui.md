@@ -25,7 +25,7 @@ A bar (**Record, Review, Export**) shows where a recording is.
 
 A build with Supabase values shows a sign-in screen; **Continue without account** keeps everything local. See [Sign-in](./sign-in.md).
 
-The ⋮ menu holds **Sign in** or **Sign out**. When signed in it also shows pending invites (**Join** or **Decline**), your workspaces with your role, **Create a team workspace** when you have none, and, for owners and admins, **Open Admin Console** (when `WXT_ADMIN_URL` was set at build time).
+The ⋮ menu holds **Sign in** or **Sign out**. When signed in it also shows pending invites (**Join** or **Decline**), your workspaces with your role, **Create a team workspace** when you have none, and, for owners and admins, **Open Admin Console** (when `WXT_ADMIN_URL` was set at build time). The open workspace is named under the logo in the panel header. Join, Decline, Create and switching show a toast with the result, and **Sign out** asks first while a recording is live or changes are waiting to be sent.
 
 With a workspace open, submitted test cases, suites, runs, finished scans, environments and page labels are shared with it. See [what is shared](./supabase-backend.md).
 
@@ -110,7 +110,7 @@ For an app behind a login, Deep scan has three extra fields:
 
 ## Header controls and keyboard navigation
 
-The Record header shows recording status. The ⋮ menu has **Load demo session**, **Copy session ID**, **Clear session** and **Delete all data…** (this computer only), besides the account items above. Use Left and Right Arrow to move within a focused tab row and Home or End to jump to its first or last tab. [Theme guide](./theming-and-design-tokens.md) · [Header menu](../src/features/header/HeaderMenu.tsx)
+The Record header shows recording status. The ⋮ menu has **Load demo session**, **Copy session ID**, **Clear session** and **Delete all data…** (this computer only), besides the account items above. Use Left and Right Arrow to move within a focused tab row (the bottom bar and the Repository views) and Home or End to jump to its first or last tab. [Theme guide](./theming-and-design-tokens.md) · [Header menu](../src/features/header/HeaderMenu.tsx)
 
 ## AI Tester: address, sign-in and test window
 

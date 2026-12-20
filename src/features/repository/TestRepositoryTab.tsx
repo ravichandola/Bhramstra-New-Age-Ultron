@@ -1,6 +1,6 @@
 import { Badge, Button, PAGE_TITLE } from '@bhramastra/ui';
 import { ExternalLink, Library } from 'lucide-react';
-import { useState } from 'react';
+import { type KeyboardEvent, useRef, useState } from 'react';
 import { casesListLink, openAdminConsole } from '../../backend/adminConsole';
 import { useSessionStore } from '../../store/useSessionStore';
 import { useSyncStore } from '../../store/useSyncStore';
@@ -31,6 +31,25 @@ export function TestRepositoryTab() {
   const setActiveTab = useSessionStore((s) => s.setActiveTab);
   const workspaceId = useSyncStore((s) => s.workspaceId);
   const tcmUrl = workspaceId ? casesListLink(workspaceId) : null;
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  /** Same pattern as the bottom nav: arrows move and select, Home and End jump, only the selected tab is in the Tab order. */
+  const onTabKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const index = SEGMENTS.findIndex((s) => s.id === kind);
+    let next: number;
+    switch (event.key) {
+      case 'ArrowRight': next = (index + 1) % SEGMENTS.length; break;
+      case 'ArrowLeft': next = (index - 1 + SEGMENTS.length) % SEGMENTS.length; break;
+      case 'Home': next = 0; break;
+      case 'End': next = SEGMENTS.length - 1; break;
+      default: return;
+    }
+    const target = SEGMENTS[next];
+    if (!target) return;
+    event.preventDefault();
+    setKind(target.id);
+    tabRefs.current[next]?.focus();
+  };
 
   return (
     <section aria-label="Test repository" data-testid="repo-section" className="flex flex-col gap-3">
@@ -52,10 +71,12 @@ export function TestRepositoryTab() {
         </div>
       </header>
 
-      <div role="tablist" aria-label="Repository view" className="grid grid-cols-2 gap-1 rounded-[var(--radius-btn)] border border-line bg-bg p-1">
-        {SEGMENTS.map((s) => (
+      <div role="tablist" aria-label="Repository view" onKeyDown={onTabKeyDown} className="grid grid-cols-2 gap-1 rounded-[var(--radius-btn)] border border-line bg-bg p-1">
+        {SEGMENTS.map((s, i) => (
           <button
             key={s.id}
+            ref={(el) => { tabRefs.current[i] = el; }}
+            tabIndex={kind === s.id ? 0 : -1}
             type="button"
             role="tab"
             id={`repo-tab-${s.id}`}

@@ -8,6 +8,7 @@ import {
   type Invite,
   type Workspace,
 } from '../backend/workspaces';
+import { notify } from '../shared/confirm';
 
 const ACTIVE_KEY = 'bhramastra:workspace';
 
@@ -62,6 +63,10 @@ function pickActive(workspaces: Workspace[], remembered: string | undefined): st
   return usable.find((w) => w.id === remembered)?.id ?? usable[0]?.id ?? null;
 }
 
+function inviteName(invites: Invite[], id: string): string {
+  return invites.find((i) => i.id === id)?.workspaceName ?? 'the workspace';
+}
+
 export function teamName(ownerName: string): string {
   const first = ownerName.trim().split(/\s+/)[0];
   return first ? `${first}'s team` : 'My team';
@@ -76,15 +81,20 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
     if (activeId) await writeActive(userId, activeId);
   }
 
-  async function run(action: () => Promise<string | void>) {
+  /** `done` is the toast shown once the action and the refresh both worked. */
+  async function run(action: () => Promise<string | void>, done?: () => string) {
     const { userId } = get();
     if (!userId) return;
     set({ loading: true, error: null });
     try {
       const prefer = await action();
       await refresh(userId, prefer || undefined);
+      if (done) notify(done());
     } catch (err) {
-      set({ loading: false, error: err instanceof Error ? err.message : String(err) });
+      const message = err instanceof Error ? err.message : String(err);
+      set({ loading: false, error: message });
+      // The menu closes on select, so the failure must also show where the person is looking.
+      if (done) notify(message, 'error');
     }
   }
 
@@ -114,10 +124,17 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => {
       if (!userId || !workspaces.some((w) => w.id === workspaceId && w.signInAllowed)) return;
       set({ activeId: workspaceId, error: null });
       await writeActive(userId, workspaceId);
+      notify(`Switched to ${workspaces.find((w) => w.id === workspaceId)?.name ?? 'the workspace'}`);
     },
 
-    join: (inviteId) => run(() => acceptInvite(inviteId)),
-    decline: (inviteId) => run(() => declineInvite(inviteId)),
-    createTeam: (ownerName) => run(() => createWorkspace(teamName(ownerName))),
+    join: (inviteId) => {
+      const name = inviteName(get().invites, inviteId);
+      return run(() => acceptInvite(inviteId), () => `Joined ${name}`);
+    },
+    decline: (inviteId) => {
+      const name = inviteName(get().invites, inviteId);
+      return run(() => declineInvite(inviteId), () => `Declined the invite to ${name}`);
+    },
+    createTeam: (ownerName) => run(() => createWorkspace(teamName(ownerName)), () => `Created ${teamName(ownerName)}`),
   };
 });

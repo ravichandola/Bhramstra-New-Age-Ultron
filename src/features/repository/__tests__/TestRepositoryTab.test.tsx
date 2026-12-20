@@ -55,6 +55,23 @@ describe('Test repository tab', () => {
     expect(screen.queryByTestId('manual-section')).not.toBeInTheDocument();
   });
 
+  it('moves between the four views with the arrow keys, Home and End, and keeps only the selected tab in the Tab order', () => {
+    render(<TestRepositoryTab />);
+    const tab = (id: string) => screen.getByTestId(`repo-tab-${id}`);
+    expect(screen.getAllByRole('tab').map((t) => t.getAttribute('tabindex'))).toEqual(['0', '-1', '-1', '-1']);
+    fireEvent.keyDown(tab('manual'), { key: 'ArrowRight' });
+    expect(tab('automation')).toHaveAttribute('aria-selected', 'true');
+    expect(tab('automation')).toHaveFocus();
+    fireEvent.keyDown(tab('automation'), { key: 'End' });
+    expect(tab('blocks')).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(tab('blocks'), { key: 'ArrowRight' });
+    expect(tab('manual')).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(tab('manual'), { key: 'ArrowLeft' });
+    expect(tab('blocks')).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(tab('blocks'), { key: 'Home' });
+    expect(tab('manual')).toHaveFocus();
+  });
+
   describe('manual suite', () => {
     it('makes a suite, clubs authorized test cases only, and removes one', async () => {
       render(<TestRepositoryTab />);

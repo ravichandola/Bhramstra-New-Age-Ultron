@@ -11,6 +11,11 @@ export function healStepLabel(heal: HealedLocator, tc: TestCase | undefined): st
   return heal.stepTitle ?? 'A step';
 }
 
+/** The locator the step replays with today, so the person can compare it with the one that matched. */
+export function currentSelector(heal: HealedLocator, tc: TestCase | undefined): string | undefined {
+  return tc?.recording?.actions.find((a) => a.id === heal.actionId)?.locator?.selector;
+}
+
 const action =
   'inline-flex min-h-[44px] items-center gap-1 rounded-[var(--radius-btn)] border border-line bg-bg px-3 text-[12px] font-semibold text-text hover:border-accent disabled:opacity-50';
 
@@ -51,7 +56,23 @@ export function HealReview({ heals, testCase, onAccept }: { heals: readonly Heal
         {open.map((heal) => (
           <li key={heal.actionId} data-testid={`reg-heal-${heal.actionId}`} className="flex flex-col gap-1.5 rounded-[var(--radius-btn)] border border-line bg-bg/40 p-2">
             <span className="font-semibold text-text/80 [overflow-wrap:anywhere]">{healStepLabel(heal, testCase)}</span>
-            <code className="block whitespace-pre-wrap break-all text-[11.5px] text-text">{heal.selector}</code>
+            {(() => {
+              const was = currentSelector(heal, testCase);
+              return (
+                <dl className="m-0 flex flex-col gap-1">
+                  {was && (
+                    <div className="flex flex-col">
+                      <dt className="text-[11px] uppercase tracking-wide">Was</dt>
+                      <dd data-testid={`reg-heal-was-${heal.actionId}`} className="m-0"><code className="block whitespace-pre-wrap break-all text-[11.5px] text-muted">{was}</code></dd>
+                    </div>
+                  )}
+                  <div className="flex flex-col">
+                    <dt className="text-[11px] uppercase tracking-wide">{was ? 'Now' : 'Found'}</dt>
+                    <dd data-testid={`reg-heal-now-${heal.actionId}`} className="m-0"><code className="block whitespace-pre-wrap break-all text-[11.5px] text-text">{heal.selector}</code></dd>
+                  </div>
+                </dl>
+              );
+            })()}
             <div className="flex flex-wrap gap-2">
               <button type="button" className={action} disabled={!testCase || busy !== null} data-testid={`reg-heal-accept-${heal.actionId}`} onClick={() => void accept(heal)}>
                 <Check size={13} aria-hidden="true" /> Accept

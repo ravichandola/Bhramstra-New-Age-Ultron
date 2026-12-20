@@ -1,4 +1,4 @@
-import { confirmAndDelete } from '../../shared/confirm';
+import { confirmAction, confirmAndDelete } from '../../shared/confirm';
 import { requestDeleteEverything } from '../feedback/deleteEverythingFlow';
 import {
   Avatar,
@@ -16,6 +16,7 @@ import { Copy, ExternalLink, LogIn, LogOut, MailPlus, MoreVertical, Plus, Rotate
 import { METHOD_LABEL } from '../../auth/providers';
 import { signInEnabled, useAuthStore } from '../../store/useAuthStore';
 import { useState } from 'react';
+import { useSyncStore } from '../../store/useSyncStore';
 import { useSessionStore } from '../../store/useSessionStore';
 import { useWorkspaceStore } from '../../store/useWorkspaceStore';
 import { ROLE_LABEL } from '../../backend/workspaces';
@@ -27,6 +28,7 @@ export function HeaderMenu() {
   const loadDemoSession = useSessionStore((state) => state.loadDemoSession);
   const actionCount = useSessionStore((state) => state.actions.length);
   const checkpointCount = useSessionStore((state) => state.checkpoints.length);
+  const unsent = useSyncStore((state) => state.pending);
   const [copied, setCopied] = useState(false);
   const profile = useAuthStore((state) => state.profile);
   const authStatus = useAuthStore((state) => state.status);
@@ -47,6 +49,23 @@ export function HeaderMenu() {
   const signedIn = signInEnabled() && authStatus === 'signedIn';
   const adminUrl = adminConsoleUrl();
   const managesAWorkspace = workspaces.some((ws) => ws.role === 'owner' || ws.role === 'admin');
+
+  /**
+   * Signing out swaps the whole panel for the login screen, so while a recording is live or changes are waiting to
+   * be sent we ask first and say what stays behind. (Unlike "Clear session" it destroys nothing, so it asks and
+   * does not disable.)
+   */
+  const handleAccount = async () => {
+    if (authStatus === 'signedIn' && (isActive || unsent > 0)) {
+      const details = [
+        ...(isActive ? [`A recording is ${session?.status === 'paused' ? 'paused' : 'running'} with ${actionCount} ${actionCount === 1 ? 'step' : 'steps'}. It keeps going, but you cannot see or stop it until you sign in again.`] : []),
+        ...(unsent > 0 ? [`${unsent} ${unsent === 1 ? 'change has' : 'changes have'} not been sent to the workspace yet. They are sent after you sign in again.`] : []),
+      ];
+      const ok = await confirmAction({ title: 'Sign out now?', description: 'The panel switches to the sign-in screen.', details, confirmLabel: 'Sign out', tone: 'warning' });
+      if (!ok) return;
+    }
+    await signOut();
+  };
 
   const handleCopyId = async () => {
     if (!session) return;
@@ -84,7 +103,7 @@ export function HeaderMenu() {
           </div>
         )}
         {signInEnabled() && (authStatus === 'signedIn' || authStatus === 'guest') && (
-          <MenuItem data-testid="account-menu-item" icon={authStatus === 'signedIn' ? LogOut : LogIn} onSelect={() => void signOut()}>
+          <MenuItem data-testid="account-menu-item" icon={authStatus === 'signedIn' ? LogOut : LogIn} onSelect={() => void handleAccount()}>
             {authStatus === 'signedIn' ? 'Sign out' : 'Sign in'}
           </MenuItem>
         )}
