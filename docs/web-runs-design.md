@@ -1,6 +1,6 @@
 # Running tests from the Admin Console
 
-**Status:** built. Run `supabase/migrations/20261219090000_run_requests.sql` and then `20261220090000_run_options.sql`, once each; use an extension and a companion built from the same code (`pnpm run build:server`).
+**Status:** built. Run `supabase/migrations/20261219090000_run_requests.sql`, `20261220090000_run_options.sql` and `20261225090000_run_request_push.sql`, once each; use an extension and a companion built from the same code (`pnpm run build:server`).
 
 For the proposed server execution path, see [Scheduled regression pipelines](./infrastructure/scheduled-regression-pipelines.md).
 
@@ -22,7 +22,8 @@ sequenceDiagram
 
   U->>C: Run "Checkout"
   C->>D: request_suite_run(suite, test ids)
-  P->>D: claim_run_request (every 5 s)
+  D-->>P: push on runs:<workspace>:<person> (ids only)
+  P->>D: claim_run_request
   D-->>P: the person's oldest waiting request
   P->>R: start the run
   P->>D: update_run_request (progress, may answer "stop")
@@ -32,8 +33,25 @@ sequenceDiagram
   C-->>U: result in History and Reports
 ```
 
+## How the panel hears about a request
+
+The panel does not poll while nothing is queued. A trigger on the private queue sends a Realtime broadcast on the person's private topic `runs:<workspace>:<person>` when a run is queued or a cancel is asked for. It carries ids only; the panel then claims through `claim_run_request`, which keeps every rule of the queue. The panel also tracks presence on that topic, and the console's **Your side panel is connected** follows it.
+
+| When the panel asks | How often |
+| --- | --- |
+| It opens, the channel joins, it becomes visible, the network comes back, a push arrives | Once (bursts within 1 s are merged) |
+| A run is going (progress, cancel, the end) | Every 5 s |
+| The channel cannot join or dropped (migration not applied, Realtime down) | Every 30 s, 60 s while hidden |
+| After an error | 30 s, doubling to 5 min, ±20%; reset on success |
+| Push works and nothing is queued | Never |
+
+Only the person, while a member of the workspace, may hear the topic or be present on it, and no client may broadcast on it (policies on `realtime.messages`, tested in `supabase/tests/runRequestPush.test.ts`). Without presence, the console counts a panel seen in the last 90 s as connected. The code: `src/features/regression/runPickup.ts` (when to ask), `src/backend/runQueue.ts` (the channel), `web/src/infrastructure/supabase/runRequestRepository.ts` (presence in the console).
+
 | Not chosen | Why |
 | --- | --- |
+| Polling every few seconds (before) | One database write per open panel every 5 s, with nothing to do. |
+| Making the queue a public table for `postgres_changes` | Opens a table that is private by design; delete events skip row-level security. |
+| The console messages the extension directly | Only works when the console is open in the same Chrome profile as the extension. |
 | A cloud runner | Needs a server, secrets for each app's sign-in, and a way into private test environments. It could later claim from the same queue. |
 | The console calls the companion directly | The companion's pairing token would have to reach a web page, and the browser must allow a public site to call this computer. |
 | The extension's background worker runs it | Would repeat the panel's run, sync and screenshot code. The panel must be open today; this is the step to take if that proves too much. |
@@ -65,7 +83,7 @@ sequenceDiagram
 | Side panel not open on this workspace | "Side panel not open". The request waits 30 minutes, then says it was not picked up. |
 | Panel closed during a run | After 2 minutes: lost contact. |
 | Companion missing, login expired, password needed, address not allowed | The same message the panel would show. |
-| **Stop** | A waiting run is cancelled at once. A running one stops at the panel's next report. |
+| **Stop** | A waiting run is cancelled at once. A running one stops within about a second (the push wakes the panel); without push, at its next report (5 s). |
 
 ## Not built
 
