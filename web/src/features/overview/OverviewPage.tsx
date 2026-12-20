@@ -4,7 +4,7 @@ import type { ScreenProps } from '../../application/screen';
 import { useServices } from '../../application/services';
 import { when } from '../../domain/time';
 import { ROLE_LABEL } from '../../domain/workspace';
-import { GRID2, H2, HEAD, LineItem, LinkButton, PageHead, ROW } from '../../shared/layout';
+import { GRID2, H2, HEAD, LineItem, LinkButton, LoadError, PageHead, ROW } from '../../shared/layout';
 import { message, useLoad } from '../../shared/useLoad';
 
 export function OverviewPage({ workspace, reloadWorkspaces, go }: ScreenProps) {
@@ -47,7 +47,7 @@ export function OverviewPage({ workspace, reloadWorkspaces, go }: ScreenProps) {
 
       <Card as="section" aria-labelledby="h-waiting">
         <h2 id="h-waiting" className={H2}>Waiting for review</h2>
-        {waiting.error && <Note tone="error">{waiting.error}</Note>}
+        {waiting.error && <LoadError what="the review queue" error={waiting.error} stale={waiting.stale} onRetry={() => void waiting.reload()} />}
         {waiting.data?.length === 0 && <Note>Nothing is waiting. Test cases appear here when a tester submits them in the extension.</Note>}
         {waiting.data?.map((tc) => (
           <LineItem
@@ -71,7 +71,7 @@ export function OverviewPage({ workspace, reloadWorkspaces, go }: ScreenProps) {
             <h2 id="h-recent" className={H2}>Recent activity</h2>
             <LinkButton onClick={() => go('activity')}>See all</LinkButton>
           </div>
-          {log.error && <Note tone="error">{log.error}</Note>}
+          {log.error && <LoadError what="the activity" error={log.error} stale={log.stale} onRetry={() => void log.reload()} />}
           {log.data?.length === 0 && <Note>Nothing yet.</Note>}
           {log.data?.map((entry) => (
             <LineItem key={entry.id} quiet title={entry.message} data-testid="recent-item">

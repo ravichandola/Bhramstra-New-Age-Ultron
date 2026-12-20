@@ -3,7 +3,7 @@ import { useState } from 'react';
 import type { ScreenProps } from '../../application/screen';
 import { useServices } from '../../application/services';
 import { ROLE_LABEL } from '../../domain/workspace';
-import { CARD, CARDS, PageHead } from '../../shared/layout';
+import { CARD, CARDS, LoadError, Loading, PageHead } from '../../shared/layout';
 import { message, useLoad } from '../../shared/useLoad';
 import { FEATURES, type FeatureId } from '../../shared-kernel/features';
 
@@ -34,12 +34,14 @@ export function FeaturesPage({ workspace, me }: ScreenProps) {
     }
   };
 
-  const error = people.error ?? access.error ?? problem;
+  const loadError = people.error ?? access.error;
+  const retry = () => void Promise.all([people.error ? people.reload() : null, access.error ? access.reload() : null]);
   return (
     <>
       <PageHead title="Features" lead="Choose what each person can use. A change reaches their extension when they next open or return to it." />
-      {error && <Note tone="error" live="assertive">{error}</Note>}
-      {!error && (!people.data || !access.data) && <p className="m-0 text-muted">Loading…</p>}
+      {loadError && <LoadError what="who can use what" error={loadError} stale={people.stale || access.stale} onRetry={retry} />}
+      {problem && <Note tone="error" live="assertive">{problem}</Note>}
+      {!loadError && (!people.data || !access.data) && <Loading>Loading…</Loading>}
       {person && access.data && (
         <>
           <Field label="Person" id="feature-person">
