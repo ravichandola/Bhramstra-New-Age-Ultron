@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { blockStepLabel, blockUsage, cleanBlockName, createBlockFromSteps, insertBlockStep, missingBlockSteps, renameBlock, routeBefore, setBlockSteps } from '../model';
-import { rowsDependingOn } from '../../testcase/dataSets';
 import type { ReusableBlock } from '../types';
 import { act, approved, session, shopJourney } from './fixtures';
 
@@ -113,7 +112,17 @@ describe('createBlockFromSteps with data rows', () => {
     expect(negative!.outcome).toBeUndefined();
     expect(negative!.enabled).toBe(false);
     expect(other).toEqual(tc.dataSets![2]);
-    expect(rowsDependingOn(testCase, [testCase.steps[0]!.id])).toEqual([]);
+    // No row value is left keyed by an action that moved into the block.
+    const left = new Set(testCase.recording!.actions.map((a) => a.id));
+    expect(testCase.dataSets!.flatMap((r) => Object.keys(r.values)).filter((id) => !left.has(id))).toEqual([]);
+  });
+
+  it('keeps the outcome and the switch of a row whose values leave but whose outcome step stays', () => {
+    const { tc, picked } = withRows();
+    const late = { stepId: tc.steps[5]!.id, assertion: 'visible' as const, value: '', stopAfter: false };
+    const mixed = { ...tc, dataSets: [{ id: 'mixed', name: 'mixed', enabled: true, values: { 'rec-email': 'a@b.co' }, outcome: late }] };
+    const { testCase } = created(createBlockFromSteps(mixed, picked, 'Sign in', 1, 'b', { releaseRows: true }));
+    expect(testCase.dataSets![0]).toMatchObject({ enabled: true, values: {}, outcome: late });
   });
 
   it('leaves the test case untouched when releaseRows is set but no row depends on the steps', () => {
