@@ -8,9 +8,8 @@ import { useSuiteStore } from '../../store/useSuiteStore';
 import { useSyncStore } from '../../store/useSyncStore';
 import { useTestCaseStore } from '../../store/useTestCaseStore';
 import { createPreparer } from './preparer';
+import { createRunPickup } from './runPickup';
 import { createWebRunner, type LocalRunner, type RunQueue } from './webRunner';
-
-export const WEB_RUN_POLL_MS = 5_000;
 
 /** The panel's own run button, driven from a queued request: same stores, same companion, same sharing. */
 export const panelRunner: LocalRunner = {
@@ -60,13 +59,30 @@ export const panelRunner: LocalRunner = {
   stop: () => useRegressionStore.getState().stop(),
 };
 
-/** While the side panel is open on a workspace, pick up the runs this person asked for in the console. */
+/**
+ * While the side panel is open on a workspace, pick up the runs this person asked for in the console.
+ * It asks when the panel opens, becomes visible or comes back online, and when a push says a run was queued
+ * or cancelled; see runPickup for when else it asks.
+ */
 export function useWebRuns(workspaceId: string | null, queue: RunQueue = supabaseRunQueue): void {
   useEffect(() => {
     if (!workspaceId) return;
     const runner = createWebRunner({ workspaceId, queue, local: panelRunner });
-    void runner.tick();
-    const timer = setInterval(() => void runner.tick(), WEB_RUN_POLL_MS);
-    return () => clearInterval(timer);
+    const pickup = createRunPickup({ tick: () => runner.tick(), visible: () => document.visibilityState === 'visible' });
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') pickup.wake();
+    };
+    const onOnline = () => pickup.wake();
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onOnline);
+    pickup.wake();
+    // With push, nothing is asked while nothing is queued; the channel joining asks once for what it missed.
+    const leave = queue.listen?.(workspaceId, { onSignal: () => pickup.wake(), onStatus: (ok) => pickup.setPush(ok) });
+    return () => {
+      leave?.();
+      pickup.stop();
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onOnline);
+    };
   }, [workspaceId, queue]);
 }

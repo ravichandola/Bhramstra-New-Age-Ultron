@@ -1,3 +1,5 @@
+import type { TickOutcome } from './runPickup';
+
 /**
  * Runs the suites a person asked for in the Admin Console (docs/web-runs-design.md). No chrome, Supabase or
  * store imports: the queue and the local runner are handed in (see useWebRuns).
@@ -19,7 +21,20 @@ export interface RunQueue {
   /** True when the run should stop. */
   progress(workspaceId: string, id: string, done: number, total: number): Promise<boolean>;
   finish(workspaceId: string, id: string, end: QueuedRunEnd): Promise<void>;
+  /**
+   * Push, when the server offers it: `onSignal` when a run is queued or cancelled, `onStatus(true)` once the
+   * channel has joined and `onStatus(false)` when it fails or drops. Returns a function that leaves it.
+   */
+  listen?(workspaceId: string, handlers: RunQueueHandlers): () => void;
 }
+
+export interface RunQueueHandlers {
+  onSignal(): void;
+  onStatus(ok: boolean): void;
+}
+
+/** The private Realtime topic of one person's run queue in a workspace (see the run_request_push migration). */
+export const runQueueTopic = (workspaceId: string, userId: string): string => `runs:${workspaceId}:${userId}`.toLowerCase();
 
 export interface LocalRunner {
   /** A run is going, whoever started it. */
@@ -44,40 +59,54 @@ export function createWebRunner({ workspaceId, queue, local }: { workspaceId: st
     unsent = null;
   };
 
-  const step = async () => {
-    if (unsent) return report(unsent.id, unsent.end);
+  const step = async (): Promise<TickOutcome> => {
+    if (unsent) {
+      await report(unsent.id, unsent.end);
+      return 'active';
+    }
     if (current) {
       const { running, done, total } = local.progress();
       if (running) {
         if (await queue.progress(workspaceId, current, done, total)) await local.stop();
-        return;
+        return 'active';
       }
       const id = current;
       current = null;
-      return report(id, local.end());
+      await report(id, local.end());
+      // Look for the next request soon rather than waiting for a wake.
+      return 'active';
     }
-    if (local.busy()) return;
+    // The panel's own run: nothing to ask the server, but look again when it ends.
+    if (local.busy()) return 'active';
     const job = await queue.claim(workspaceId);
-    if (!job) return;
+    if (!job) return 'idle';
     let problem: string | null;
     try {
       problem = await local.start(job);
     } catch (err) {
       problem = err instanceof Error ? err.message : 'The run could not start.';
     }
-    if (problem) return report(job.id, { status: 'error', message: problem });
+    if (problem) {
+      await report(job.id, { status: 'error', message: problem });
+      return 'active';
+    }
     current = job.id;
+    return 'active';
   };
 
   return {
-    /** Call every few seconds. Never throws: offline or a server without the queue just means nothing to do. */
-    async tick(): Promise<void> {
-      if (working) return;
+    /**
+     * Never throws. Says whether to look again soon ('active'), wait for a wake ('idle'), or back off ('error').
+     * While a run is going, or its end is not yet reported, an error still says 'active': the request expires
+     * after 2 minutes without word from the panel, so these must not wait behind the backoff.
+     */
+    async tick(): Promise<TickOutcome> {
+      if (working) return 'active';
       working = true;
       try {
-        await step();
+        return await step();
       } catch {
-        // The next tick tries again.
+        return current || unsent ? 'active' : 'error';
       } finally {
         working = false;
       }

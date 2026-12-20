@@ -256,6 +256,26 @@ describe('Admin Console', () => {
     expect(api.cancelRun).toHaveBeenCalledWith('w1', 'q1');
   });
 
+  it('says the side panel is connected while it is present on the run channel, and not once it leaves', async () => {
+    api.myWorkspaces.mockResolvedValue([{ ...acme, role: 'tester' }]);
+    api.suites.mockResolvedValue([suiteOf('tc-1')]);
+    api.workspaceTestCases.mockResolvedValue([{ id: 'tc-1', title: 'Pay by card', status: 'approved' }]);
+    let say: (live: boolean) => void = () => undefined;
+    const stop = vi.fn();
+    const watchRunner = vi.fn((_ws: string, onChange: (live: boolean) => void) => ((say = onChange), stop));
+    window.location.hash = '#/runs';
+    const { unmount } = render(<App services={{ ...services, runRequests: { ...services.runRequests, watchRunner } }} />);
+
+    expect(await screen.findByText('Side panel not open')).toBeInTheDocument();
+    expect(watchRunner).toHaveBeenCalledWith('w1', expect.any(Function));
+    act(() => say(true));
+    expect(screen.getByText('Your side panel is connected')).toBeInTheDocument();
+    act(() => say(false));
+    expect(screen.getByText('Side panel not open')).toBeInTheDocument();
+    unmount();
+    expect(stop).toHaveBeenCalled();
+  });
+
   it('opens the workspace overview for the owner', async () => {
     render(<App services={services} />);
     expect(await screen.findByRole('heading', { name: 'Acme QA' })).toBeInTheDocument();

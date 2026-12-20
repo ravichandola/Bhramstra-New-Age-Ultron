@@ -31,7 +31,16 @@ export interface RunQueueView {
   requests: RunRequest[];
 }
 
-/** The side panel asks every five seconds; a few missed turns mean it is closed. */
-export const isListening = (view: RunQueueView): boolean => view.runnerSeenSecondsAgo !== null && view.runnerSeenSecondsAgo < 30;
+/**
+ * A side panel that cannot get push messages asks every 30 s (60 s while hidden, plus up to 20% spread), so
+ * 90 s without it means it is closed. One that gets push messages asks only when there is work, so it is
+ * listening when its presence on the run channel says so (`live`).
+ */
+export const LISTENING_SECONDS = 90;
+export const isListening = (view: RunQueueView, live = false): boolean =>
+  live || (view.runnerSeenSecondsAgo !== null && view.runnerSeenSecondsAgo < LISTENING_SECONDS);
+
+/** The private Realtime topic of one person's run queue; the side panel joins the same one. */
+export const runQueueTopic = (workspaceId: string, userId: string): string => `runs:${workspaceId}:${userId}`.toLowerCase();
 
 export const isActive = (request: RunRequest): boolean => request.status === 'queued' || request.status === 'running';
