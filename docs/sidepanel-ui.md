@@ -128,6 +128,8 @@ A test case shows one name: the **authorized tester** who signed it off. Exports
 
 In a team workspace, authors and reviewers are signed-in accounts and the database enforces the rules. Owners and admins set how many approvals are needed (0 to 2), whether self-approval is allowed and whether recordings are attached. The tab shows approval progress and who a submit will be shared with.
 
+When Submit, Authorize, Send back or Reject is refused (no name, the "I compared" box not ticked, no comment), the reason appears right under the buttons, so it is seen on a long test case without scrolling, and focus moves to the field that needs fixing. Other errors on a card stay at its top. "Rebuild from recording" asks first and says that edits are replaced and cannot be recovered.
+
 **Fresh browser** (on by default) opens the test window in Incognito, so there is no cache, no cookies and no saved logins, and nothing is left behind. It needs "Allow in Incognito" turned on for Bhramastra at `chrome://extensions`. Switching it off uses your normal profile, which can hide or cause bugs through old sessions and cached files.
 
 ## Edit a test case
