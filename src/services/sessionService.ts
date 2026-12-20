@@ -39,7 +39,11 @@ export interface SessionService {
   clearRunHistory?(): Promise<void>;
   getRunHistory?(): Promise<RecordingRunSnapshot[]>;
   /** Why the recorder paused this recording by itself, so the panel can explain it after being reopened. */
-  getPauseReason?(sessionId: string): Promise<'tab-closed' | null>;
+  getPauseReason?(sessionId: string): Promise<'tab-closed' | 'browser-restarted' | null>;
+  /** After a browser restart: notes in storage that a recording with no tab left is paused, and says why. */
+  recoverAfterRestart?(sessionId: string): Promise<'tab-closed' | 'browser-restarted' | null>;
+  /** Pauses a recording that stopped when the browser closed, without counting the closed time. */
+  pauseAfterRestart?(sessionId: string): Promise<SessionSnapshot>;
   getVitalsEvents?(sessionId: string): Promise<VitalsEvent[]>;
   updateVitalsSettleWindow?(sessionId: string, settleWindowMs: number): Promise<SessionSnapshot>;
   subscribeActions(

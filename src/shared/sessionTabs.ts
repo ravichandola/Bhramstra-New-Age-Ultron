@@ -1,12 +1,18 @@
 import { formatNavigationRoute, getOrigin } from './sanitize';
 
+/** Why a recording paused when the person did not press Pause. */
+export type PauseReason = 'tab-closed' | 'browser-restarted';
+
 /** The part of the live capture binding that says which tabs a recording is on. */
 export interface SessionTabs {
   tabId: number;
   sessionTabIds: number[];
   status: 'recording' | 'paused' | 'stopped';
   /** Why the background paused the recording by itself. */
-  pausedReason?: 'tab-closed';
+  pausedReason?: PauseReason;
+  /** Other sites the recording follows or skips, which a recorded tab may legitimately be showing. */
+  followOrigins?: string[];
+  skipOrigins?: string[];
   /** A tab Resume bound after the recorded one closed, and the recorded tab it stands in for (see `canonicalTabId`). */
   replacedTabs?: Record<number, number>;
   recordingId?: string;
@@ -44,6 +50,52 @@ export const hasNoSessionTab = (binding: Pick<SessionTabs, 'sessionTabIds'>): bo
 export function isTabClosedPause(value: unknown, recordingId: string): boolean {
   const binding = value as { recordingId?: unknown; status?: unknown; pausedReason?: unknown } | null | undefined;
   return binding?.recordingId === recordingId && binding.status === 'paused' && binding.pausedReason === 'tab-closed';
+}
+
+/** The reason the stored binding of this recording was paused for by the recorder, or null. */
+export function autoPauseReason(value: unknown, recordingId: string): PauseReason | null {
+  const binding = value as { recordingId?: unknown; status?: unknown; pausedReason?: unknown } | null | undefined;
+  if (binding?.recordingId !== recordingId || binding.status !== 'paused') return null;
+  return binding.pausedReason === 'tab-closed' || binding.pausedReason === 'browser-restarted' ? binding.pausedReason : null;
+}
+
+/**
+ * The browser was closed and opened again, or the recorded tabs are gone for another reason nobody told the recorder:
+ * a recording that says it is live, but has no open tab, captures nothing. Returns the binding as it should be stored
+ * (paused, and saying why), or null when the recording is not live or still has a tab.
+ */
+export function afterBrowserRestart<T extends SessionTabs>(binding: T, openTabIds: readonly number[]): T | null {
+  if (binding.status !== 'recording') return null;
+  const ids = new Set([binding.tabId, ...binding.sessionTabIds]);
+  if (openTabIds.some((id) => ids.has(id))) return null;
+  return { ...binding, sessionTabIds: [], status: 'paused', pausedReason: 'browser-restarted' };
+}
+
+/**
+ * True when an open tab can still be one of the recording's. After a browser restart tab ids start again, so an old id
+ * may now be a different page: with `strict`, a tab showing a site the recording does not know is not its tab.
+ */
+export function tabBelongsToRecording(binding: SessionTabs, tab: { url?: string } | null | undefined, strict: boolean): boolean {
+  if (!tab) return false;
+  if (!strict || !tab.url) return true;
+  const origin = getOrigin(tab.url);
+  if (!origin) return false;
+  return origin === binding.allowedOrigin || [...(binding.followOrigins ?? []), ...(binding.skipOrigins ?? [])].includes(origin);
+}
+
+/**
+ * Checks a live recording against the tabs the browser has now (`getTab` is `chrome.tabs.get`) and returns the paused
+ * binding when none of its tabs is left, else null. `strict` is for a browser start, where old tab ids may be reused.
+ */
+export async function pauseIfTabsGone<T extends SessionTabs>(
+  binding: T,
+  getTab: (id: number) => Promise<{ url?: string } | null | undefined>,
+  strict = false
+): Promise<T | null> {
+  if (binding.status !== 'recording') return null;
+  const ids = [...new Set([binding.tabId, ...binding.sessionTabIds])];
+  const checks = await Promise.all(ids.map(async (id) => (tabBelongsToRecording(binding, await getTab(id).catch(() => null), strict) ? id : null)));
+  return afterBrowserRestart(binding, checks.filter((id): id is number => id !== null));
 }
 
 /**

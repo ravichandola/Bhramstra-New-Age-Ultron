@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { afterTabClosed, canonicalTabId, hasNoSessionTab, rebind, type SessionTabs } from '../sessionTabs';
+import { afterBrowserRestart, afterTabClosed, autoPauseReason, canonicalTabId, hasNoSessionTab, pauseIfTabsGone, rebind, tabBelongsToRecording, type SessionTabs } from '../sessionTabs';
 
 const binding = (over: Partial<SessionTabs> = {}): SessionTabs => ({ tabId: 1, sessionTabIds: [1], status: 'recording', ...over });
 
@@ -97,5 +97,62 @@ describe('rebind', () => {
   it('does not accept a followed sign-in site as the recorded one', () => {
     const followed = { ...paused(), followOrigins: ['https://accounts.google.com'] };
     expect(rebind(followed, ask({ url: 'https://accounts.google.com/signin' }))).toMatchObject({ ok: false, reason: 'origin' });
+  });
+});
+
+describe('afterBrowserRestart', () => {
+  it('pauses a live recording when none of its tabs is open, and says why', () => {
+    const next = afterBrowserRestart(binding({ tabId: 2, sessionTabIds: [1, 2] }), [9]);
+    expect(next).toMatchObject({ status: 'paused', pausedReason: 'browser-restarted', sessionTabIds: [] });
+  });
+
+  it('leaves a recording alone while any of its tabs is open', () => {
+    expect(afterBrowserRestart(binding({ tabId: 2, sessionTabIds: [1, 2] }), [1])).toBeNull();
+  });
+
+  it('leaves a paused or stopped recording alone', () => {
+    expect(afterBrowserRestart(binding({ status: 'paused' }), [])).toBeNull();
+    expect(afterBrowserRestart(binding({ status: 'stopped' }), [])).toBeNull();
+  });
+});
+
+describe('tabBelongsToRecording and pauseIfTabsGone', () => {
+  const live = binding({ allowedOrigin: 'https://shop.test', followOrigins: ['https://accounts.test'] });
+
+  it('needs the tab to exist', () => {
+    expect(tabBelongsToRecording(live, null, false)).toBe(false);
+    expect(tabBelongsToRecording(live, { url: 'https://other.test/' }, false)).toBe(true);
+  });
+
+  it('when strict, rejects a reused tab id showing an unknown site', () => {
+    expect(tabBelongsToRecording(live, { url: 'chrome://newtab/' }, true)).toBe(false);
+    expect(tabBelongsToRecording(live, { url: 'https://other.test/' }, true)).toBe(false);
+    expect(tabBelongsToRecording(live, { url: 'https://shop.test/a' }, true)).toBe(true);
+    expect(tabBelongsToRecording(live, { url: 'https://accounts.test/' }, true)).toBe(true);
+    expect(tabBelongsToRecording(live, {}, true)).toBe(true);
+  });
+
+  it('pauses when every tab lookup fails', async () => {
+    const paused = await pauseIfTabsGone(live, () => Promise.reject(new Error('No tab')));
+    expect(paused).toMatchObject({ status: 'paused', pausedReason: 'browser-restarted' });
+  });
+
+  it('keeps recording when the tab exists (a stopped worker, not a restart)', async () => {
+    expect(await pauseIfTabsGone(live, async () => ({ url: 'https://shop.test/' }))).toBeNull();
+  });
+
+  it('on a browser start, pauses when the old id is now another page', async () => {
+    expect(await pauseIfTabsGone(live, async () => ({ url: 'chrome://newtab/' }), true)).toMatchObject({ status: 'paused' });
+  });
+});
+
+describe('autoPauseReason', () => {
+  it('reads the reason for this recording only', () => {
+    const stored = { recordingId: 'r', status: 'paused', pausedReason: 'browser-restarted' };
+    expect(autoPauseReason(stored, 'r')).toBe('browser-restarted');
+    expect(autoPauseReason({ ...stored, pausedReason: 'tab-closed' }, 'r')).toBe('tab-closed');
+    expect(autoPauseReason(stored, 'other')).toBeNull();
+    expect(autoPauseReason({ ...stored, status: 'recording' }, 'r')).toBeNull();
+    expect(autoPauseReason(undefined, 'r')).toBeNull();
   });
 });

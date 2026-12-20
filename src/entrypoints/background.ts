@@ -14,7 +14,7 @@ import { flowKindOf } from '../shared/flowProviders';
 import { canStopSite, decideFollow, isCaptureOrigin, pageKeyOf, withFollowed, withUnfollowedSite, type FollowKind } from '../shared/followOrigins';
 import { otherSitesOn, readRecorderPrefs } from '../shared/recorderPrefs';
 import { BASIC_AUTH_LABEL, basicAuthToNote } from '../shared/basicAuth';
-import { afterTabClosed, canonicalTabId, rebind, type RebindResult } from '../shared/sessionTabs';
+import { afterTabClosed, canonicalTabId, pauseIfTabsGone, rebind, type PauseReason, type RebindResult } from '../shared/sessionTabs';
 import { classifyNavigation } from '../shared/classifyNavigation';
 import { planHistoryStep, historyNavigationLabel, historyNavigationOf, type NavTrail } from '../shared/historyNavigation';
 import type { VitalsEvent } from '../features/metrics/webVitalsTypes';
@@ -32,7 +32,7 @@ export interface LiveCaptureBinding {
   startedAt?: number;
   status: 'recording' | 'paused' | 'stopped';
   /** Set when the background paused the recording itself: the last recorded tab was closed. */
-  pausedReason?: 'tab-closed';
+  pausedReason?: PauseReason;
   /** A tab Resume bound after the recorded one closed, and the recorded tab it stands in for. */
   replacedTabs?: Record<number, number>;
   /** Sign-in and payment providers the journey went through, and other sites the tab went to; recorded like the app itself. */
@@ -125,6 +125,18 @@ async function getBinding(): Promise<LiveCaptureBinding | null> {
   return null;
 }
 
+/**
+ * A recording that says it is live but has none of its tabs (the browser was closed and opened again, which sends no
+ * tab-closed events) is paused and says why. Reads and writes only storage, so it is safe on every worker start.
+ */
+async function pauseIfTabsAreGone(strict: boolean): Promise<void> {
+  const binding = await getBinding();
+  if (!binding || binding.status !== 'recording') return;
+  const paused = await pauseIfTabsGone(binding, (id) => chrome.tabs.get(id), strict);
+  if (!paused) return;
+  await updateBinding((b) => (b.recordingId === binding.recordingId && b.status === 'recording' ? paused : b));
+}
+
 /** Follow changes are written one at a time: two quick hops must not overwrite each other and lose a site. */
 let followWrites: Promise<unknown> = Promise.resolve();
 function updateBinding(change: (binding: LiveCaptureBinding) => LiveCaptureBinding): Promise<LiveCaptureBinding | null> {
@@ -183,6 +195,12 @@ export default defineBackground(() => {
       .setPanelBehavior({ openPanelOnActionClick: true })
       .catch(() => {});
   }
+
+  // Every worker start: a stopped worker leaves the tabs open, a browser restart does not.
+  void pauseIfTabsAreGone(false).catch(() => {});
+  chrome.runtime.onStartup?.addListener(() => {
+    void pauseIfTabsAreGone(true).catch(() => {});
+  });
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (handleScanRuntimeMessage(message, sender, sendResponse)) {

@@ -29,6 +29,7 @@ import type {
   TargetApp,
 } from '../types/session';
 import { splitRecording } from './splitRecording';
+import type { PauseReason } from '../shared/sessionTabs';
 import { computeActiveDurationMs } from './timer';
 import { notify } from '../shared/confirm';
 import { useTestCaseStore } from './useTestCaseStore';
@@ -54,6 +55,13 @@ function tabClosedFailure(err: unknown): string {
   return `The recorded tab was closed, and the recording could not be paused.${reason} Your steps are still saved. Press Pause, or Stop to keep what you have.`.replace(/\s+/g, ' ');
 }
 
+/** The recorder paused the recording by itself and pausing failed: say why it was paused. */
+function autoPauseFailure(reason: PauseReason, err: unknown): string {
+  if (reason === 'tab-closed') return tabClosedFailure(err);
+  const detail = err instanceof Error && err.message ? ` ${err.message}` : '';
+  return `The browser was closed, and the recording could not be paused.${detail} Your steps are still saved. Press Pause, or Stop to keep what you have.`.replace(/\s+/g, ' ');
+}
+
 export function setSessionService(service: SessionService): void {
   activeService = service;
 }
@@ -74,7 +82,7 @@ interface SessionStoreState {
   isBusy: boolean;
   error: string | null;
   /** Why the recording is paused when the person did not ask for it: its last tab was closed. */
-  pauseReason: 'tab-closed' | null;
+  pauseReason: PauseReason | null;
 
   setActiveTab: (tab: TabId) => void;
   hydrate: () => Promise<void>;
@@ -86,7 +94,7 @@ interface SessionStoreState {
   addPage: (name: string) => Promise<string | null>;
   /** `tabId` records that tab instead of the one the person is looking at. */
   startRecording: (tabId?: number, continuesFrom?: RecordingSession['continuesFrom']) => Promise<void>;
-  pauseRecording: (opts?: { reason?: 'tab-closed' }) => Promise<void>;
+  pauseRecording: (opts?: { reason?: PauseReason }) => Promise<void>;
   resumeRecording: () => Promise<void>;
   /** `stay` keeps the tester on this tab instead of opening the new test case in Review. */
   stopRecording: (opts?: { stay?: boolean }) => Promise<void>;
@@ -126,9 +134,10 @@ function attachStreamIfRecording(
   if (!session || session.status !== 'recording') return;
 
   unsubscribeStream = activeService.subscribeActions(session.id, (update) => {
-    if (update.tabClosed) {
+    const reason = update.pausedReason ?? (update.tabClosed ? 'tab-closed' : null);
+    if (reason) {
       // A Pause or Stop already running covers it.
-      if (!useSessionStore.getState().isBusy) void useSessionStore.getState().pauseRecording({ reason: 'tab-closed' });
+      if (!useSessionStore.getState().isBusy) void useSessionStore.getState().pauseRecording({ reason });
       return;
     }
     set((state) => {
@@ -279,6 +288,8 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
         error: null,
       });
 
+      // After a browser restart a recording with no tab left is marked paused first, so the stream below pauses it.
+      if (snapshot.session?.status === 'recording') await activeService.recoverAfterRestart?.(snapshot.session.id);
       attachStreamIfRecording(snapshot.session, set);
       // A recording the recorder paused while the panel was closed still says why.
       if (snapshot.session?.status === 'paused' && activeService.getPauseReason) {
@@ -442,7 +453,10 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
     if (!session || session.status !== 'recording') return;
     set({ isBusy: true, error: null });
     try {
-      const snapshot = await activeService.pauseSession(session.id);
+      const snapshot =
+        opts?.reason === 'browser-restarted' && activeService.pauseAfterRestart
+          ? await activeService.pauseAfterRestart(session.id)
+          : await activeService.pauseSession(session.id);
       attachStreamIfRecording(snapshot.session, set);
       set({
         session: snapshot.session,
@@ -453,7 +467,7 @@ export const useSessionStore = create<SessionStoreState>((set, get) => ({
         pauseReason: opts?.reason ?? null,
       });
     } catch (err) {
-      set({ error: opts?.reason === 'tab-closed' ? tabClosedFailure(err) : recorderFailure('pause', err) });
+      set({ error: opts?.reason ? autoPauseFailure(opts.reason, err) : recorderFailure('pause', err) });
     } finally {
       set({ isBusy: false });
     }

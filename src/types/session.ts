@@ -401,6 +401,8 @@ export interface MockStreamUpdate {
   stepVitals?: StepVitalsRecord[];
   /** The last recorded tab was closed, so the background paused the recording. */
   tabClosed?: true;
+  /** The recorder paused the recording by itself, for this reason (`tabClosed` is the first one). */
+  pausedReason?: 'tab-closed' | 'browser-restarted';
 }
 
 /** Optional on-device AI metadata for a recording. Display/export only; never drives replay. */
