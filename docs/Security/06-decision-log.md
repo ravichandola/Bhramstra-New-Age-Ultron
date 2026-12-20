@@ -152,7 +152,8 @@ broker, capture core, hook library, journey driver, session export). Building th
 create a second engine and a second CDP layer, and the recorder, Deep scan, the AI Tester and the Workbench would not
 benefit.
 **Decision.** The W pieces are built by the Workbench (WB-EXT-01 to 10, Workbench ADR-013) and the C pieces by a
-platform workstream, in shared code. S1 starts after gate F1, S2 after F2, S3 after F3
+platform workstream in its own plan, [Browser platform](../BrowserPlatform/README.md), developed in parallel with the
+Workbench, in shared code. S1 starts after gate F1, S2 after F2, S3 after F3
 ([roadmap §2](./04-roadmap-and-work-plan.md#2-build-first-what-the-security-module-needs)). A C piece counts only
 when a non-security feature uses it.
 **Consequences.** Security starts later, on finished foundations. The capture core also unblocks Workbench R3

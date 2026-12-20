@@ -66,7 +66,7 @@ identity.
 | CDP `DOMStorage`, `IndexedDB`, `Storage.getCookies` | What the app keeps in the browser | ✓ (read) | ✓ |
 | CDP `Target.setAutoAttach` (flatten) | Iframes and workers of the page, so their traffic is not missed | ✓ | ✓ |
 | CDP `Runtime.evaluate` | Read state, such as `Object.prototype` after a probe | — | ✓ |
-| Page hooks (`hooks.js`) | Which values reach dangerous sinks; message listeners; storage writes | Main-world content script | `Page.addScriptToEvaluateOnNewDocument` |
+| Page hooks (security module of the C4 loader) | Which values reach dangerous sinks; message listeners; storage writes | Main-world content script | `Page.addScriptToEvaluateOnNewDocument` |
 | Bundle analysis (`sec-core/client/bundle`) | Secrets, hidden endpoints and routes, client-side role checks, library versions | ✓ | ✓ |
 | Journey replay to a step | The page in the right state, as an identity | — | ✓ |
 | Data | OSV (and retire.js signatures) for library versions, CSP evaluator rules | Bundled, updated with releases | Same |
@@ -76,9 +76,10 @@ the page's CSP, so a strict CSP does not block them.
 
 ## 4. Page hooks
 
-One hook library, `packages/sec-core/src/client/hooks/`, built to a single self-contained file and loaded in both
-places. Like the [network tracker](../../src/collector/networkTracker.ts), it never throws and reports through a DOM
-`CustomEvent` whose name changes per run.
+Security's hooks are one module, `packages/sec-core/src/client/hooks/`, of the platform's page hook loader (C4,
+[browser platform §5](../BrowserPlatform/README.md#5-c4-page-hook-library)), which loads it in both places. Like the
+[network tracker](../../src/collector/networkTracker.ts), it never throws and reports through a DOM `CustomEvent`
+whose name changes per page load.
 
 | Hook | What it records |
 | --- | --- |

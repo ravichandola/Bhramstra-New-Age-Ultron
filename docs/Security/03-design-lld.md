@@ -9,7 +9,7 @@ packages/sec-core/src/
   scope/        ScopeGuard, deny list, safety-class policy
   inventory/    normalise paths, classify parameters, merge sources (traffic, OpenAPI, Workbench, bundle)
   client/       bundle/ (parse, secrets, endpoints, role checks, libraries), dom/, storage/, thirdparty/,
-                hooks/ (page hook library, C4), probes/ (injection builders), detect/ (marker detectors)
+                hooks/ (sink hook module for the platform loader, C4), probes/ (injection builders), detect/ (marker detectors)
   checks/       registry.ts, passive/*, client/*, authz/*, baas/*, probe/*, journey/*
   authz/        planner.ts, differ.ts, markers.ts
   findings/     fingerprint.ts, severity.ts, confidence.ts, lifecycle.ts, merge.ts
@@ -26,6 +26,7 @@ server/security/
   routes.ts (/v1/sec/*), worker/handler.ts, cli/command.ts, engines/manager.ts,
   browser/ (controlled browser on the C3 journey driver, loopback test origin), fixture/
 src/shared/cdp/          debugger broker (C1) and capture core (C2): shared platform, not security code
+src/shared/pagehooks/    page hook loader (C4): shared platform
 server/scan/journey/     step-level journey driver (C3): shared platform
 web/src/features/security/
   targets/ identities/ inventory/ runs/ findings/ coverage/ settings/
@@ -152,8 +153,9 @@ browser" bar; the panel explains it before the first capture. Related tabs enrol
 | `Network.loadingFinished` → `Network.getResponseBody` | Body, only for `document`, `xhr`, `fetch`, `script` and JSON-like MIME types, capped at 256 KB (scripts 5 MB, for bundle checks) |
 | `Network.webSocketFrameSent/Received` | Counted for coverage only until S4 |
 
-**Store.** Exchanges go to a new Dexie table `secExchanges` keyed by `[captureId, id]` with `expiresAt`. A cleanup
-on worker start deletes expired rows. Each exchange carries the current step ID from the recorder's binding, so a
+**Store.** The capture core writes exchanges and scripts to its Dexie tables `capturedExchanges` and
+`capturedScripts` with `expiresAt`, and removes expired rows on worker start
+([browser platform §6](../BrowserPlatform/README.md#6-c2-capture-core)). Security reads them; it adds no table of its own. Each exchange carries the current step ID from the recorder's binding, so a
 journey knows which endpoints it calls.
 
 **Page signals.** The hook library (C4, [client side §4](./07-client-side.md#4-page-hooks)) runs in the page world only while capture is on. It wraps `innerHTML`, `outerHTML`,

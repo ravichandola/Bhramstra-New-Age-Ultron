@@ -67,7 +67,7 @@ Workbench users; they keep the engine open for security.
 ### Browser platform pieces (C)
 
 Built by a separate **platform track (PF)**, decided 21 December 2026: not part of the Workbench plan and not part of
-the security module. PF runs beside the Workbench. These live in shared code, not in `src/security/`, because the recorder, Deep scan, the AI Tester and the Workbench
+the security module. PF runs beside the Workbench. Its full plan is [Browser platform](../BrowserPlatform/README.md). These live in shared code, not in `src/security/`, because the recorder, Deep scan, the AI Tester and the Workbench
 use them too.
 
 | # | Piece | Today | What to build | Needed by | Also helps |
@@ -173,6 +173,8 @@ Assignment, comments and Jira (SEC-FND-10), SLAs and ageing, coverage reports ag
 
 ## 4. Spikes
 
+SP1, SP6, SP7 and SP8 belong to the [browser platform plan](../BrowserPlatform/README.md#9-spikes) and run in its P0.
+
 | Spike | Question | Done when |
 | --- | --- | --- |
 | SP1 | Does CDP capture during recording break any recorder behaviour, and what does it cost? | Recorder e2e suite green with capture on; overhead measured |
@@ -191,9 +193,9 @@ contracts change only by a reviewed pull request, and security-sensitive pull re
 
 | ID | Workstream | Owns | Reads |
 | --- | --- | --- | --- |
-| PF | Browser platform (C1–C5) | `src/shared/cdp/` (broker, capture core), `packages/sec-core/src/client/hooks/` loader, `server/scan/journey/` (driver) | Recorder, Deep scan, AI Tester |
+| PF | Browser platform (C1–C5), [own plan](../BrowserPlatform/README.md#10-ownership-and-paths) | `src/shared/cdp/` (broker, capture core), `src/shared/pagehooks/` (loader), `server/scan/journey/` (driver) | Recorder, Deep scan, AI Tester |
 | SA1 | Contracts and core rules | `packages/sec-contracts/`, `packages/sec-core/` (except `authz/`, `checks/authz`, `checks/baas`, `client/`) | Workbench contracts |
-| SA2 | Capture and client checks | `src/security/capture/`, `packages/sec-core/src/client/` (except the hooks loader), `checks/client/*` | C2, C4 |
+| SA2 | Capture and client checks | `src/security/capture/`, `packages/sec-core/src/client/` (including the sink hook module for C4), `checks/client/*` | C2, C4 |
 | SA3 | Identities and access control | `packages/sec-core/src/authz/`, `checks/authz`, `checks/baas`, `src/security/run/` | Workbench auth, C5 |
 | SA4 | Data | `supabase/migrations/*sec*`, `supabase/tests/sec*` | Workbench tables |
 | SA5 | Console | `web/src/features/security/`, its ports and adapters | Workbench UI patterns |
