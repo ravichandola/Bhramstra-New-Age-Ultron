@@ -77,12 +77,12 @@ export function WebVitalsCards({ summary }: WebVitalsCardsProps) {
                 {item.rating ? (
                   <span
                     data-testid={`vital-rating-${metric}`}
-                    className={`rounded-full border px-1.5 py-0 text-[10px] font-semibold ${RATING_BADGE_CLASS[item.rating]}`}
+                    className={`rounded-full border px-1.5 py-0 text-[11px] font-semibold ${RATING_BADGE_CLASS[item.rating]}`}
                   >
                     {RATING_LABEL[item.rating]}
                   </span>
                 ) : (
-                  <span className="text-[10px] text-muted">N/A</span>
+                  <span className="text-[11px] text-muted">N/A</span>
                 )}
               </div>
 
@@ -138,7 +138,7 @@ export function WebVitalsCards({ summary }: WebVitalsCardsProps) {
             />
           )}
         </div>
-        <div className="mt-1.5 flex justify-between gap-2 text-[10px] text-muted">
+        <div className="mt-1.5 flex justify-between gap-2 text-[11px] text-muted">
           <span>Good ≤ {formatVitalValue(selectedMetric, selectedMeta.good)}</span>
           <span>Needs improvement ≤ {formatVitalValue(selectedMetric, selectedMeta.poor)}</span>
           <span>Poor above</span>

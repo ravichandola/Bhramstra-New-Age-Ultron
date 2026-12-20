@@ -207,7 +207,7 @@ export function VitalsCompareSection({
               <div className="flex items-center justify-between gap-1">
                 <span className="font-semibold text-text">{metric} p75</span>
                 <span
-                  className={`rounded-full border px-1.5 py-0 text-[10px] font-semibold ${TREND_BADGE_CLASS[comparable ? delta.trend : 'same']}`}
+                  className={`rounded-full border px-1.5 py-0 text-[11px] font-semibold ${TREND_BADGE_CLASS[comparable ? delta.trend : 'same']}`}
                 >
                   {comparable ? delta.trend : 'Unavailable'}
                 </span>
@@ -219,7 +219,7 @@ export function VitalsCompareSection({
               <div className="space-y-2">
                 {([{ label: 'Baseline', value: delta.baseline, color: 'bg-muted/50' }, { label: 'Current', value: delta.current, color: 'bg-accent' }] as const).map((item) => (
                   <div key={item.label}>
-                    <div className="mb-1 flex flex-wrap justify-between gap-x-2 text-[10px]">
+                    <div className="mb-1 flex flex-wrap justify-between gap-x-2 text-[11px]">
                       <span className="text-muted">{item.label}</span><span className="font-mono tabular-nums text-text">{formatVitalValue(metric, item.value)}</span>
                     </div>
                     <div className="h-1 overflow-hidden rounded-full bg-line" aria-hidden="true">
@@ -238,7 +238,7 @@ export function VitalsCompareSection({
         <div role="group" aria-label="Filter comparison trends" className="flex flex-wrap gap-1">
           {(['all', 'improved', 'regressed', 'same'] as const).map((filter) => (
             <button key={filter} type="button" aria-pressed={trendFilter === filter} onClick={() => setTrendFilter(filter)}
-              className={`rounded-full border px-2 py-1 text-[10px] font-medium capitalize focus-visible:outline focus-visible:outline-accent ${trendFilter === filter ? 'border-accent bg-accent/10 text-accent-text' : 'border-line bg-bg text-muted hover:border-accent'}`}>
+              className={`rounded-full border px-2 py-1 text-[11px] font-medium capitalize focus-visible:outline focus-visible:outline-accent ${trendFilter === filter ? 'border-accent bg-accent/10 text-accent-text' : 'border-line bg-bg text-muted hover:border-accent'}`}>
               {filter === 'same' ? 'Unchanged' : filter}
             </button>
           ))}
@@ -248,7 +248,7 @@ export function VitalsCompareSection({
       <div className="overflow-x-auto rounded-[var(--radius-btn)] border border-line">
         <table className="w-full border-collapse text-[11px]" data-testid="compare-delta-table">
           <thead>
-            <tr className="border-b border-line bg-accent/5 text-left text-[10px] uppercase tracking-wider text-muted">
+            <tr className="border-b border-line bg-accent/5 text-left text-[11px] uppercase tracking-wider text-muted">
               <th className="px-2.5 py-2.5">Step / Page</th>
               <th className="px-2.5 py-2.5">Status</th>
               <th className="px-2.5 py-2.5 text-right">LCP Δ</th>
@@ -269,7 +269,7 @@ export function VitalsCompareSection({
                     {entry.status !== 'matched' ? (
                       <span
                         data-testid={`compare-status-${entry.status}`}
-                        className={`inline-block rounded-full border px-1.5 py-0 text-[10px] font-semibold ${STATUS_BADGE_CLASS[entry.status]}`}
+                        className={`inline-block rounded-full border px-1.5 py-0 text-[11px] font-semibold ${STATUS_BADGE_CLASS[entry.status]}`}
                       >
                         {entry.status}
                       </span>
@@ -290,7 +290,7 @@ export function VitalsCompareSection({
                   <td className="px-2.5 py-2.5 text-right">
                     <span
                       data-testid={`compare-trend-${entry.overallTrend}`}
-                      className={`inline-block rounded-full border px-1.5 py-0 text-[10px] font-semibold ${TREND_BADGE_CLASS[entry.overallTrend]}`}
+                      className={`inline-block rounded-full border px-1.5 py-0 text-[11px] font-semibold ${TREND_BADGE_CLASS[entry.overallTrend]}`}
                     >
                       {entry.overallTrend}
                     </span>

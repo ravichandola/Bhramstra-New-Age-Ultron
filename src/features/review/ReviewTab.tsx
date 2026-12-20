@@ -836,6 +836,10 @@ export function ReviewTab() {
 
   if (testCases.length === 0) {
     return (
+      <div className="flex flex-col gap-3">
+        <h1 className={`${PAGE_TITLE} flex items-center gap-2 px-1`}>
+          <ClipboardList size={17} className="text-accent-text" aria-hidden="true" /> Test cases
+        </h1>
       <EmptyState
         testId="tc-empty"
         icon={ClipboardList}
@@ -843,6 +847,7 @@ export function ReviewTab() {
         hint="Record a journey and press Stop. Its test case appears here for you to review."
         action={{ label: 'Go to Record', onClick: () => setActiveTab('overview') }}
       />
+      </div>
     );
   }
 

@@ -261,8 +261,9 @@ export function ScanConfigForm({
             </button>
           </div>
           <div
+            id="quick-active-tab-url"
             data-testid="quick-active-tab-url"
-            className={`rounded-[var(--radius-btn)] border px-3 py-2 font-mono text-[12px] break-all ${
+            className={`rounded-[var(--radius-btn)] border px-3 py-2 font-mono text-[12px] ${activeTabInfo?.supported ? '[overflow-wrap:anywhere]' : 'break-words'} ${
               activeTabInfo?.supported
                 ? 'border-line bg-bg text-text'
                 : 'border-warning/40 bg-warning/10 text-warning'
@@ -700,7 +701,7 @@ export function ScanConfigForm({
         </div>
       )}
 
-      {startBlockReason && !disabled && (
+      {startBlockReason && !quickTabBlocked && !disabled && (
         <p
           id="start-scan-hint"
           data-testid="start-scan-hint"
@@ -717,7 +718,7 @@ export function ScanConfigForm({
         block
         className="disabled:cursor-not-allowed disabled:opacity-45"
         disabled={disabled || startBlockReason !== null}
-        aria-describedby={startBlockReason ? 'start-scan-hint' : undefined}
+        aria-describedby={quickTabBlocked ? 'quick-active-tab-url' : startBlockReason ? 'start-scan-hint' : undefined}
         data-testid="start-scan-btn"
         onClick={onStartScan}
       >
