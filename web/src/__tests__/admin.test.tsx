@@ -592,6 +592,31 @@ describe('Admin Console', () => {
     expect(await screen.findByRole('switch', { name: 'GitHub' })).toBeInTheDocument();
   });
 
+  it.each([
+    ['#/activity', 'the activity log', () => api.activity, [] as unknown[]],
+    ['#/data', 'the retention settings', () => api.settings, rules],
+    ['#/features', 'who can use what', () => api.featureAccess, {}],
+  ])('offers Retry on %s when its data fails to load', async (hash, what, mock, ok) => {
+    window.location.hash = hash;
+    mock().mockRejectedValueOnce(new Error('Network request failed')).mockResolvedValue(ok);
+    const user = userEvent.setup();
+    render(<App services={services} />);
+    const error = await screen.findByTestId('load-error');
+    expect(error).toHaveTextContent(`Could not load ${what}.`);
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByTestId('load-error')).not.toBeInTheDocument());
+  });
+
+  it('offers Retry on the Overview when the review queue fails to load', async () => {
+    window.location.hash = '#/overview';
+    api.waitingForReview.mockRejectedValueOnce(new Error('boom')).mockResolvedValue([]);
+    const user = userEvent.setup();
+    render(<App services={services} />);
+    expect(await screen.findByTestId('load-error')).toHaveTextContent('Could not load the review queue.');
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText(/Nothing is waiting/)).toBeInTheDocument();
+  });
+
   it('says it is loading, in a status region, while a page waits for its data', async () => {
     window.location.hash = '#/ci';
     let release: (v: unknown[]) => void = () => {};

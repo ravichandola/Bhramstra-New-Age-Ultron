@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react';
 import type { ScreenProps } from '../../application/screen';
 import { useServices } from '../../application/services';
 import { toCsv, type LogEntry } from '../../domain/activity';
-import { PageHead, ROW } from '../../shared/layout';
+import { LoadError, PageHead, ROW } from '../../shared/layout';
 import { useLoad } from '../../shared/useLoad';
 
 const KIND_LABEL: Record<LogEntry['kind'], string> = {
@@ -100,7 +100,7 @@ export function ActivityPage({ workspace }: ScreenProps) {
           </TBody>
         </Table>
         {log.data && rows.length === 0 && <TableEmpty>Nothing matches. Clear the search or pick All activity.</TableEmpty>}
-        {log.error && <TableEmpty className="text-danger">{log.error}</TableEmpty>}
+        {log.error && <LoadError what="the activity log" error={log.error} stale={log.stale} onRetry={() => void log.reload()} />}
       </TableWrap>
       <Note>How long entries are kept is set in <a href="#/data" className="text-accent-text underline hover:text-text">Data and region</a>.</Note>
     </>

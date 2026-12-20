@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react';
 import type { ScreenProps } from '../../application/screen';
 import { useServices } from '../../application/services';
 import type { Settings } from '../../domain/workspace';
-import { H2, H3, LineItem, PageHead, PROSE, ROW } from '../../shared/layout';
+import { H2, H3, LineItem, LoadError, PageHead, PROSE, ROW } from '../../shared/layout';
 import { message, useLoad } from '../../shared/useLoad';
 
 const REGION_NAMES: Record<string, string> = {
@@ -73,7 +73,7 @@ export function DataRegionPage({ workspace, me, reloadWorkspaces }: ScreenProps)
 
       <Card as="section" aria-labelledby="h-keep">
         <h2 id="h-keep" className={H2}>How long to keep things</h2>
-        {loaded.error && <Note tone="error">{loaded.error}</Note>}
+        {loaded.error && <LoadError what="the retention settings" error={loaded.error} stale={loaded.stale} onRetry={() => void loaded.reload()} />}
         {loaded.data && KEEP.map((k) => (
           <LineItem key={k.key} title={<label htmlFor={k.key}>{k.label}</label>} detail={k.detail}>
             <Select id={k.key} value={loaded.data![k.key]} onChange={(e) => void setKeep(k.key, Number(e.target.value))}>

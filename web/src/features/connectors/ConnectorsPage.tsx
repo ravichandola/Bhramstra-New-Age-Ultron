@@ -5,7 +5,7 @@ import type { ScreenProps } from '../../application/screen';
 import { useServices } from '../../application/services';
 import type { JiraIssueTypeOption, JiraProjectOption, McpToolCategory } from '../../domain/connectors';
 import { isAdmin } from '../../domain/workspace';
-import { H2, H3, LineItem, PageHead, ROW } from '../../shared/layout';
+import { H2, H3, LineItem, LoadError, Loading, PageHead, ROW } from '../../shared/layout';
 import { until, when } from '../../domain/time';
 import { useLoad } from '../../shared/useLoad';
 import { AtlassianAppForm } from './AtlassianAppForm';
@@ -169,8 +169,8 @@ export function ConnectorsPage({ workspace }: ScreenProps) {
       <PageHead title="Connectors" lead={`Connect Jira Cloud and AI tools (MCP) for ${workspace.name}.`} />
 
       {error && <Note tone="error" live="assertive" data-testid="connectors-error">{error}</Note>}
-      {settingsLoad.error && <Note tone="error" live="assertive">{settingsLoad.error}</Note>}
-      {!s && !settingsLoad.error && <p className="m-0 text-muted">Loading connector settings…</p>}
+      {settingsLoad.error && <LoadError what="the connector settings" error={settingsLoad.error} stale={settingsLoad.stale} onRetry={() => void settingsLoad.reload()} />}
+      {!s && !settingsLoad.error && <Loading>Loading connector settings…</Loading>}
 
       {s && (
         <div className="flex flex-col gap-6">
@@ -224,7 +224,7 @@ export function ConnectorsPage({ workspace }: ScreenProps) {
               </p>
             )}
 
-            {admin && appLoad.error && <Note tone="error">{appLoad.error}</Note>}
+            {admin && appLoad.error && <LoadError what="the Jira app" error={appLoad.error} stale={appLoad.stale} onRetry={() => void appLoad.reload()} />}
             {admin && app && (
               <AtlassianAppForm
                 app={app}
