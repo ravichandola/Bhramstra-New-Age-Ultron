@@ -72,4 +72,51 @@ describe('web runner', () => {
     expect(queue.finish).toHaveBeenCalledTimes(2);
     expect(queue.claim).toHaveBeenCalledTimes(1);
   });
+  describe('what a tick says to do next', () => {
+    it('says idle when nothing is queued, so the panel can wait for a push', async () => {
+      queue.claim.mockResolvedValue(null);
+      expect(await runner().tick()).toBe('idle');
+    });
+
+    it('says active while a queued run goes, and once more after it ends to look for the next', async () => {
+      const r = runner();
+      expect(await r.tick()).toBe('active');
+      expect(await r.tick()).toBe('active');
+      running = false;
+      expect(await r.tick()).toBe('active');
+      queue.claim.mockResolvedValue(null);
+      expect(await r.tick()).toBe('idle');
+    });
+
+    it('says active, asking nothing, while the panel runs a suite of its own', async () => {
+      running = true;
+      expect(await runner().tick()).toBe('active');
+      expect(queue.claim).not.toHaveBeenCalled();
+    });
+
+    it('says error when the claim fails, so the panel backs off', async () => {
+      queue.claim.mockRejectedValue(new Error('offline'));
+      expect(await runner().tick()).toBe('error');
+    });
+
+    it('keeps saying active when progress fails during a run, so the run stays alive', async () => {
+      const r = runner();
+      await r.tick();
+      queue.progress.mockRejectedValue(new Error('offline'));
+      expect(await r.tick()).toBe('active');
+    });
+
+    it('says error when an end cannot be sent and no run is going', async () => {
+      const r = runner();
+      await r.tick();
+      running = false;
+      queue.finish.mockRejectedValue(new Error('offline'));
+      expect(await r.tick()).toBe('error');
+    });
+
+    it('says active after reporting a run that could not start', async () => {
+      local.start.mockResolvedValue('No companion.');
+      expect(await runner().tick()).toBe('active');
+    });
+  });
 });
