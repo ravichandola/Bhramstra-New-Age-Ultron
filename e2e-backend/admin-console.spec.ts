@@ -35,11 +35,12 @@ test('owner signs in to the Admin Console, invites, changes a role, revokes an i
   const pending = page.getByRole('button', { name: `Manage invite to ${outsider}` });
   await expect(pending).toBeVisible();
 
-  await page.getByRole('button', { name: `Manage ${member.name}` }).click();
+  const memberRow = page.getByTestId('member-row').filter({ hasText: member.name });
+  await memberRow.click();
   await page.getByRole('radiogroup', { name: `Role for ${member.name}` }).getByText('Reviewer', { exact: true }).click();
   await page.getByRole('button', { name: 'Save access' }).click();
   await expect(page.getByTestId('members-note')).toHaveText(`${member.name} is now Reviewer.`);
-  await expect(page.getByRole('button', { name: `Manage ${member.name}` })).toContainText('Reviewer');
+  await expect(memberRow).toContainText('Reviewer');
 
   await pending.click();
   await page.getByRole('button', { name: 'Revoke', exact: true }).click();

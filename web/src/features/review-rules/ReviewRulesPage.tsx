@@ -5,6 +5,7 @@ import type { ScreenProps } from '../../application/screen';
 import { useServices } from '../../application/services';
 import { parseDomain, type Settings } from '../../domain/workspace';
 import { GRID2, H2, LineItem, LoadError, Loading, PageHead } from '../../shared/layout';
+import { useLeaveGuard } from '../../shared/leaveGuard';
 import { message, useLoad } from '../../shared/useLoad';
 
 const METHODS = [
@@ -32,6 +33,9 @@ export function ReviewRulesPage({ workspace }: ScreenProps) {
 
   useEffect(() => setDraft(loaded.data), [loaded.data]);
 
+  const dirty = !!draft && !!loaded.data && JSON.stringify(draft) !== JSON.stringify(loaded.data);
+  useLeaveGuard(dirty);
+
   if (!draft || !loaded.data) {
     // The page header stays, so the title and the way back to the other pages never vanish.
     return (
@@ -42,7 +46,6 @@ export function ReviewRulesPage({ workspace }: ScreenProps) {
     );
   }
 
-  const dirty = JSON.stringify(draft) !== JSON.stringify(loaded.data);
   const change = (patch: Partial<Settings>) => {
     setDraft({ ...draft, ...patch });
     setNote(null);
@@ -81,7 +84,7 @@ export function ReviewRulesPage({ workspace }: ScreenProps) {
     <>
       <PageHead title="Sign-in and review rules" lead={`These rules apply to everyone in ${workspace.name}.`}>
         <div className="flex flex-wrap items-center gap-3">
-          {dirty && !note && <span className="text-[13px] text-warning">Unsaved changes</span>}
+          {dirty && <span className="text-[13px] text-warning">Unsaved changes</span>}
           <Button variant="primary" disabled={!dirty || saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Save changes'}</Button>
         </div>
       </PageHead>
