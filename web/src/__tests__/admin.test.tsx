@@ -530,12 +530,12 @@ describe('Admin Console', () => {
     const user = userEvent.setup();
     render(<App services={services} />);
     await screen.findAllByTestId('member-row');
-    await user.click(screen.getByRole('button', { name: 'Manage Ravi Chandola' }));
+    await user.click(screen.getByRole('button', { name: /Ravi Chandola/ }));
     expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
     expect(screen.getByText(/You cannot change your own role/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Close' }));
 
-    await user.click(screen.getByRole('button', { name: 'Manage Kiran Shah' }));
+    await user.click(screen.getByRole('button', { name: /Kiran Shah/ }));
     const save = screen.getByRole('button', { name: 'Save access' });
     expect(save).toBeDisabled();
     await user.click(screen.getByRole('radio', { name: /Reviewer/ }));
@@ -608,6 +608,77 @@ describe('Admin Console', () => {
     const main = await screen.findByRole('main');
     expect(main).toHaveTextContent('Loading your workspaces…');
     expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
+  });
+
+  it('creates a suite once when Create suite is pressed twice', async () => {
+    window.location.hash = '#/suites';
+    let release: () => void = () => {};
+    api.createSuite.mockReturnValue(new Promise<void>((resolve) => { release = resolve; }));
+    const user = userEvent.setup();
+    render(<App services={services} />);
+    await user.click(await screen.findByRole('button', { name: 'New suite' }));
+    await user.type(screen.getByLabelText('New suite name'), 'Checkout');
+    const create = screen.getByRole('button', { name: 'Create suite' });
+    await user.click(create);
+    await user.click(create);
+    fireEvent.submit(screen.getByRole('form', { name: 'New suite' }));
+    expect(api.createSuite).toHaveBeenCalledTimes(1);
+    expect(create).toBeDisabled();
+    await act(async () => release());
+  });
+
+  it('asks before unsaved rule changes are lost, and keeps them on Cancel', async () => {
+    window.location.hash = '#/rules';
+    const user = userEvent.setup();
+    render(<App services={services} />);
+    await user.click(await screen.findByRole('switch', { name: 'GitHub' }));
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+    // The label stays when a message is on screen too.
+    await user.click(screen.getByRole('switch', { name: 'Google' }));
+    await user.click(screen.getByRole('switch', { name: 'Microsoft' }));
+    await user.click(screen.getByRole('switch', { name: 'Email and password' }));
+    await user.click(screen.getByRole('switch', { name: 'GitHub' }));
+    await user.click(screen.getByRole('switch', { name: 'Email and password' }));
+    await user.click(screen.getByRole('switch', { name: 'GitHub' }));
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+    expect(screen.getByTestId('rules-note')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('link', { name: 'Activity log' }));
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('Discard unsaved changes?');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(window.location.hash).toBe('#/rules');
+    expect(screen.getByRole('heading', { name: 'Sign-in and review rules' })).toBeInTheDocument();
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('link', { name: 'Activity log' }));
+    await user.click(await screen.findByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/activity'));
+    expect(await screen.findByRole('heading', { name: 'Activity log' })).toBeInTheDocument();
+  });
+
+  it('warns on tab close only while there are unsaved rule changes', async () => {
+    window.location.hash = '#/rules';
+    const user = userEvent.setup();
+    render(<App services={services} />);
+    await user.click(await screen.findByRole('switch', { name: 'Let people approve their own test cases' }));
+    const dirtyEvent = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(dirtyEvent);
+    expect(dirtyEvent.defaultPrevented).toBe(true);
+    await user.click(screen.getByRole('switch', { name: 'Let people approve their own test cases' }));
+    const cleanEvent = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(cleanEvent);
+    expect(cleanEvent.defaultPrevented).toBe(false);
+  });
+
+  it('folds the page list into a Menu button that opens and closes', async () => {
+    const user = userEvent.setup();
+    render(<App services={services} />);
+    const menu = await screen.findByRole('button', { name: 'Menu' });
+    expect(menu).toHaveAttribute('aria-expanded', 'false');
+    await user.click(menu);
+    expect(menu).toHaveAttribute('aria-expanded', 'true');
+    await user.click(screen.getByRole('link', { name: 'Activity log' }));
+    expect(menu).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('deletes the workspace only after its name is typed', async () => {

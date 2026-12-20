@@ -6,7 +6,7 @@ import { createContext, useContext, type ButtonHTMLAttributes, type ReactNode } 
  * these are the page frame around it, written with Tailwind utilities on the shared tokens.
  */
 
-export const H1 = 'm-0 text-[30px] font-extrabold leading-[1.2] text-text';
+export const H1 = 'm-0 text-[30px] [overflow-wrap:anywhere] font-extrabold leading-[1.2] text-text';
 export const H2 = 'm-0 text-[16px] font-bold text-text';
 /** A smaller heading, for quiet cards such as help text. */
 export const H3 = 'm-0 text-[13.5px] font-semibold text-text';

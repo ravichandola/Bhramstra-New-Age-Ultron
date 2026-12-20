@@ -6,7 +6,8 @@ import { ServicesProvider, useServices } from '../application/services';
 import { isAdmin } from '../domain/workspace';
 import { SignInPage } from '../features/auth/SignInPage';
 import { TestCaseDetailPage } from '../features/test-cases/TestCaseDetailPage';
-import { FeedbackProvider } from '../shared/feedback';
+import { FeedbackProvider, useFeedback } from '../shared/feedback';
+import { clearDirty, DISCARD, isDirty } from '../shared/leaveGuard';
 import { Centered, Loading, PageSection } from '../shared/layout';
 import { NoWorkspace } from './NoWorkspace';
 import { PAGES } from './pages';
@@ -35,6 +36,7 @@ function Console() {
   const [activeId, setActiveId] = useState<string | null>(() => localStorage.getItem(WS_KEY));
   const services = useServices();
   const { features } = services;
+  const { confirm } = useFeedback();
   /** The switched-off features of the shown workspace, so one workspace's answer is never used for another. */
   const [access, setAccess] = useState<{ workspaceId: string; off: string[] } | null>(null);
   const [shownId, setShownId] = useState<string | undefined>(undefined);
@@ -82,7 +84,9 @@ function Console() {
   if (!workspace) return <NoWorkspace workspaces={workspaces} me={me} error={error} onOpenCases={() => go('cases')} />;
 
 
-  const pick = (id: string) => {
+  const pick = async (id: string) => {
+    if (isDirty() && !(await confirm(DISCARD))) return;
+    clearDirty();
     localStorage.setItem(WS_KEY, id);
     setActiveId(id);
     if (openCase || openCases) {
@@ -97,7 +101,7 @@ function Console() {
 
   return (
     <div className="flex min-h-screen max-[860px]:flex-col">
-      <Sidebar workspace={workspace} workspaces={eligible} onPick={pick} pages={visiblePages} current={openCase ? null : current.id} me={me} />
+      <Sidebar workspace={workspace} workspaces={eligible} onPick={(id) => void pick(id)} pages={visiblePages} current={openCase ? null : current.id} me={me} />
       <main className="min-w-0 flex-1" key={workspace.id}>
         <PageSection.Provider value={openCase ? 'Testing' : current.group ?? 'Workspace'}>
         <div className="stagger mx-auto flex max-w-[1180px] flex-col gap-5 px-8 pt-8 pb-12 max-[860px]:px-4 max-[860px]:pt-5">

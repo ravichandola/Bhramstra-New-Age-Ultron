@@ -55,7 +55,7 @@ export function OverviewPage({ workspace, reloadWorkspaces, go }: ScreenProps) {
             data-testid="waiting-row"
             quiet
             title={
-              <a href={`#/case/${encodeURIComponent(workspace.id)}/${encodeURIComponent(tc.id)}`} className="text-text no-underline hover:text-accent-text hover:underline">
+              <a href={`#/case/${encodeURIComponent(workspace.id)}/${encodeURIComponent(tc.id)}`} className="text-text no-underline [overflow-wrap:anywhere] hover:text-accent-text hover:underline">
                 {tc.title}
               </a>
             }

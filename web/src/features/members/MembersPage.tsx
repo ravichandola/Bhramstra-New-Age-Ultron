@@ -149,7 +149,7 @@ export function MembersPage({ workspace, me, reloadWorkspaces }: ScreenProps) {
             {!team.data && !team.error && <Loading>Loading members…</Loading>}
             <div className={CARDS}>
               {team.data?.map((p) => (
-                <button key={p.userId} type="button" data-testid="member-row" aria-label={`Manage ${p.name}`} className={CARD} onClick={() => setOpen({ kind: 'member', userId: p.userId })}>
+                <button key={p.userId} type="button" data-testid="member-row" className={CARD} onClick={() => setOpen({ kind: 'member', userId: p.userId })}>
                   <span className="flex w-full items-center justify-between gap-2">
                     <Avatar name={p.name} src={p.avatarUrl} size="large" />
                     <Pill tone={p.role === 'owner' || p.role === 'admin' ? 'accent' : 'neutral'}>{ROLE_LABEL[p.role]}</Pill>

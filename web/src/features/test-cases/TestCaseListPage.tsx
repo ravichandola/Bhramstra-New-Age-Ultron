@@ -109,7 +109,7 @@ export function TestCaseListPage({ workspace, off }: ScreenProps) {
                     {/* The link stretches over the card, so any part of it opens the test case. */}
                     <a
                       href={`#/case/${encodeURIComponent(workspace.id)}/${encodeURIComponent(c.id)}`}
-                      className="mt-2 text-[14.5px] font-bold text-text no-underline after:absolute after:inset-0 after:rounded-[var(--radius-card)]"
+                      className="mt-2 max-w-full text-[14.5px] font-bold text-text no-underline [overflow-wrap:anywhere] after:absolute after:inset-0 after:rounded-[var(--radius-card)]"
                     >
                       {c.title}
                     </a>

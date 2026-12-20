@@ -17,6 +17,8 @@ export function SuitesPage({ workspace }: ScreenProps) {
   const cases = useLoad(() => repository.candidates(workspace.id), [workspace.id]);
   const [name, setName] = useState('');
   const [adding, setAdding] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const creating = useRef(false);
   const [open, setOpen] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const current = suites.data?.find((s) => s.id === open);
@@ -31,9 +33,13 @@ export function SuitesPage({ workspace }: ScreenProps) {
 
   const create = async (e: FormEvent) => {
     e.preventDefault();
+    // A second press while the first is still saving would create a second suite.
+    if (creating.current) return;
     const cleaned = cleanSuiteName(name);
     if (!cleaned) return setNote('Give the suite a name.');
     setNote(null);
+    creating.current = true;
+    setBusy(true);
     try {
       const suite = createSuite(cleaned);
       await repository.create(workspace.id, suite);
@@ -44,6 +50,9 @@ export function SuitesPage({ workspace }: ScreenProps) {
       setOpen(suite.id);
     } catch (err) {
       setNote(message(err));
+    } finally {
+      creating.current = false;
+      setBusy(false);
     }
   };
 
@@ -80,7 +89,7 @@ export function SuitesPage({ workspace }: ScreenProps) {
             <Field label="New suite name" id="suite-name">
               <Input value={name} maxLength={60} placeholder="Checkout smoke" onChange={(e) => setName(e.target.value)} />
             </Field>
-            <Button type="submit" variant="primary">Create suite</Button>
+            <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Creating…' : 'Create suite'}</Button>
             {note && <Note tone="error" live="assertive">{note}</Note>}
           </form>
         </Drawer>
