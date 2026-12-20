@@ -63,6 +63,19 @@ describe('block store', () => {
     expect(useTestCaseStore.getState().error).toEqual({ id: 'a', message: 'Select steps that follow each other, with no gap.' });
   });
 
+  it('refuses steps that data rows depend on unless the rows may let go, then clears them', async () => {
+    const tc = useTestCaseStore.getState().testCases.find((t) => t.id === 'a')!;
+    const dataSets = [{ id: 'r1', name: 'Other email', enabled: true, values: { 'a-email': 'x@y.co' } }];
+    await useTestCaseStore.getState().applyEdit('a', (t) => ({ ...t, dataSets }));
+    const picked = [tc.steps[0]!.id];
+    expect(await useBlockStore.getState().saveAsBlock('a', picked, 'Email')).toBeNull();
+    expect(useBlockStore.getState().error).toMatch(/Other email/);
+    expect(useBlockStore.getState().blocks).toEqual([]);
+
+    expect(await useBlockStore.getState().saveAsBlock('a', picked, 'Email', undefined, { releaseRows: true })).not.toBeNull();
+    expect(useTestCaseStore.getState().testCases.find((t) => t.id === 'a')!.dataSets![0]!.values).toEqual({});
+  });
+
   it('inserts, renames and edits a block; deleting is refused while a test case uses it', async () => {
     const tcA = useTestCaseStore.getState().testCases.find((t) => t.id === 'a')!;
     const id = (await useBlockStore.getState().saveAsBlock('a', [tcA.steps[0]!.id], 'Email'))!;

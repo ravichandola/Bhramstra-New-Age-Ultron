@@ -7,6 +7,7 @@ import { CHECKPOINT_KIND_LABELS } from '../../shared/checkpointKinds';
 import { notify } from '../../shared/confirm';
 import { useBlockStore } from '../../store/useBlockStore';
 import { useTestCaseStore } from '../../store/useTestCaseStore';
+import { rowsDependingOn } from '../../testcase/dataSets';
 import type { TestCase, TestCaseRecording, TestCaseStep } from '../../testcase/types';
 import { StepWaitSelect } from './StepWaitSelect';
 
@@ -99,8 +100,10 @@ export function SaveAsBlock({ testCase, recording, onDone }: { testCase: TestCas
   const [picked, setPicked] = useState<string[]>([]);
   const [name, setName] = useState('');
   const toggle = (id: string, on: boolean) => setPicked((list) => (on ? [...list, id] : list.filter((x) => x !== id)));
+  // A block's steps run the same for every row, so rows that set values in, or end at, these steps have to let go.
+  const rows = rowsDependingOn(testCase, picked);
   const save = async () => {
-    const id = await saveAsBlock(testCase.id, picked, name, recording());
+    const id = await saveAsBlock(testCase.id, picked, name, recording(), { releaseRows: rows.length > 0 });
     if (id) {
       notify(`Saved as the block "${name.trim()}"`);
       onDone();
@@ -131,9 +134,14 @@ export function SaveAsBlock({ testCase, recording, onDone }: { testCase: TestCas
         Block name
         <input className={field} value={name} placeholder="Sign in" data-testid="tc-block-name" onChange={(e) => setName(e.target.value)} />
       </label>
+      {rows.length > 0 && (
+        <p role="note" data-testid="tc-block-rows-notice" className="m-0 text-[12px] text-muted">
+          The data rows {rows.join(', ')} set values in, or end at, these steps. A block runs the same for every row, so saving clears those values (a row that ended here is switched off).
+        </p>
+      )}
       <div className="flex gap-2">
         <Button variant="primary" disabled={picked.length === 0 || !name.trim()} data-testid="tc-block-save" onClick={() => void save()}>
-          Save as block ({picked.length})
+          {rows.length > 0 ? 'Clear row values and save as block' : 'Save as block'} ({picked.length})
         </Button>
         <Button onClick={onDone}>Cancel</Button>
       </div>
