@@ -82,6 +82,57 @@ describe('createBlockFromSteps', () => {
   });
 });
 
+describe('createBlockFromSteps with data rows', () => {
+  const withRows = () => {
+    const { testCase: tc } = shopJourney();
+    const row = (id: string, over: Partial<NonNullable<typeof tc.dataSets>[number]> = {}) => ({ id, name: id, enabled: true, values: {}, ...over });
+    const dataSets = [
+      row('typed', { values: { 'rec-email': 'a@b.co', 'rec-cart': 'two' } }),
+      row('negative', { values: { 'rec-pass': 'bad' }, outcome: { stepId: tc.steps[1]!.id, assertion: 'visible' as const, value: '', stopAfter: true } }),
+      row('other', { values: { 'rec-cart': 'three' } }),
+    ];
+    return { tc: { ...tc, dataSets }, picked: ids(tc.steps.slice(0, 2)) };
+  };
+
+  it('still refuses by default, naming the rows', () => {
+    const { tc, picked } = withRows();
+    const result = createBlockFromSteps(tc, picked, 'Sign in', 1, 'b');
+    expect('error' in result && result.error).toMatch(/typed, negative/);
+    expect('error' in result && result.rows).toEqual(['typed', 'negative']);
+  });
+
+  it('with releaseRows, drops the values and switches off rows that ended in the block, and keeps the rest', () => {
+    const { tc, picked } = withRows();
+    const { block, testCase } = created(createBlockFromSteps(tc, picked, 'Sign in', 1, 'b', { releaseRows: true }));
+    expect(block.steps).toHaveLength(2);
+    const [typed, negative, other] = testCase.dataSets!;
+    expect(typed!.values).toEqual({ 'rec-cart': 'two' });
+    expect(typed!.enabled).toBe(true);
+    expect(negative!.values).toEqual({});
+    expect(negative!.outcome).toBeUndefined();
+    expect(negative!.enabled).toBe(false);
+    expect(other).toEqual(tc.dataSets![2]);
+    // No row value is left keyed by an action that moved into the block.
+    const left = new Set(testCase.recording!.actions.map((a) => a.id));
+    expect(testCase.dataSets!.flatMap((r) => Object.keys(r.values)).filter((id) => !left.has(id))).toEqual([]);
+  });
+
+  it('keeps the outcome and the switch of a row whose values leave but whose outcome step stays', () => {
+    const { tc, picked } = withRows();
+    const late = { stepId: tc.steps[5]!.id, assertion: 'visible' as const, value: '', stopAfter: false };
+    const mixed = { ...tc, dataSets: [{ id: 'mixed', name: 'mixed', enabled: true, values: { 'rec-email': 'a@b.co' }, outcome: late }] };
+    const { testCase } = created(createBlockFromSteps(mixed, picked, 'Sign in', 1, 'b', { releaseRows: true }));
+    expect(testCase.dataSets![0]).toMatchObject({ enabled: true, values: {}, outcome: late });
+  });
+
+  it('leaves the test case untouched when releaseRows is set but no row depends on the steps', () => {
+    const { testCase: tc } = shopJourney();
+    const plain = { ...tc, dataSets: [{ id: 'r', name: 'r', enabled: true, values: { 'rec-cart': 'x' } }] };
+    const { testCase } = created(createBlockFromSteps(plain, ids(tc.steps.slice(0, 2)), 'Sign in', 1, 'b', { releaseRows: true }));
+    expect(testCase.dataSets).toEqual(plain.dataSets);
+  });
+});
+
 describe('insertBlockStep', () => {
   const block = { id: 'blk', name: 'Sign in', steps: shopJourney().testCase.steps.slice(0, 3) };
 

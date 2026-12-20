@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { shareBlock } from '../backend/blockSync';
 import { canReview, shareTarget } from '../backend/shareTarget';
 import { tagForWorkspace, visibleHere } from '../backend/recordSync';
-import { blockUsage, createBlockFromSteps, insertBlockStep, renameBlock, setBlockSteps } from '../blocks/model';
+import { type CreateBlockOptions, blockUsage, createBlockFromSteps, insertBlockStep, renameBlock, setBlockSteps } from '../blocks/model';
 import { dexieBlockRepository, type BlockRepository } from '../blocks/repository';
 import type { ReusableBlock } from '../blocks/types';
 import { db } from '../storage/db';
@@ -27,7 +27,7 @@ interface BlockState {
    * Save a run of steps of a draft test case as a block, and put one block step in their place. A draft without a
    * stored recording uses `recording` (the live one) or its saved run. Returns the block id, or null.
    */
-  saveAsBlock: (testCaseId: string, stepIds: readonly string[], name: string, recording?: TestCaseRecording | null) => Promise<string | null>;
+  saveAsBlock: (testCaseId: string, stepIds: readonly string[], name: string, recording?: TestCaseRecording | null, options?: CreateBlockOptions) => Promise<string | null>;
   /** Add a block step to a draft test case at a position. */
   insertInto: (testCaseId: string, blockId: string, atIndex: number) => Promise<boolean>;
   rename: (id: string, name: string) => Promise<boolean>;
@@ -96,12 +96,12 @@ export const useBlockStore = create<BlockState>((set, get) => {
       set({ blocks: byName((await repository.list()).filter(visibleHere)), error: null });
     },
 
-    saveAsBlock: async (testCaseId, stepIds, name, given) => {
+    saveAsBlock: async (testCaseId, stepIds, name, given, options) => {
       const tc = useTestCaseStore.getState().testCases.find((t) => t.id === testCaseId);
       if (!tc) return null;
       const recording = await recordingOf(tc, given);
       const id = `block-${crypto.randomUUID()}`;
-      const result = createBlockFromSteps(recording ? { ...tc, recording } : tc, stepIds, name, Date.now(), id);
+      const result = createBlockFromSteps(recording ? { ...tc, recording } : tc, stepIds, name, Date.now(), id, options);
       const surface = () => {
         set({ error: useTestCaseStore.getState().error?.message ?? null });
         return null;

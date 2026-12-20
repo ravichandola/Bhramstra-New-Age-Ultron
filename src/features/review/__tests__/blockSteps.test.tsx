@@ -62,6 +62,31 @@ describe('blocks in the review step list', () => {
     expect(await within(card).findByTestId('tc-error')).toHaveTextContent('Select steps that follow each other, with no gap.');
   });
 
+  it('offers to clear the data row values the picked steps carry, and saves the block when they agree', async () => {
+    const withRows = draft('a', {
+      dataSets: [
+        { id: 'r1', name: 'Other email', enabled: true, values: { 'a-email': 'x@y.co', 'a-cart': 'two' } },
+        { id: 'r2', name: 'Untouched', enabled: true, values: { 'a-cart': 'three' } },
+      ],
+    });
+    await setup([withRows]);
+    render(<ReviewTab />);
+    const card = screen.getAllByTestId('tc-card')[0]!;
+    fireEvent.click(within(card).getByTestId('tc-save-block-open'));
+    expect(within(card).queryByTestId('tc-block-rows-notice')).not.toBeInTheDocument();
+    fireEvent.click(within(card).getByTestId('tc-pick-step-1'));
+    const notice = within(card).getByTestId('tc-block-rows-notice');
+    expect(notice).toHaveTextContent('Other email');
+    expect(notice).not.toHaveTextContent('Untouched');
+    fireEvent.change(within(card).getByTestId('tc-block-name'), { target: { value: 'Email' } });
+    expect(within(card).getByTestId('tc-block-save')).toHaveTextContent('Clear row values and save as block (1)');
+    fireEvent.click(within(card).getByTestId('tc-block-save'));
+
+    await within(card).findByTestId('tc-block-step-1');
+    await waitFor(() => expect(tcOf('a').dataSets![0]!.values).toEqual({ 'a-cart': 'two' }));
+    expect(tcOf('a').dataSets![1]!.values).toEqual({ 'a-cart': 'three' });
+  });
+
   it('inserts a block at a chosen place, and removes it again', async () => {
     const a = tcOf('a');
     await useBlockStore.getState().saveAsBlock('a', a.steps.slice(0, 2).map((s) => s.id), 'Credentials');

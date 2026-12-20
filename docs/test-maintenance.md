@@ -134,6 +134,10 @@ interface ReusableBlock {
 - A test case step with `blockId` stands for the whole block; it has no `actionId`.
 - "Save as block" on a run of selected steps of a test case creates a block from them and replaces those steps
   with one block step. "Insert block" adds a block step anywhere.
+- A block's steps run the same for every data row. When a row sets a value in, or ends at, a picked step, the form
+  says which rows and the button becomes "Clear row values and save as block": the values are dropped, and a row
+  that ended inside the block is switched off (it would otherwise replay the happy path and pass). Nothing is
+  cleared unless the user saves that way.
 - `expandBlocks(blocks)` inlines a block's steps and actions (ids made unique per use) where its step stands.
   Blocks do not contain blocks (v1); a missing block fails the test case with a clear message instead of silently
   skipping steps.

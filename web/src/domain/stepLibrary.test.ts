@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { blockStepFor } from '../shared-kernel/testCases';
-import { buildStepLibrary, stepFromLibrary, type LibraryCase } from './stepLibrary';
+import { buildStepLibrary, libraryBlock, stepFromLibrary, type LibraryCase } from './stepLibrary';
 import type { SharedTestCaseStep } from './testCase';
 
 const table = { version: 1, source: 'native', columns: [], scope: 'all', check: { type: 'rowCount', cmp: 'eq', value: 2 } } as any;
@@ -21,5 +21,22 @@ describe('step library with table checks', () => {
     const block = { id: 'lib-k', name: 'n', steps: [base] } as any;
     expect(stepFromLibrary(entry, block, 'new').table).toEqual(table);
     expect(blockStepFor(block, 'x').table).toBeUndefined();
+  });
+});
+
+describe('libraryBlock with data rows', () => {
+  it('still makes a block of a step a data row sets a value in', () => {
+    const typed = { ...base, id: 's-email', actionId: 'a-email', action: 'Type the email' } as SharedTestCaseStep;
+    const recording = {
+      session: { id: 'rec', entryRoute: '/login' },
+      actions: [{ id: 'a-email', kind: 'input', label: 'Email', step: 1, timestamp: 1, selector: '#email', pageName: 'Login' }],
+      checkpoints: [],
+    } as any;
+    const rows = [{ id: 'r1', name: 'Other email', enabled: true, values: { 'a-email': 'x@y.co' } }];
+    const source: LibraryCase = { id: 'c1', title: 'T', steps: [typed], recording, dataSets: rows };
+    const block = libraryBlock({ key: 'k', page: 'p', usedIn: 1, step: typed, source }, 5);
+    expect(block).toMatchObject({ steps: [{ id: 's-email' }], recording: { actions: [{ id: 'a-email' }] } });
+    // The case the block was taken from is not changed.
+    expect(rows[0]!.values).toEqual({ 'a-email': 'x@y.co' });
   });
 });

@@ -72,6 +72,8 @@ export function libraryBlock(entry: LibraryStep, now: number): ReusableBlock | n
     `${entry.page} · ${step.action}`,
     now,
     `lib-${hash(entry.key)}`,
+    // The returned test case is thrown away, so letting the rows go changes nothing stored; it only stops the refusal.
+    { releaseRows: true },
   );
   return 'error' in made ? null : made.block;
 }

@@ -156,11 +156,34 @@ export const applyDataRows: TestCaseTransform = (tc) => {
  */
 export function rowsDependingOn(tc: TestCase, stepIds: readonly string[]): string[] {
   const gone = new Set(stepIds);
-  const stillUsed = new Set(tc.steps.filter((s) => !gone.has(s.id)).map((s) => s.actionId));
-  const actionIds = tc.steps.filter((s) => gone.has(s.id) && s.actionId && !stillUsed.has(s.actionId)).map((s) => s.actionId!);
+  const actionIds = new Set(actionsOnlyIn(tc, gone));
   return (tc.dataSets ?? []).flatMap((row, index) =>
-    (row.outcome && gone.has(row.outcome.stepId)) || actionIds.some((id) => row.values[id]) ? [rowName(row, index)] : []
+    (row.outcome && gone.has(row.outcome.stepId)) || [...actionIds].some((id) => row.values[id]) ? [rowName(row, index)] : []
   );
+}
+
+/** Action ids that only these steps replay: once the steps move away, a row value keyed by one reaches nothing. */
+function actionsOnlyIn(tc: TestCase, gone: ReadonlySet<string>): string[] {
+  const stillUsed = new Set(tc.steps.filter((s) => !gone.has(s.id)).map((s) => s.actionId));
+  return tc.steps.filter((s) => gone.has(s.id) && s.actionId && !stillUsed.has(s.actionId)).map((s) => s.actionId!);
+}
+
+/**
+ * The data rows with everything that depends on these steps let go, for when the steps move into a block (a
+ * block's steps run the same for every row). A typed value is dropped. A row that ended in these steps is switched
+ * off and loses its outcome, because without it the row would quietly replay the happy path and pass.
+ */
+export function releaseRowsFrom(tc: TestCase, stepIds: readonly string[]): TestDataRow[] | undefined {
+  if (!tc.dataSets) return undefined;
+  const gone = new Set(stepIds);
+  const actionIds = new Set(actionsOnlyIn(tc, gone));
+  return tc.dataSets.map((row) => {
+    const values = Object.fromEntries(Object.entries(row.values).filter(([id]) => !actionIds.has(id)));
+    const endedHere = !!row.outcome && gone.has(row.outcome.stepId);
+    const { outcome: _outcome, ...rest } = row;
+    if (!endedHere && Object.keys(values).length === Object.keys(row.values).length) return row;
+    return { ...rest, values, ...(endedHere ? { enabled: false } : row.outcome ? { outcome: row.outcome } : {}) };
+  });
 }
 
 export const MAX_DATA_ROWS = 200;
