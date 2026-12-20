@@ -24,7 +24,7 @@ import type {
   TargetApp,
 } from '../types/session';
 import { LOST_EVENTS_KEY, lostStepsReason } from '../shared/lostEvents';
-import { canonicalTabId, hasNoSessionTab, isTabClosedPause } from '../shared/sessionTabs';
+import { autoPauseReason, canonicalTabId, hasNoSessionTab, pauseIfTabsGone, type PauseReason } from '../shared/sessionTabs';
 import { MockSessionService } from './mockSessionService';
 
 const LIVE_CAPTURE_KEY = 'bhramastra:liveCapture';
@@ -564,9 +564,43 @@ export class LiveSessionService extends MockSessionService {
   }
 
   /** Why the background paused this recording, if it did: lets the panel explain it after it was closed and reopened. */
-  async getPauseReason(sessionId: string): Promise<'tab-closed' | null> {
-    const stored = await this.storedBinding(sessionId).catch(() => undefined);
-    return stored?.status === 'paused' && stored.pausedReason === 'tab-closed' ? 'tab-closed' : null;
+  async getPauseReason(sessionId: string): Promise<PauseReason | null> {
+    return autoPauseReason(await this.storedBinding(sessionId).catch(() => undefined), sessionId);
+  }
+
+  /**
+   * The panel opened (or the worker started) after the browser was closed and opened again: a recording that says it is
+   * live but has none of its tabs is marked paused in storage, like the background does on start. Returns why, if so.
+   */
+  async recoverAfterRestart(sessionId: string): Promise<PauseReason | null> {
+    try {
+      const stored = (await chrome.storage.local.get(LIVE_CAPTURE_KEY))[LIVE_CAPTURE_KEY] as Parameters<typeof pauseIfTabsGone>[0] & { recordingId?: string } | undefined;
+      if (!stored || stored.recordingId !== sessionId || !Array.isArray(stored.sessionTabIds)) return null;
+      const paused = await pauseIfTabsGone(stored, (id) => chrome.tabs.get(id));
+      if (!paused) return autoPauseReason(stored, sessionId);
+      const latest = (await chrome.storage.local.get(LIVE_CAPTURE_KEY))[LIVE_CAPTURE_KEY] as { recordingId?: string; status?: string } | undefined;
+      if (latest?.recordingId === sessionId && latest.status === 'recording') await chrome.storage.local.set({ [LIVE_CAPTURE_KEY]: { ...latest, ...paused } });
+      return 'browser-restarted';
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Pause a recording that stopped capturing when the browser closed. The time since its last step is not recording
+   * time, so the open segment ends there (or where it started) and the timer does not count the closed browser.
+   */
+  async pauseAfterRestart(sessionId: string): Promise<SessionSnapshot> {
+    const session = await db.sessions.get(sessionId);
+    if (session?.status === 'recording') {
+      const steps = await db.actions.where('sessionId').equals(sessionId).toArray();
+      const lastStepAt = steps.reduce((latest, a) => Math.max(latest, a.timestamp ?? 0), 0);
+      const segments = session.segments.map((seg) =>
+        seg.endedAt === null ? { ...seg, endedAt: Math.min(Date.now(), Math.max(seg.startedAt, lastStepAt)) } : seg
+      );
+      await db.sessions.put({ ...session, segments });
+    }
+    return this.pauseSession(sessionId);
   }
 
   /**
@@ -805,7 +839,8 @@ export class LiveSessionService extends MockSessionService {
     void chrome.storage.local
       .get(LIVE_CAPTURE_KEY)
       .then((stored) => {
-        if (isTabClosedPause(stored[LIVE_CAPTURE_KEY], sessionId)) onUpdate({ tabClosed: true });
+        const reason = autoPauseReason(stored[LIVE_CAPTURE_KEY], sessionId);
+        if (reason) onUpdate(reason === 'tab-closed' ? { tabClosed: true } : { pausedReason: reason });
       })
       .catch(() => {});
 
@@ -813,9 +848,8 @@ export class LiveSessionService extends MockSessionService {
       changes: Record<string, chrome.storage.StorageChange>,
       areaName: string
     ) => {
-      if (areaName === 'local' && isTabClosedPause(changes[LIVE_CAPTURE_KEY]?.newValue, sessionId)) {
-        onUpdate({ tabClosed: true });
-      }
+      const reason = areaName === 'local' ? autoPauseReason(changes[LIVE_CAPTURE_KEY]?.newValue, sessionId) : null;
+      if (reason) onUpdate(reason === 'tab-closed' ? { tabClosed: true } : { pausedReason: reason });
       // Events were queued, or the background lost some and the count changed.
       const queued = areaName === 'local' && Boolean(changes[PENDING_EVENTS_KEY]);
       const lost = areaName === 'session' && Boolean(changes[LOST_EVENTS_KEY]);

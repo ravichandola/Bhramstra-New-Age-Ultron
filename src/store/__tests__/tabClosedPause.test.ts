@@ -93,4 +93,29 @@ describe('the recorded tab was closed', () => {
     expect(useSessionStore.getState().session?.status).toBe('paused');
     expect(useSessionStore.getState().pauseReason).toBe('tab-closed');
   });
+
+  it('pauses with the browser-restarted reason, and uses the restart pause so closed time is not counted', async () => {
+    let restartPauses = 0;
+    setSessionService(Object.assign(Object.create(service), { pauseAfterRestart: async (id: string) => { restartPauses += 1; return mockSessionService.pauseSession(id); } }) as SessionService);
+    push!({ pausedReason: 'browser-restarted' });
+    await expect.poll(() => useSessionStore.getState().session?.status).toBe('paused');
+    expect(useSessionStore.getState().pauseReason).toBe('browser-restarted');
+    expect(restartPauses).toBe(1);
+  });
+
+  it('hydrate asks the service to recover a recording whose tabs are gone, before it listens', async () => {
+    const calls: string[] = [];
+    setSessionService(Object.assign(Object.create(service), { recoverAfterRestart: async () => { calls.push('recover'); return 'browser-restarted' as const; } }) as SessionService);
+    useSessionStore.setState({ hydrated: false });
+    await useSessionStore.getState().hydrate();
+    expect(calls).toEqual(['recover']);
+  });
+
+  it('shows the restart reason for a paused recording when the panel opens', async () => {
+    await useSessionStore.getState().pauseRecording();
+    useSessionStore.setState({ pauseReason: null, hydrated: false });
+    setSessionService(Object.assign(Object.create(service), { getPauseReason: async () => 'browser-restarted' as const }) as SessionService);
+    await useSessionStore.getState().hydrate();
+    expect(useSessionStore.getState().pauseReason).toBe('browser-restarted');
+  });
 });
