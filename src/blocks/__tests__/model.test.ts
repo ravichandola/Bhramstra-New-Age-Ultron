@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { blockStepLabel, blockUsage, cleanBlockName, createBlockFromSteps, insertBlockStep, missingBlockSteps, renameBlock, routeBefore, setBlockSteps } from '../model';
+import { rowsDependingOn } from '../../testcase/dataSets';
 import type { ReusableBlock } from '../types';
 import { act, approved, session, shopJourney } from './fixtures';
 
@@ -79,6 +80,47 @@ describe('createBlockFromSteps', () => {
     const { block } = created(createBlockFromSteps(withManual, ['tcs-rec-email', 'manual', 'tcs-rec-pass'], 'X', 1, 'b'));
     expect(block.steps.map((s) => s.id)).toEqual(['tcs-rec-email', 'manual', 'tcs-rec-pass']);
     expect(block.recording.actions.map((a) => a.id)).toEqual(['rec-email', 'rec-pass']);
+  });
+});
+
+describe('createBlockFromSteps with data rows', () => {
+  const withRows = () => {
+    const { testCase: tc } = shopJourney();
+    const row = (id: string, over: Partial<NonNullable<typeof tc.dataSets>[number]> = {}) => ({ id, name: id, enabled: true, values: {}, ...over });
+    const dataSets = [
+      row('typed', { values: { 'rec-email': 'a@b.co', 'rec-cart': 'two' } }),
+      row('negative', { values: { 'rec-pass': 'bad' }, outcome: { stepId: tc.steps[1]!.id, assertion: 'visible' as const, value: '', stopAfter: true } }),
+      row('other', { values: { 'rec-cart': 'three' } }),
+    ];
+    return { tc: { ...tc, dataSets }, picked: ids(tc.steps.slice(0, 2)) };
+  };
+
+  it('still refuses by default, naming the rows', () => {
+    const { tc, picked } = withRows();
+    const result = createBlockFromSteps(tc, picked, 'Sign in', 1, 'b');
+    expect('error' in result && result.error).toMatch(/typed, negative/);
+    expect('error' in result && result.rows).toEqual(['typed', 'negative']);
+  });
+
+  it('with releaseRows, drops the values and switches off rows that ended in the block, and keeps the rest', () => {
+    const { tc, picked } = withRows();
+    const { block, testCase } = created(createBlockFromSteps(tc, picked, 'Sign in', 1, 'b', { releaseRows: true }));
+    expect(block.steps).toHaveLength(2);
+    const [typed, negative, other] = testCase.dataSets!;
+    expect(typed!.values).toEqual({ 'rec-cart': 'two' });
+    expect(typed!.enabled).toBe(true);
+    expect(negative!.values).toEqual({});
+    expect(negative!.outcome).toBeUndefined();
+    expect(negative!.enabled).toBe(false);
+    expect(other).toEqual(tc.dataSets![2]);
+    expect(rowsDependingOn(testCase, [testCase.steps[0]!.id])).toEqual([]);
+  });
+
+  it('leaves the test case untouched when releaseRows is set but no row depends on the steps', () => {
+    const { testCase: tc } = shopJourney();
+    const plain = { ...tc, dataSets: [{ id: 'r', name: 'r', enabled: true, values: { 'rec-cart': 'x' } }] };
+    const { testCase } = created(createBlockFromSteps(plain, ids(tc.steps.slice(0, 2)), 'Sign in', 1, 'b', { releaseRows: true }));
+    expect(testCase.dataSets).toEqual(plain.dataSets);
   });
 });
 

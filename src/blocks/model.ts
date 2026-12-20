@@ -1,4 +1,4 @@
-import { rowsDependingOn } from '../testcase/dataSets';
+import { releaseRowsFrom, rowsDependingOn } from '../testcase/dataSets';
 import { navigationRoute } from '../services/exportService';
 import { hasRecording } from '../testcase/recording';
 import type { TestCase, TestCaseRecording, TestCaseStep } from '../testcase/types';
@@ -9,7 +9,13 @@ import type { ReusableBlock } from './types';
 
 export const MAX_BLOCK_NAME = 120;
 
-export type BlockResult = { block: ReusableBlock; testCase: TestCase } | { error: string };
+/** `rows` names the data rows that stopped a save, so the caller can offer to let them go (`releaseRows`). */
+export type BlockResult = { block: ReusableBlock; testCase: TestCase } | { error: string; rows?: string[] };
+
+export interface CreateBlockOptions {
+  /** Let go of the data row values and outcomes that depend on the steps, instead of refusing. */
+  releaseRows?: boolean;
+}
 
 /** A name people can tell apart in a list, or '' when nothing usable was typed. */
 export function cleanBlockName(raw: string): string {
@@ -128,7 +134,7 @@ function withoutUnused(recording: TestCaseRecording, moved: readonly ActionItem[
  * steps as reviewed plus the actions and checkpoints they replay, and starts on the page the first step ran on.
  * Actions nothing else in the test case uses leave its recording.
  */
-export function createBlockFromSteps(tc: TestCase, stepIds: readonly string[], name: string, now: number, id: string): BlockResult {
+export function createBlockFromSteps(tc: TestCase, stepIds: readonly string[], name: string, now: number, id: string, options: CreateBlockOptions = {}): BlockResult {
   const cleaned = cleanBlockName(name);
   if (!cleaned) return { error: 'Give the block a name, such as "Sign in".' };
   if (!hasRecording(tc)) return { error: 'This test case has no recording to take the steps from.' };
@@ -137,9 +143,10 @@ export function createBlockFromSteps(tc: TestCase, stepIds: readonly string[], n
 
   const picked = tc.steps.slice(range.start, range.end + 1);
   const rows = rowsDependingOn(tc, picked.map((s) => s.id));
-  if (rows.length) {
-    return { error: `The data rows ${rows.join(', ')} set values or end in these steps. A block's steps cannot vary by row: change or delete those rows first.` };
+  if (rows.length && !options.releaseRows) {
+    return { error: `The data rows ${rows.join(', ')} set values or end in these steps. A block's steps cannot vary by row: change or delete those rows first.`, rows };
   }
+  const dataSets = rows.length ? releaseRowsFrom(tc, picked.map((s) => s.id)) : tc.dataSets;
   const { actions, checkpoints } = partOfRecording(tc.recording, picked);
   const first = actions[0];
   const entryRoute = first ? routeBefore(tc.recording, first.id) : tc.recording.session.entryRoute;
@@ -157,7 +164,7 @@ export function createBlockFromSteps(tc: TestCase, stepIds: readonly string[], n
 
   const blockStep = blockStepFor(block, freshStepId(tc, id));
   const steps = renumber([...tc.steps.slice(0, range.start), blockStep, ...tc.steps.slice(range.end + 1)]);
-  return { block, testCase: { ...tc, steps, recording: withoutUnused(tc.recording, actions, steps) } };
+  return { block, testCase: { ...tc, steps, recording: withoutUnused(tc.recording, actions, steps), ...(dataSets ? { dataSets } : {}) } };
 }
 
 /** Adds a block step at `atIndex` (0 = first; past the end = last). */
