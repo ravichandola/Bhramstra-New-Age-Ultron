@@ -3,7 +3,8 @@
 //
 //   pnpm lint:workflow
 //
-// Checks .claude/agents/*.md, .claude/skills/*/SKILL.md and CLAUDE.md:
+// Checks .claude/agents/*.md, .claude/skills/*/SKILL.md and CLAUDE.md, plus the Codex copies
+// (.codex/agents/*.toml, .agents/skills/*/SKILL.md and AGENTS.md):
 //   - frontmatter is present and parses (agents and skills)
 //   - name is kebab-case and matches the file or folder name; description is there and not too long
 //   - an agent's tools are known tool names and its model is a known alias
@@ -117,6 +118,37 @@ export function checkSkill(file, text, exists) {
   return errors;
 }
 
+/** Reads the top-level `key = "value"` and `key = """..."""` strings of a Codex agent TOML file. */
+export function parseSimpleToml(text) {
+  const data = {};
+  const errors = [];
+  const source = text.replace(/\r\n/g, '\n');
+  const pattern = /^([A-Za-z_][\w-]*)\s*=\s*(?:"""([\s\S]*?)"""|"((?:[^"\\\n]|\\.)*)")\s*$/gm;
+  for (const match of source.matchAll(pattern)) {
+    const [, key, multi, single] = match;
+    if (key in data) errors.push(`key "${key}" appears twice`);
+    data[key] = (multi ?? single).trim();
+  }
+  return { data, errors };
+}
+
+/** Errors in one Codex agent, .codex/agents/<name>.toml. The role name may use underscores; the file uses hyphens. */
+export function checkCodexAgent(file, text, exists) {
+  const { data, errors } = parseSimpleToml(text);
+  const base = path.posix.basename(file, '.toml');
+  if (!data.name) errors.push('name is missing');
+  else if (data.name.replace(/_/g, '-') !== base) errors.push(`name "${data.name}" does not match "${base}"`);
+  if (!data.description) errors.push('description is missing');
+  else if (data.description.length > MAX_DESCRIPTION) errors.push(`description is ${data.description.length} characters; keep it under ${MAX_DESCRIPTION}`);
+  if (!data.developer_instructions || data.developer_instructions.length < 100) errors.push('developer_instructions is missing or too short to guide the agent');
+  else {
+    for (const ref of data.developer_instructions.match(/\.claude\/[\w./-]+?\.md/g) ?? []) {
+      if (!exists(ref)) errors.push(`developer_instructions mention ${ref}, which does not exist`);
+    }
+  }
+  return errors;
+}
+
 /** Errors in a Markdown file with no frontmatter rules, such as CLAUDE.md: only its links are checked. */
 export function checkMarkdown(file, text, exists) {
   return checkLinks(file, text, exists);
@@ -148,6 +180,25 @@ export function checkRepo(root) {
     }
   }
 
+  const codexAgentsDir = path.join(root, '.codex', 'agents');
+  if (existsSync(codexAgentsDir)) {
+    for (const name of readdirSync(codexAgentsDir).filter((n) => n.endsWith('.toml')).sort()) {
+      const file = rel(path.join(codexAgentsDir, name));
+      add(file, checkCodexAgent(file, read(file), exists));
+    }
+  }
+
+  const codexSkillsDir = path.join(root, '.agents', 'skills');
+  if (existsSync(codexSkillsDir)) {
+    for (const name of readdirSync(codexSkillsDir).sort()) {
+      if (!statSync(path.join(codexSkillsDir, name)).isDirectory()) continue;
+      const file = rel(path.join(codexSkillsDir, name, 'SKILL.md'));
+      if (!exists(file)) add(file, ['SKILL.md is missing']);
+      else add(file, checkSkill(file, read(file), exists));
+    }
+  }
+
+  if (exists('AGENTS.md')) add('AGENTS.md', checkMarkdown('AGENTS.md', read('AGENTS.md'), exists));
   if (exists('CLAUDE.md')) add('CLAUDE.md', checkMarkdown('CLAUDE.md', read('CLAUDE.md'), exists));
   return findings;
 }
@@ -163,7 +214,7 @@ function main() {
     console.error(`Claude workflow files have problems:\n\n${formatFindings(findings)}\n\nSee docs/agentic-workflow.md.`);
     process.exit(1);
   }
-  console.log('Claude workflow files: agents, skills and CLAUDE.md are valid.');
+  console.log('Workflow files: Claude and Codex agents, skills, CLAUDE.md and AGENTS.md are valid.');
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
