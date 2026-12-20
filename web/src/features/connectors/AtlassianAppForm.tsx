@@ -1,4 +1,4 @@
-import { Button, Field, Input, Note } from '@bhramastra/ui';
+import { Button, Field, Input, Note, PasswordInput } from '@bhramastra/ui';
 import { useState } from 'react';
 import type { JiraAppInfo } from '../../domain/connectors';
 import { ROW } from '../../shared/layout';
@@ -44,7 +44,7 @@ export function AtlassianAppForm({ app, busy, onSave }: { app: JiraAppInfo; busy
           <Input id="atlassian-client-id" autoComplete="off" value={clientId} onChange={(e) => setClientId(e.target.value)} />
         </Field>
         <Field label="Client Secret" id="atlassian-client-secret" className="min-w-[220px] flex-1">
-          <Input id="atlassian-client-secret" type="password" autoComplete="new-password" value={secret} onChange={(e) => setSecret(e.target.value)} />
+          <PasswordInput id="atlassian-client-secret" autoComplete="new-password" value={secret} onChange={(e) => setSecret(e.target.value)} />
         </Field>
         <Button variant="primary" type="submit" disabled={busy || !clientId.trim() || !secret.trim()}>Save app</Button>
       </div>

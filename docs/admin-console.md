@@ -40,6 +40,12 @@ The app in `web/src/` is layered. Each layer imports only from the ones below it
 
 `main.tsx` is the one place that picks the Supabase implementations.
 
+## Messages and loading
+
+- Toasts (`useFeedback().toast(text, tone)`): a success stays 3.6 s and an error 10 s. Each has a Dismiss button, and its timer pauses while the pointer or focus is on it. Errors are announced as alerts, successes as status.
+- `useLoad` lets only the latest request set state. It also returns `stale`, true when a reload failed and `data` is the last good answer; a page can show "Could not refresh" next to that data.
+- Password fields use `PasswordInput` from `@bhramastra/ui`, which adds a Show/Hide password button.
+
 ## Run it on your computer
 
 `pnpm start` runs the console with a local database and needs no `.env`. To use your hosted project:

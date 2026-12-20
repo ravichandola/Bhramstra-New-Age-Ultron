@@ -1,5 +1,5 @@
 import { Button } from '@bhramastra/ui';
-import { CircleAlert, CircleCheck, LogOut, Trash2, type LucideIcon } from 'lucide-react';
+import { CircleAlert, CircleCheck, LogOut, Trash2, X, type LucideIcon } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -30,7 +30,8 @@ export function useFeedback(): Feedback {
 }
 
 const KIND: Record<NonNullable<ConfirmOptions['kind']>, LucideIcon> = { danger: Trash2, signout: LogOut, default: CircleAlert };
-const TOAST_MS = 4000;
+/** Errors stay longer than successes so they can be read; the extension uses the same two times. */
+export const TOAST_MS: Record<ToastTone, number> = { success: 3600, error: 10000 };
 
 interface Question extends ConfirmOptions {
   resolve: (yes: boolean) => void;
@@ -78,9 +79,45 @@ function ConfirmDialog({ question, onAnswer }: { question: Question; onAnswer: (
   );
 }
 
+interface ToastItem {
+  id: number;
+  text: string;
+  tone: ToastTone;
+}
+
+/** One toast. Its timer pauses while the pointer or focus is on it, and restarts with the full time after. */
+function Toast({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: number) => void }) {
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const paused = hovered || focused;
+  useEffect(() => {
+    if (paused) return;
+    const timer = setTimeout(() => onDismiss(toast.id), TOAST_MS[toast.tone]);
+    return () => clearTimeout(timer);
+  }, [paused, toast.id, toast.tone, onDismiss]);
+  const Icon = toast.tone === 'error' ? CircleAlert : CircleCheck;
+  return (
+    <div
+      className="toast"
+      data-tone={toast.tone}
+      role={toast.tone === 'error' ? 'alert' : 'status'}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setFocused(false)}
+    >
+      <Icon size={17} aria-hidden="true" />
+      <span className="flex-1">{toast.text}</span>
+      <button type="button" className="toast-close" aria-label="Dismiss" onClick={() => onDismiss(toast.id)}>
+        <X size={15} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
 export function FeedbackProvider({ children }: { children: ReactNode }) {
   const [question, setQuestion] = useState<Question | null>(null);
-  const [toasts, setToasts] = useState<{ id: number; text: string; tone: ToastTone }[]>([]);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
   const next = useRef(0);
 
   const confirm = useCallback(
@@ -96,8 +133,8 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
   const toast = useCallback((text: string, tone: ToastTone = 'success') => {
     const id = ++next.current;
     setToasts((all) => [...all, { id, text, tone }]);
-    setTimeout(() => setToasts((all) => all.filter((t) => t.id !== id)), TOAST_MS);
   }, []);
+  const dismiss = useCallback((id: number) => setToasts((all) => all.filter((t) => t.id !== id)), []);
   const [value] = useState(() => ({ confirm, toast }));
 
   return (
@@ -115,15 +152,9 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
             />
           )}
           <div className="toast-stack" aria-live="polite">
-            {toasts.map((t) => {
-              const Icon = t.tone === 'error' ? CircleAlert : CircleCheck;
-              return (
-                <div key={t.id} className="toast" data-tone={t.tone}>
-                  <Icon size={17} aria-hidden="true" />
-                  <span>{t.text}</span>
-                </div>
-              );
-            })}
+            {toasts.map((t) => (
+              <Toast key={t.id} toast={t} onDismiss={dismiss} />
+            ))}
           </div>
         </>,
         document.body,
