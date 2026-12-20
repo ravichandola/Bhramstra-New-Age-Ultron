@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LISTENING_SECONDS, isListening, type RunQueueView } from './runRequests';
+import { LISTENING_SECONDS, isListening, runQueueTopic, type RunQueueView } from './runRequests';
 
 const view = (runnerSeenSecondsAgo: number | null): RunQueueView => ({ runnerSeenSecondsAgo, requests: [] });
 
@@ -22,5 +22,11 @@ describe('isListening', () => {
 
   it('still counts a recent ask when presence says nothing, for a panel that cannot use push', () => {
     expect(isListening(view(10), false)).toBe(true);
+  });
+});
+
+describe('runQueueTopic', () => {
+  it('names the topic in lowercase, as the database sends on it', () => {
+    expect(runQueueTopic('A1B2-WS', 'C3D4-USER')).toBe('runs:a1b2-ws:c3d4-user');
   });
 });

@@ -61,6 +61,12 @@ describe('run request push', () => {
     expect((await sent()).map((m) => m.payload)).toEqual([{ kind: 'queued', id }, { kind: 'cancel', id }]);
   });
 
+  it('sends nothing when a waiting request is cancelled: there is no run to stop', async () => {
+    const id = await request(t.asha);
+    await cancel(t.asha, id);
+    expect((await sent()).map((m) => m.payload)).toEqual([{ kind: 'queued', id }]);
+  });
+
   it('lets the person hear their own topic', async () => {
     await request(t.asha);
     expect(await hears(t.asha, topicOf(t.asha))).toBe(1);
@@ -87,6 +93,8 @@ describe('run request push', () => {
     expect(await hears(t.asha, `runs:${t.ws}:${t.asha.id}:extra`)).toBe(0);
     expect(await hears(t.asha, `runs:${'z'.repeat(36)}:${t.asha.id}`)).toBe(0);
     expect(await hears(t.asha, `tests:${t.ws}:${t.asha.id}`)).toBe(0);
+    expect(t.ws).toMatch(/[a-f]/); // a random uuid, so the uppercase topic below differs
+    expect(await hears(t.asha, `runs:${t.ws.toUpperCase()}:${t.asha.id}`)).toBe(0);
   });
 
   it('lets the person be present on their own topic, and nobody broadcast on it from a client', async () => {

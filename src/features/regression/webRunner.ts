@@ -34,7 +34,7 @@ export interface RunQueueHandlers {
 }
 
 /** The private Realtime topic of one person's run queue in a workspace (see the run_request_push migration). */
-export const runQueueTopic = (workspaceId: string, userId: string): string => `runs:${workspaceId}:${userId}`;
+export const runQueueTopic = (workspaceId: string, userId: string): string => `runs:${workspaceId}:${userId}`.toLowerCase();
 
 export interface LocalRunner {
   /** A run is going, whoever started it. */
@@ -97,7 +97,8 @@ export function createWebRunner({ workspaceId, queue, local }: { workspaceId: st
   return {
     /**
      * Never throws. Says whether to look again soon ('active'), wait for a wake ('idle'), or back off ('error').
-     * While a run is going an error still says 'active', so its heartbeat keeps the request alive.
+     * While a run is going, or its end is not yet reported, an error still says 'active': the request expires
+     * after 2 minutes without word from the panel, so these must not wait behind the backoff.
      */
     async tick(): Promise<TickOutcome> {
       if (working) return 'active';
@@ -105,7 +106,7 @@ export function createWebRunner({ workspaceId, queue, local }: { workspaceId: st
       try {
         return await step();
       } catch {
-        return current ? 'active' : 'error';
+        return current || unsent ? 'active' : 'error';
       } finally {
         working = false;
       }

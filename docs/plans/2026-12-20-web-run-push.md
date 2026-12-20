@@ -20,7 +20,7 @@ While the side panel was open on a workspace, it called `claim_run_request` ever
 - Assumed without asking: the owner applies the migration in Supabase; the panel's fallback covers the time before.
 
 ## Approach
-1. **Signal, not data.** An AFTER trigger on `private.run_requests` calls `realtime.send({kind, id}, 'run_request', 'runs:<workspace>:<person>', private => true)` on INSERT with status `queued` and when `cancel_requested` turns true. A Realtime fault is caught and ignored, so it never blocks queuing or cancelling.
+1. **Signal, not data.** An AFTER trigger on `private.run_requests` calls `realtime.send({kind, id}, 'run_request', 'runs:<workspace>:<person>', private => true)` on INSERT with status `queued` and when `cancel_requested` turns true on a running request. A Realtime fault is caught and ignored, so it never blocks queuing or cancelling.
 2. **Who can listen.** Policies on `realtime.messages`: SELECT (broadcast and presence) and INSERT (presence only) for `authenticated` when the row's topic is `realtime.topic()` and `private.can_hear_runs(topic)` is true: the topic is `runs:<ws>:<auth.uid()>` and the caller has a role in `<ws>`. No policy allows a client broadcast.
 3. **Panel.** `src/features/regression/runPickup.ts` is a pure scheduler with one `setTimeout` chain. `nextDelay`: 5 s while a run is going; after errors 30 s doubling to 5 min with ±20% jitter; push down 30 s (60 s hidden); push up and idle, no timer. `wake()` ticks at once, merging wakes within 1 s. `webRunner.tick()` returns `'idle' | 'active' | 'error'`.
 4. **Wakes.** Mount, channel `SUBSCRIBED` (covers anything missed), a broadcast, `visibilitychange` to visible, `online`.

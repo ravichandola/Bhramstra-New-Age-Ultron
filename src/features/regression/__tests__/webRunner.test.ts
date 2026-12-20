@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createWebRunner, type LocalRunner, type QueuedRun, type RunQueue } from '../webRunner';
+import { createWebRunner, runQueueTopic, type LocalRunner, type QueuedRun, type RunQueue } from '../webRunner';
 
 const job: QueuedRun = { id: 'q1', suiteId: 's1', suiteName: 'Checkout', testCaseIds: null };
 
@@ -106,17 +106,28 @@ describe('web runner', () => {
       expect(await r.tick()).toBe('active');
     });
 
-    it('says error when an end cannot be sent and no run is going', async () => {
+    it('keeps saying active while an end cannot be sent, so the result is not lost to the 2-minute expiry', async () => {
       const r = runner();
       await r.tick();
       running = false;
       queue.finish.mockRejectedValue(new Error('offline'));
-      expect(await r.tick()).toBe('error');
+      expect(await r.tick()).toBe('active');
+      expect(await r.tick()).toBe('active');
+      queue.finish.mockResolvedValue(undefined);
+      expect(await r.tick()).toBe('active');
+      queue.claim.mockResolvedValue(null);
+      expect(await r.tick()).toBe('idle');
     });
 
     it('says active after reporting a run that could not start', async () => {
       local.start.mockResolvedValue('No companion.');
       expect(await runner().tick()).toBe('active');
     });
+  });
+});
+
+describe('runQueueTopic', () => {
+  it('names the topic in lowercase, as the database sends on it', () => {
+    expect(runQueueTopic('A1B2-WS', 'C3D4-USER')).toBe('runs:a1b2-ws:c3d4-user');
   });
 });

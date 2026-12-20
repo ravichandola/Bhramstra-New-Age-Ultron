@@ -71,6 +71,16 @@ describe('supabaseRunQueue.listen', () => {
     expect(channel.track).toHaveBeenCalledOnce();
   });
 
+  it('is present again and says push works again after the channel rejoins', async () => {
+    const { onStatus } = listen();
+    await flush();
+    channel.status!('SUBSCRIBED');
+    channel.status!('CHANNEL_ERROR');
+    channel.status!('SUBSCRIBED');
+    expect(onStatus.mock.calls).toEqual([[true], [false], [true]]);
+    expect(channel.track).toHaveBeenCalledTimes(2);
+  });
+
   it('passes on a broadcast as a signal', async () => {
     const { onSignal } = listen();
     await flush();

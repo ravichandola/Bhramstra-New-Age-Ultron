@@ -41,6 +41,6 @@ export const isListening = (view: RunQueueView, live = false): boolean =>
   live || (view.runnerSeenSecondsAgo !== null && view.runnerSeenSecondsAgo < LISTENING_SECONDS);
 
 /** The private Realtime topic of one person's run queue; the side panel joins the same one. */
-export const runQueueTopic = (workspaceId: string, userId: string): string => `runs:${workspaceId}:${userId}`;
+export const runQueueTopic = (workspaceId: string, userId: string): string => `runs:${workspaceId}:${userId}`.toLowerCase();
 
 export const isActive = (request: RunRequest): boolean => request.status === 'queued' || request.status === 'running';

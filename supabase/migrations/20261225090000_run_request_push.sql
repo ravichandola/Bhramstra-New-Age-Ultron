@@ -10,13 +10,14 @@
 -- Without this migration, or if Realtime is down, the panel falls back to asking every 30 seconds.
 
 -- True when the topic is runs:<workspace>:<the caller> and the caller is a member of that workspace.
+-- Lowercase only, as the trigger sends it: a topic nobody sends on is refused, so the panel falls back to polling.
 create function private.can_hear_runs(p_topic text) returns boolean
 language plpgsql stable security definer set search_path = '' as $$
 declare
   v_parts text[];
 begin
   if auth.uid() is null or p_topic is null
-     or p_topic !~ '^runs:[0-9a-fA-F-]{36}:[0-9a-fA-F-]{36}$' then
+     or p_topic !~ '^runs:[0-9a-f-]{36}:[0-9a-f-]{36}$' then
     return false;
   end if;
   v_parts := string_to_array(p_topic, ':');
@@ -37,7 +38,8 @@ declare
 begin
   if tg_op = 'INSERT' and new.status = 'queued' then
     v_kind := 'queued';
-  elsif tg_op = 'UPDATE' and new.cancel_requested and not old.cancel_requested then
+  -- A waiting request is cancelled outright; only a running one needs the panel to stop.
+  elsif tg_op = 'UPDATE' and new.cancel_requested and not old.cancel_requested and old.status = 'running' then
     v_kind := 'cancel';
   else
     return null;
@@ -71,8 +73,8 @@ begin
         for select to authenticated
         using (
           extension in ('broadcast', 'presence')
-          and realtime.messages.topic = realtime.topic()
-          and private.can_hear_runs(realtime.topic())
+          and realtime.messages.topic = (select realtime.topic())
+          and private.can_hear_runs((select realtime.topic()))
         )
     $p$;
     execute $p$
@@ -80,8 +82,8 @@ begin
         for insert to authenticated
         with check (
           extension = 'presence'
-          and realtime.messages.topic = realtime.topic()
-          and private.can_hear_runs(realtime.topic())
+          and realtime.messages.topic = (select realtime.topic())
+          and private.can_hear_runs((select realtime.topic()))
         )
     $p$;
   end if;

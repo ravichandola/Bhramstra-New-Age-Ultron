@@ -35,7 +35,7 @@ sequenceDiagram
 
 ## How the panel hears about a request
 
-The panel does not poll while nothing is queued. A trigger on the private queue sends a Realtime broadcast on the person's private topic `runs:<workspace>:<person>` when a run is queued or a cancel is asked for. It carries ids only; the panel then claims through `claim_run_request`, which keeps every rule of the queue. The panel also tracks presence on that topic, and the console's **Your side panel is connected** follows it.
+The panel does not poll while nothing is queued. A trigger on the private queue sends a Realtime broadcast on the person's private topic `runs:<workspace>:<person>` when a run is queued or a running one is asked to stop. It carries ids only; the panel then claims through `claim_run_request`, which keeps every rule of the queue. The panel also tracks presence on that topic, and the console's **Your side panel is connected** follows it.
 
 | When the panel asks | How often |
 | --- | --- |
