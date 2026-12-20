@@ -1,6 +1,7 @@
 import { AlertTriangle, CheckCircle2, Info, Trash2, X, XCircle } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { toastDuration, useFeedbackStore } from '../../shared/confirm';
+import type { Toast } from '../../shared/confirm';
+import { pauseToast, resumeToast, toastDuration, useFeedbackStore } from '../../shared/confirm';
 
 const EXIT_MS = 170;
 
@@ -26,8 +27,6 @@ export function ConfirmHost() {
       if (returnFocus.current instanceof HTMLElement) returnFocus.current.focus();
     };
   }, [request?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  if (!request && toasts.length === 0) return null;
 
   const finish = (confirmed: boolean) => {
     if (!request || closing) return;
@@ -61,6 +60,12 @@ export function ConfirmHost() {
   };
 
   const danger = (request?.tone ?? 'danger') === 'danger';
+  const note =
+    request?.note === undefined
+      ? danger
+        ? 'This cannot be undone. Export anything you want to keep first.'
+        : ''
+      : request.note;
   const locked = Boolean(request?.requireText) && typed.trim().toLowerCase() !== request?.requireText?.toLowerCase();
 
   return (
@@ -124,9 +129,7 @@ export function ConfirmHost() {
               </ul>
             )}
 
-            <p className="m-0 mt-3 text-[11.5px] text-muted">
-              This cannot be undone. Export anything you want to keep first.
-            </p>
+            {note && <p className="m-0 mt-3 text-[11.5px] text-muted">{note}</p>}
 
             {request.requireText && (
               <label className="mt-3 flex flex-col gap-1.5 text-[12.5px] text-muted">
@@ -171,50 +174,74 @@ export function ConfirmHost() {
         </div>
       )}
 
+      {/* Always mounted, so screen readers already watch it when the first message arrives. */}
       <div
         aria-live="polite"
+        aria-relevant="additions"
+        data-testid="toast-region"
         className="pointer-events-none fixed inset-x-0 bottom-[76px] z-[110] flex flex-col items-center gap-2 px-4"
       >
-        {toasts.map((toast) => {
-          const Icon = toast.tone === 'error' ? XCircle : toast.tone === 'warning' ? AlertTriangle : toast.tone === 'info' ? Info : CheckCircle2;
-          const color = toast.tone === 'error' ? 'text-danger' : toast.tone === 'warning' ? 'text-warning' : toast.tone === 'info' ? 'text-accent-text' : 'text-success';
-          const bar = toast.tone === 'error' ? 'bg-danger/70' : toast.tone === 'warning' ? 'bg-warning/70' : toast.tone === 'info' ? 'bg-accent/70' : 'bg-success/70';
-          return (
-            <div
-              key={toast.id}
-              role={toast.tone === 'error' ? 'alert' : 'status'}
-              data-testid="toast"
-              data-tone={toast.tone}
-              className="toast surface pointer-events-auto relative flex max-w-full items-center gap-2 overflow-hidden px-3.5 py-2.5 text-[13px] font-medium text-text"
-            >
-              <Icon size={16} className={`shrink-0 ${color}`} aria-hidden="true" />
-              <span className="min-w-0">{toast.message}</span>
-              {toast.action && (
-                <button
-                  type="button"
-                  data-testid="toast-action"
-                  onClick={() => {
-                    toast.action?.onClick();
-                    dismissToast(toast.id);
-                  }}
-                  className="shrink-0 rounded-md px-1.5 py-0.5 text-[12.5px] font-bold text-accent-text underline underline-offset-2 hover:text-text"
-                >
-                  {toast.action.label}
-                </button>
-              )}
-              <button
-                type="button"
-                aria-label="Dismiss"
-                onClick={() => dismissToast(toast.id)}
-                className="ml-1 shrink-0 text-muted hover:text-text"
-              >
-                <X size={13} aria-hidden="true" />
-              </button>
-              <span aria-hidden="true" className={`toast-bar absolute inset-x-0 bottom-0 h-0.5 ${bar}`} style={{ animationDuration: `${toastDuration(toast.tone, Boolean(toast.action))}ms` }} />
-            </div>
-          );
-        })}
+        {toasts.map((toast) => (
+          <ToastItem key={toast.id} toast={toast} dismiss={dismissToast} />
+        ))}
       </div>
     </>
+  );
+}
+
+function ToastItem({ toast, dismiss }: { toast: Toast; dismiss: (id: number) => void }) {
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const paused = hovered || focused;
+  // Pause while either is true; resume only when both have ended.
+  useEffect(() => {
+    if (paused) pauseToast(toast.id);
+    else resumeToast(toast.id);
+  }, [paused, toast.id]);
+  const Icon = toast.tone === 'error' ? XCircle : toast.tone === 'warning' ? AlertTriangle : toast.tone === 'info' ? Info : CheckCircle2;
+  const color = toast.tone === 'error' ? 'text-danger' : toast.tone === 'warning' ? 'text-warning' : toast.tone === 'info' ? 'text-accent-text' : 'text-success';
+  const bar = toast.tone === 'error' ? 'bg-danger/70' : toast.tone === 'warning' ? 'bg-warning/70' : toast.tone === 'info' ? 'bg-accent/70' : 'bg-success/70';
+  return (
+    <div
+      role={toast.tone === 'error' ? 'alert' : 'status'}
+      data-testid="toast"
+      data-tone={toast.tone}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false);
+      }}
+      className="toast surface pointer-events-auto relative flex max-w-full items-center gap-2 overflow-hidden px-3.5 py-2.5 text-[13px] font-medium text-text"
+    >
+      <Icon size={16} className={`shrink-0 ${color}`} aria-hidden="true" />
+      <span className="min-w-0">{toast.message}</span>
+      {toast.action && (
+        <button
+          type="button"
+          data-testid="toast-action"
+          onClick={() => {
+            toast.action?.onClick();
+            dismiss(toast.id);
+          }}
+          className="shrink-0 rounded-md px-1.5 py-0.5 text-[12.5px] font-bold text-accent-text underline underline-offset-2 hover:text-text"
+        >
+          {toast.action.label}
+        </button>
+      )}
+      <button
+        type="button"
+        aria-label="Dismiss"
+        onClick={() => dismiss(toast.id)}
+        className="ml-1 shrink-0 text-muted hover:text-text"
+      >
+        <X size={13} aria-hidden="true" />
+      </button>
+      <span
+        aria-hidden="true"
+        className={`toast-bar absolute inset-x-0 bottom-0 h-0.5 ${bar}`}
+        style={{ animationDuration: `${toastDuration(toast.tone, Boolean(toast.action))}ms`, animationPlayState: paused ? 'paused' : 'running' }}
+      />
+    </div>
   );
 }
