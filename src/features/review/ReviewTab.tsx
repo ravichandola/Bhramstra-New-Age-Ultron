@@ -3,7 +3,7 @@ import { TableCheckForm } from '../overview/TableCheckForm';
 import { describeTableCheck } from '../../tables/describe';
 import { Badge, Button, EmptyState, PAGE_TITLE, type BadgeTone, ThemedSelect } from '@bhramastra/ui';
 import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, ChevronDown, ExternalLink, FolderInput, ClipboardList, ListChecks, Copy, CornerUpLeft, GripVertical, Plus, ShieldCheck, Trash2, Users, XCircle } from 'lucide-react';
-import { useEffect, useState, type DragEvent, useMemo } from 'react';
+import { useEffect, useRef, useState, type DragEvent, useMemo } from 'react';
 import { adminConsoleUrl, openAdminConsole, sharedCaseLink } from '../../backend/adminConsole';
 import { selectableKinds, CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../../shared/checkpointKinds';
 import { confirmAction, confirmAndDelete, notify } from '../../shared/confirm';
@@ -360,7 +360,15 @@ function lockedFor(testCase: TestCase, shared: ShareTarget | null): boolean {
   return testCase.status !== 'draft' || (!!testCase.workspaceId && (!shared || (!!testCase.authorId && testCase.authorId !== shared.userId)));
 }
 
-function Decision({ testCase }: { testCase: TestCase }) {
+/** Why a decision did not go through, shown beside the buttons so it is seen without scrolling a long card. */
+function DecisionError({ message }: { message: string | null }) {
+  if (!message) return null;
+  return (
+    <div role="alert" data-testid="tc-error" className="rounded-[var(--radius-btn)] border border-danger/40 bg-danger/10 px-3 py-2 text-[12.5px] text-danger">{message}</div>
+  );
+}
+
+function Decision({ testCase, error, onAttempt }: { testCase: TestCase; error: string | null; onAttempt: () => void }) {
   const source = useSource(testCase.sessionId, testCase.recording);
   const shared = useShared(testCase);
   const openTarget = useSyncStore((s) => s.target);
@@ -372,10 +380,20 @@ function Decision({ testCase }: { testCase: TestCase }) {
   const [author, setAuthor] = useState('');
   const [reviewer, setReviewer] = useState('');
   const [comment, setComment] = useState('');
+  const nameRef = useRef<HTMLInputElement>(null);
+  const checkRef = useRef<HTMLInputElement>(null);
+  const commentRef = useRef<HTMLTextAreaElement>(null);
+
+  /** Run a decision; if it was refused, put the cursor on the field that needs fixing. */
+  const attempt = async (run: () => Promise<boolean>, missing: () => HTMLElement | null) => {
+    onAttempt();
+    const done = await run();
+    if (!done) missing()?.focus();
+  };
 
   const confirmBox = (testId: string, checked: boolean, onChange: (v: boolean) => void, text: string) => (
     <label className="flex cursor-pointer items-start gap-2.5 text-[12.5px] leading-snug text-text">
-      <input type="checkbox" checked={checked} data-testid={testId} className="mt-0.5 size-4 shrink-0 accent-[var(--accent)]" onChange={(e) => onChange(e.target.checked)} />
+      <input ref={checkRef} type="checkbox" checked={checked} data-testid={testId} className="mt-0.5 size-4 shrink-0 accent-[var(--accent)]" onChange={(e) => onChange(e.target.checked)} />
       {text}
     </label>
   );
@@ -409,11 +427,15 @@ function Decision({ testCase }: { testCase: TestCase }) {
             <Users size={13} aria-hidden="true" /> Shared with {submitTo.workspaceName} as {submitTo.userName}.
           </p>
         ) : (
-          <input className={field} placeholder="Your name" aria-label="Your name" value={author} data-testid="tc-author" onChange={(e) => setAuthor(e.target.value)} />
+          <input ref={nameRef} className={field} placeholder="Your name" aria-label="Your name" value={author} data-testid="tc-author" onChange={(e) => setAuthor(e.target.value)} />
         )}
-        <Button variant="primary" block data-testid="tc-submit" onClick={() => void submit(testCase.id, author, snapshot())}>
+        <Button variant="primary" block data-testid="tc-submit" onClick={() => void attempt(
+          () => submit(testCase.id, author, snapshot()),
+          () => (!submitTo && !author.trim() ? nameRef.current : !testCase.authorChecked ? checkRef.current : null)
+        )}>
           <ShieldCheck size={15} aria-hidden="true" /> Submit for authorization
         </Button>
+        <DecisionError message={error} />
       </div>
     );
   }
@@ -443,18 +465,19 @@ function Decision({ testCase }: { testCase: TestCase }) {
               </p>
             )}
             {confirmBox('tc-reviewer-checked', !!testCase.reviewerChecked, (v) => void setChecked(testCase.id, 'reviewer', v), 'I compared the expected results with the spec.')}
-            <textarea className={`${area} min-h-[52px]`} placeholder="Comment (needed to send back or reject)" aria-label="Comment" value={comment} data-testid="tc-comment" onChange={(e) => setComment(e.target.value)} />
-            <Button variant="primary" block data-testid="tc-approve" onClick={() => void decide(testCase.id, shared.userName, 'approved', comment)}>
+            <textarea ref={commentRef} className={`${area} min-h-[52px]`} placeholder="Comment (needed to send back or reject)" aria-label="Comment" value={comment} data-testid="tc-comment" onChange={(e) => setComment(e.target.value)} />
+            <Button variant="primary" block data-testid="tc-approve" onClick={() => void attempt(() => decide(testCase.id, shared.userName, 'approved', comment), () => (testCase.reviewerChecked ? null : checkRef.current))}>
               <CheckCircle2 size={15} aria-hidden="true" /> Authorize
             </Button>
             <div className="grid grid-cols-2 gap-2.5">
-              <Button block data-testid="tc-send-back" onClick={() => void decide(testCase.id, shared.userName, 'sent_back', comment)}>
+              <Button block data-testid="tc-send-back" onClick={() => void attempt(() => decide(testCase.id, shared.userName, 'sent_back', comment), () => (comment.trim() ? null : commentRef.current))}>
                 <CornerUpLeft size={15} aria-hidden="true" /> Send back
               </Button>
-              <Button block data-testid="tc-reject" onClick={() => void decide(testCase.id, shared.userName, 'rejected', comment)}>
+              <Button block data-testid="tc-reject" onClick={() => void attempt(() => decide(testCase.id, shared.userName, 'rejected', comment), () => (comment.trim() ? null : commentRef.current))}>
                 <XCircle size={15} aria-hidden="true" /> Reject
               </Button>
             </div>
+            <DecisionError message={error} />
           </>
         ) : (
           <p data-testid="tc-waiting" className="m-0 text-[12.5px] text-text">
@@ -487,16 +510,17 @@ function Decision({ testCase }: { testCase: TestCase }) {
           </p>
         )}
         {confirmBox('tc-reviewer-checked', !!testCase.reviewerChecked, (v) => void setChecked(testCase.id, 'reviewer', v), 'I compared the expected results with the spec.')}
-        <input className={field} placeholder="Authorized tester name" aria-label="Authorized tester name" value={reviewer} data-testid="tc-reviewer" onChange={(e) => setReviewer(e.target.value)} />
-        <textarea className={`${area} min-h-[52px]`} placeholder="Comment (needed to reject)" aria-label="Comment" value={comment} data-testid="tc-comment" onChange={(e) => setComment(e.target.value)} />
+        <input ref={nameRef} className={field} placeholder="Authorized tester name" aria-label="Authorized tester name" value={reviewer} data-testid="tc-reviewer" onChange={(e) => setReviewer(e.target.value)} />
+        <textarea ref={commentRef} className={`${area} min-h-[52px]`} placeholder="Comment (needed to reject)" aria-label="Comment" value={comment} data-testid="tc-comment" onChange={(e) => setComment(e.target.value)} />
         <div className="grid grid-cols-2 gap-2.5">
-          <Button block data-testid="tc-reject" onClick={() => void decide(testCase.id, reviewer, 'rejected', comment)}>
+          <Button block data-testid="tc-reject" onClick={() => void attempt(() => decide(testCase.id, reviewer, 'rejected', comment), () => (!reviewer.trim() ? nameRef.current : comment.trim() ? null : commentRef.current))}>
             <XCircle size={15} aria-hidden="true" /> Reject
           </Button>
-          <Button variant="primary" block data-testid="tc-approve" onClick={() => void decide(testCase.id, reviewer, 'approved', comment, snapshot())}>
+          <Button variant="primary" block data-testid="tc-approve" onClick={() => void attempt(() => decide(testCase.id, reviewer, 'approved', comment, snapshot()), () => (!reviewer.trim() ? nameRef.current : testCase.reviewerChecked ? null : checkRef.current))}>
             <CheckCircle2 size={15} aria-hidden="true" /> Authorize
           </Button>
         </div>
+        <DecisionError message={error} />
         <button type="button" className="self-start text-[12px] text-muted underline hover:text-text" onClick={() => void reopen(testCase.id)}>Withdraw and edit</button>
       </div>
     );
@@ -581,6 +605,11 @@ function TestCaseCard({ testCase, defaultOpen }: { testCase: TestCase; defaultOp
   const [stepsOpen, setStepsOpen] = useState(testCase.steps.length <= 8);
   const [openStep, setOpenStep] = useState<string | null>(null);
   const [blockMode, setBlockMode] = useState<'save' | 'insert' | null>(null);
+  // A refused decision shows its message beside the buttons; any other error stays at the top of the card.
+  const [decisionAsked, setDecisionAsked] = useState(false);
+  useEffect(() => {
+    if (!error) setDecisionAsked(false);
+  }, [error]);
   const shared = useShared(testCase);
   const source = useSource(testCase.sessionId, testCase.recording);
   const blockError = useBlockStore((s) => s.error);
@@ -604,6 +633,7 @@ function TestCaseCard({ testCase, defaultOpen }: { testCase: TestCase; defaultOp
     const ok = await confirmAction({
       title: 'Rebuild this test case?',
       description: 'Your edits are replaced by a fresh version generated from the recording.',
+      note: 'Edits you made to this test case will be replaced and cannot be recovered.',
       confirmLabel: 'Rebuild',
       tone: 'warning',
     });
@@ -633,7 +663,7 @@ function TestCaseCard({ testCase, defaultOpen }: { testCase: TestCase; defaultOp
 
       {open && (
         <div className="border-t border-line">
-          {error && (
+          {error && !decisionAsked && (
             <div role="alert" data-testid="tc-error" className="m-4 rounded-[var(--radius-btn)] border border-danger/40 bg-danger/10 px-3 py-2 text-[12.5px] text-danger">{error}</div>
           )}
 
@@ -706,7 +736,7 @@ function TestCaseCard({ testCase, defaultOpen }: { testCase: TestCase; defaultOp
                 Expected results copy what the app did while recording. A bug seen then is written as "expected". Check each against the requirement.
               </p>
             )}
-            <Decision testCase={testCase} />
+            <Decision testCase={testCase} error={decisionAsked ? error : null} onAttempt={() => setDecisionAsked(true)} />
             {testCase.status === 'approved' && <AuthorizedExport testCase={testCase} />}
             <div className="flex flex-wrap items-center gap-3 text-[12px] text-muted">
               {testCase.workspaceId && (() => {
