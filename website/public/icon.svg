@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 48 48" role="img" aria-label="Bhramastra logo">
+  <rect x=".5" y=".5" width="47" height="47" rx="12.5" fill="#F5A524" />
+  <g transform="translate(1.5 1.4) scale(.94)">
+    <g fill="none" stroke="#14205C" stroke-width="4.4">
+      <path d="M19 9.6H25.5A6.4 6.4 0 0 1 25.5 22.4H19" />
+      <path d="M19 22.4H27A8 8 0 0 1 27 38.4H19" />
+    </g>
+    <polygon
+      points="22,3 11.5,25 17,25 13.5,45 25,21 19.5,21 24.5,3"
+      fill="#FFFFFF"
+      stroke="#F5A524"
+      stroke-width="1.6"
+      stroke-linejoin="round"
+      paint-order="stroke"
+    />
+  </g>
+</svg>
