@@ -39,7 +39,7 @@ flowchart LR
 | 06  | [Test strategy](./06-test-strategy-stlc.md)                    | STLC phases, levels, fixtures, traceability, defects                       |
 | 07  | [Agent work plan](./07-agent-work-plan.md)                     | Workstreams, path ownership, waves, briefs, integration                    |
 | 08  | [Deployment and operations](./08-deployment-and-operations.md) | Hosting stages, images, observability, recovery                            |
-| 09  | [Decision log](./09-decision-log.md)                           | ADR-001 to ADR-012                                                         |
+| 09  | [Decision log](./09-decision-log.md)                           | ADR-001 to ADR-013                                                         |
 
 **Reading order:** builders read 01 → 02 → 03 → 04 → 07. Testers read 02 → 06. Operators read 03 → 08.
 

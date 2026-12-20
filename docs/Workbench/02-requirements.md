@@ -135,6 +135,24 @@ fails, they want to reproduce the API call behind it on its own, and keep it as 
 | WB-ADM-03 | Hosted usage is counted per workspace: sends, run minutes, stored bytes. | Must | R2 |
 | WB-ADM-04 | Hosted rate limits per workspace and per destination host. More than 5 requests per second to one host needs proof of domain control. | Must | R1 (limits), R2 (proof) |
 
+### Extension points for security (EXT)
+
+[Security testing](../Security/README.md) is built on this engine after the Workbench. These requirements keep the
+engine open for it. None of them changes what a Workbench user sees. See [ADR-013](./09-decision-log.md#adr-013-extension-points-for-security-testing).
+
+| ID | Requirement | Priority | Release |
+| --- | --- | --- | --- |
+| WB-EXT-01 | Auth is a named auth profile on the environment or collection, and a request refers to it, so a run can swap the profile. (Security W1.) | Must | R1 |
+| WB-EXT-02 | `Runner.execute` accepts an auth override, a variables override and extra headers, without changing the saved definition. (W2.) | Must | R1 |
+| WB-EXT-03 | A trusted caller in the same process can get the full exchange: request headers as sent, all response headers, body up to the capture cap. It is never sent to the console or stored by the Workbench. (W3.) | Must | R1 |
+| WB-EXT-04 | The assertion registry accepts assertion types registered by another package. (W4.) | Must | R2 |
+| WB-EXT-05 | A suite step can name the auth profile it sends with. (W5.) | Must | R2 |
+| WB-EXT-06 | `api_jobs.kind` allows more kinds through a later migration, and the worker dispatches jobs by kind to registered handlers. (W6.) | Must | R2 |
+| WB-EXT-07 | Capabilities include `cookieHeader`, `rawCapture` and `concurrentSends`. (W7.) | Must | R1 |
+| WB-EXT-08 | Environments have a `kind` (`local`, `development`, `test`, `staging`, `production`) and a `disposable` flag, shown in the environment editor. (W8.) | Should | R2 |
+| WB-EXT-09 | The redactor accepts more secret values while a run is going (tokens learned at run time). (W9.) | Must | R1 |
+| WB-EXT-10 | `api_operations` and evidence links can be read by other features' `security definer` RPCs in the same workspace. (W10.) | Should | R3 |
+
 ## 4. Non-functional requirements
 
 | ID | Requirement | How it is checked |

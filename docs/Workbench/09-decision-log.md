@@ -16,6 +16,7 @@ Short architecture decision records. A decision changes only by a new record tha
 | 010 | Immutable revisions; approval pins a revision | Accepted |
 | 011 | Fetch with NDJSON for every stream | Accepted |
 | 012 | The Workbench is enabled per workspace, checked on the server | Accepted |
+| 013 | Extension points for security testing (WB-EXT-01 to 10) | Accepted |
 
 ## ADR-001: One engine, many runners
 
@@ -101,3 +102,15 @@ pruned later by policy.
 
 **Decision.** `workspace_settings.api_workbench`, checked in every RPC and gateway route.
 **Consequences.** Turning the feature off stops all Workbench calls, not only the page. If per-person feature switches land on `main` first, the Workbench adds an `apiWorkbench` entry there too (open question Q6); the workspace setting stays the server-side switch.
+
+## ADR-013: Extension points for security testing
+
+**Context.** [Security testing](../Security/README.md) will send its requests through this engine instead of a second
+one ([SEC-ADR-001](../Security/06-decision-log.md#sec-adr-001-a-layer-on-the-workbench-engine)). It needs to send one
+request as several users, read the full exchange, add assertion types and queue its own jobs. Adding these after R1
+and R2 are built would mean changing the request model and the queue.
+**Decision.** Build the extension points WB-EXT-01 to WB-EXT-10 with the releases they name: auth profiles and
+overrides, full exchange for trusted callers, open assertions, auth profile per step, open job kinds, extra
+capabilities, environment kind, runtime redaction values, and readable operations.
+**Consequences.** A little more design work in R1 and R2. The security module plugs in without a rewrite. Any later
+change to `ExecuteInput`, the assertion registry or the job table needs a security review.
