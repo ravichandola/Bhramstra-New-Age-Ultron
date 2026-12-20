@@ -8,7 +8,7 @@ import { until, when } from '../../domain/time';
 import { canManageMember, parseEmails, ROLE_LABEL, type Person, type WorkspaceRole } from '../../domain/workspace';
 import { Drawer } from '../../shared/drawer';
 import { useFeedback, type ConfirmOptions } from '../../shared/feedback';
-import { CARD, CARDS, H2, LinkButton, PageHead, ROW, Tabs } from '../../shared/layout';
+import { CARD, CARDS, H2, LinkButton, LoadError, Loading, PageHead, ROW, Tabs } from '../../shared/layout';
 import { message, useLoad } from '../../shared/useLoad';
 import { MemberDrawer, signsInWith } from './MemberDrawer';
 import { RolePicker } from './RolePicker';
@@ -145,7 +145,8 @@ export function MembersPage({ workspace, me, reloadWorkspaces }: ScreenProps) {
         <div role="tabpanel" id="access-panel-people" aria-labelledby="access-tab-people" className="stagger flex flex-col gap-6">
           <section aria-labelledby="h-members" className="flex flex-col gap-3">
             <h2 id="h-members" className={H2}>Members</h2>
-            {team.error && <Note tone="error">{team.error}</Note>}
+            {team.error && <LoadError what="the members" error={team.error} stale={team.stale} onRetry={() => void team.reload()} />}
+            {!team.data && !team.error && <Loading>Loading members…</Loading>}
             <div className={CARDS}>
               {team.data?.map((p) => (
                 <button key={p.userId} type="button" data-testid="member-row" aria-label={`Manage ${p.name}`} className={CARD} onClick={() => setOpen({ kind: 'member', userId: p.userId })}>
@@ -163,7 +164,8 @@ export function MembersPage({ workspace, me, reloadWorkspaces }: ScreenProps) {
 
           <section aria-labelledby="h-pending" className="flex flex-col gap-3">
             <h2 id="h-pending" className={H2}>Pending invites</h2>
-            {invites.error && <Note tone="error">{invites.error}</Note>}
+            {invites.error && <LoadError what="the invites" error={invites.error} stale={invites.stale} onRetry={() => void invites.reload()} />}
+            {!invites.data && !invites.error && <Loading>Loading invites…</Loading>}
             {invites.data?.length === 0 && <Note>No pending invites.</Note>}
             <div className={CARDS}>
               {invites.data?.map((inv) => {

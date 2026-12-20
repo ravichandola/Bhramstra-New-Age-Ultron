@@ -6,7 +6,7 @@ import { when } from '../../domain/time';
 import { isAdmin, type Workspace } from '../../domain/workspace';
 import { IssuePanel, runIssuePayload } from '../../shared-kernel/issues';
 import { stepResultText } from '../../shared-kernel/runReports';
-import { H2, HEAD, LinkButton, Loading, Tabs } from '../../shared/layout';
+import { H2, HEAD, LinkButton, LoadError, Loading, Tabs } from '../../shared/layout';
 import { message, useLoad } from '../../shared/useLoad';
 import { downloadReport } from './download';
 import { RunDocument } from './RunDocument';
@@ -38,7 +38,7 @@ export function RunReportView({ workspace, runId, names }: { workspace: Workspac
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState<(typeof VIEWS)[number]['id']>('report');
 
-  if (report.error) return <Note tone="error">{report.error}</Note>;
+  if (report.error && !report.data) return <LoadError what="the report" error={report.error} onRetry={() => void report.reload()} />;
   if (!report.data) return <Loading>Loading the report…</Loading>;
   const data = report.data.found;
   if (!data) return <Card as="section"><Note>This run is not here any more. It may have been removed by the retention rules.</Note></Card>;

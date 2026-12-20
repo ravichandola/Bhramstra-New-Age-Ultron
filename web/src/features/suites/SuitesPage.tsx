@@ -6,7 +6,7 @@ import { useServices } from '../../application/services';
 import { cleanSuiteName, createSuite, enabledItems } from '../../domain/suite';
 import { Drawer } from '../../shared/drawer';
 import { useFeedback } from '../../shared/feedback';
-import { CARD, CARDS, PageHead } from '../../shared/layout';
+import { CARD, CARDS, LoadError, Loading, PageHead } from '../../shared/layout';
 import { message, useLoad } from '../../shared/useLoad';
 import { SuiteEditor } from './SuiteEditor';
 
@@ -55,7 +55,9 @@ export function SuitesPage({ workspace }: ScreenProps) {
           New suite
         </Button>
       </PageHead>
-      {(suites.error || cases.error) && <Note tone="error">{suites.error ?? cases.error}</Note>}
+      {suites.error && <LoadError what="the suites" error={suites.error} stale={suites.stale} onRetry={() => void suites.reload()} />}
+      {cases.error && <LoadError what="the test cases" error={cases.error} stale={cases.stale} onRetry={() => void cases.reload()} />}
+      {!suites.data && !suites.error && <Loading>Loading suites…</Loading>}
       {suites.data?.length === 0 && <Card as="section"><Note>No suites yet. Create your first one with New suite.</Note></Card>}
 
       <div className={CARDS}>

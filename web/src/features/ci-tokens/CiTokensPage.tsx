@@ -6,7 +6,7 @@ import type { ScreenProps } from '../../application/screen';
 import { useServices } from '../../application/services';
 import { when } from '../../domain/time';
 import { Drawer } from '../../shared/drawer';
-import { CARD, CARDS, PageHead, ROW } from '../../shared/layout';
+import { CARD, CARDS, LoadError, Loading, PageHead, ROW } from '../../shared/layout';
 import { message, useLoad } from '../../shared/useLoad';
 
 /** Tokens that let a CI job pull the workspace's suites with their approved test cases. */
@@ -90,7 +90,8 @@ export function CiTokensPage({ workspace }: ScreenProps) {
       </PageHead>
 
       {!adding && banner}
-      {tokens.error && <Note tone="error">{tokens.error}</Note>}
+      {tokens.error && <LoadError what="the CI tokens" error={tokens.error} stale={tokens.stale} onRetry={() => void tokens.reload()} />}
+      {!tokens.data && !tokens.error && <Loading>Loading CI tokens…</Loading>}
       {tokens.data?.length === 0 && (
         <Card as="section"><Note>No CI tokens yet.</Note></Card>
       )}
@@ -118,7 +119,7 @@ export function CiTokensPage({ workspace }: ScreenProps) {
               <pre className="m-0 whitespace-pre-wrap font-mono text-[12.5px] text-muted [overflow-wrap:anywhere]">{`curl -H "Authorization: Bearer $BHRAMASTRA_CI_TOKEN" ${endpoint}`}</pre>
               <div className={ROW}>
                 <Button variant="primary" onClick={() => void copy()}>{copied ? 'Copied' : 'Copy token'}</Button>
-                <Button onClick={() => { setFresh(null); setAdding(false); }}>Done</Button>
+                <Button onClick={() => void close()}>Done</Button>
               </div>
             </div>
           ) : (

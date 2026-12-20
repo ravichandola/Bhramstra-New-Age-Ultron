@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -413,7 +413,12 @@ describe('Admin Console', () => {
     const row = await screen.findByTestId('ci-row');
     expect(row).toHaveTextContent('last used never');
     expect(row).not.toHaveTextContent(token);
+    // Done asks like the X does, because the token is not shown again.
     await user.click(screen.getByRole('button', { name: 'Done' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByLabelText('New CI token')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await user.click(screen.getByRole('button', { name: 'Close anyway' }));
     expect(screen.queryByLabelText('New CI token')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Revoke' }));
     // Nothing happens until the person says so; Cancel leaves the token alone.
@@ -560,6 +565,49 @@ describe('Admin Console', () => {
     for (const name of ['Google', 'Microsoft', 'Email and password']) await user.click(screen.getByRole('switch', { name }));
     expect(screen.getByRole('switch', { name: 'Email and password' })).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByTestId('rules-note')).toHaveTextContent('Keep at least one sign-in method on');
+  });
+
+  it('offers Retry when a list fails to load, and loads it again', async () => {
+    window.location.hash = '#/suites';
+    api.suites.mockRejectedValueOnce(new Error('Network request failed')).mockResolvedValue([suiteOf('tc-1')]);
+    const user = userEvent.setup();
+    render(<App services={services} />);
+    const error = await screen.findByTestId('load-error');
+    expect(error).toHaveTextContent('Could not load the suites.');
+    expect(error).toHaveTextContent('Network request failed');
+    expect(screen.getByRole('heading', { name: 'Test suites' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('suite-card')).toBeInTheDocument();
+    expect(screen.queryByTestId('load-error')).not.toBeInTheDocument();
+  });
+
+  it('keeps the page header and offers Retry when the rules fail to load', async () => {
+    window.location.hash = '#/rules';
+    api.settings.mockRejectedValueOnce(new Error('boom')).mockResolvedValue(rules);
+    const user = userEvent.setup();
+    render(<App services={services} />);
+    expect(await screen.findByTestId('load-error')).toHaveTextContent('boom');
+    expect(screen.getByRole('heading', { name: 'Sign-in and review rules' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('switch', { name: 'GitHub' })).toBeInTheDocument();
+  });
+
+  it('says it is loading, in a status region, while a page waits for its data', async () => {
+    window.location.hash = '#/ci';
+    let release: (v: unknown[]) => void = () => {};
+    api.ciTokens.mockReturnValue(new Promise((resolve) => { release = resolve; }));
+    render(<App services={services} />);
+    expect(await screen.findByText('Loading CI tokens…')).toHaveAttribute('role', 'status');
+    await act(async () => release([]));
+    await waitFor(() => expect(screen.queryByText('Loading CI tokens…')).not.toBeInTheDocument());
+  });
+
+  it('gives the first loading screen a main landmark and a heading', async () => {
+    api.myWorkspaces.mockReturnValue(new Promise(() => {}));
+    render(<App services={services} />);
+    const main = await screen.findByRole('main');
+    expect(main).toHaveTextContent('Loading your workspaces…');
+    expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
   });
 
   it('deletes the workspace only after its name is typed', async () => {

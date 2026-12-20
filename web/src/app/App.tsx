@@ -7,7 +7,7 @@ import { isAdmin } from '../domain/workspace';
 import { SignInPage } from '../features/auth/SignInPage';
 import { TestCaseDetailPage } from '../features/test-cases/TestCaseDetailPage';
 import { FeedbackProvider } from '../shared/feedback';
-import { Centered, PageSection } from '../shared/layout';
+import { Centered, Loading, PageSection } from '../shared/layout';
 import { NoWorkspace } from './NoWorkspace';
 import { PAGES } from './pages';
 import { Sidebar } from './Sidebar';
@@ -52,7 +52,16 @@ function Console() {
 
   if (me === undefined) return <Centered className="text-muted">Loading…</Centered>;
   if (!me) return <SignInPage />;
-  if (!workspaces) return <Centered className="text-muted">Loading your workspaces…</Centered>;
+  if (!workspaces) {
+    return (
+      <Centered className="text-muted">
+        <main className="flex flex-col items-center gap-2">
+          <h1 className="m-0 text-[16px] font-semibold text-text">Bhramastra Admin Console</h1>
+          <Loading>Loading your workspaces…</Loading>
+        </main>
+      </Centered>
+    );
+  }
 
   // Where someone who manages nothing lands: the overview is for admins, so they get the test cases.
   // A page whose service is missing (Functional tests outside `pnpm admin:dev`) is not there.

@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import type { ScreenProps } from '../../application/screen';
 import { useServices } from '../../application/services';
 import { byPage, formatMetric, METRICS, rate } from '../../domain/reports';
-import { PageHead, ROW } from '../../shared/layout';
+import { LoadError, Loading, PageHead, ROW } from '../../shared/layout';
 import { useLoad } from '../../shared/useLoad';
 
 const TONE: Record<ReturnType<typeof rate>, BadgeTone> = { ok: 'success', warn: 'warning', error: 'danger' };
@@ -35,7 +35,8 @@ export function MetricsPage({ workspace }: ScreenProps) {
           </Select>
         </Field>
       </div>
-      {metrics.error && <Note tone="error">{metrics.error}</Note>}
+      {metrics.error && <LoadError what="the metrics" error={metrics.error} stale={metrics.stale} onRetry={() => void metrics.reload()} />}
+      {!metrics.data && !metrics.error && <Loading>Loading metrics…</Loading>}
       {metrics.data?.length === 0 && (
         <Card as="section">
           <Note>No Web Vitals in this period. They come with each test case a tester submits from a recording with Web Vitals turned on.</Note>

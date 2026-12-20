@@ -7,7 +7,7 @@ import { isActive, isListening, type RunRequest } from '../../domain/runRequests
 import { enabledItems, type SharedSuite } from '../../domain/suite';
 import { when } from '../../domain/time';
 import { Drawer } from '../../shared/drawer';
-import { CARD, CARDS, H2, HEAD, LineItem, LinkButton } from '../../shared/layout';
+import { CARD, CARDS, H2, HEAD, LineItem, LinkButton, LoadError, Loading } from '../../shared/layout';
 import { message, useLoad } from '../../shared/useLoad';
 import { RunSetup } from './RunSetup';
 
@@ -91,7 +91,9 @@ export function RunSuites({ workspaceId, onRunEnded }: { workspaceId: string; on
           <Note>Tests run on your computer. Open the Bhramastra side panel on this workspace and keep it open. A run waits for it up to 30 minutes.</Note>
         )}
         {note && <Note tone="error" live="assertive">{note}</Note>}
-        {(suites.error || queue.error) && <Note tone="error">{suites.error ?? queue.error}</Note>}
+        {suites.error && <LoadError what="the suites" error={suites.error} stale={suites.stale} onRetry={() => void suites.reload()} />}
+        {queue.error && <LoadError what="the run queue" error={queue.error} stale={queue.stale} onRetry={() => void queue.reload()} />}
+        {!suites.data && !suites.error && <Loading>Loading suites…</Loading>}
         {suites.data?.length === 0 && <Note>No suites yet. <a className="text-accent-text underline" href="#/suites">Create one under Test suites</a>.</Note>}
 
         <div className={CARDS}>

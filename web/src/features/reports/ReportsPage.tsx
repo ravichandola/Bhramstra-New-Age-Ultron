@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import type { ScreenProps } from '../../application/screen';
 import { useServices } from '../../application/services';
 import { when } from '../../domain/time';
-import { PageHead } from '../../shared/layout';
+import { LoadError, Loading, PageHead } from '../../shared/layout';
 import { useLoad } from '../../shared/useLoad';
 import { RunReportView } from './RunReportView';
 
@@ -18,7 +18,8 @@ export function ReportsPage({ workspace, runId }: ScreenProps) {
   return (
     <>
       <PageHead title="Reports" lead="What each test did in a run, with the steps, errors and failure screenshots." />
-      {runs.error && <Note tone="error">{runs.error}</Note>}
+      {runs.error && <LoadError what="the runs" error={runs.error} stale={runs.stale} onRetry={() => void runs.reload()} />}
+      {!runs.data && !runs.error && <Loading>Loading reports…</Loading>}
       {!selected && runs.data && <Card as="section"><Note>No runs yet. Run a suite under Test runs, and its report appears here.</Note></Card>}
       {!!runs.data?.length && (
         <Field label="Run" id="report-run" className="max-w-[520px]">

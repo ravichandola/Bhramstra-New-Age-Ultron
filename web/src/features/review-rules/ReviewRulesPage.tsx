@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import type { ScreenProps } from '../../application/screen';
 import { useServices } from '../../application/services';
 import { parseDomain, type Settings } from '../../domain/workspace';
-import { GRID2, H2, LineItem, PageHead } from '../../shared/layout';
+import { GRID2, H2, LineItem, LoadError, Loading, PageHead } from '../../shared/layout';
 import { message, useLoad } from '../../shared/useLoad';
 
 const METHODS = [
@@ -32,8 +32,15 @@ export function ReviewRulesPage({ workspace }: ScreenProps) {
 
   useEffect(() => setDraft(loaded.data), [loaded.data]);
 
-  if (loaded.error) return <Note tone="error">{loaded.error}</Note>;
-  if (!draft || !loaded.data) return <p className="m-0 text-muted">Loading rules…</p>;
+  if (!draft || !loaded.data) {
+    // The page header stays, so the title and the way back to the other pages never vanish.
+    return (
+      <>
+        <PageHead title="Sign-in and review rules" lead={`These rules apply to everyone in ${workspace.name}.`} />
+        {loaded.error ? <LoadError what="the rules" error={loaded.error} onRetry={() => void loaded.reload()} /> : <Loading>Loading rules…</Loading>}
+      </>
+    );
+  }
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(loaded.data);
   const change = (patch: Partial<Settings>) => {

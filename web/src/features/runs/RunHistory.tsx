@@ -2,7 +2,7 @@ import { Card, Field, KpiTile, Note, Pill, Select, Table, TableEmpty, TableWrap,
 import { useState } from 'react';
 import { duration, filterRuns, runPassed, type RunResultFilter, type TeamRun } from '../../domain/reports';
 import { when } from '../../domain/time';
-import { ROW } from '../../shared/layout';
+import { LoadError, Loading, ROW } from '../../shared/layout';
 
 export const OUTCOME: Record<TeamRun['outcome'], string> = { completed: 'Completed', stopped: 'Stopped', error: 'Could not run' };
 
@@ -12,7 +12,7 @@ export const resultText = (run: TeamRun): string =>
     : OUTCOME[run.outcome];
 
 /** Every run the team shared, newest first, with a link to its report. */
-export function RunHistory({ runs, names, error }: { runs: TeamRun[] | null; names: ReadonlyMap<string, string>; error: string | null }) {
+export function RunHistory({ runs, names, error, onRetry }: { runs: TeamRun[] | null; names: ReadonlyMap<string, string>; error: string | null; onRetry: () => void }) {
   const [suite, setSuite] = useState('');
   const [result, setResult] = useState<RunResultFilter>('all');
   const all = runs ?? [];
@@ -20,7 +20,8 @@ export function RunHistory({ runs, names, error }: { runs: TeamRun[] | null; nam
   const suites = [...new Set(all.map((r) => r.suite))].sort();
   const passed = shown.filter(runPassed).length;
 
-  if (error) return <Note tone="error">{error}</Note>;
+  if (error && !runs) return <LoadError what="the run history" error={error} onRetry={onRetry} />;
+  if (!runs) return <Loading>Loading runs…</Loading>;
   if (runs?.length === 0) return <Card as="section"><Note>No runs yet. Runs of a suite shared with this workspace appear here when they finish.</Note></Card>;
 
   return (

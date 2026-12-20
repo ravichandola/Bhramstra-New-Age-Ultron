@@ -29,7 +29,7 @@ export function RunsPage({ workspace }: ScreenProps) {
         <RunSuites workspaceId={workspace.id} onRunEnded={runs.reload} />
       </div>
       <div role="tabpanel" id="runs-panel-history" aria-labelledby="runs-tab-history" className="flex flex-col gap-4" hidden={tab !== 'history'}>
-        <RunHistory runs={runs.data} names={names} error={runs.error} />
+        <RunHistory runs={runs.data} names={names} error={runs.error} onRetry={() => void runs.reload()} />
       </div>
     </>
   );
