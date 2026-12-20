@@ -1,4 +1,4 @@
-import { Button, Card, Field, Input, Note } from '@bhramastra/ui';
+import { Button, Card, Field, Input, Note, PasswordInput } from '@bhramastra/ui';
 import { useState, type FormEvent } from 'react';
 import { useServices } from '../../application/services';
 import { ProviderIcon, type ProviderId } from '../../shared-kernel/providers';
@@ -58,7 +58,7 @@ export function SignInPage() {
               <Input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
             </Field>
             <Field label="Password" id="si-password">
-              <Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+              <PasswordInput autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
             </Field>
             <Button type="submit" variant="primary" disabled={!config.configured || busy !== null}>{busy === 'email' ? 'Signing in…' : 'Sign in'}</Button>
           </form>

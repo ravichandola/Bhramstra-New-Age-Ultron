@@ -38,7 +38,7 @@ test('overview', async () => {
   await rpcOk(owner.client, 'invite_members', { p_workspace: workspaceId, p_emails: [uniqueEmail(`${LABEL}-pending`)], p_role: 'reviewer' });
 
   await page.getByLabel('Email').fill(owner.email);
-  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Pages' })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole('heading', { name: 'Visual review', level: 1 })).toBeVisible();

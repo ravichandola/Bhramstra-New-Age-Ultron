@@ -33,6 +33,7 @@ export {
   type MenuRadioItemProps,
 } from './Menu';
 export { Note, type NoteProps, type NoteTone } from './Note';
+export { PasswordInput, type PasswordInputProps } from './PasswordInput';
 export { RadioCard, RadioCardGroup, type RadioCardGroupProps, type RadioCardProps } from './RadioCard';
 export { Switch, type SwitchProps } from './Switch';
 export {
