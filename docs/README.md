@@ -39,6 +39,7 @@ flowchart TB
 | Run tests from the Admin Console | [Running tests from the console](./web-runs-design.md) |
 | Connect Jira or AI tools (MCP) | [Connectors](./connectors-design.md) |
 | Plan or build the API Workbench | [API Workbench](./Workbench/README.md) |
+| Plan security testing of web apps and APIs, built on the Workbench (design) | [Security testing](./Security/README.md) |
 | Plan Vaayu: narrated recordings to reviewed rules to tests | [Vaayu integration plan](./Vaayu/README.md) |
 | Check data in a table or grid (design) | [Table and grid data checks](./plans/2026-12-18-table-data-checks.md) |
 | Long recordings and test cases (design) | [Long recordings without hard walls](./plans/2026-12-18-long-recordings.md) |

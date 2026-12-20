@@ -37,7 +37,7 @@ A work item can start when:
 - it names the requirement IDs it covers;
 - the contracts it needs exist on `main`, or are part of the same item;
 - its acceptance tests are written down (Given/When/Then is enough);
-- the paths it changes are owned by its workstream ([agent plan](./07-agent-work-plan.md#2-ownership-of-paths));
+- the paths it changes are owned by its workstream ([agent plan](./07-agent-work-plan.md#2-workstreams-agents-and-ownership-of-paths));
 - open questions that block it have an answer.
 
 ## 5. Definition of done
