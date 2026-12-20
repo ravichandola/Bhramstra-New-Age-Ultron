@@ -5,7 +5,7 @@ import type { ScreenProps } from '../../application/screen';
 import { useServices } from '../../application/services';
 import { when } from '../../domain/time';
 import { Drawer } from '../../shared/drawer';
-import { CARD, CARDS, Loading, PageHead } from '../../shared/layout';
+import { CARD, CARDS, LoadError, Loading, PageHead } from '../../shared/layout';
 import { message, useLoad } from '../../shared/useLoad';
 
 const STATUS: Record<string, string> = { completed: 'Finished', partial: 'Partly finished' };
@@ -40,7 +40,8 @@ export function ScansPage({ workspace }: ScreenProps) {
         lead="Site scans the team ran in the extension. Each one is shared when it finishes, with its full report."
       />
       {note && <Note tone="error" live="assertive">{note}</Note>}
-      {scans.error && <Note tone="error">{scans.error}</Note>}
+      {scans.error && <LoadError what="the scans" error={scans.error} stale={scans.stale} onRetry={() => void scans.reload()} />}
+      {!scans.data && !scans.error && <Loading>Loading scans…</Loading>}
       {scans.data?.length === 0 && (
         <Card as="section"><Note>No scans yet. A scan run while this workspace is open in the extension appears here when it finishes.</Note></Card>
       )}

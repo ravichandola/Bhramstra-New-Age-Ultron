@@ -6,7 +6,7 @@ import { matchingSteps } from '../../domain/stepSearch';
 import type { TestCaseSummary } from '../../domain/testCase';
 import { canReview } from '../../domain/workspace';
 import { when } from '../../domain/time';
-import { CARD, CARDS, PageHead, ROW } from '../../shared/layout';
+import { CARD, CARDS, LoadError, Loading, PageHead, ROW } from '../../shared/layout';
 import { ListChecks } from 'lucide-react';
 import { useLoad } from '../../shared/useLoad';
 import { BulkApprovePanel } from './BulkApprovePanel';
@@ -81,8 +81,8 @@ export function TestCaseListPage({ workspace, off }: ScreenProps) {
       )}
       {bulk && list.data && <BulkApprovePanel workspaceId={workspace.id} testCases={list.data} onDone={list.reload} onClose={() => setBulk(false)} />}
 
-      {list.error && <Note tone="error" live="assertive">{list.error}</Note>}
-      {!list.error && !list.data && <p className="m-0 text-muted" data-testid="cases-loading">Loading test cases…</p>}
+      {list.error && <LoadError what="the test cases" error={list.error} stale={list.stale} onRetry={() => void list.reload()} />}
+      {!list.error && !list.data && <div data-testid="cases-loading"><Loading>Loading test cases…</Loading></div>}
 
       {list.data && list.data.length === 0 && (
         <Card as="section" data-testid="cases-empty">

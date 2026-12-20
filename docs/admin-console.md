@@ -44,6 +44,7 @@ The app in `web/src/` is layered. Each layer imports only from the ones below it
 
 - Toasts (`useFeedback().toast(text, tone)`): a success stays 3.6 s and an error 10 s. Each has a Dismiss button, and its timer pauses while the pointer or focus is on it. Errors are announced as alerts, successes as status.
 - `useLoad` lets only the latest request set state. It also returns `stale`, true when a reload failed and `data` is the last good answer; a page can show "Could not refresh" next to that data.
+- A page that loads data shows `Loading` (a `role=status` region) while `useLoad` has no data and no error. A failed load shows `LoadError` (from `shared/layout`): a plain sentence, the raw message in small print and a Retry button wired to `reload`. Pass `stale` when old data is still shown. The page header stays in both cases.
 - Password fields use `PasswordInput` from `@bhramastra/ui`, which adds a Show/Hide password button.
 
 ## Run it on your computer

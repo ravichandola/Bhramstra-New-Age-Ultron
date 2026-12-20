@@ -1,4 +1,4 @@
-import { cx } from '@bhramastra/ui';
+import { Button, cx, Note } from '@bhramastra/ui';
 import { createContext, useContext, type ButtonHTMLAttributes, type ReactNode } from 'react';
 
 /**
@@ -149,5 +149,23 @@ export function Loading({ children }: { children: ReactNode }) {
       <span className="size-8 animate-spin rounded-full border-[3px] border-line border-t-accent" aria-hidden="true" />
       {children}
     </div>
+  );
+}
+
+/**
+ * A load that failed: a plain sentence, the raw message in small print, and Retry (`useLoad`'s `reload`).
+ * With `stale`, older data is still on screen below it, so it says so instead of "could not load".
+ */
+export function LoadError({ error, onRetry, stale = false, what = 'this page' }: { error: string; onRetry: () => void; stale?: boolean; what?: string }) {
+  return (
+    <Note tone="error" live="assertive" data-testid="load-error">
+      <span className="flex flex-wrap items-center justify-between gap-3">
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <b className="text-[13.5px]">{stale ? `Could not refresh ${what}. The data below may be out of date.` : `Could not load ${what}.`}</b>
+          <small className="text-[12px] opacity-80 [overflow-wrap:anywhere]">{error}</small>
+        </span>
+        <Button size="small" onClick={onRetry}>Retry</Button>
+      </span>
+    </Note>
   );
 }
