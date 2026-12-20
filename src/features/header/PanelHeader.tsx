@@ -1,3 +1,5 @@
+import { signInEnabled, useAuthStore } from '../../store/useAuthStore';
+import { useWorkspaceStore } from '../../store/useWorkspaceStore';
 import { useSessionStore } from '../../store/useSessionStore';
 import { ThemeToggleButton } from '../theme/ThemeToggleButton';
 import { BrandLogo } from './BrandLogo';
@@ -8,6 +10,9 @@ export function PanelHeader() {
   const inRecord = activeTab === 'overview';
   const status = useSessionStore((state) => state.session?.status ?? 'idle');
 
+  const signedIn = useAuthStore((state) => state.status === 'signedIn') && signInEnabled();
+  const workspaceName = useWorkspaceStore((state) => state.workspaces.find((w) => w.id === state.activeId)?.name);
+
   const isRecording = status === 'recording';
   const isPaused = status === 'paused';
   const statusLabel = isRecording
@@ -17,7 +22,7 @@ export function PanelHeader() {
       : 'Ready';
 
   return (
-    <header className="theme-surface flex shrink-0 items-center justify-between gap-2 border-b border-line bg-gradient-to-b from-accent/10 to-transparent px-3 py-2">
+    <header className="theme-surface flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5 border-b border-line bg-gradient-to-b from-accent/10 to-transparent px-3 py-2">
       <div className="flex min-w-0 items-center gap-2">
         <BrandLogo />
         <span
@@ -57,6 +62,12 @@ export function PanelHeader() {
         <ThemeToggleButton />
         <HeaderMenu />
       </div>
+
+      {signedIn && workspaceName && (
+        <p data-testid="header-workspace" title={workspaceName} className="m-0 w-full truncate text-[11.5px] text-muted">
+          Workspace: <span className="font-semibold text-text">{workspaceName}</span>
+        </p>
+      )}
     </header>
   );
 }
