@@ -93,6 +93,8 @@ describe('Bhramastra Side Panel UI', () => {
     expect(screen.getByTestId('journey-setup').closest('li')).toHaveAttribute('aria-current', 'step');
     await user.click(screen.getByRole('tab', { name: 'Review' }));
     expect(screen.getByTestId('journey-bar')).toBeVisible();
+    // A navigation landmark, so the strip is not content outside every landmark.
+    expect(screen.getByRole('navigation', { name: 'Where you are in the journey' })).toContainElement(screen.getByTestId('journey-bar'));
     expect(screen.getByTestId('journey-review').closest('li')).toHaveAttribute('aria-current', 'step');
     await user.click(screen.getByTestId('journey-export'));
     expect(screen.getByRole('tab', { name: 'Export' })).toHaveAttribute('aria-selected', 'true');

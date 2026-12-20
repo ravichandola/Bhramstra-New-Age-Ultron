@@ -14,7 +14,7 @@ import { flowKindOf } from '../shared/flowProviders';
 import { canStopSite, decideFollow, isCaptureOrigin, pageKeyOf, withFollowed, withUnfollowedSite, type FollowKind } from '../shared/followOrigins';
 import { otherSitesOn, readRecorderPrefs } from '../shared/recorderPrefs';
 import { BASIC_AUTH_LABEL, basicAuthToNote } from '../shared/basicAuth';
-import { afterTabClosed, canonicalTabId, pauseIfTabsGone, rebind, type PauseReason, type RebindResult } from '../shared/sessionTabs';
+import { afterTabClosed, canonicalTabId, pauseIfTabsGone, rebind, withPanelStatus, type PauseReason, type RebindResult } from '../shared/sessionTabs';
 import { classifyNavigation } from '../shared/classifyNavigation';
 import { planHistoryStep, historyNavigationLabel, historyNavigationOf, type NavTrail } from '../shared/historyNavigation';
 import type { VitalsEvent } from '../features/metrics/webVitalsTypes';
@@ -238,12 +238,8 @@ export default defineBackground(() => {
         case 'BHRAMASTRA_SET_CAPTURE_STATUS': {
           const status = message.status as LiveCaptureBinding['status'];
           // Through the write queue, so a tab closing at the same moment cannot be overwritten by this write.
-          // Only the background pauses for a closed tab, so any status the panel sets clears that reason.
-          const updated = await updateBinding((b) => {
-            if (b.recordingId !== message.recordingId) return b;
-            const { pausedReason: _pausedReason, ...rest } = b;
-            return { ...rest, status };
-          });
+          // Resume and Stop clear the pause reason; a pause keeps it (see `withPanelStatus`).
+          const updated = await updateBinding((b) => (b.recordingId !== message.recordingId ? b : withPanelStatus(b, status)));
           if (updated && updated.recordingId === message.recordingId) {
             const targetRecordingId = status === 'recording' ? updated.recordingId : null;
             await Promise.all(updated.sessionTabIds.map((id) => ensureContentScriptAndState(id, targetRecordingId)));
