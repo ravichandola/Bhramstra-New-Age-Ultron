@@ -581,5 +581,23 @@ describe('Workbench request editor', () => {
         allowDowngrade: true,
       });
     });
+    it('shows a production banner and blocks sends outside the environment allowedHosts list', async () => {
+      const user = userEvent.setup();
+      const send = fakeSend();
+      render(
+        <RequestEditor
+          draft={{ ...EMPTY_DRAFT, url: 'https://blocked.example.com/v1' }}
+          onChange={vi.fn()}
+          send={send}
+          environmentKind="production"
+          environmentName="Prod"
+          allowedHosts={['api.prod.example.com']}
+        />,
+      );
+      expect(screen.getByText(/Sending against production environment "Prod"/)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      expect(await screen.findByText(/Host not allowed by "Prod" \(api\.prod\.example\.com\)/)).toBeInTheDocument();
+      expect(send.send).not.toHaveBeenCalled();
+    });
   });
 });

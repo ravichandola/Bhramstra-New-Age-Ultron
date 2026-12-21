@@ -1,5 +1,6 @@
 import {
   WORKBENCH_BRIDGE_VERSION,
+  isUrlAllowedByHosts,
   parseHttpUrl,
   workbenchPortRequestSchema,
   type ExecutionEvent,
@@ -35,7 +36,7 @@ export interface ExecuteBridgeDeps {
    * Builds a runner that may reach exactly these origins. Secret values never cross this bridge: the runner is given a
    * resolver for `scope` only (this account, this workspace, the destination). No scope means no secrets at all.
    */
-  createRunner(approvedOrigins: string[], scope?: SecretScope): Pick<Runner, 'execute'>;
+  createRunner(approvedOrigins: string[], scope?: SecretScope, allowedHosts?: readonly string[]): Pick<Runner, 'execute'>;
   setTimeout?: typeof setTimeout;
   clearTimeout?: typeof clearTimeout;
 }
@@ -150,6 +151,13 @@ export function createExecuteBridge(deps: ExecuteBridgeDeps) {
         let scope: SecretScope | undefined;
 
         if (compiled.ok && allowsBody(request.definition) && hasRequiredAttachments(request.definition, request.attachments)) {
+          const allowedHosts = request.allowedHosts ?? [];
+          if (allowedHosts.length > 0 && !isUrlAllowedByHosts(compiled.request.url, allowedHosts)) {
+            settled = true;
+            sink.emit({ executionId: id, seq: 1, type: 'accepted', data: {} });
+            sink.emit({ executionId: id, seq: 2, type: 'error', data: { outcome: 'config_error', code: 'host_not_allowed' } });
+            return;
+          }
           const destination = parseHttpUrl(compiled.request.url)?.origin;
           if (!destination) return refuse(id, 'invalid_request');
           if (!isApproved(await approvals.read(), request.userId, destination)) {
@@ -170,7 +178,10 @@ export function createExecuteBridge(deps: ExecuteBridgeDeps) {
           : undefined;
         // A request that does not compile or lacks a required file still goes through the runner, so its config_error looks like any other.
         settled = true;
-        await deps.createRunner(approvedOrigins, scope).execute(
+        await (request.allowedHosts?.length
+          ? deps.createRunner(approvedOrigins, scope, request.allowedHosts)
+          : deps.createRunner(approvedOrigins, scope)
+        ).execute(
           { executionId: id, definition: request.definition, compileOptions, ...(attachments ? { attachments } : {}) },
           sink,
           controller.signal,
@@ -249,8 +260,9 @@ export function createBrowserExecuteDeps(
   const inflight = shared ?? new Map<string, Promise<TokenResult>>();
   return {
     ...rest,
-    createRunner: (approvedOrigins, scope) => createBrowserWorkbenchRunner({
+    createRunner: (approvedOrigins, scope, allowedHosts) => createBrowserWorkbenchRunner({
       approvedOrigins,
+      ...(allowedHosts?.length ? { allowedHosts } : {}),
       secrets: scope ? createSecretResolver(secrets, scope) : NO_SECRETS,
       ...(scope && tokens ? {
         tokens: createOAuthClient({

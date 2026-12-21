@@ -9,6 +9,7 @@ import { formatBytesCompact, tokenizeJsonLines, type JsonTokenKind } from './wor
 
 const CONFIG_ERROR: Record<string, string> = {
   destination_denied: 'This destination is not approved in the extension, so nothing was sent.',
+  host_not_allowed: 'This host is not in the selected environment’s allowed hosts list, so nothing was sent.',
   unsupported_header: 'The browser runner cannot send one of these headers. Remove it, or use a runner that can.',
   unsupported_body: 'The browser runner could not build this body format.',
   unsupported_request: 'The browser runner could not build this request.',

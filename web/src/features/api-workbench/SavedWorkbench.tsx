@@ -1,8 +1,11 @@
+import { roleAllows, type WorkbenchRole } from '@bhramastra/api-contracts';
+import { isCredentialName } from '@bhramastra/api-core';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@bhramastra/ui';
 import { Check, Cookie, History, Menu as MenuIcon, MoreVertical, Save, Search, Upload, X, Zap } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ExtensionConnectionStatus } from '../../application/ports';
 import { useServices } from '../../application/services';
+import { environmentPlainVariables } from '../../domain/environments';
 import { folderOptions } from '../../domain/savedRequests';
 import { useFeedback } from '../../shared/feedback';
 import { CommandPalette } from './CommandPalette';
@@ -19,16 +22,18 @@ import { SaveConflictNote } from './SaveConflictNote';
 import { SaveRequestDrawer } from './SaveRequestDrawer';
 import { SavedRequestsPanel, type RecentRunItem } from './SavedRequestsPanel';
 import { useSavedActions } from './useSavedActions';
+import { useSharedEnvironments } from './useSharedEnvironments';
 import type { WorkbenchSend } from './useWorkbenchSend';
 import type { WorkbenchSecrets } from './useWorkbenchSecrets';
 import { useWorkbenchTabs } from './useWorkbenchTabs';
-import { useVariableProfiles } from './variableProfiles';
+import { useVariableProfiles, type VariableProfile } from './variableProfiles';
 import { buildCurlCommand, type CurlShell } from './workbenchFormat';
 import { WorkbenchTabBar } from './WorkbenchTabBar';
 
 /** Sleek full-height Obsidian API Workbench: single 52px header, 260px sidebar, edge-to-edge split pane. */
-export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
+export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, send, secrets }: {
   workspaceId: string;
+  workspaceRole?: WorkbenchRole;
   userId?: string;
   send: WorkbenchSend;
   /** Asks the extension which secrets are set. */
@@ -52,9 +57,53 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
   const pendingSentTabIdRef = useRef<string | null>(null);
   const historySeqRef = useRef(0);
   const profileStore = useVariableProfiles(workspaceId);
+  const sharedEnvs = useSharedEnvironments(workspaceId);
+  const sharedEnvVars = useMemo(
+    () => environmentPlainVariables(sharedEnvs.activeEnv, isCredentialName),
+    [sharedEnvs.activeEnv],
+  );
+  const canManageHosts = roleAllows(workspaceRole, 'environment.hosts');
   const cookieJar = useCookieJar(userId, workspaceId, profileStore.activeProfile?.id ?? null);
   const actions = useSavedActions(workspaceId, doc);
   const { opened, dirty, saving, unreadable } = doc;
+
+  const shareProfile = async (profile: VariableProfile): Promise<boolean> => {
+    let droppedCredentials = 0;
+    const values = profile.variables
+      .filter((row) => row.key.trim() !== '')
+      .map((row) => {
+        const key = row.key.trim();
+        if (isCredentialName(key) && row.value.trim() !== '') {
+          droppedCredentials += 1;
+          return { key, value: '', enabled: row.enabled };
+        }
+        return { key, value: row.value, enabled: row.enabled };
+      });
+    try {
+      const outcome = await sharedEnvs.save({
+        id: null,
+        name: profile.name.trim() || 'Shared environment',
+        runner: 'browser',
+        allowedHosts: [],
+        kind: 'development',
+        disposable: false,
+        values,
+      });
+      if (outcome.status !== 'conflict') {
+        sharedEnvs.select(outcome.environment.id);
+        toast(
+          droppedCredentials > 0
+            ? `Shared "${profile.name}". Dropped ${droppedCredentials} credential value${droppedCredentials === 1 ? '' : 's'} — use secret references instead.`
+            : `Shared "${profile.name}" with the workspace.`,
+        );
+        return true;
+      }
+      return false;
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not share this profile.', 'error');
+      return false;
+    }
+  };
 
   const save = () => (opened ? void doc.save() : setSaveAsOpen(true));
 
@@ -329,6 +378,9 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
           activeProfile={profileStore.activeProfile}
           onSelect={profileStore.selectProfile}
           onManage={() => setProfilesOpen(true)}
+          sharedEnvironments={sharedEnvs.available ? sharedEnvs.list : undefined}
+          activeSharedId={sharedEnvs.activeId}
+          onSelectShared={sharedEnvs.available ? sharedEnvs.select : undefined}
         />
 
         <button
@@ -431,6 +483,10 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
             readOnly={unreadable}
             requestKey={doc.activeId}
             activeProfile={profileStore.activeProfile}
+            sharedEnvVars={sharedEnvVars}
+            allowedHosts={sharedEnvs.activeEnv?.allowedHosts}
+            environmentKind={sharedEnvs.activeEnv?.kind}
+            environmentName={sharedEnvs.activeEnv?.name}
             onUpdateProfileVariable={(name, value) => {
               if (profileStore.activeProfile) profileStore.upsertProfileVariable(profileStore.activeProfile.id, name, value);
             }}
@@ -500,6 +556,17 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
         onDuplicate={profileStore.duplicateProfile}
         onDelete={profileStore.deleteProfile}
         onChangeVariables={profileStore.setProfileVariables}
+        shared={sharedEnvs.available ? {
+          list: sharedEnvs.list,
+          activeId: sharedEnvs.activeId,
+          canManageHosts,
+          loading: sharedEnvs.loading,
+          onSelect: sharedEnvs.select,
+          onLoad: sharedEnvs.get,
+          onSave: sharedEnvs.save,
+          onDelete: sharedEnvs.remove,
+          onShareProfile: shareProfile,
+        } : undefined}
       />
     </div>
   );

@@ -1,3 +1,6 @@
+import type { EnvironmentKind } from '@bhramastra/api-contracts';
+import { isUrlAllowedByHosts } from '@bhramastra/api-contracts';
+import { compileRequest, isCredentialName } from '@bhramastra/api-core';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@bhramastra/ui';
 import { ArrowRight, Check, ChevronDown, Copy, Loader2, MoreVertical, Paperclip, Terminal, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
@@ -91,7 +94,7 @@ async function copyTextSafe(text: string): Promise<boolean> {
 }
 
 /** Split-pane Obsidian IDE matching the mockup: Floating Request Bar + Single-tab Builder | Full-height Response Viewer. */
-export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl, secrets, toolbar, readOnly = false, requestKey, activeProfile, onUpdateProfileVariable, onOpenProfiles }: {
+export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl, secrets, toolbar, readOnly = false, requestKey, activeProfile, sharedEnvVars, allowedHosts, environmentKind, environmentName, onUpdateProfileVariable, onOpenProfiles }: {
   draft: Draft;
   onChange: (draft: Draft) => void;
   send?: WorkbenchSend;
@@ -107,6 +110,12 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
   /** Identifies the currently open request so stale sent-body summaries clear on switch. */
   requestKey?: string;
   activeProfile?: VariableProfile | null;
+  /** Plain variables from the active shared environment (lowest precedence beneath local profile and draft). */
+  sharedEnvVars?: Record<string, string>;
+  /** Admin-configured host allowlist from the active shared environment. */
+  allowedHosts?: string[];
+  environmentKind?: EnvironmentKind;
+  environmentName?: string;
   onUpdateProfileVariable?: (name: string, nextValue: string) => void;
   onOpenProfiles?: () => void;
 }) {
@@ -180,7 +189,19 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
     }
   };
 
-  const profileVars = useMemo(() => profileVariableMap(activeProfile), [activeProfile]);
+  const profileVars = useMemo(() => {
+    const merged: Record<string, string> = {};
+    if (sharedEnvVars) {
+      for (const [k, v] of Object.entries(sharedEnvVars)) {
+        if (!isCredentialName(k)) merged[k] = v;
+      }
+    }
+    const local = profileVariableMap(activeProfile);
+    for (const [k, v] of Object.entries(local)) {
+      if (!isCredentialName(k)) merged[k] = v;
+    }
+    return merged;
+  }, [sharedEnvVars, activeProfile]);
   const origin = draftOrigin(draft, profileVars);
   const oauthTarget = useMemo(() => resolveOAuth(draft, profileVars), [draft, profileVars]);
   // The client secret belongs to the token address, not the API's.
@@ -239,7 +260,19 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
     }
     const built = draftRequest(draft, profileVars);
     if (!('error' in built) && send?.available && !send.busy) {
-      const payload = encoded.attachments.length > 0 ? { ...built, attachments: encoded.attachments } : built;
+      if (allowedHosts && allowedHosts.length > 0) {
+        const compiled = compileRequest(built.definition, { profile: 'native', scopes: { local: built.variables } });
+        const targetUrl = compiled.ok ? compiled.request.url : resolvedInline;
+        if (!isUrlAllowedByHosts(targetUrl, allowedHosts)) {
+          setBlocked(`Host not allowed by ${environmentName ? `"${environmentName}"` : 'this environment'} (${allowedHosts.join(', ')}). Nothing was sent.`);
+          return;
+        }
+      }
+      const payload = {
+        ...built,
+        ...(encoded.attachments.length > 0 ? { attachments: encoded.attachments } : {}),
+        ...(allowedHosts && allowedHosts.length > 0 ? { allowedHosts } : {}),
+      };
       // Call send first and snapshot only when the send actually starts (handles rapid back-to-back calls).
       if (send.send(payload) !== false) {
         setSentBody(buildSentBodySummary(started, profileVars));
@@ -432,6 +465,11 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
               </span>
             </div>
 
+            {environmentKind === 'production' && (
+              <p role="status" className="m-0 mt-2 rounded-lg border border-wb-method-delete/30 bg-wb-method-delete/10 px-3 py-1.5 text-[12px] text-wb-method-delete">
+                Sending against production environment{environmentName ? ` "${environmentName}"` : ''}. Double-check the method and payload.
+              </p>
+            )}
             {blocked && <p role="alert" className="m-0 mt-2 rounded-lg border border-wb-method-delete/30 bg-wb-method-delete/10 px-3 py-1.5 text-[12px] text-wb-method-delete">{blocked}</p>}
             {send && <div className="mt-2 px-1"><SendProgress send={send} /></div>}
             </fieldset>

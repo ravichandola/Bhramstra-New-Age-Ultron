@@ -87,6 +87,7 @@ describe('response viewer', () => {
     [{ outcome: 'response_unavailable', reason: 'opaque_response' }, 'The browser could not show this response.'],
     [{ outcome: 'tool_error', traceId: 'abc' }, 'The extension hit an unexpected error (reference abc).'],
     [{ outcome: 'config_error', code: 'destination_denied' }, 'This destination is not approved in the extension, so nothing was sent.'],
+    [{ outcome: 'config_error', code: 'host_not_allowed' }, 'This host is not in the selected environment’s allowed hosts list, so nothing was sent.'],
     [{ outcome: 'config_error', code: 'missing_secret', name: 'token' }, 'The secret "token" is not set for this address, so nothing was sent. Set it under Authentication.'],
     [{ outcome: 'config_error', code: 'missing_secret' }, 'The secret is not set for this address, so nothing was sent. Set it under Authentication.'],
     [{ outcome: 'config_error', code: 'auth_conflict' }, 'Remove the Authorization header or the matching API key header or parameter, or set Authentication to None.'],

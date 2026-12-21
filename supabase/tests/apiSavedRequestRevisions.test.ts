@@ -279,7 +279,7 @@ describe('saved requests: audit and accounts', () => {
     await save(t.kiran, request.id, content('https://api.test/v2'), 1);
     await call(t.kiran, 'api_rename_request', t.ws, request.id, 'List all');
     await call(t.meera, 'api_delete_request', t.ws, request.id);
-    const entries = await t.db.as(t.ravi, "select actor_id, message from public.activity_log where kind = 'workbench' and message not like '%collection%' order by id");
+    const entries = await t.db.as(t.ravi, "select actor_id, message from public.activity_log where kind = 'workbench' and message like '%API request%' order by id");
     expect(entries).toEqual([
       { actor_id: t.asha.id, message: 'Saved the API request "List"' },
       { actor_id: t.kiran.id, message: 'Saved the API request "List" (revision 2)' },

@@ -704,4 +704,20 @@ describe('execute bridge: OAuth 2.0', () => {
     const { calls } = await run({ cached: true, auth: oauth({ scopes: 'write' }) });
     expect(calls.map((c) => c.url)).toEqual([`${IDP}/oauth/token`, `${API}/items`]);
   });
+
+  it('refuses a request outside allowedHosts with host_not_allowed before prompting for destination approval', async () => {
+    const ctx = setup();
+    const bridge = createExecuteBridge(createBrowserExecuteDeps({
+      origin, access: ctx.access, approvals: ctx.approvals, prompt: ctx.prompt, secrets: createSecretStorage(fakeArea() as never),
+    }));
+    const port = fakePort();
+    bridge(port.port);
+    port.send(execute({
+      definition: { ...definition, url: 'https://blocked.example.test/items' },
+      allowedHosts: ['api.staging.example.test'],
+    }));
+    await vi.waitFor(() => expect(port.raw.disconnect).toHaveBeenCalled());
+    expect(ctx.prompt.request).not.toHaveBeenCalled();
+    expect(JSON.stringify(port.posted)).toContain('host_not_allowed');
+  });
 });

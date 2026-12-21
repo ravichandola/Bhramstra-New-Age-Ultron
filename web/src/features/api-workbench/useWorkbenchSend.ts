@@ -8,7 +8,7 @@ export interface WorkbenchSend {
   state: SendState;
   elapsedMs: number | null;
   busy: boolean;
-  send(request: Pick<WorkbenchSendInput, 'definition' | 'variables' | 'attachments'>): boolean;
+  send(request: Pick<WorkbenchSendInput, 'definition' | 'variables' | 'attachments' | 'allowedHosts'>): boolean;
   cancel(): void;
   reset(): void;
 }
@@ -28,7 +28,7 @@ export function useWorkbenchSend(userId: string, workspaceId: string): Workbench
   }, []);
   useEffect(() => stop, [stop]);
 
-  const send = useCallback((request: Pick<WorkbenchSendInput, 'definition' | 'variables' | 'attachments'>): boolean => {
+  const send = useCallback((request: Pick<WorkbenchSendInput, 'definition' | 'variables' | 'attachments' | 'allowedHosts'>): boolean => {
     if (!workbenchConnection || running.current) return false;
     const mine = ++generation.current;
     // The clock restarts when the person approves, so waiting for the approval window is not counted.

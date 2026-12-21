@@ -13,7 +13,7 @@ export function WorkbenchPage({ workspace, workbench, me, go }: ScreenProps) {
   if (access?.state === 'ready' && access.enabled) {
     return (
       <div className="flex h-screen min-h-[600px] w-full flex-col overflow-hidden">
-        <SavedWorkbench key={workspace.id} workspaceId={workspace.id} userId={me.id} send={send} secrets={secrets} />
+        <SavedWorkbench key={workspace.id} workspaceId={workspace.id} workspaceRole={workspace.role} userId={me.id} send={send} secrets={secrets} />
       </div>
     );
   }

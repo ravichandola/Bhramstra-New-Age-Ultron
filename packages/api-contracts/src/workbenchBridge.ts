@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { allowedHostPatternSchema } from './allowedHosts.ts';
 import { executionEventSchema } from './execution.ts';
 import { oauth2ValuesSchema } from './oauth2.ts';
 import { requestDefinitionSchema } from './request.ts';
@@ -239,6 +240,8 @@ export const workbenchExecuteSchema = z.strictObject({
   definition: bridgeDefinitionSchema,
   variables,
   attachments: z.array(workbenchAttachmentSchema).max(limits.rows).optional(),
+  /** Optional admin-set host allowlist from the active shared environment (narrows, never widens destination approval). */
+  allowedHosts: z.array(allowedHostPatternSchema).max(limits.rows).optional(),
 }).superRefine((msg, ctx) => {
   const { attachments, definition } = msg;
   if (!attachments || attachments.length === 0) return;

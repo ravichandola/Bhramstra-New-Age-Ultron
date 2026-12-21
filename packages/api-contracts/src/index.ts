@@ -1,6 +1,31 @@
 export { OAUTH_LIMITS, oauth2ValuesSchema, oauthClientAuthSchema, oauthGrantSchema } from './oauth2.ts';
 export type { OAuthClientAuth, OAuthGrant } from './oauth2.ts';
 
+export {
+  allowedHostPatternSchema,
+  environmentInputSchema,
+  environmentKindSchema,
+  environmentRunnerSchema,
+  environmentSummarySchema,
+  environmentValueSchema,
+  environmentValuesSchema,
+  hostMatchesPattern,
+  isUrlAllowedByHosts,
+  isValidAllowedHostPattern,
+  openedEnvironmentSchema,
+} from './environment.ts';
+export type {
+  EnvironmentInput,
+  EnvironmentKind,
+  EnvironmentRunner,
+  EnvironmentSummary,
+  EnvironmentValue,
+  OpenedEnvironment,
+} from './environment.ts';
+
+export { WORKBENCH_ACTIONS, WORKBENCH_ROLES, WORKBENCH_ROLE_MATRIX, roleAllows } from './workbenchRoles.ts';
+export type { WorkbenchAction, WorkbenchRole } from './workbenchRoles.ts';
+
 export { requestDefinitionSchema, secretRefSchema, timeoutsSchema } from './request.ts';
 export type { RequestDefinition, SecretRef, Timeouts } from './request.ts';
 

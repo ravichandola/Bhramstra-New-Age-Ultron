@@ -11,6 +11,7 @@ import type { DraftContent, ReviewDecision, SharedTestCase, TestCaseSummary, Wai
 import type { Me, Person, Settings, Workspace, WorkspaceRole } from '../domain/workspace';
 import type { ProviderId } from '../shared-kernel/providers';
 import type { LibraryCase } from '../domain/stepLibrary';
+import type { EnvironmentSaveInput, EnvironmentSaveOutcome, EnvironmentSummary, OpenedEnvironment } from '../domain/environments';
 import type { OpenedRequest, RevisionSummary, SaveOutcome, SavedFolder, SavedTree } from '../domain/savedRequests';
 import type { ReusableBlock } from '../shared-kernel/testCases';
 import type {
@@ -186,6 +187,7 @@ export interface WorkbenchSendInput {
   definition: BridgeDefinition;
   variables: Record<string, string>;
   attachments?: WorkbenchAttachment[];
+  allowedHosts?: string[];
 }
 
 /** What a send reports, in order. The last one has `final: true`, or is one of the stopping kinds. */
@@ -272,6 +274,13 @@ export interface SavedRequestRepository {
   revisions(workspaceId: string, id: string, before?: number): Promise<RevisionSummary[]>;
 }
 
+export interface EnvironmentRepository {
+  list(workspaceId: string): Promise<EnvironmentSummary[]>;
+  get(workspaceId: string, id: string, revision?: number): Promise<OpenedEnvironment>;
+  save(workspaceId: string, input: EnvironmentSaveInput): Promise<EnvironmentSaveOutcome>;
+  remove(workspaceId: string, id: string): Promise<void>;
+}
+
 export interface Services {
   config: AppConfig;
   auth: AuthGateway;
@@ -289,4 +298,5 @@ export interface Services {
   functional?: FunctionalRunner;
   workbenchConnection?: WorkbenchConnection;
   savedRequests: SavedRequestRepository;
+  environments?: EnvironmentRepository;
 }

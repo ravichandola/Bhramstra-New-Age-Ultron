@@ -109,6 +109,30 @@ detaches any request deleted elsewhere as an unsaved copy, and flags any request
 the conflict view without auto-merging. Shortcuts: `⌘/Ctrl+T` new tab, `⌘/Ctrl+W` close tab, `Ctrl+Tab` /
 `Ctrl+Shift+Tab` switch tabs, and arrow keys inside the tab list.
 
+**Shared environments and allowed hosts.** Open the profile switcher in the header to pick a **Shared environment**
+(workspace-wide, revisioned with conflict handling) alongside local **On this computer** profiles. Precedence is:
+request variable with a value, then local profile, then shared environment; credential-named variables never take plain
+values from a profile or shared environment (use `{secret: name}` slots and set values in the extension). Admins and
+owners control each environment's **Runner** and **Allowed hosts** (exact host or `*.domain`, optional `:port`, never
+bare `*`). The Console blocks sends outside the list and the extension enforces `host_not_allowed` before prompting for
+destination approval (narrowing, never widening approval). Production environments show a warning banner on Send.
+Choose **Share this profile** on a local profile to promote it into a shared environment (credential values are dropped).
+Apply `20261231100000_api_environments.sql` before using shared environments.
+
+**Roles and activity log.** Apply `20261231090000_api_roles_and_activity.sql` to enforce the Workbench role matrix
+(`private.api_role_allows`, mirrored in `packages/api-contracts/src/workbenchRoles.ts`) and write structured
+`workbench.*` activity entries (IDs, names, revisions and changed field lists only — never URLs, headers, bodies or
+variable values).
+
+| Action | Tester | Reviewer | Admin / Owner |
+| --- | --- | --- | --- |
+| Run & edit requests (`request.run`, `request.write`) | Yes | Yes | Yes |
+| Edit shared environment values (`environment.write`) | Yes | Yes | Yes |
+| Author suites (`suite.write`) | Yes | Yes | Yes |
+| Approve suites (`suite.approve`) | No | Yes | Yes |
+| Change runner & allowed hosts (`environment.hosts`) | No | No | Yes |
+| Change Workbench settings & secret refs (`settings.write`, `secret_ref.write`) | No | No | Yes |
+
 **Saved requests.** The panel beside the editor lists collections, folders and requests. Save (Cmd or Ctrl+S) makes the
 next revision; **Save as…** makes a new request; **History** lists every revision and restores one into the editor as
 unsaved changes. Each row has a menu to rename, duplicate, move and delete. Everyone in the workspace sees the same

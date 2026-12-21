@@ -79,6 +79,9 @@ export function RevisionsDrawer({ workspaceId, requestId, headRevision, dirty, o
         </ol>
         {loading && <p className="m-0 text-[13px] text-muted">Loading…</p>}
         {more && !loading && oldest !== undefined && <Button onClick={() => void load(oldest)}>Show older revisions</Button>}
+        <p className="m-0 pt-2 text-[12px] text-muted">
+          <a href="#/activity" className="text-accent-text underline hover:text-text">View in Activity log</a>
+        </p>
       </div>
     </Drawer>
   );
