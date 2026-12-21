@@ -6,11 +6,13 @@ import {
   type WorkbenchExecute,
   type WorkbenchPortReply,
 } from '@bhramastra/api-contracts';
-import { compileRequest, type EventSink } from '@bhramastra/api-core';
+import { compileRequest, type EventSink, type TokenResult } from '@bhramastra/api-core';
 import type { ApprovalOutcome, ApprovalRequest } from './approvalPrompt';
 import type { ApprovalStore } from './destinationApprovals';
 import { isApproved } from './destinationApprovals';
 import { createBrowserWorkbenchRunner } from './browserRunner';
+import { createOAuthClient } from './oauthProvider';
+import type { TokenStorage } from './oauthTokens';
 import { createSecretResolver, type SecretScope, type SecretStorage } from './secretStore';
 import { isConsoleSender, verifyWorkbenchAccess, type WorkbenchAccess } from './workbenchAccess';
 
@@ -192,16 +194,32 @@ export function createExecuteBridge(deps: ExecuteBridgeDeps) {
 
 const NO_SECRETS = { resolve: async () => undefined };
 
-/** The bridge for a bridge build: Supabase access, stored approvals, the extension window and the browser runner. */
+/**
+ * The bridge for a bridge build: Supabase access, stored approvals, the extension window and the browser runner.
+ * With `tokens`, OAuth 2.0 requests get their token from the extension (the token call and the client secret never leave
+ * it); without, they are refused.
+ */
 export function createBrowserExecuteDeps(
-  base: Pick<ExecuteBridgeDeps, 'origin' | 'access' | 'approvals' | 'prompt'> & { secrets: Pick<SecretStorage, 'read'> },
+  base: Pick<ExecuteBridgeDeps, 'origin' | 'access' | 'approvals' | 'prompt'> & {
+    secrets: Pick<SecretStorage, 'read'>;
+    tokens?: Pick<TokenStorage, 'read' | 'save' | 'remove'>;
+  },
 ): ExecuteBridgeDeps {
-  const { secrets, ...rest } = base;
+  const { secrets, tokens, ...rest } = base;
+  // Shared by every execution, so two Sends at once for the same token make one token call.
+  const inflight = new Map<string, Promise<TokenResult>>();
   return {
     ...rest,
     createRunner: (approvedOrigins, scope) => createBrowserWorkbenchRunner({
       approvedOrigins,
       secrets: scope ? createSecretResolver(secrets, scope) : NO_SECRETS,
+      ...(scope && tokens ? {
+        tokens: createOAuthClient({
+          tokens, secrets, inflight,
+          isApproved: async (tokenOrigin) => isApproved(await base.approvals.read(), scope.userId, tokenOrigin),
+          scope: { userId: scope.userId, workspaceId: scope.workspaceId, apiOrigin: scope.origin },
+        }).provider,
+      } : {}),
     }),
   };
 }

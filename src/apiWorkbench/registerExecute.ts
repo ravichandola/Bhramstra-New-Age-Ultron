@@ -5,6 +5,7 @@ import { REMOVE_TYPE, createApprovalStorage, handleRemoveMessage } from './desti
 import { createBrowserExecuteDeps, createExecuteBridge } from './executeBridge';
 import { createChromeSecretPrompt } from './secretPrompt';
 import { SECRET_REMOVE_TYPE, SECRET_SAVE_TYPE, createSecretExternalListener, handleSecretRemove, handleSecretSave } from './secretBridge';
+import { createTokenStorage } from './oauthTokens';
 import { createSecretStorage } from './secretStore';
 import { createSupabaseWorkbenchAccess } from './workbenchAccess';
 
@@ -23,11 +24,12 @@ export function registerWorkbenchExecute(): void {
   const prompt = createChromeApprovalPrompt();
   const approvals = createApprovalStorage();
   const secrets = createSecretStorage();
+  const tokens = createTokenStorage();
   const pagePrefix = chrome.runtime.getURL('/workbench-approval.html');
 
   const secretPrompt = createChromeSecretPrompt();
   chrome.runtime.onMessageExternal?.addListener(createSecretExternalListener({ origin, access, secrets, approvals, prompt: secretPrompt }));
-  chrome.runtime.onConnectExternal.addListener(createExecuteBridge(createBrowserExecuteDeps({ origin, access, approvals, prompt, secrets })));
+  chrome.runtime.onConnectExternal.addListener(createExecuteBridge(createBrowserExecuteDeps({ origin, access, approvals, prompt, secrets, tokens })));
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (prompt.handleDecision(message, sender, chrome.runtime.id, pagePrefix)) return false;
     if (handleSecretSave(message, sender, chrome.runtime.id, pagePrefix, { access, secrets, approvals, prompt: secretPrompt }, (ok) => respond({ ok }))) return true;
