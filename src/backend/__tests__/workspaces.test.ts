@@ -6,6 +6,11 @@ describe('friendlyRpcError', () => {
     expect(friendlyRpcError({ code: '42501', message: 'Only the owner can invite admins.' }).message).toBe('Only the owner can invite admins.');
   });
 
+  it('passes on the message of a save that lost to someone else', () => {
+    const message = 'This draft was updated by someone else. Reload before submitting.';
+    expect(friendlyRpcError({ code: '40001', message }).message).toBe(message);
+  });
+
   it('replaces network and server faults with a plain sentence', () => {
     expect(friendlyRpcError({ message: 'TypeError: Failed to fetch' }).message).toMatch(/Could not reach the server/);
     expect(friendlyRpcError({ code: 'PGRST202', message: 'Could not find the function public.my_workspaces' }).message).toMatch(/Run the latest migration/);
