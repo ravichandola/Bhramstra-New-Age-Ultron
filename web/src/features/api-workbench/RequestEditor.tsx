@@ -1,4 +1,4 @@
-import type { EnvironmentKind } from '@bhramastra/api-contracts';
+import type { AuthProfile, EnvironmentKind } from '@bhramastra/api-contracts';
 import { isUrlAllowedByHosts } from '@bhramastra/api-contracts';
 import { compileRequest, isCredentialName } from '@bhramastra/api-core';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@bhramastra/ui';
@@ -13,6 +13,7 @@ import {
   encodeDraftAttachments,
   METHODS,
   previewDraft,
+  resolveDraftAuth,
   resolveOAuth,
   secretNameOf,
   type Draft,
@@ -94,7 +95,7 @@ async function copyTextSafe(text: string): Promise<boolean> {
 }
 
 /** Split-pane Obsidian IDE matching the mockup: Floating Request Bar + Single-tab Builder | Full-height Response Viewer. */
-export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl, secrets, toolbar, readOnly = false, requestKey, activeProfile, sharedEnvVars, allowedHosts, environmentKind, environmentName, onUpdateProfileVariable, onOpenProfiles }: {
+export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl, secrets, toolbar, readOnly = false, requestKey, activeProfile, sharedEnvVars, authProfiles, allowedHosts, environmentKind, environmentName, onUpdateProfileVariable, onOpenProfiles }: {
   draft: Draft;
   onChange: (draft: Draft) => void;
   send?: WorkbenchSend;
@@ -112,6 +113,8 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
   activeProfile?: VariableProfile | null;
   /** Plain variables from the active shared environment (lowest precedence beneath local profile and draft). */
   sharedEnvVars?: Record<string, string>;
+  /** Named auth profiles from the active shared environment. */
+  authProfiles?: Readonly<Record<string, AuthProfile>>;
   /** Admin-configured host allowlist from the active shared environment. */
   allowedHosts?: string[];
   environmentKind?: EnvironmentKind;
@@ -158,7 +161,8 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
   const [blocked, setBlocked] = useState<string | null>(null);
   useEffect(() => setBlocked(null), [draft]);
 
-  const secretName = secretNameOf(draft.auth);
+  const effectiveAuth = useMemo(() => resolveDraftAuth(draft.auth, authProfiles), [draft.auth, authProfiles]);
+  const secretName = effectiveAuth ? secretNameOf(effectiveAuth) : null;
 
   const change = (patch: Partial<Draft>) => onChange({ ...draft, ...patch });
 
@@ -203,16 +207,16 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
     return merged;
   }, [sharedEnvVars, activeProfile]);
   const origin = draftOrigin(draft, profileVars);
-  const oauthTarget = useMemo(() => resolveOAuth(draft, profileVars), [draft, profileVars]);
+  const oauthTarget = useMemo(() => resolveOAuth(draft, profileVars, authProfiles), [draft, profileVars, authProfiles]);
   // The client secret belongs to the token address, not the API's.
-  const secretOrigin = draft.auth.type === 'oauth2' ? oauthTarget?.tokenOrigin ?? null : origin;
+  const secretOrigin = effectiveAuth?.type === 'oauth2' ? oauthTarget?.tokenOrigin ?? null : origin;
   const secretCheck = useSecretCheck(secrets, secretOrigin, secretName);
   const oauth = useOAuthStatus(secrets, oauthTarget);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (readOnly) return;
-    setPreview(previewDraft(draft, profileVars));
+    setPreview(previewDraft(draft, profileVars, authProfiles));
     setActiveTab('preview');
   };
 
@@ -224,7 +228,7 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
     if (readOnly) return;
     setBlocked(null);
     const started = draft;
-    const checked = previewDraft(draft, profileVars);
+    const checked = previewDraft(draft, profileVars, authProfiles);
     setPreview(checked);
     if ('error' in checked) {
       setActiveTab('preview');
@@ -241,8 +245,8 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
     }
     if (draftRef.current !== started) return;
     if ('error' in encoded) return stop(encoded.error, 'body');
-    const target = resolveOAuth(draft, profileVars);
-    const secretAddress = draft.auth.type === 'oauth2' ? target?.tokenOrigin ?? null : checked.origin;
+    const target = resolveOAuth(draft, profileVars, authProfiles);
+    const secretAddress = effectiveAuth?.type === 'oauth2' ? target?.tokenOrigin ?? null : checked.origin;
     if (secretName && secretAddress) {
       const found = secrets ? await secrets.status(secretAddress, [secretName]) : null;
       if (draftRef.current !== started) return;
@@ -258,7 +262,7 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
       if (found.status === 'incompatible') return stop(OAUTH_MESSAGE.incompatible);
       if (found.status === 'ready' && found.token === 'none') return stop('Get a token under Authentication before sending.');
     }
-    const built = draftRequest(draft, profileVars);
+    const built = draftRequest(draft, profileVars, authProfiles);
     if (!('error' in built) && send?.available && !send.busy) {
       if (allowedHosts && allowedHosts.length > 0) {
         const compiled = compileRequest(built.definition, { profile: 'native', scopes: { local: built.variables } });
@@ -289,7 +293,7 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
   };
 
   const resolvedInline = useMemo(() => resolveInlineUrl(draft, profileVars), [draft, profileVars]);
-  const curlCommand = useMemo(() => buildCurlCommand(draft, profileVars), [draft, profileVars]);
+  const curlCommand = useMemo(() => buildCurlCommand(draft, profileVars, 'posix', authProfiles), [draft, profileVars, authProfiles]);
   const bodyLineCount = useMemo(() => Math.max(1, draft.text.split('\n').length), [draft.text]);
 
   const counts: Partial<Record<RequestTab, number>> = {
@@ -299,7 +303,7 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
   };
 
   const handleCopyCurl = async (shell: CurlShell = 'posix') => {
-    const command = shell === 'posix' ? curlCommand : buildCurlCommand(draft, profileVars, shell);
+    const command = shell === 'posix' ? curlCommand : buildCurlCommand(draft, profileVars, shell, authProfiles);
     const ok = await copyTextSafe(command);
     if (ok) {
       setCopiedCurl(true);
@@ -538,7 +542,13 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
             )}
 
             {activeTab === 'auth' && (
-              <AuthSection auth={draft.auth} onChange={(auth) => change({ auth })} status={secretName ? <SecretStatus name={secretName} origin={secretOrigin} check={secretCheck} secrets={secrets} /> : undefined} token={draft.auth.type === 'oauth2' ? <OAuthTokenStatus target={oauthTarget} check={oauth.check} secrets={secrets} refresh={oauth.refresh} /> : undefined} />
+              <AuthSection
+                auth={draft.auth}
+                onChange={(auth) => change({ auth })}
+                authProfiles={authProfiles}
+                status={secretName ? <SecretStatus name={secretName} origin={secretOrigin} check={secretCheck} secrets={secrets} /> : undefined}
+                token={effectiveAuth?.type === 'oauth2' ? <OAuthTokenStatus target={oauthTarget} check={oauth.check} secrets={secrets} refresh={oauth.refresh} /> : undefined}
+              />
             )}
 
             {activeTab === 'headers' && (

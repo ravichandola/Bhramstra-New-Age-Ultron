@@ -1,10 +1,12 @@
 import type { ExecutionResult } from '@bhramastra/api-contracts';
-import { Check, Columns2, Copy, Rows2, Zap } from 'lucide-react';
+import { Check, Columns2, Copy, Download, Rows2, Zap } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SentBodySummary } from './draftRequest';
 import type { RedirectHop } from './sendState';
 import type { WorkbenchSend } from './useWorkbenchSend';
+import { ResponseChecksPanel } from './ResponseChecksPanel';
 import { ResponseTimingPanel } from './ResponseTimingPanel';
+import { downloadResponseText, isTextResponse } from './responseTextDownload';
 import { formatBytesCompact, tokenizeJsonLines, type JsonTokenKind } from './workbenchFormat';
 
 const CONFIG_ERROR: Record<string, string> = {
@@ -60,6 +62,9 @@ export function resultMessage(result: Exclude<ExecutionResult, { outcome: 'respo
   if (result.outcome === 'config_error') {
     if (result.code === 'missing_secret') {
       return `The secret${result.name ? ` "${result.name}"` : ''} is not set for this address, so nothing was sent. Set it under Authentication.`;
+    }
+    if (result.code === 'auth_profile_not_found') {
+      return `The auth profile${result.name ? ` "${result.name}"` : ''} was not found in the active environment, so nothing was sent.`;
     }
     if (result.code === 'missing_file') {
       return `Choose a file for ${result.name ? `"${result.name}"` : 'this request'} before sending.`;
@@ -148,7 +153,7 @@ function RedirectHopsTable({ hops }: { hops: readonly RedirectHop[] }) {
   );
 }
 
-type ViewMode = 'pretty' | 'raw' | 'headers' | 'redirects' | 'timing' | 'request' | 'curl';
+type ViewMode = 'pretty' | 'raw' | 'headers' | 'redirects' | 'timing' | 'tests' | 'request' | 'curl';
 
 /**
  * Right-pane Obsidian response viewer matching the mockup:
@@ -176,10 +181,12 @@ export function ResponseViewer({ send, curl, sentBody, embedded = false, onQuick
   }, []);
 
   const hasResponse = state.phase === 'done' && Boolean(result);
+  const showTests = hasResponse && result?.outcome === 'response';
   const showRedirectsTab = state.redirects.length > 0;
   const showRequestTab = Boolean(sentBody && hasResponse && result?.outcome === 'response');
   const effectiveMode: ViewMode = (mode === 'request' && !showRequestTab)
     || (mode === 'redirects' && !showRedirectsTab)
+    || (mode === 'tests' && !showTests)
     || (mode === 'curl' && !curl)
     ? 'pretty'
     : mode;
@@ -196,6 +203,7 @@ export function ResponseViewer({ send, curl, sentBody, embedded = false, onQuick
 
   const isOk = result?.outcome === 'response' && result.status >= 200 && result.status < 300;
   const copyPayload = effectiveMode === 'curl' && curl ? curl : effectiveMode === 'raw' ? state.body : formatted;
+  const canDownloadText = (effectiveMode === 'pretty' || effectiveMode === 'raw') && !truncated && state.body.length > 0 && isTextResponse(state.headers);
 
   const onCopy = async () => {
     if (!copyPayload) return;
@@ -219,10 +227,11 @@ export function ResponseViewer({ send, curl, sentBody, embedded = false, onQuick
           <span className="text-[11px] font-semibold uppercase tracking-wider text-wb-dim">Response</span>
           <span className="h-3.5 w-px bg-wb-line-strong" aria-hidden="true" />
           <div className="flex flex-wrap items-center gap-1">
-            {(['pretty', 'raw', 'headers', 'redirects', 'timing', 'request', 'curl'] as ViewMode[]).map((tab) => {
+            {(['pretty', 'raw', 'headers', 'redirects', 'timing', 'tests', 'request', 'curl'] as ViewMode[]).map((tab) => {
               if (tab === 'curl' && !curl) return null;
               if (tab === 'request' && !showRequestTab) return null;
               if (tab === 'redirects' && !showRedirectsTab) return null;
+              if (tab === 'tests' && !showTests) return null;
               const active = effectiveMode === tab;
               const label = tab === 'curl'
                 ? 'cURL'
@@ -268,7 +277,16 @@ export function ResponseViewer({ send, curl, sentBody, embedded = false, onQuick
               <span className="hidden rounded-full border border-wb-line bg-wb-elevated px-2 py-0.5 text-wb-muted sm:inline">
                 {formatBytesCompact(byteLength(state.body))}
               </span>
-              {effectiveMode !== 'timing' && effectiveMode !== 'request' && effectiveMode !== 'redirects' && <button
+              {canDownloadText && <button
+                type="button"
+                aria-label="Download response text"
+                title="Download response text"
+                onClick={() => downloadResponseText(state.body)}
+                className="flex size-7 items-center justify-center rounded-md border-0 bg-transparent text-wb-muted transition hover:bg-wb-hover hover:text-wb-text"
+              >
+                <Download size={14} aria-hidden="true" />
+              </button>}
+              {effectiveMode !== 'timing' && effectiveMode !== 'tests' && effectiveMode !== 'request' && effectiveMode !== 'redirects' && <button
                 type="button"
                 aria-label={copied ? 'Copied' : 'Copy response'}
                 title={copied ? 'Copied' : 'Copy response'}
@@ -420,6 +438,8 @@ export function ResponseViewer({ send, curl, sentBody, embedded = false, onQuick
 
             {effectiveMode === 'timing' ? (
               <ResponseTimingPanel timings={state.timings} elapsedMs={elapsedMs} />
+            ) : effectiveMode === 'tests' ? (
+              <ResponseChecksPanel response={result} body={state.body} headerNames={state.headers.map(([name]) => name)} elapsedMs={elapsedMs} />
             ) : effectiveMode === 'headers' ? (
               <div role="region" aria-label="Response headers" className="wb-scroll min-h-0 flex-1 overflow-auto rounded-xl border border-wb-line bg-wb-obsidian p-3">
                 {state.headers.length === 0 ? (

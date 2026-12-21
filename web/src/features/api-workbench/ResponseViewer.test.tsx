@@ -10,7 +10,7 @@ function viewer(state: Partial<SendState>, elapsedMs: number | null = 120) {
   const send: WorkbenchSend = {
     available: true, state: { ...IDLE, ...state }, elapsedMs, busy: false, send: vi.fn(), cancel: vi.fn(), reset: vi.fn(),
   };
-  return render(<ResponseViewer send={send} />);
+  return { ...render(<ResponseViewer send={send} />), send };
 }
 const done = (result: ExecutionResult, rest: Partial<SendState> = {}): Partial<SendState> => ({ phase: 'done', result, ...rest });
 
@@ -50,6 +50,8 @@ describe('response viewer', () => {
     }));
     await user.click(screen.getByRole('button', { name: 'Timing' }));
     const region = screen.getByRole('region', { name: 'Response timing' });
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Tests' })).toHaveFocus();
     await user.tab();
     expect(region).toHaveFocus();
     const timing = within(region);
@@ -111,6 +113,113 @@ describe('response viewer', () => {
     expect(resultMessage(result as never)).toBe(message);
     viewer(done(result));
     expect(screen.getByText(message)).toBeInTheDocument();
+  });
+});
+
+describe('manual response tests', () => {
+  it('checks an HTTP error status without sending another request', async () => {
+    const user = userEvent.setup();
+    const { send } = viewer(done({ outcome: 'response', status: 404, truncated: false }));
+    await user.click(screen.getByRole('button', { name: 'Tests' }));
+    const panel = within(screen.getByRole('region', { name: 'Response tests' }));
+
+    await user.click(panel.getByRole('button', { name: 'Check response' }));
+    expect(panel.getByRole('status')).toHaveTextContent('Failed');
+
+    const expected = panel.getByRole('textbox', { name: 'Expected status' });
+    await user.clear(expected);
+    await user.type(expected, '404');
+    expect(panel.getByRole('status')).toBeEmptyDOMElement();
+    await user.keyboard('{Enter}');
+
+    expect(panel.getByRole('status')).toHaveTextContent('Passed');
+    expect(screen.queryByRole('button', { name: 'Copy response' })).not.toBeInTheDocument();
+    expect(send.send).not.toHaveBeenCalled();
+  });
+
+  it('reports invalid status input as not checked', async () => {
+    const user = userEvent.setup();
+    viewer(done({ outcome: 'response', status: 200, truncated: false }));
+    await user.click(screen.getByRole('button', { name: 'Tests' }));
+    const panel = within(screen.getByRole('region', { name: 'Response tests' }));
+
+    const expected = panel.getByRole('textbox', { name: 'Expected status' });
+    await user.clear(expected);
+    await user.type(expected, '099');
+    await user.click(panel.getByRole('button', { name: 'Check response' }));
+
+    expect(panel.getByRole('status')).toHaveTextContent('Not checked. Enter a status between 100 and 599.');
+  });
+
+  it.each([
+    ['literal .* text remaining', false, 'Passed'],
+    ['literal .* Text remaining', false, 'Failed'],
+    ['literal .* text prefix', true, 'Not checked. The response body was truncated.'],
+    ['', false, 'Not checked. The response has no body.'],
+  ] as const)('reports the literal preview check for body %j and truncated=%s', async (body, truncated, verdict) => {
+    const user = userEvent.setup();
+    viewer(done({ outcome: 'response', status: 200, truncated }, { body }));
+    await user.click(screen.getByRole('button', { name: 'Tests' }));
+    const panel = within(screen.getByRole('region', { name: 'Response tests' }));
+
+    await user.selectOptions(panel.getByRole('combobox', { name: 'Response check' }), 'body');
+    await user.type(panel.getByRole('textbox', { name: 'Text to find (case-sensitive)' }), '.* text');
+    await user.click(panel.getByRole('button', { name: 'Check response' }));
+
+    expect(panel.getByRole('status')).toHaveTextContent(verdict);
+    expect(panel.getByRole('status')).not.toHaveTextContent('.* text');
+  });
+
+  it.each([
+    ['CONTENT-TYPE', 'Passed'],
+    ['X-Missing', 'Failed'],
+    ['invalid name', 'Not checked. Enter a valid header name.'],
+  ])('checks header name %j without disclosing its value', async (name, verdict) => {
+    const user = userEvent.setup();
+    viewer(done({ outcome: 'response', status: 200, truncated: false }, { headers: [['content-type', 'text/plain']] }));
+    await user.click(screen.getByRole('button', { name: 'Tests' }));
+    const panel = within(screen.getByRole('region', { name: 'Response tests' }));
+
+    await user.selectOptions(panel.getByRole('combobox', { name: 'Response check' }), 'header');
+    await user.type(panel.getByRole('textbox', { name: 'Header name' }), name);
+    await user.click(panel.getByRole('button', { name: 'Check response' }));
+
+    expect(panel.getByRole('status')).toHaveTextContent(verdict);
+    expect(panel.queryByText('text/plain')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [120, '120', 'Passed'],
+    [120, '119', 'Failed'],
+    [null, '120', 'Not checked. Console elapsed time is unavailable.'],
+    [120, '-1', 'Not checked. Enter a whole number of milliseconds.'],
+  ] as const)('reports the elapsed check for measured %s and maximum %s', async (elapsedMs, limit, verdict) => {
+    const user = userEvent.setup();
+    viewer(done({ outcome: 'response', status: 200, truncated: false }), elapsedMs);
+    await user.click(screen.getByRole('button', { name: 'Tests' }));
+    const panel = within(screen.getByRole('region', { name: 'Response tests' }));
+
+    await user.selectOptions(panel.getByRole('combobox', { name: 'Response check' }), 'elapsed');
+    await user.type(panel.getByRole('textbox', { name: 'Maximum milliseconds' }), limit);
+    await user.click(panel.getByRole('button', { name: 'Check response' }));
+
+    expect(panel.getByRole('status')).toHaveTextContent(verdict);
+  });
+
+  it('clears the previous verdict on a replacement response and hides checks on transport failure', async () => {
+    const user = userEvent.setup();
+    const { rerender, send } = viewer(done({ outcome: 'response', status: 200, truncated: false }));
+    await user.click(screen.getByRole('button', { name: 'Tests' }));
+    await user.click(screen.getByRole('button', { name: 'Check response' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Passed');
+
+    rerender(<ResponseViewer send={{ ...send, state: { ...IDLE, ...done({ outcome: 'response', status: 204, truncated: false }) } }} />);
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+
+    rerender(<ResponseViewer send={{ ...send, state: { ...IDLE, ...done({ outcome: 'transport_error', phase: 'tcp' }) } }} />);
+    expect(screen.queryByRole('button', { name: 'Tests' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Response tests' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pretty' })).toHaveAttribute('aria-pressed', 'true');
   });
 });
 

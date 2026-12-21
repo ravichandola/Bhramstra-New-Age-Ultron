@@ -1,3 +1,4 @@
+import type { AuthProfile } from '@bhramastra/api-contracts';
 import { compileRequest, isCredentialName, secretEnvName, shellQuote, shellQuoteFor, toCurl, type CurlShell } from '@bhramastra/api-core';
 import { draftRequest, type Draft } from './draftRequest';
 
@@ -54,8 +55,13 @@ const singleLine = (value: string): string => value.replace(/[\r\n]+/g, ' ');
  * Delegates to the pure `toCurl` exporter when compiled, using env var placeholders (`$TOKEN`, `$env:TOKEN`, `%TOKEN%`)
  * for secrets, or falls back to a best-effort variable substitution for incomplete drafts.
  */
-export function buildCurlCommand(draft: Draft, extraVars: Record<string, string> = {}, shell: CurlShell = 'posix'): string {
-  const built = draftRequest(draft, extraVars);
+export function buildCurlCommand(
+  draft: Draft,
+  extraVars: Record<string, string> = {},
+  shell: CurlShell = 'posix',
+  authProfiles?: Readonly<Record<string, AuthProfile>>,
+): string {
+  const built = draftRequest(draft, extraVars, authProfiles);
   if (!('error' in built)) {
     const compiled = compileRequest(built.definition, { profile: 'native', scopes: { local: built.variables } });
     if (compiled.ok) return toCurl(compiled.request, { shell });

@@ -224,6 +224,11 @@ describe('authentication', () => {
     }
     expect(content(draft({ auth: bearer })).definition.auth).toEqual({ type: 'bearer', values: { token: { secret: 'token' } } });
     expect(contentToDraft(content(draft())).auth).toEqual({ type: 'none' });
+
+    const profiled = content(draft({ auth: { type: 'profile', name: 'admin' } }));
+    expect(profiled.definition.auth).toEqual({ type: 'profile', values: { name: 'admin' } });
+    expect(contentToDraft(profiled).auth).toEqual({ type: 'profile', name: 'admin' });
+    expect(error(draft({ auth: { type: 'profile', name: 'eyJhbGciOiJIUzI1NiJ9' } }))).toMatch(/auth profile name/i);
   });
 
   it('refuses a secret name that is not a name, such as a pasted token', () => {

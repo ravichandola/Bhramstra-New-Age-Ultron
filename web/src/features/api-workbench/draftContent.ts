@@ -1,6 +1,6 @@
 import { savedRequestContentSchema, type SavedRequestContent } from '@bhramastra/api-contracts';
 import { isCredentialName } from '@bhramastra/api-core';
-import { authConflict, authToDefinition, buildRedirectSettings, EMPTY_DRAFT, NO_AUTH, type Draft, type DraftAuth } from './draftRequest';
+import { authConflict, authToSaved, buildRedirectSettings, EMPTY_DRAFT, NO_AUTH, type Draft, type DraftAuth } from './draftRequest';
 import type { RequestRow } from './RequestRows';
 
 /** A value that only refers to a variable, with or without a scheme word: `{{token}}`, `Bearer {{token}}`. */
@@ -90,7 +90,7 @@ export function draftToContent(draft: Draft): DraftContent {
     return { error: 'Use a unique name for each variable. Variable names cannot start with $.' };
   }
 
-  const authDefinition = authToDefinition(draft.auth);
+  const authDefinition = authToSaved(draft.auth);
   if ('error' in authDefinition) return authDefinition;
   const conflict = authConflict(draft.auth, draft);
   if (conflict) return { error: conflict };
@@ -133,6 +133,7 @@ const toRows = (rows: readonly { key: string; value: string; enabled?: boolean }
   rows.map((row, index) => ({ id: from + index, key: row.key, value: row.value, enabled: row.enabled ?? true }));
 
 function authToDraft(auth: SavedRequestContent['definition']['auth']): DraftAuth {
+  if (auth.type === 'profile') return { type: 'profile', name: auth.values.name };
   if (auth.type === 'bearer') return { type: 'bearer', secret: auth.values.token.secret };
   if (auth.type === 'basic') return { type: 'basic', username: auth.values.username, secret: auth.values.password.secret };
   if (auth.type === 'api_key') {

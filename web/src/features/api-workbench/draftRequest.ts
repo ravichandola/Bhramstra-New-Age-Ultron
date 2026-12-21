@@ -2,8 +2,11 @@ import {
   BRIDGE_LIMITS,
   SECRET_NAME_PATTERN,
   bridgeAuthSchema,
+  savedRequestAuthSchema,
+  type AuthProfile,
   type BridgeAuth,
   type BridgeDefinition,
+  type SavedRequestAuth,
   type WorkbenchAttachment,
 } from '@bhramastra/api-contracts';
 import { compileRequest, type CompileDiagnostic } from '@bhramastra/api-core';
@@ -16,14 +19,16 @@ const DIAGNOSTICS: Record<CompileDiagnostic['code'], string> = {
   invalid_header: 'Check header names and values for invalid characters.',
   invalid_body: 'Check the body content type and multipart field names.',
   invalid_auth: 'Check authentication settings.',
+  auth_profile_not_found: 'The selected auth profile was not found in the active environment.',
   missing_variable: 'Add values for the variables used in this request.',
   unknown_dynamic_variable: 'Use a named variable with a value in this draft.',
   dynamic_variable_failed: 'The request variable could not be resolved.',
 };
 
-/** How the request authenticates. Only a secret's name is ever held here, never its value. */
+/** How the request authenticates. Only a secret's name or profile name is ever held here, never its value. */
 export type DraftAuth =
   | { type: 'none' }
+  | { type: 'profile'; name: string }
   | { type: 'bearer'; secret: string }
   | { type: 'api_key'; location: 'header' | 'query'; name: string; secret: string }
   | { type: 'basic'; username: string; secret: string }
@@ -44,11 +49,12 @@ export type DraftAuth =
 export const NO_AUTH: DraftAuth = { type: 'none' };
 
 /** The name a new secret starts with for each type. */
-export const DEFAULT_SECRET: Record<Exclude<DraftAuth['type'], 'none'>, string> = {
+export const DEFAULT_SECRET: Record<Exclude<DraftAuth['type'], 'none' | 'profile'>, string> = {
   bearer: 'token', api_key: 'api_key', basic: 'password', oauth2: 'client_secret',
 };
 
 export function authForType(type: DraftAuth['type']): DraftAuth {
+  if (type === 'profile') return { type, name: '' };
   if (type === 'bearer') return { type, secret: DEFAULT_SECRET.bearer };
   if (type === 'api_key') return { type, location: 'header', name: 'X-Api-Key', secret: DEFAULT_SECRET.api_key };
   if (type === 'basic') return { type, username: '', secret: DEFAULT_SECRET.basic };
@@ -61,13 +67,62 @@ export function authForType(type: DraftAuth['type']): DraftAuth {
   return NO_AUTH;
 }
 
+/** Converts a concrete `BridgeAuth` profile entry back to a `DraftAuth` for UI status checks. */
+export function bridgeAuthToDraft(auth: BridgeAuth): DraftAuth {
+  if (auth.type === 'bearer') return { type: 'bearer', secret: auth.values.token.secret };
+  if (auth.type === 'basic') return { type: 'basic', username: auth.values.username, secret: auth.values.password.secret };
+  if (auth.type === 'api_key') {
+    return { type: 'api_key', location: auth.values.location, name: auth.values.name, secret: auth.values.value.secret };
+  }
+  if (auth.type === 'oauth2') {
+    const { grant, tokenUrl, authUrl, clientId, scopes, audience, clientAuth, clientSecret } = auth.values;
+    return { type: 'oauth2', grant, tokenUrl, authUrl, clientId, scopes, audience, clientAuth, secret: clientSecret?.secret ?? '' };
+  }
+  return NO_AUTH;
+}
+
+/** Resolves a `{ type: 'profile' }` draft auth against the active environment's `authProfiles`, if available. */
+export function resolveDraftAuth(
+  auth: DraftAuth,
+  authProfiles?: Readonly<Record<string, AuthProfile>>,
+): DraftAuth | null {
+  if (auth.type !== 'profile') return auth;
+  if (!auth.name || !authProfiles || !Object.hasOwn(authProfiles, auth.name)) return null;
+  return bridgeAuthToDraft(authProfiles[auth.name]!);
+}
+
 /** The secret a draft needs, or null. */
-export const secretNameOf = (auth: DraftAuth): string | null => (auth.type === 'none' || auth.secret === '' ? null : auth.secret);
+export const secretNameOf = (auth: DraftAuth): string | null => (
+  auth.type === 'none' || auth.type === 'profile' || auth.secret === '' ? null : auth.secret
+);
 
 const SECRET_NAME_ERROR = 'Name the secret with lower-case letters, digits and underscores, starting with a letter (for example token). The value is entered in the extension, not here.';
 
-/** The saved form of the authentication, or what is wrong with it. Shared by Validate, Send and Save. */
-export function authToDefinition(auth: DraftAuth): { auth: BridgeAuth } | { error: string } {
+/** The saved form of the authentication, keeping `{ type: 'profile' }` references intact. */
+export function authToSaved(auth: DraftAuth): { auth: SavedRequestAuth } | { error: string } {
+  if (auth.type === 'profile') {
+    const name = auth.name.trim();
+    const parsed = savedRequestAuthSchema.safeParse({ type: 'profile', values: { name } });
+    return parsed.success
+      ? { auth: parsed.data }
+      : { error: 'Choose an auth profile name using lower-case letters, digits, underscores or hyphens.' };
+  }
+  return authToDefinition(auth);
+}
+
+/** The concrete bridge form of the authentication, or what is wrong with it. Shared by Validate and Send. */
+export function authToDefinition(
+  auth: DraftAuth,
+  authProfiles?: Readonly<Record<string, AuthProfile>>,
+): { auth: BridgeAuth } | { error: string } {
+  if (auth.type === 'profile') {
+    const name = auth.name.trim();
+    if (!name) return { error: 'Choose an auth profile under Authentication.' };
+    if (!authProfiles || !Object.hasOwn(authProfiles, name)) {
+      return { error: `Auth profile "${name}" was not found in the active environment, so nothing was sent.` };
+    }
+    return { auth: authProfiles[name]! };
+  }
   if (auth.type === 'none') return { auth: { type: 'none' } };
   if (auth.type === 'oauth2') return oauthToDefinition(auth);
   if (!SECRET_NAME_PATTERN.test(auth.secret)) return { error: SECRET_NAME_ERROR };
@@ -117,9 +172,15 @@ export function authConflict(auth: DraftAuth, draft: Pick<Draft, 'headers' | 'qu
   return null;
 }
 
-/** A short line for the preview. It names the secret and never a value. */
-export function describeAuth(auth: DraftAuth): string | null {
+/** A short line for the preview. It names the secret or profile and never a value. */
+export function describeAuth(auth: DraftAuth, authProfiles?: Readonly<Record<string, AuthProfile>>): string | null {
   if (auth.type === 'none') return null;
+  if (auth.type === 'profile') {
+    const resolved = resolveDraftAuth(auth, authProfiles);
+    return resolved
+      ? `Profile "${auth.name}" (${describeAuth(resolved) ?? 'none'})`
+      : `Profile "${auth.name}" (not found in active environment)`;
+  }
   if (auth.type === 'bearer') return `Bearer token (secret ${auth.secret})`;
   if (auth.type === 'basic') return `Basic (secret ${auth.secret})`;
   if (auth.type === 'oauth2') {
@@ -454,6 +515,7 @@ export function buildRedirectSettings(draft: Pick<Draft, 'followRedirects' | 'ma
 export function draftRequest(
   draft: Draft,
   extraVars: Record<string, string> = {},
+  authProfiles?: Readonly<Record<string, AuthProfile>>,
 ): { error: string } | { definition: BridgeDefinition; variables: Record<string, string> } {
   const variables = draft.variables.map(({ key, value }) => [key.trim(), value] as const);
   const names = variables.map(([key]) => key);
@@ -462,9 +524,10 @@ export function draftRequest(
   }
   const builtBody = buildBody(draft);
   if ('error' in builtBody) return builtBody;
-  const auth = authToDefinition(draft.auth);
+  const auth = authToDefinition(draft.auth, authProfiles);
   if ('error' in auth) return auth;
-  const conflict = authConflict(draft.auth, draft);
+  const effectiveAuth = resolveDraftAuth(draft.auth, authProfiles) ?? draft.auth;
+  const conflict = authConflict(effectiveAuth, draft);
   if (conflict) return { error: conflict };
   const definition: BridgeDefinition = {
     id: 'local-draft', revision: 1, source: { kind: 'manual' },
@@ -482,8 +545,12 @@ export function draftRequest(
   };
 }
 
-export function previewDraft(draft: Draft, extraVars: Record<string, string> = {}): Preview {
-  const built = draftRequest(draft, extraVars);
+export function previewDraft(
+  draft: Draft,
+  extraVars: Record<string, string> = {},
+  authProfiles?: Readonly<Record<string, AuthProfile>>,
+): Preview {
+  const built = draftRequest(draft, extraVars, authProfiles);
   if ('error' in built) return built;
   const result = compileRequest(built.definition, { profile: 'native', scopes: { local: built.variables } });
   if (!result.ok) return { error: DIAGNOSTICS[result.error.code] };
@@ -502,7 +569,7 @@ export function previewDraft(draft: Draft, extraVars: Record<string, string> = {
     headerCount: result.request.headers.length,
     bodyBytes: body?.kind === 'raw' ? new TextEncoder().encode(body.text).byteLength : null,
     ...(bodySummary ? { bodySummary } : {}),
-    auth: describeAuth(draft.auth),
+    auth: describeAuth(draft.auth, authProfiles),
   };
 }
 
@@ -531,9 +598,14 @@ export interface ResolvedOAuth {
 }
 
 /** The OAuth 2.0 settings of a draft with variables filled in, or null when they are not complete yet. */
-export function resolveOAuth(draft: Draft, extraVars: Record<string, string> = {}): ResolvedOAuth | null {
-  if (draft.auth.type !== 'oauth2') return null;
-  const built = draftRequest(draft, extraVars);
+export function resolveOAuth(
+  draft: Draft,
+  extraVars: Record<string, string> = {},
+  authProfiles?: Readonly<Record<string, AuthProfile>>,
+): ResolvedOAuth | null {
+  const effectiveAuth = resolveDraftAuth(draft.auth, authProfiles);
+  if (!effectiveAuth || effectiveAuth.type !== 'oauth2') return null;
+  const built = draftRequest(draft, extraVars, authProfiles);
   const apiOrigin = draftOrigin(draft, extraVars);
   if ('error' in built || !apiOrigin || built.definition.auth.type !== 'oauth2') return null;
   const fill = (text: string): string | null => {

@@ -104,6 +104,7 @@ function isMultipartPart(v: unknown): v is DraftMultipartPart {
 function isDraftAuth(v: unknown): v is DraftAuth {
   if (!isRecord(v) || typeof v.type !== 'string') return false;
   if (v.type === 'none') return true;
+  if (v.type === 'profile') return typeof v.name === 'string';
   if (v.type === 'bearer') return typeof v.secret === 'string';
   if (v.type === 'api_key') return (v.location === 'header' || v.location === 'query') && typeof v.name === 'string' && typeof v.secret === 'string';
   if (v.type === 'basic') return typeof v.username === 'string' && typeof v.secret === 'string';

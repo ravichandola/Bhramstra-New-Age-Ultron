@@ -7,6 +7,7 @@ import { useServices } from '../../application/services';
 import { toCsv, type LogEntry } from '../../domain/activity';
 import { LoadError, PageHead, ROW } from '../../shared/layout';
 import { useLoad } from '../../shared/useLoad';
+import { requestActivityScope } from '../../shared/workbenchActivityLink';
 
 const KIND_LABEL: Record<LogEntry['kind'], string> = {
   members: 'Members',
@@ -69,13 +70,18 @@ export function ActivityPage({ workspace }: ScreenProps) {
   const [q, setQ] = useState('');
   const [kind, setKind] = useState<'all' | LogEntry['kind']>('all');
   const [wbGroup, setWbGroup] = useState<string>('all');
+  const scope = requestActivityScope(window.location.hash);
+  const wrongWorkspace = scope !== null && scope.workspaceId !== workspace.id;
 
   const names = useMemo(() => new Map((team.data ?? []).map((p) => [p.userId, p.name])), [team.data]);
   const who = (id: string | null) => (id ? names.get(id) ?? 'Former member' : 'System');
 
   const rows = (log.data ?? []).filter((e) => {
-    if (kind !== 'all' && e.kind !== kind) return false;
-    if (kind === 'workbench' && wbGroup !== 'all') {
+    if (scope) {
+      if (wrongWorkspace || e.kind !== 'workbench' || e.detail?.request !== scope.requestId) return false;
+      if (scope.revision !== undefined && e.detail.revision !== scope.revision) return false;
+    } else if (kind !== 'all' && e.kind !== kind) return false;
+    if (!scope && kind === 'workbench' && wbGroup !== 'all') {
       const ev = typeof e.detail?.event === 'string' ? e.detail.event : '';
       if (!ev.startsWith(wbGroup)) return false;
     }
@@ -100,17 +106,28 @@ export function ActivityPage({ workspace }: ScreenProps) {
         <Button size="compact" onClick={download} disabled={!rows.length}>Download CSV</Button>
       </PageHead>
 
+      {scope && (
+        <Note>
+          {wrongWorkspace ? 'Select the linked workspace to view this request’s activity.' : scope.revision === undefined
+            ? 'Showing recent activity for this request.' : `Showing recent activity for revision ${scope.revision}.`}{' '}
+          <a href="#/activity" onClick={() => { setQ(''); setKind('all'); setWbGroup('all'); }}
+            className="text-accent-text underline hover:text-text">View all activity</a>
+        </Note>
+      )}
+
       <div className={ROW}>
         <Field label="Search" id="q" className="flex-[2_1_240px]">
           <Input type="search" size="small" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name or change" />
         </Field>
-        <Field label="Type" id="kind" className="flex-[1_1_180px]">
-          <Select size="small" value={kind} onChange={(e) => { setKind(e.target.value as typeof kind); setWbGroup('all'); }}>
-            <option value="all">All activity</option>
-            {Object.entries(KIND_LABEL).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-          </Select>
-        </Field>
-        {kind === 'workbench' && (
+        {!scope && (
+          <Field label="Type" id="kind" className="flex-[1_1_180px]">
+            <Select size="small" value={kind} onChange={(e) => { setKind(e.target.value as typeof kind); setWbGroup('all'); }}>
+              <option value="all">All activity</option>
+              {Object.entries(KIND_LABEL).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            </Select>
+          </Field>
+        )}
+        {!scope && kind === 'workbench' && (
           <Field label="Workbench area" id="wb-group" className="flex-[1_1_180px]">
             <Select size="small" value={wbGroup} onChange={(e) => setWbGroup(e.target.value)}>
               {WORKBENCH_GROUPS.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
@@ -141,7 +158,8 @@ export function ActivityPage({ workspace }: ScreenProps) {
             ))}
           </TBody>
         </Table>
-        {log.data && rows.length === 0 && <TableEmpty>Nothing matches. Clear the search or pick All activity.</TableEmpty>}
+        {log.data && rows.length === 0 && !wrongWorkspace && <TableEmpty>{scope
+          ? 'No matching request activity in the latest entries.' : 'Nothing matches. Clear the search or pick All activity.'}</TableEmpty>}
         {log.error && <LoadError what="the activity log" error={log.error} stale={log.stale} onRetry={() => void log.reload()} />}
       </TableWrap>
       <Note>How long entries are kept is set in <a href="#/data" className="text-accent-text underline hover:text-text">Data and region</a>.</Note>

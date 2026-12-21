@@ -89,6 +89,7 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
         kind: 'development',
         disposable: false,
         values,
+        authProfiles: {},
       });
       if (outcome.status !== 'conflict') {
         sharedEnvs.select(outcome.environment.id);
@@ -118,7 +119,7 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
         .filter((v) => v.enabled && v.key.trim() && !v.key.trim().startsWith('$'))
         .map((v) => [v.key.trim(), v.value]),
     );
-    const command = buildCurlCommand(doc.draft, vars, 'posix');
+    const command = buildCurlCommand(doc.draft, vars, 'posix', sharedEnvs.activeEnv?.authProfiles);
     try {
       await navigator.clipboard.writeText(command);
       handleCurlCopied('posix', true);
@@ -485,6 +486,7 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
             requestKey={doc.activeId}
             activeProfile={profileStore.activeProfile}
             sharedEnvVars={sharedEnvVars}
+            authProfiles={sharedEnvs.activeEnv?.authProfiles}
             allowedHosts={sharedEnvs.activeEnv?.allowedHosts}
             environmentKind={sharedEnvs.activeEnv?.kind}
             environmentName={sharedEnvs.activeEnv?.name}
@@ -503,6 +505,7 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
           requestId={opened.id}
           headRevision={opened.headRevision}
           dirty={dirty}
+          canViewActivity={workspaceRole === 'owner' || workspaceRole === 'admin'}
           onRestore={doc.restore}
           onClose={() => setHistoryOpen(false)}
         />
