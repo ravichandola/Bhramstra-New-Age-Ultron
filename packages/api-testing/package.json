@@ -1,0 +1,10 @@
+{
+  "name": "@bhramastra/api-testing",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Test fixtures for the Bhramastra API Workbench.",
+  "type": "module",
+  "exports": {
+    ".": "./src/fixtureServer.ts"
+  }
+}

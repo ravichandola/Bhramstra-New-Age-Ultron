@@ -12,8 +12,9 @@ call `private.require_api_workbench` with the roles allowed by the operation.
 
 The schemas cover saved HTTP requests, API key, bearer and Basic auth with secret references, runner capabilities,
 stream events and execution outcomes. They validate data shape. Request compilation, destination checks and
-redaction belong to the execution pipeline. The console, runners, import and bridge contracts, fixture server and
-technical spikes are pending.
+redaction belong to the execution pipeline. A [loopback fixture server](./06-test-strategy-stlc.md#3-fixtures)
+serves synthetic responses for runner tests. The console, runners, import and bridge contracts, and technical
+spikes are pending.
 
 ## The plan in one view
 
