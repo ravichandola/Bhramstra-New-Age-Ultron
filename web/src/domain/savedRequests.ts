@@ -50,6 +50,8 @@ export type SaveOutcome =
   | { status: 'conflict'; head: OpenedRequest };
 
 export interface FolderNode extends SavedFolder {
+  /** 1 for a collection. */
+  depth: number;
   folders: FolderNode[];
   requests: SavedRequestSummary[];
 }
@@ -59,13 +61,15 @@ const byName = (a: { name: string }, b: { name: string }) =>
 
 /** Nests folders and requests, sorted by name. Anything whose folder is missing is left out. */
 export function buildTree(tree: SavedTree): FolderNode[] {
-  const nodes = new Map<string, FolderNode>(tree.folders.map((f) => [f.id, { ...f, folders: [], requests: [] }]));
+  const nodes = new Map<string, FolderNode>(tree.folders.map((f) => [f.id, { ...f, depth: 1, folders: [], requests: [] }]));
   const roots: FolderNode[] = [];
   for (const node of nodes.values()) {
     const parent = node.parentId === null ? undefined : nodes.get(node.parentId);
     if (node.parentId === null) roots.push(node);
     else if (parent) parent.folders.push(node);
   }
+  const setDepth = (list: FolderNode[], depth: number) => list.forEach((n) => { n.depth = depth; setDepth(n.folders, depth + 1); });
+  setDepth(roots, 1);
   for (const request of tree.requests) nodes.get(request.folderId)?.requests.push(request);
   for (const node of nodes.values()) {
     node.folders.sort(byName);
@@ -108,4 +112,9 @@ export function copyName(name: string, taken: readonly string[]): string {
 /** The number of requests in a folder and everything inside it. */
 export function requestCount(node: FolderNode): number {
   return node.requests.length + node.folders.reduce((sum, child) => sum + requestCount(child), 0);
+}
+
+/** Whether a request is in this folder or any folder inside it. */
+export function containsRequest(node: FolderNode, requestId: string): boolean {
+  return node.requests.some((r) => r.id === requestId) || node.folders.some((child) => containsRequest(child, requestId));
 }

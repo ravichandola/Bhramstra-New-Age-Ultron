@@ -6,12 +6,14 @@ import { RequestEditor } from './RequestEditor';
 import { SaveRequestDrawer } from './SaveRequestDrawer';
 import { SavedRequestsPanel } from './SavedRequestsPanel';
 import { useRequestDocument } from './useRequestDocument';
+import { useSavedActions } from './useSavedActions';
 import type { WorkbenchSend } from './useWorkbenchSend';
 
 /** The saved-requests panel beside the editor, with Save and Save as for the request being edited. */
 export function SavedWorkbench({ workspaceId, send }: { workspaceId: string; send: WorkbenchSend }) {
   const doc = useRequestDocument(workspaceId);
   const [saveAsOpen, setSaveAsOpen] = useState(false);
+  const actions = useSavedActions(workspaceId, doc);
   const { opened, dirty, saving, unreadable } = doc;
 
   const save = () => (opened ? void doc.save() : setSaveAsOpen(true));
@@ -40,12 +42,13 @@ export function SavedWorkbench({ workspaceId, send }: { workspaceId: string; sen
 
   return (
     <div className="grid gap-6 min-[860px]:grid-cols-[minmax(220px,280px)_minmax(0,1fr)]">
-      <SavedRequestsPanel state={doc.tree} openId={opened?.id ?? null} onOpen={(id) => void doc.openRequest(id)} onNew={() => void doc.newRequest()} />
+      <SavedRequestsPanel state={doc.tree} openId={opened?.id ?? null} onOpen={(id) => void doc.openRequest(id)} onNew={() => void doc.newRequest()} onAction={actions.run} />
       <div className="flex min-w-0 flex-col gap-4">
         {unreadable && <Note tone="error">This version was saved by a newer Console. Reload the page to open it.</Note>}
         {doc.conflict && <Note tone="error" live="assertive">Someone saved a newer version of this request first. Reopen it to see their changes.</Note>}
         <RequestEditor draft={doc.draft} onChange={doc.setDraft} send={send} toolbar={toolbar} />
       </div>
+      {actions.dialog}
       {saveAsOpen && (
         <SaveRequestDrawer
           folders={doc.tree.data ? folderOptions(doc.tree.data) : []}

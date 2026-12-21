@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildTree, copyName, folderOptions, requestCount, type SavedTree } from './savedRequests';
+import { buildTree, containsRequest, copyName, folderOptions, requestCount, type SavedTree } from './savedRequests';
 
 const request = (id: string, folderId: string, name: string) => ({
   id, folderId, name, method: 'GET', revision: 1, updatedAt: '2026-12-21T00:00:00Z', updatedByName: null,
@@ -65,5 +65,17 @@ describe('requestCount', () => {
   it('counts the requests inside a folder and its folders', () => {
     const shop = buildTree(tree).find((n) => n.id === 'shop')!;
     expect(requestCount(shop)).toBe(4);
+  });
+});
+
+describe('depth and contents', () => {
+  it('gives each folder its depth, and finds a request anywhere inside a folder', () => {
+    const shop = buildTree(tree).find((n) => n.id === 'shop')!;
+    expect(shop.depth).toBe(1);
+    expect(shop.folders[0]!.depth).toBe(2);
+    expect(shop.folders[0]!.folders[0]!.depth).toBe(3);
+    expect(containsRequest(shop, 'r5')).toBe(true);
+    expect(containsRequest(shop, 'r4')).toBe(false);
+    expect(containsRequest(buildTree(tree).find((n) => n.id === 'admin')!, 'r1')).toBe(false);
   });
 });

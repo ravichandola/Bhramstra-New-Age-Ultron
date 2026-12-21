@@ -115,7 +115,12 @@ export function useRequestDocument(workspaceId: string) {
     setConflict(null);
   }, []);
 
-  return { tree, draft, setDraft, opened, unreadable, dirty, saving, conflict, openRequest, newRequest, save, saveAs, detach };
+  /** The open request was renamed or moved: keep what the page shows in step. */
+  const patchOpened = useCallback((patch: Partial<Pick<OpenedRequest, 'name' | 'folderId'>>) => {
+    setOpened((current) => (current ? { ...current, ...patch } : current));
+  }, []);
+
+  return { tree, draft, setDraft, opened, unreadable, dirty, saving, conflict, openRequest, newRequest, save, saveAs, detach, patchOpened };
 }
 
 export type RequestDocument = ReturnType<typeof useRequestDocument>;

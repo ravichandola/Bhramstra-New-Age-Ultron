@@ -176,3 +176,96 @@ describe('saved workbench: opening and saving again', () => {
     expect(sendFn).toHaveBeenCalledWith(expect.objectContaining({ definition: expect.objectContaining({ url: 'https://api.test/items' }) }));
   });
 });
+
+describe('saved workbench: managing requests and folders', () => {
+  async function menu(user: ReturnType<typeof userEvent.setup>, row: string, item: string) {
+    await user.click(await screen.findByRole('button', { name: `Actions for ${row}` }));
+    await user.click(screen.getByRole('menuitem', { name: item }));
+  }
+
+  it('renames a request, and the open request shows the new name', async () => {
+    const user = userEvent.setup();
+    const repo = show();
+    await user.click(await screen.findByRole('button', { name: 'GET List items' }));
+    await menu(user, 'List items', 'Rename');
+    const name = await screen.findByLabelText('Name');
+    await user.clear(name);
+    await user.type(name, 'Get items');
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    await waitFor(() => expect(repo.rename).toHaveBeenCalledWith('w1', 'r1', 'Get items'));
+    expect(await screen.findByRole('heading', { name: 'Get items' })).toBeInTheDocument();
+  });
+
+  it('duplicates with a free name, and moves to another folder', async () => {
+    const user = userEvent.setup();
+    const tree = { folders: [...sampleTree.folders, { id: 'f2', parentId: null, name: 'Admin' }], requests: sampleTree.requests };
+    const repo = show(fakeRepository(tree));
+    await menu(user, 'List items', 'Duplicate');
+    expect(await screen.findByLabelText('Name of the copy')).toHaveValue('List items copy');
+    await user.click(screen.getByRole('button', { name: 'Duplicate' }));
+    await waitFor(() => expect(repo.duplicate).toHaveBeenCalledWith('w1', 'r1', 'List items copy'));
+
+    await menu(user, 'List items', 'Move to…');
+    await user.selectOptions(await screen.findByLabelText('Folder'), 'f2');
+    await user.click(screen.getByRole('button', { name: 'Move request' }));
+    await waitFor(() => expect(repo.move).toHaveBeenCalledWith('w1', 'r1', 'f2'));
+  });
+
+  it('creates a collection and a folder, and renames a folder', async () => {
+    const user = userEvent.setup();
+    const repo = show();
+    await user.click(await screen.findByRole('button', { name: 'New collection' }));
+    await user.type(await screen.findByLabelText('Collection name'), 'Admin');
+    await user.click(screen.getByRole('button', { name: 'Create collection' }));
+    await waitFor(() => expect(repo.createFolder).toHaveBeenCalledWith('w1', null, 'Admin'));
+
+    await menu(user, 'Shop', 'New folder inside');
+    await user.type(await screen.findByLabelText('Folder name'), 'Orders');
+    await user.click(screen.getByRole('button', { name: 'Create folder' }));
+    await waitFor(() => expect(repo.createFolder).toHaveBeenCalledWith('w1', 'f1', 'Orders'));
+
+    await menu(user, 'Shop', 'Rename');
+    const field = await screen.findByLabelText('Folder name');
+    await user.clear(field);
+    await user.type(field, 'Store');
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    await waitFor(() => expect(repo.renameFolder).toHaveBeenCalledWith('w1', 'f1', 'Store'));
+  });
+
+  it('asks before deleting a request, and keeps the open draft, unsaved, when it was the open one', async () => {
+    const user = userEvent.setup();
+    const repo = show();
+    await user.click(await screen.findByRole('button', { name: 'GET List items' }));
+    await menu(user, 'List items', 'Delete');
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(repo.remove).not.toHaveBeenCalled();
+
+    await menu(user, 'List items', 'Delete');
+    expect(await screen.findByText('Delete "List items"?')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Delete request' }));
+    await waitFor(() => expect(repo.remove).toHaveBeenCalledWith('w1', 'r1'));
+    expect(await screen.findByText(/Your draft is still open, unsaved/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Request URL')).toHaveValue('https://api.test/items');
+    expect(screen.getByRole('heading', { name: 'New request' })).toBeInTheDocument();
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+  });
+
+  it('says how many requests go with a folder before deleting it', async () => {
+    const user = userEvent.setup();
+    const repo = show();
+    await menu(user, 'Shop', 'Delete');
+    expect(await screen.findByText('Delete "Shop" and 1 request?')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Delete folder' }));
+    await waitFor(() => expect(repo.deleteFolder).toHaveBeenCalledWith('w1', 'f1'));
+  });
+
+  it('shows the error and keeps the drawer when an action fails', async () => {
+    const user = userEvent.setup();
+    const repo = show();
+    repo.rename.mockRejectedValue(new Error('That saved request no longer exists.'));
+    await menu(user, 'List items', 'Rename');
+    await user.click(await screen.findByRole('button', { name: 'Rename' }));
+    expect(await screen.findByText('That saved request no longer exists.')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Rename request' })).toBeInTheDocument();
+  });
+});
