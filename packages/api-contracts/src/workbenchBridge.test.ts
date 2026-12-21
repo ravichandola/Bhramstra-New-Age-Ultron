@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BRIDGE_LIMITS, workbenchExecuteSchema, workbenchHelloRequestSchema, workbenchHelloResponseSchema,
+  BRIDGE_LIMITS, secretNameSchema, workbenchExecuteSchema, workbenchSecretSetupRequestSchema,
+  workbenchSecretSetupResponseSchema, workbenchSecretStatusRequestSchema, workbenchSecretStatusResponseSchema, workbenchHelloRequestSchema, workbenchHelloResponseSchema,
   workbenchPortReplySchema, workbenchPortRequestSchema,
 } from './workbenchBridge';
 
@@ -50,9 +51,28 @@ describe('Workbench execute protocol', () => {
     expect(workbenchPortRequestSchema.safeParse({ ...execute, type: 'OTHER' }).success).toBe(false);
   });
 
-  it('rejects anything that carries a secret, a file or a cookie-style auth', () => {
+  it('accepts authentication that names a secret', () => {
+    const withAuth = (auth: object) => workbenchExecuteSchema.safeParse({ ...execute, definition: { ...definition, auth } }).success;
+    expect(withAuth({ type: 'bearer', values: { token: { secret: 'token' } } })).toBe(true);
+    expect(withAuth({ type: 'api_key', values: { location: 'header', name: 'X-Api-Key', value: { secret: 'api_key' } } })).toBe(true);
+    expect(withAuth({ type: 'api_key', values: { location: 'query', name: 'key', value: { secret: 'api_key' } } })).toBe(true);
+    expect(withAuth({ type: 'basic', values: { username: '{{user}}', password: { secret: 'password' } } })).toBe(true);
+  });
+
+  it('rejects authentication that carries a value, extra keys or an unknown type', () => {
+    const withAuth = (auth: object) => workbenchExecuteSchema.safeParse({ ...execute, definition: { ...definition, auth } }).success;
+    // A literal token, a name that is really a token, a value next to the name, and a type we do not support.
+    expect(withAuth({ type: 'bearer', values: { token: 'eyJhbGciOi' } })).toBe(false);
+    expect(withAuth({ type: 'bearer', values: { token: { secret: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9' } } })).toBe(false);
+    expect(withAuth({ type: 'bearer', values: { token: { secret: 'token', value: 'x' } } })).toBe(false);
+    expect(withAuth({ type: 'basic', values: { username: 'a', password: { secret: 'p' }, extra: 1 } })).toBe(false);
+    expect(withAuth({ type: 'api_key', values: { location: 'cookie', name: 'k', value: { secret: 'k' } } })).toBe(false);
+    expect(withAuth({ type: 'api_key', values: { location: 'header', name: 'x'.repeat(BRIDGE_LIMITS.keyChars + 1), value: { secret: 'k' } } })).toBe(false);
+    expect(withAuth({ type: 'oauth2', values: {} })).toBe(false);
+  });
+
+  it('rejects anything that carries a file or a multipart body', () => {
     const withDefinition = (patch: object) => workbenchExecuteSchema.safeParse({ ...execute, definition: { ...definition, ...patch } });
-    expect(withDefinition({ auth: { type: 'bearer', values: { token: { secret: 'T' } } } }).success).toBe(false);
     expect(withDefinition({ body: { kind: 'multipart', parts: [] } }).success).toBe(false);
     expect(withDefinition({ body: { kind: 'binary', fileRef: 'f' } }).success).toBe(false);
   });
@@ -86,3 +106,46 @@ describe('Workbench execute protocol', () => {
     expect(workbenchPortReplySchema.safeParse({ ...state, version: 2 }).success).toBe(false);
   });
 });
+
+describe('secret names', () => {
+  it.each(['token', 'api_key', 'a', 'password2', 'x'.repeat(40)])('accepts %s', (name) => expect(secretNameSchema.safeParse(name).success).toBe(true));
+  it.each(['Token', '1token', '_x', 'api-key', 'has space', '', 'x'.repeat(41), 'eyJhbGciOiJIUzI1NiJ9.e30'])('refuses %s', (name) =>
+    expect(secretNameSchema.safeParse(name).success).toBe(false));
+});
+
+describe('secret status and setup messages', () => {
+  const base = { version: 1, userId: hello.userId, workspaceId: hello.workspaceId, origin: 'https://api.example.com' };
+  const status = { type: 'BHRAMASTRA_WORKBENCH_SECRET_STATUS', ...base, names: ['token'] };
+  const setup = { type: 'BHRAMASTRA_WORKBENCH_SECRET_SETUP', ...base, name: 'token' };
+
+  it('accepts a status and a setup request for a canonical origin', () => {
+    expect(workbenchSecretStatusRequestSchema.safeParse(status).success).toBe(true);
+    expect(workbenchSecretStatusRequestSchema.safeParse({ ...status, origin: 'http://localhost:3000' }).success).toBe(true);
+    expect(workbenchSecretSetupRequestSchema.safeParse(setup).success).toBe(true);
+  });
+
+  it.each(['https://api.example.com/', 'https://api.example.com/v1', 'ftp://x.test', 'api.example.com', 'https://API.example.com'])(
+    'refuses the origin %s', (origin) => {
+      expect(workbenchSecretStatusRequestSchema.safeParse({ ...status, origin }).success).toBe(false);
+      expect(workbenchSecretSetupRequestSchema.safeParse({ ...setup, origin }).success).toBe(false);
+    });
+
+  it('limits and checks the names, and refuses a value or extra keys', () => {
+    expect(workbenchSecretStatusRequestSchema.safeParse({ ...status, names: [] }).success).toBe(false);
+    expect(workbenchSecretStatusRequestSchema.safeParse({ ...status, names: Array.from({ length: 11 }, (_, i) => `n${i}`) }).success).toBe(false);
+    expect(workbenchSecretStatusRequestSchema.safeParse({ ...status, names: ['Token'] }).success).toBe(false);
+    expect(workbenchSecretSetupRequestSchema.safeParse({ ...setup, value: 'eyJ' }).success).toBe(false);
+    expect(workbenchSecretSetupRequestSchema.safeParse({ ...setup, name: 'Token' }).success).toBe(false);
+  });
+
+  it('shapes the replies: names only for status, opened or busy for setup', () => {
+    const result = { version: 1 };
+    expect(workbenchSecretStatusResponseSchema.safeParse({ type: 'BHRAMASTRA_WORKBENCH_SECRET_STATUS_RESULT', ...result, status: 'ready', set: ['token'] }).success).toBe(true);
+    expect(workbenchSecretStatusResponseSchema.safeParse({ type: 'BHRAMASTRA_WORKBENCH_SECRET_STATUS_RESULT', ...result, status: 'ready', set: ['token'], values: {} }).success).toBe(false);
+    for (const value of ['opened', 'busy', 'sign_in_required', 'account_mismatch']) {
+      expect(workbenchSecretSetupResponseSchema.safeParse({ type: 'BHRAMASTRA_WORKBENCH_SECRET_SETUP_RESULT', ...result, status: value }).success).toBe(true);
+    }
+    expect(workbenchSecretSetupResponseSchema.safeParse({ type: 'BHRAMASTRA_WORKBENCH_SECRET_SETUP_RESULT', ...result, status: 'saved' }).success).toBe(false);
+  });
+});
+

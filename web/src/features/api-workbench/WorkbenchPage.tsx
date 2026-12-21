@@ -3,15 +3,17 @@ import type { ScreenProps } from '../../application/screen';
 import { isAdmin } from '../../domain/workspace';
 import { LinkButton, LoadError, Loading, PageHead } from '../../shared/layout';
 import { SavedWorkbench } from './SavedWorkbench';
+import { useWorkbenchSecrets } from './useWorkbenchSecrets';
 import { useWorkbenchSend } from './useWorkbenchSend';
 
 export function WorkbenchPage({ workspace, workbench, me, go }: ScreenProps) {
   const send = useWorkbenchSend(me.id, workspace.id);
+  const secrets = useWorkbenchSecrets(me.id, workspace.id);
   const access = workbench?.access;
   if (access?.state === 'ready' && access.enabled) {
     return (
       <div className="flex h-screen min-h-[600px] w-full flex-col overflow-hidden">
-        <SavedWorkbench key={workspace.id} workspaceId={workspace.id} userId={me.id} send={send} />
+        <SavedWorkbench key={workspace.id} workspaceId={workspace.id} userId={me.id} send={send} secrets={secrets} />
       </div>
     );
   }

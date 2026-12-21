@@ -1,8 +1,13 @@
 import { ArrowRight, Check, ChevronDown, Copy, Loader2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { nextRowId } from './draftContent';
-import { draftRequest, METHODS, previewDraft, type Draft, type Preview, type RowGroup } from './draftRequest';
+import { draftOrigin, draftRequest, METHODS, previewDraft, secretNameOf, type Draft, type Preview, type RowGroup } from './draftRequest';
+import { AuthSection } from './AuthSection';
 import { RequestRows } from './RequestRows';
+import { SecretStatus, SECRET_MESSAGE } from './SecretStatus';
+import { CONNECTION_MESSAGE } from './connectionMessages';
+import { useSecretCheck } from './useSecretCheck';
+import type { WorkbenchSecrets } from './useWorkbenchSecrets';
 import { ResponseViewer } from './ResponseViewer';
 import { VariableUrlInput } from './VariableUrlInput';
 import { isBusy } from './sendState';
@@ -11,7 +16,7 @@ import type { WorkbenchSend } from './useWorkbenchSend';
 import { profileVariableMap, type VariableProfile } from './variableProfiles';
 import { buildCurlCommand, methodTextClass, prettyJson, resolveInlineUrl } from './workbenchFormat';
 
-type RequestTab = 'params' | 'headers' | 'body' | 'variables' | 'preview';
+type RequestTab = 'params' | 'auth' | 'headers' | 'body' | 'variables' | 'preview';
 type ResponseLayout = 'bottom' | 'right';
 
 const LAYOUT_KEY = 'bhramastra:wb:response-layout';
@@ -34,6 +39,7 @@ function saveLayout(next: ResponseLayout) {
 
 const TABS: Array<{ id: RequestTab; label: string }> = [
   { id: 'params', label: 'Params' },
+  { id: 'auth', label: 'Auth' },
   { id: 'headers', label: 'Headers' },
   { id: 'body', label: 'Body' },
   { id: 'variables', label: 'Variables' },
@@ -66,10 +72,12 @@ async function copyTextSafe(text: string): Promise<boolean> {
 }
 
 /** Split-pane Obsidian IDE matching the mockup: Floating Request Bar + Single-tab Builder | Full-height Response Viewer. */
-export function RequestEditor({ draft, onChange, send, toolbar, activeProfile, onUpdateProfileVariable, onOpenProfiles }: {
+export function RequestEditor({ draft, onChange, send, secrets, toolbar, activeProfile, onUpdateProfileVariable, onOpenProfiles }: {
   draft: Draft;
   onChange: (draft: Draft) => void;
   send?: WorkbenchSend;
+  /** Asks the extension which secrets are set. Without it, authentication can be edited but not sent. */
+  secrets?: WorkbenchSecrets;
   toolbar?: ReactNode;
   activeProfile?: VariableProfile | null;
   onUpdateProfileVariable?: (name: string, nextValue: string) => void;
@@ -100,6 +108,12 @@ export function RequestEditor({ draft, onChange, send, toolbar, activeProfile, o
     if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
   }, []);
 
+  /** Why the last Send did not go out, when it was a missing secret or an extension that cannot send with one. */
+  const [blocked, setBlocked] = useState<string | null>(null);
+  useEffect(() => setBlocked(null), [draft]);
+
+  const secretName = secretNameOf(draft.auth);
+
   const change = (patch: Partial<Draft>) => onChange({ ...draft, ...patch });
 
   const add = (group: RowGroup) => {
@@ -121,6 +135,8 @@ export function RequestEditor({ draft, onChange, send, toolbar, activeProfile, o
   };
 
   const profileVars = useMemo(() => profileVariableMap(activeProfile), [activeProfile]);
+  const origin = draftOrigin(draft, profileVars);
+  const secretCheck = useSecretCheck(secrets, origin, secretName);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -128,12 +144,28 @@ export function RequestEditor({ draft, onChange, send, toolbar, activeProfile, o
     setActiveTab('preview');
   };
 
-  const sendDraft = () => {
+  // Which draft Send started with: if the person edits or opens another request while it waits, the answer is dropped.
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+
+  const sendDraft = async () => {
+    setBlocked(null);
+    const started = draft;
     const checked = previewDraft(draft, profileVars);
     setPreview(checked);
     if ('error' in checked) {
       setActiveTab('preview');
       return;
+    }
+    // A secret that is not set stops the send here, naming it, before anything is opened or sent.
+    if (secretName) {
+      const found = secrets ? await secrets.status(checked.origin, [secretName]) : null;
+      if (draftRef.current !== started) return;
+      const stop = (message: string) => { setBlocked(message); setActiveTab('auth'); };
+      if (!found) return stop('Connect the Bhramastra extension to send requests with authentication.');
+      if (found.status === 'incompatible') return stop(SECRET_MESSAGE.incompatible);
+      if (found.status !== 'ready') return stop(CONNECTION_MESSAGE[found.status]);
+      if (!found.set.includes(secretName)) return stop(`Set the secret "${secretName}" for ${checked.origin} before sending.`);
     }
     const built = draftRequest(draft, profileVars);
     if (!('error' in built)) send?.send(built);
@@ -142,7 +174,7 @@ export function RequestEditor({ draft, onChange, send, toolbar, activeProfile, o
   const onEditorKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && send?.available && !send.busy) {
       event.preventDefault();
-      sendDraft();
+      void sendDraft();
     }
   };
 
@@ -265,7 +297,7 @@ export function RequestEditor({ draft, onChange, send, toolbar, activeProfile, o
                 ) : send?.available ? (
                   <button
                     type="button"
-                    onClick={sendDraft}
+                    onClick={() => void sendDraft()}
                     className="wb-btn-send flex flex-1 items-center justify-center gap-1.5 rounded-xl border-0 px-5 py-2 text-[12px] font-semibold tracking-wide transition sm:flex-none"
                   >
                     Send
@@ -302,6 +334,7 @@ export function RequestEditor({ draft, onChange, send, toolbar, activeProfile, o
               </span>
             </div>
 
+            {blocked && <p role="alert" className="m-0 mt-2 rounded-lg border border-wb-method-delete/30 bg-wb-method-delete/10 px-3 py-1.5 text-[12px] text-wb-method-delete">{blocked}</p>}
             {send && <div className="mt-2 px-1"><SendProgress send={send} /></div>}
           </form>
 
@@ -340,6 +373,9 @@ export function RequestEditor({ draft, onChange, send, toolbar, activeProfile, o
                       {count}
                     </span>
                   )}
+                  {tab.id === 'auth' && draft.auth.type !== 'none' && (
+                    <span className="size-1.5 rounded-full bg-wb-accent" aria-hidden="true" />
+                  )}
                   {tab.id === 'body' && draft.bodyKind === 'raw' && (
                     <span className="size-1.5 rounded-full bg-wb-accent" aria-hidden="true" />
                   )}
@@ -352,6 +388,10 @@ export function RequestEditor({ draft, onChange, send, toolbar, activeProfile, o
           <div className="wb-scroll flex min-h-0 flex-1 flex-col overflow-y-auto p-4">
             {activeTab === 'params' && (
               <RequestRows title="Query parameters" item="Parameter" rows={draft.query} onChange={(query) => change({ query })} onAdd={() => add('query')} />
+            )}
+
+            {activeTab === 'auth' && (
+              <AuthSection auth={draft.auth} onChange={(auth) => change({ auth })} status={secretName ? <SecretStatus name={secretName} origin={origin} check={secretCheck} secrets={secrets} /> : undefined} />
             )}
 
             {activeTab === 'headers' && (
@@ -492,6 +532,12 @@ export function RequestEditor({ draft, onChange, send, toolbar, activeProfile, o
                       <dd className="m-0 font-mono text-wb-muted">{preview.queryCount}</dd>
                       <dt className="text-wb-dim">Headers</dt>
                       <dd className="m-0 font-mono text-wb-muted">{preview.headerCount}</dd>
+                      {preview.auth && (
+                        <>
+                          <dt className="text-wb-dim">Authentication</dt>
+                          <dd className="m-0 text-wb-muted">{preview.auth}</dd>
+                        </>
+                      )}
                       <dt className="text-wb-dim">Body</dt>
                       <dd className="m-0 font-mono text-wb-muted">{preview.bodyBytes === null ? 'None' : `${preview.bodyBytes} bytes`}</dd>
                     </dl>
@@ -515,7 +561,7 @@ export function RequestEditor({ draft, onChange, send, toolbar, activeProfile, o
               embedded
               layout={responseLayout}
               onToggleLayout={toggleResponseLayout}
-              onQuickSend={sendDraft}
+              onQuickSend={() => void sendDraft()}
             />
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center bg-wb-panel/40 p-6 text-center text-[12px] text-wb-dim">

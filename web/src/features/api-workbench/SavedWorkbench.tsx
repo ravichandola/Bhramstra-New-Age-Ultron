@@ -15,13 +15,16 @@ import { SavedRequestsPanel, type RecentRunItem } from './SavedRequestsPanel';
 import { useRequestDocument } from './useRequestDocument';
 import { useSavedActions } from './useSavedActions';
 import type { WorkbenchSend } from './useWorkbenchSend';
+import type { WorkbenchSecrets } from './useWorkbenchSecrets';
 import { useVariableProfiles } from './variableProfiles';
 
 /** Sleek full-height Obsidian API Workbench: single 52px header, 260px sidebar, edge-to-edge split pane. */
-export function SavedWorkbench({ workspaceId, userId, send }: {
+export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
   workspaceId: string;
   userId?: string;
   send: WorkbenchSend;
+  /** Asks the extension which secrets are set. */
+  secrets?: WorkbenchSecrets;
 }) {
   const { workbenchConnection } = useServices();
   const doc = useRequestDocument(workspaceId);
@@ -247,6 +250,7 @@ export function SavedWorkbench({ workspaceId, userId, send }: {
             draft={doc.draft}
             onChange={doc.setDraft}
             send={send}
+            secrets={secrets}
             activeProfile={profileStore.activeProfile}
             onUpdateProfileVariable={(name, value) => {
               if (profileStore.activeProfile) profileStore.upsertProfileVariable(profileStore.activeProfile.id, name, value);

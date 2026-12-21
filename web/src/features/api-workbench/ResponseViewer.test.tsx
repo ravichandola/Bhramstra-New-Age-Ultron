@@ -62,6 +62,12 @@ describe('response viewer', () => {
     [{ outcome: 'response_unavailable', reason: 'opaque_response' }, 'The browser could not show this response.'],
     [{ outcome: 'tool_error', traceId: 'abc' }, 'The extension hit an unexpected error (reference abc).'],
     [{ outcome: 'config_error', code: 'destination_denied' }, 'This destination is not approved in the extension, so nothing was sent.'],
+    [{ outcome: 'config_error', code: 'missing_secret', name: 'token' }, 'The secret "token" is not set for this address, so nothing was sent. Set it under Authentication.'],
+    [{ outcome: 'config_error', code: 'missing_secret' }, 'The secret is not set for this address, so nothing was sent. Set it under Authentication.'],
+    [{ outcome: 'config_error', code: 'auth_conflict' }, 'Remove the Authorization header or the matching API key header or parameter, or set Authentication to None.'],
+    [{ outcome: 'config_error', code: 'invalid_secret' }, 'The secret has characters this authentication type cannot send. Set it again in the extension.'],
+    [{ outcome: 'config_error', code: 'invalid_auth' }, 'Check the authentication settings.'],
+    [{ outcome: 'config_error', code: 'secret_lookup_failed' }, 'The extension could not read the secret. Try again.'],
     [{ outcome: 'config_error', code: 'something_new' }, 'The request could not be prepared. Check its settings.'],
   ] as [ExecutionResult, string][])('explains %j', (result, message) => {
     expect(resultMessage(result as never)).toBe(message);

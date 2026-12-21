@@ -175,13 +175,14 @@ describe('Admin Console', () => {
     const user = userEvent.setup();
     render(<App services={services} />);
 
-    const check = await screen.findByRole('button', { name: 'Check extension connection' });
+    const check = await screen.findByRole('button', { name: /Check extension/ });
     expect(api.checkWorkbenchConnection).not.toHaveBeenCalled();
     await user.click(check);
-    expect(await screen.findByText('Use the same account in the Console and the extension.')).toBeInTheDocument();
+    // The header pill keeps the explanation in its title.
+    await waitFor(() => expect(check).toHaveAttribute('title', 'Use the same account in the Console and the extension.'));
     expect(api.checkWorkbenchConnection).toHaveBeenCalledWith(session.id, acme.id);
     await user.click(check);
-    expect(await screen.findByText('The extension account matches and can access this workspace.')).toBeInTheDocument();
+    await waitFor(() => expect(check).toHaveAttribute('title', 'The extension account matches and can access this workspace.'));
   });
 
   it('updates the workspace-wide Workbench switch and sidebar after an admin saves it', async () => {

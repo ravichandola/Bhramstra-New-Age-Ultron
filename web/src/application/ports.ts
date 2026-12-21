@@ -198,8 +198,20 @@ export type WorkbenchSendUpdate =
 
 export type WorkbenchRefusal = Extract<WorkbenchPortReply, { type: 'BHRAMASTRA_WORKBENCH_REFUSED' }>['reason'];
 
+/** Which of the named secrets this person has set in the extension for one address. Names only, never values. */
+export interface SecretStatusInput { userId: string; workspaceId: string; origin: string; names: string[] }
+export interface SecretStatusResult { status: ExtensionConnectionStatus; set: string[] }
+export interface SecretSetupInput { userId: string; workspaceId: string; origin: string; name: string }
+
 export interface WorkbenchConnection {
   check(userId: string, workspaceId: string): Promise<ExtensionConnectionStatus>;
+  /**
+   * Asks the extension which secrets are set. An extension that does not answer is `incompatible`: it is older than
+   * secrets (the caller only asks after `check` said ready). The Console never sends or receives a value.
+   */
+  secretStatus(input: SecretStatusInput): Promise<SecretStatusResult>;
+  /** Opens the extension window where the person types the value. 'opened' or 'busy' when it was allowed. */
+  openSecretSetup(input: SecretSetupInput): Promise<ExtensionConnectionStatus | 'opened' | 'busy'>;
   /** Sends one request through the extension. `cancel` asks the extension to stop it. */
   send(input: WorkbenchSendInput, onUpdate: (update: WorkbenchSendUpdate) => void): { cancel(): void };
 }

@@ -53,7 +53,7 @@ fails, they want to reproduce the API call behind it on its own, and keep it as 
 | --- | --- | --- | --- |
 | WB-ENV-01 | Environments hold a base URL, variables, the runner to use and the hosts that may be called. | Must | R1 |
 | WB-ENV-02 | A secret is a reference, never a value, in revisions, Git packs, runs, logs and exports. | Must | R1 |
-| WB-ENV-03 | Secrets are resolved just before sending: from the extension's session memory, the companion keyring, Supabase Vault (hosted) or CI environment variables. | Must | R1 (local), R2 (hosted, CI) |
+| WB-ENV-03 | Secrets are resolved just before sending: from the extension's local storage (R1, per person, per address; built), the companion keyring, Supabase Vault (hosted) or CI environment variables. | Must | R1 (local), R2 (hosted, CI) |
 | WB-ENV-04 | A run that needs a missing secret stops before sending, and names the missing key. | Must | R1 |
 
 ### Execution (EXE)

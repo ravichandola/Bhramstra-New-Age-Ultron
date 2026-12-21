@@ -138,9 +138,8 @@ describe('saved requests: what may be saved', () => {
     await create(t.asha, 'B', content('https://b.test', { body: { kind: 'urlencoded', fields: [] } }));
   });
 
-  it('refuses authentication, files and other shapes', async () => {
-    await refused(content('https://a.test', { auth: { type: 'bearer', values: { token: { secret: 'T' } } } }), /cannot hold authentication/);
-    await refused(content('https://a.test', { auth: { type: 'basic', values: {} } }), /cannot hold authentication/);
+  it('refuses files and other shapes', async () => {
+    await refused(content('https://a.test', { auth: { type: 'basic', values: {} } }), /Authentication can only name a secret/);
     await refused(content('https://a.test', { body: { kind: 'multipart', parts: [] } }), /no body, a text body or a form body/);
     await refused(content('https://a.test', { body: { kind: 'binary', fileRef: 'f' } }), /no body, a text body or a form body/);
     await refused(content('https://a.test', { id: 'x' }), /own id or revision/);
@@ -212,7 +211,7 @@ describe('saved requests: saving revisions', () => {
   it('needs a starting revision and refuses unsaveable content', async () => {
     const request = await create(t.asha);
     await expect(call(t.asha, 'api_save_request', t.ws, request.id, JSON.stringify(content('https://x.test')), null)).rejects.toThrow(/which revision/);
-    await expect(save(t.asha, request.id, content('https://x.test', { auth: { type: 'basic', values: {} } }), 1)).rejects.toThrow(/authentication/);
+    await expect(save(t.asha, request.id, content('https://x.test', { auth: { type: 'basic', values: {} } }), 1)).rejects.toThrow(/Authentication can only name a secret/);
     await expect(save(t.asha, crypto.randomUUID(), content(), 1)).rejects.toThrow(/no longer exists/);
   });
 

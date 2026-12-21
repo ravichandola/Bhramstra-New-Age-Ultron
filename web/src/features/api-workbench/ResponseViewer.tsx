@@ -13,6 +13,10 @@ const CONFIG_ERROR: Record<string, string> = {
   invalid_url: 'The URL is not a valid HTTP or HTTPS address.',
   invalid_header: 'A header name or value is not valid.',
   missing_variable: 'A variable used in this request has no value.',
+  auth_conflict: 'Remove the Authorization header or the matching API key header or parameter, or set Authentication to None.',
+  invalid_secret: 'The secret has characters this authentication type cannot send. Set it again in the extension.',
+  invalid_auth: 'Check the authentication settings.',
+  secret_lookup_failed: 'The extension could not read the secret. Try again.',
 };
 
 const FAILURE: Record<Exclude<ExecutionResult['outcome'], 'response' | 'config_error'>, (result: never) => string> = {
@@ -39,6 +43,9 @@ const TOKEN_CLASS: Record<JsonTokenKind, string> = {
 
 export function resultMessage(result: Exclude<ExecutionResult, { outcome: 'response' }>): string {
   if (result.outcome === 'config_error') {
+    if (result.code === 'missing_secret') {
+      return `The secret${result.name ? ` "${result.name}"` : ''} is not set for this address, so nothing was sent. Set it under Authentication.`;
+    }
     return CONFIG_ERROR[result.code] ?? 'The request could not be prepared. Check its settings.';
   }
   return FAILURE[result.outcome](result as never);

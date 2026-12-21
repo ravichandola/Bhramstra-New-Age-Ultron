@@ -29,6 +29,8 @@ describe('saved request content', () => {
 
   it('rejects anything that could hold a secret or a file', () => {
     const withDefinition = (patch: object) => ok(content({ definition: { ...definition, ...patch } }));
+    expect(withDefinition({ auth: { type: 'bearer', values: { token: { secret: 'token' } } } })).toBe(true);
+    expect(withDefinition({ auth: { type: 'bearer', values: { token: 'eyJhbGciOi' } } })).toBe(false);
     expect(withDefinition({ auth: { type: 'bearer', values: { token: { secret: 'T' } } } })).toBe(false);
     expect(withDefinition({ body: { kind: 'multipart', parts: [] } })).toBe(false);
     expect(withDefinition({ body: { kind: 'binary', fileRef: 'f' } })).toBe(false);
