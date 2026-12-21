@@ -1,0 +1,131 @@
+import { savedRequestContentSchema, type SavedRequestContent } from '@bhramastra/api-contracts';
+import { isCredentialName } from '@bhramastra/api-core';
+import { EMPTY_DRAFT, type Draft } from './draftRequest';
+import type { RequestRow } from './RequestRows';
+
+const TIMEOUTS = { connectMs: 5_000, headersMs: 15_000, totalMs: 30_000 };
+
+/** A value that only refers to a variable, with or without a scheme word: `{{token}}`, `Bearer {{token}}`. */
+const TEMPLATE_ONLY = /^(?:[A-Za-z][A-Za-z-]*\s+)?\{\{[^{}]+\}\}$/;
+
+export type DraftContent = { content: SavedRequestContent } | { error: string };
+
+const literalCredential = (name: string, value: string) =>
+  isCredentialName(name) && value.trim() !== '' && !TEMPLATE_ONLY.test(value.trim());
+
+const credentialMessage = (name: string) =>
+  `Put the ${name} value in a variable, for example {{token}}, so the secret is not saved with the request.`;
+
+const keepRow = (row: RequestRow) => row.key.trim() !== '';
+const asRow = ({ key, value, enabled }: RequestRow) => ({ key, value, enabled });
+
+function urlQueryCredential(url: string): string | null {
+  const query = url.split('#')[0]?.split('?')[1];
+  if (!query) return null;
+  for (const [name, value] of new URLSearchParams(query)) if (literalCredential(name, value)) return name;
+  return null;
+}
+
+/**
+ * What would be saved for this draft, or what is wrong with it. Blank rows are dropped, and nothing that looks like a
+ * secret is kept: a credential-named header or query value must be a variable reference, and credential-named
+ * variables are saved without their value. The page keeps what was typed, so Send still works until the person leaves.
+ */
+export function draftToContent(draft: Draft): DraftContent {
+  if (!draft.url.trim()) return { error: 'Enter a request URL.' };
+  if (draft.bodyKind === 'raw' && (draft.method === 'GET' || draft.method === 'HEAD')) {
+    return { error: 'Choose No body for GET and HEAD requests.' };
+  }
+  if (draft.bodyKind === 'raw' && !draft.mime.trim()) return { error: 'Enter a valid content type for the request body.' };
+
+  const variables = draft.variables.filter(keepRow).map(({ key, value }) => ({ key: key.trim(), value }));
+  const names = variables.map((variable) => variable.key);
+  if (names.some((name) => name.startsWith('$')) || new Set(names).size !== names.length) {
+    return { error: 'Use a unique name for each variable. Variable names cannot start with $.' };
+  }
+
+  const leaked = [...draft.query, ...draft.headers].filter(keepRow).find((row) => literalCredential(row.key.trim(), row.value));
+  if (leaked) return { error: credentialMessage(leaked.key.trim()) };
+  const inUrl = urlQueryCredential(draft.url);
+  if (inUrl) return { error: credentialMessage(inUrl) };
+
+  const parsed = savedRequestContentSchema.safeParse({
+    format: 1,
+    definition: {
+      method: draft.method,
+      url: draft.url.trim(),
+      query: draft.query.filter(keepRow).map(asRow),
+      headers: draft.headers.filter(keepRow).map(asRow),
+      auth: { type: 'none' },
+      body: draft.bodyKind === 'raw' ? { kind: 'raw', mime: draft.mime, text: draft.text } : { kind: 'none' },
+      settings: { followRedirects: false, maxRedirects: 0, timeouts: TIMEOUTS },
+      source: { kind: 'manual' },
+    },
+    // A credential-named variable keeps its name, so `{{token}}` still has something to point at, but not its value.
+    variables: variables.map((variable) => (isCredentialName(variable.key) ? { ...variable, value: '' } : variable)),
+  });
+  if (!parsed.success) {
+    const tooLarge = parsed.error.issues.some((issue) => issue.message === 'The saved request is too large.');
+    return { error: tooLarge ? 'This request is too large to save. Shorten the body or remove variables.' : 'This request cannot be saved. Check the URL, header names and values.' };
+  }
+  return { content: parsed.data };
+}
+
+/** Rows get new ids, starting after `from`. */
+const toRows = (rows: readonly { key: string; value: string; enabled?: boolean }[], from: number): RequestRow[] =>
+  rows.map((row, index) => ({ id: from + index, key: row.key, value: row.value, enabled: row.enabled ?? true }));
+
+/** The draft a saved request opens as. */
+export function contentToDraft(content: SavedRequestContent): Draft {
+  const { definition } = content;
+  const query = toRows(definition.query, 0);
+  const headers = toRows(definition.headers, query.length);
+  const variables = toRows(content.variables, query.length + headers.length);
+  const body = definition.body;
+  return {
+    method: definition.method,
+    url: definition.url,
+    query,
+    headers,
+    variables,
+    bodyKind: body.kind === 'none' ? 'none' : 'raw',
+    mime: body.kind === 'raw' ? body.mime : body.kind === 'urlencoded' ? 'application/x-www-form-urlencoded' : EMPTY_DRAFT.mime,
+    text: body.kind === 'raw'
+      ? body.text
+      : body.kind === 'urlencoded' ? new URLSearchParams(body.fields.filter((f) => f.enabled).map((f) => [f.key, f.value])).toString() : '',
+  };
+}
+
+/** The id for the next row added to a draft. Never reuses one, even after rows were removed or a request was opened. */
+export function nextRowId(draft: Draft): number {
+  const ids = [...draft.query, ...draft.headers, ...draft.variables].map((row) => row.id);
+  return ids.length ? Math.max(...ids) + 1 : 0;
+}
+
+/** Key order does not matter: the database stores jsonb, which sorts keys. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+export const sameContent = (a: SavedRequestContent, b: SavedRequestContent): boolean => canonical(a) === canonical(b);
+
+/**
+ * Whether the draft differs from what is saved. With nothing saved, any change from an empty draft counts. A draft
+ * that cannot be saved as it is (a literal secret, no URL) differs from anything saved.
+ */
+export function isDirty(draft: Draft, base: SavedRequestContent | null): boolean {
+  if (base === null) return canonical(draftShape(draft)) !== canonical(draftShape(EMPTY_DRAFT));
+  const now = draftToContent(draft);
+  return 'error' in now || !sameContent(now.content, base);
+}
+
+/** What counts as typed into a draft: row ids and blank rows do not. */
+function draftShape(draft: Draft) {
+  const rows = (list: RequestRow[]) => list.filter(keepRow).map(asRow);
+  return { ...draft, query: rows(draft.query), headers: rows(draft.headers), variables: rows(draft.variables) };
+}

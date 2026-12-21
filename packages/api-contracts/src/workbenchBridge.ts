@@ -36,7 +36,7 @@ export const BRIDGE_LIMITS = {
 } as const;
 
 const limits = BRIDGE_LIMITS;
-const row = (field: z.ZodType<{ key: string; value: string }>) => z.array(field).max(limits.rows);
+const row = <T extends { key: string; value: string }>(field: z.ZodType<T>) => z.array(field).max(limits.rows);
 
 /** A request definition narrowed to what the browser runner accepts over the bridge: no secrets, no files. */
 export const bridgeDefinitionSchema = requestDefinitionSchema.extend({
