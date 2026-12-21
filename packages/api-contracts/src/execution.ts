@@ -32,7 +32,7 @@ const response = z.strictObject({
 });
 
 const failure = z.discriminatedUnion('outcome', [
-  z.strictObject({ outcome: z.literal('config_error'), code: z.string().min(1) }),
+  z.strictObject({ outcome: z.literal('config_error'), code: z.string().min(1), name: z.string().min(1).optional() }),
   z.strictObject({ outcome: z.literal('transport_error'), phase }),
   z.strictObject({ outcome: z.literal('timeout'), deadline }),
   z.strictObject({ outcome: z.literal('cancelled'), sent: z.boolean() }),
@@ -46,6 +46,10 @@ const envelope = z.strictObject({ executionId: z.string().min(1), seq: z.int().p
 
 export const executionEventSchema = z.discriminatedUnion('type', [
   envelope.extend({ type: z.literal('accepted'), data: z.strictObject({}) }),
+  envelope.extend({
+    type: z.literal('warning'),
+    data: z.strictObject({ code: z.literal('missing_variable'), name: z.string().min(1) }),
+  }),
   envelope.extend({
     type: z.literal('redirect'),
     data: z.strictObject({ status: redirectStatus, url: z.string(), hop: z.int().positive() }),

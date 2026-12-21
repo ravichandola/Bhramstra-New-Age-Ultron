@@ -66,7 +66,7 @@ interface Capabilities {
 
 interface ExecutionEvent {
   executionId: string; seq: number;
-  type: 'accepted' | 'redirect' | 'headers' | 'preview_chunk' | 'timing' | 'assertion' | 'completed' | 'error';
+  type: 'accepted' | 'warning' | 'redirect' | 'headers' | 'preview_chunk' | 'timing' | 'assertion' | 'completed' | 'error';
   data: unknown;                                                     // typed per event type with zod
 }
 ```
@@ -76,7 +76,7 @@ interface ExecutionEvent {
 ```ts
 interface Transport {
   capabilities(): Capabilities;
-  send(req: TransportRequest, opts: { signal: AbortSignal; deadlines: Timeouts; onEvent(e: TransportEvent): void }): Promise<RawResponse>;
+  send(req: TransportRequest, opts: { signal: AbortSignal; deadlines: Timeouts; onSent(): void }): Promise<TransportResult>;
 }
 type TransportRequest = Omit<CompiledRequest, 'auth'>;
 interface SecretResolver { resolve(ref: Readonly<SecretRef>, signal: AbortSignal): Promise<string | undefined> }
@@ -138,6 +138,19 @@ compares header names case-insensitively and checks the decoded query key. API-k
 framing or proxy control fields. A missing secret names its reference. Resolver errors omit the provider's message
 and credential values. Keep the credential-bearing transport request in runner memory and apply redaction before
 publishing any preview, event or log.
+
+The [single-request runner](../../packages/api-core/src/runner.ts) uses an injected destination check, secret
+resolver, transport and event sink. The destination check runs before secret lookup. The transport makes a single
+HTTP hop and marks when request bytes may have left. The runner returns 3xx as an HTTP response and reports
+`redirectHops: false` even for a saved request configured to follow redirects. Following redirects is a separate
+runner capability. The injected check approves the URL. A future hosted transport still needs its own DNS pinning
+and egress controls.
+
+The total deadline covers destination approval, credential lookup, the send and preview capture. The runner emits
+warnings for missing variables in a Postman draft before dispatch. It emits sequenced headers, then one bounded
+body preview after capture and redaction. Redaction covers credential headers and their known values, including
+matches spanning response chunks. Body capture is capped at 2 MiB. Adapter connect and header deadlines, incremental
+previews and production transport wiring are pending.
 
 ### Execution states
 

@@ -14,9 +14,10 @@ The schemas cover saved HTTP requests, API key, bearer and Basic auth with secre
 stream events and execution outcomes. The [request compiler](../../packages/api-core/src/compile.ts) resolves
 variables, validates the resolved HTTP URL and headers, and preserves duplicate query and header order. The
 [runtime auth helper](../../packages/api-core/src/auth.ts) uses an injected resolver to prepare API-key, Bearer and
-Basic credentials in runner memory. A
+Basic credentials in runner memory. The [single-request runner](../../packages/api-core/src/runner.ts) adds
+destination approval, cancellation, a total deadline and bounded, redacted response events. A
 [loopback fixture server](./06-test-strategy-stlc.md#3-fixtures) serves synthetic responses for runner tests.
-The console, runners, import and bridge contracts, and technical spikes are pending.
+The console, production transport adapters, import and bridge contracts, and technical spikes are pending.
 
 ## The plan in one view
 
