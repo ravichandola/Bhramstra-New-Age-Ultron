@@ -320,10 +320,12 @@ Additive migrations, all tables in `private` and reached through `security defin
 alter table public.workspace_settings add column api_workbench boolean not null default false;
 
 -- definitions
-private.api_collections   (workspace_id, id, name, profile text check (profile in ('postman','native')), parent_id, position, ...)
-private.api_requests      (workspace_id, id, collection_id, folder_path, position, head_revision int, lock_version int)
-private.api_request_revisions (workspace_id, request_id, revision, definition jsonb, content_hash, created_by, created_at,
-                               primary key (workspace_id, request_id, revision))
+-- built: see the saved requests design (docs/plans/2026-12-21-workbench-saved-requests.md)
+private.api_collections   (workspace_id, id, parent_id null for a collection, name, deleted_at, created_by, ...)   -- collections and folders, depth 6
+private.api_requests      (workspace_id, id, collection_id (the folder it is in), name, head_revision int, deleted_at, ...)  -- soft delete
+private.api_request_revisions (workspace_id, request_id, revision, content jsonb, content_hash, bytes, created_by, created_at,
+                               primary key (workspace_id, request_id, revision))     -- immutable: a trigger refuses updates
+-- Saving takes expected_revision and returns saved, unchanged or conflict (with the head) as data. No lock_version column.
 private.api_environments  (workspace_id, id, name, runner, allowed_hosts text[], head_revision)
 private.api_environment_revisions (..., values jsonb /* plain values and {secret} refs only */)
 private.api_secret_refs   (workspace_id, environment_id, key, vault_secret_id uuid null, scope text)  -- value lives in Vault

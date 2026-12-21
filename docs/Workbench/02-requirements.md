@@ -43,7 +43,7 @@ fails, they want to reproduce the API call behind it on its own, and keep it as 
 | WB-REQ-01 | Collections hold nested folders and requests, ordered by the user. | Must | R1 |
 | WB-REQ-02 | A request has method, URL, ordered query parameters and headers (repeated keys allowed, each with an on or off switch), an auth setting and a body: none, raw (JSON, XML, text), form URL-encoded, multipart or binary file. | Must | R1 |
 | WB-REQ-03 | Every save makes an immutable revision. Runs and suites point at revisions, not at the editable draft. | Must | R1 |
-| WB-REQ-04 | Concurrent edits are detected (optimistic lock), and the second writer sees a diff instead of overwriting. | Must | R1 |
+| WB-REQ-04 | Concurrent edits are detected (optimistic lock), and the second writer sees a diff instead of overwriting. Built: the save names its starting revision; a conflict lists what changed and offers load theirs, save mine as a new revision, or save mine as a copy. | Must | R1 |
 | WB-REQ-05 | Several requests are open in tabs. An unsaved draft survives a reload. | Should | R1 |
 | WB-REQ-06 | Copy as cURL, and paste cURL to create a request. | Should | R1 |
 
