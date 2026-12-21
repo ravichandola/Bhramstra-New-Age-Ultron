@@ -91,7 +91,10 @@ export function createExecuteBridge(deps: ExecuteBridgeDeps) {
         return;
       }
       if (request.executionId !== executionId) return;
-      if (request.type === 'BHRAMASTRA_WORKBENCH_CANCEL') controller.abort();
+      if (request.type === 'BHRAMASTRA_WORKBENCH_CANCEL') {
+        controller.abort();
+        if (waitingForApproval) prompt.cancel();
+      }
     });
 
     async function execute(request: WorkbenchExecute) {

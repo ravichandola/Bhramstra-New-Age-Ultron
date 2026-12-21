@@ -12,7 +12,7 @@ import type { Me, Person, Settings, Workspace, WorkspaceRole } from '../domain/w
 import type { ProviderId } from '../shared-kernel/providers';
 import type { LibraryCase } from '../domain/stepLibrary';
 import type { ReusableBlock } from '../shared-kernel/testCases';
-import type { WorkbenchHelloResponse } from '@bhramastra/api-contracts';
+import type { BridgeDefinition, ExecutionEvent, WorkbenchHelloResponse, WorkbenchPortReply } from '@bhramastra/api-contracts';
 
 /**
  * What the screens need from the outside world. Screens depend on these interfaces only; the Supabase
@@ -177,8 +177,30 @@ export interface FunctionalRunner {
 
 export type ExtensionConnectionStatus = WorkbenchHelloResponse['status'] | 'unavailable';
 
+export interface WorkbenchSendInput {
+  userId: string;
+  workspaceId: string;
+  definition: BridgeDefinition;
+  variables: Record<string, string>;
+}
+
+/** What a send reports, in order. The last one has `final: true`, or is one of the stopping kinds. */
+export type WorkbenchSendUpdate =
+  | { kind: 'approval_required'; origin: string }
+  | { kind: 'approved' }
+  | { kind: 'event'; event: ExecutionEvent; final: boolean }
+  | { kind: 'refused'; reason: WorkbenchRefusal }
+  | { kind: 'interrupted' }
+  | { kind: 'unavailable' }
+  | { kind: 'incompatible' }
+  | { kind: 'invalid_request' };
+
+export type WorkbenchRefusal = Extract<WorkbenchPortReply, { type: 'BHRAMASTRA_WORKBENCH_REFUSED' }>['reason'];
+
 export interface WorkbenchConnection {
   check(userId: string, workspaceId: string): Promise<ExtensionConnectionStatus>;
+  /** Sends one request through the extension. `cancel` asks the extension to stop it. */
+  send(input: WorkbenchSendInput, onUpdate: (update: WorkbenchSendUpdate) => void): { cancel(): void };
 }
 
 export interface Services {

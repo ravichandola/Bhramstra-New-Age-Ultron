@@ -204,6 +204,16 @@ describe('execute bridge: approval', () => {
     expect(ctx.runnerExecute).not.toHaveBeenCalled();
   });
 
+  it('closes the prompt when the Console cancels while it is open', async () => {
+    const ctx = setup({ outcome: () => new Promise(() => {}) });
+    const p = fakePort();
+    ctx.onConnect(p.port);
+    p.send(execute());
+    await vi.advanceTimersByTimeAsync(0);
+    p.send({ type: 'BHRAMASTRA_WORKBENCH_CANCEL', version: 1, executionId });
+    expect(ctx.prompt.cancel).toHaveBeenCalledOnce();
+  });
+
   it('sends a request that does not compile to the runner with no approved origin and no prompt', async () => {
     const ctx = setup();
     const p = fakePort();

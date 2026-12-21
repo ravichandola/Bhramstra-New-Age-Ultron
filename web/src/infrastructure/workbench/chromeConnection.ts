@@ -5,6 +5,7 @@ import {
   type WorkbenchHelloRequest,
 } from '@bhramastra/api-contracts';
 import type { ExtensionConnectionStatus, WorkbenchConnection } from '../../application/ports';
+import { startExecution, type ExecutionRuntime } from './chromeExecution';
 
 const ID = /^[a-p]{32}$/;
 
@@ -21,7 +22,7 @@ export function configuredWorkbenchExtensionId(override: string | undefined, sto
   }
 }
 
-interface Runtime {
+interface Runtime extends Partial<Pick<ExecutionRuntime, 'connect'>> {
   sendMessage(extensionId: string, message: WorkbenchHelloRequest, callback: (reply?: unknown) => void): void;
   lastError?: { message?: string };
 }
@@ -34,6 +35,14 @@ function chromeRuntime(): Runtime | undefined {
 /** Chrome 116 can use web-page messaging with a callback. Access lastError while the callback is active. */
 export function createChromeWorkbenchConnection(extensionId: string, getRuntime = chromeRuntime): WorkbenchConnection {
   return {
+    send(input, onUpdate) {
+      const runtime = getRuntime();
+      if (!runtime?.connect || !ID.test(extensionId)) {
+        queueMicrotask(() => onUpdate({ kind: 'unavailable' }));
+        return { cancel() {} };
+      }
+      return startExecution(runtime as ExecutionRuntime, extensionId, input, onUpdate);
+    },
     async check(userId, workspaceId) {
       const runtime = getRuntime();
       if (!runtime || !ID.test(extensionId)) return 'unavailable';
