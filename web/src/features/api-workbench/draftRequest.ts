@@ -301,11 +301,15 @@ export function resolveOAuth(draft: Draft, extraVars: Record<string, string> = {
     return missing ? null : out;
   };
   const v = built.definition.auth.values;
-  const tokenUrl = fill(v.tokenUrl);
-  const authUrl = fill(v.authUrl);
-  const clientId = fill(v.clientId);
-  const scopes = fill(v.scopes);
-  const audience = fill(v.audience);
+  // The same tidying as the request compiler, so the extension looks up the token this Send will use.
+  const tidy = (text: string): string | null => fill(text)?.trim() ?? null;
+  const tokenUrl = tidy(v.tokenUrl);
+  const authUrl = tidy(v.authUrl);
+  const clientId = tidy(v.clientId);
+  const scopesRaw = fill(v.scopes);
+  const scopes = scopesRaw === null ? null : scopesRaw.split(/\s+/).filter(Boolean).join(' ');
+  const audience = tidy(v.audience);
+  if ([v.tokenUrl, v.authUrl, v.clientId, v.scopes, v.audience].some((text) => /\{\{\s*\$/.test(text))) return null;
   if (tokenUrl === null || authUrl === null || clientId === null || scopes === null || audience === null) return null;
   let tokenOrigin: string;
   try { tokenOrigin = new URL(tokenUrl).origin; } catch { return null; }

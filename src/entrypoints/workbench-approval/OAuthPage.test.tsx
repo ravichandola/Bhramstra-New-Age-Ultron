@@ -107,6 +107,16 @@ describe('OAuthPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not get a token');
   });
 
+  it('offers only Close after the extension ended the sign-in with a failure', async () => {
+    const user = userEvent.setup();
+    sendMessage.mockResolvedValue({ ok: false, code: 'oauth_token_failed', name: 'invalid_client' });
+    render(<OAuthPage id="p1" />);
+    await user.click(await screen.findByRole('button', { name: 'Continue' }));
+    await screen.findByRole('alert');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+  });
+
   it('asks to press Get token again when the request has ended', async () => {
     vi.stubGlobal('chrome', { runtime: { sendMessage }, identity: { launchWebAuthFlow }, storage: { session: { get: vi.fn(async () => ({})) } } });
     render(<OAuthPage id="p1" />);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { contentToDraft, draftToContent } from './draftContent';
-import { authConflict, authForType, authToDefinition, describeAuth, draftRequest, secretNameOf, EMPTY_DRAFT, type DraftAuth } from './draftRequest';
+import { authConflict, authForType, authToDefinition, describeAuth, draftRequest, resolveOAuth, secretNameOf, EMPTY_DRAFT, type DraftAuth } from './draftRequest';
 
 type OAuth = Extract<DraftAuth, { type: 'oauth2' }>;
 const filled = (patch: Partial<OAuth> = {}): OAuth => ({
@@ -61,5 +61,19 @@ describe('OAuth 2.0 in a draft', () => {
     const saved = draftToContent(draft);
     expect('content' in saved).toBe(true);
     if ('content' in saved) expect(contentToDraft(saved.content).auth).toEqual(draft.auth);
+  });
+});
+
+describe('resolveOAuth', () => {
+  it('fills variables and tidies them the way the request compiler does', () => {
+    const draft = { ...EMPTY_DRAFT, url: 'https://api.test/x', auth: filled({ scopes: '{{scopes}}', clientId: ' {{client_id}} ' }) };
+    const target = resolveOAuth(draft, { scopes: 'read   write ', client_id: 'abc' });
+    expect(target).toMatchObject({ apiOrigin: 'https://api.test', tokenOrigin: 'https://auth.test', oauth: { scopes: 'read write', clientId: 'abc' } });
+  });
+
+  it('is null for another auth type, a missing variable or a value that changes on every send', () => {
+    expect(resolveOAuth({ ...EMPTY_DRAFT, url: 'https://api.test/x' })).toBeNull();
+    expect(resolveOAuth({ ...EMPTY_DRAFT, url: 'https://api.test/x', auth: filled() })).toBeNull();
+    expect(resolveOAuth({ ...EMPTY_DRAFT, url: 'https://api.test/x', auth: filled({ clientId: '{{$guid}}' }) })).toBeNull();
   });
 });

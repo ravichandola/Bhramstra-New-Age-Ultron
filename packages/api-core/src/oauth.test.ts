@@ -167,6 +167,14 @@ describe('buildTokenRequest', () => {
   });
 });
 
+describe('parseTokenResponse: scope', () => {
+  const body = (scope: string) => JSON.stringify({ access_token: 'a1', token_type: 'Bearer', scope });
+  it('keeps well-formed scope names only, and drops any that hold a secret we sent', () => {
+    expect(parseTokenResponse(200, body('read   write\n"bad" ok'), ['sekrit-value'])).toMatchObject({ ok: true, tokens: { scope: 'read write ok' } });
+    expect(parseTokenResponse(200, body('read sekrit-value-1 write'), ['sekrit-value'])).toMatchObject({ ok: true, tokens: { scope: 'read write' } });
+  });
+});
+
 describe('parseTokenResponse', () => {
   const ok = (extra: Record<string, unknown> = {}) =>
     JSON.stringify({ access_token: 'abc.DEF-123_~+/=', token_type: 'Bearer', expires_in: 3600, ...extra });

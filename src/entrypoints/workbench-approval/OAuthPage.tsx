@@ -4,7 +4,7 @@ import { OAUTH_CALLBACK_TYPE, type OAuthCallbackReply } from '../../apiWorkbench
 import { OAUTH_PENDING_KEY, readPendingOAuth, type PendingOAuth } from '../../apiWorkbench/oauthPrompt';
 
 type View = { state: 'loading' } | { state: 'gone' } | { state: 'ready'; pending: PendingOAuth };
-type Progress = { phase: 'idle' } | { phase: 'working' } | { phase: 'done' } | { phase: 'failed'; message: string };
+type Progress = { phase: 'idle' } | { phase: 'working' } | { phase: 'done' } | { phase: 'failed'; message: string; retry: boolean };
 
 const FAILURE: Partial<Record<Extract<OAuthCallbackReply, { ok: false }>['code'], string>> = {
   cancelled: 'Sign-in was cancelled. Press Get token in the Console to try again.',
@@ -52,7 +52,8 @@ export function OAuthPage({ id }: { id: string }) {
       redirectUrl = undefined;
     }
     if (!redirectUrl) {
-      setProgress({ phase: 'failed', message: FAILURE.cancelled! });
+      // The pending sign-in is still there, so the person can try again.
+      setProgress({ phase: 'failed', message: FAILURE.cancelled!, retry: true });
       return;
     }
     let reply: OAuthCallbackReply | undefined;
@@ -65,7 +66,8 @@ export function OAuthPage({ id }: { id: string }) {
       setProgress({ phase: 'done' });
       window.close();
     } else {
-      setProgress({ phase: 'failed', message: reply ? failureMessage(reply) : 'Could not get a token. Press Get token in the Console again.' });
+      // The extension ended this sign-in when it answered with a failure: a new one starts from Get token in the Console.
+      setProgress({ phase: 'failed', message: reply ? failureMessage(reply) : 'Could not get a token. Press Get token in the Console again.', retry: false });
     }
   }
 
@@ -103,10 +105,12 @@ export function OAuthPage({ id }: { id: string }) {
       {progress.phase === 'failed' && <Note tone="error" icon live="assertive">{progress.message}</Note>}
       {progress.phase === 'done' && <Note tone="success" icon live="polite">Token received. You can close this window.</Note>}
       <div className="flex gap-2">
-        <Button variant="primary" disabled={progress.phase === 'working' || progress.phase === 'done'} onClick={() => void signIn(pending)}>
-          {progress.phase === 'working' ? 'Signing in…' : progress.phase === 'failed' ? 'Try again' : 'Continue'}
-        </Button>
-        <Button onClick={() => window.close()}>Cancel</Button>
+        {!(progress.phase === 'failed' && !progress.retry) && (
+          <Button variant="primary" disabled={progress.phase === 'working' || progress.phase === 'done'} onClick={() => void signIn(pending)}>
+            {progress.phase === 'working' ? 'Signing in…' : progress.phase === 'failed' ? 'Try again' : 'Continue'}
+          </Button>
+        )}
+        <Button onClick={() => window.close()}>{progress.phase === 'failed' && !progress.retry ? 'Close' : 'Cancel'}</Button>
       </div>
     </main>
   );

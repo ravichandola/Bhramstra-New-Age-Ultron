@@ -128,6 +128,31 @@ describe('client credentials', () => {
   });
 });
 
+describe('cancelling', () => {
+  it("one Send's cancel does not fail the other Send waiting for the same token", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const { client, fetchMock, storage } = setup({ fetch: async () => { await gate; return grant(); } });
+    const cancelFirst = new AbortController();
+    const first = client.provider.accessToken(cc, cancelFirst.signal, { renew: false });
+    const second = client.provider.accessToken(cc, new AbortController().signal, { renew: false });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    cancelFirst.abort();
+    expect(await first).toEqual({ ok: false, error: { code: 'cancelled' } });
+    release();
+    expect(await second).toMatchObject({ ok: true, token: 'access-1' });
+    expect(tokenFor(await storage.read(), client.scopeFor(cc))).toMatchObject({ accessToken: 'access-1' });
+  });
+
+  it('answers cancelled at once for a signal that is already cancelled', async () => {
+    const { client, fetchMock } = setup();
+    const done = new AbortController();
+    done.abort();
+    expect(await client.provider.accessToken(cc, done.signal, { renew: false })).toEqual({ ok: false, error: { code: 'cancelled' } });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('refreshing', () => {
   const expired = (over: Partial<StoredToken> = {}) => record({ refreshToken: 'refresh-old', usableUntil: T0 - 1, ...over });
 

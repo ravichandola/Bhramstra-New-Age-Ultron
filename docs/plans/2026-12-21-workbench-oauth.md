@@ -96,7 +96,7 @@ and repeat that when it expires.
 - Token call from the Console: the secret and tokens would sit in the page (breaks ADR-016).
 - `launchWebAuthFlow` from the worker: a long sign-in can outlast it, and there is nowhere to show the origins.
 - A hosted redirect page on the Console origin: the authorization code would pass through a web page.
-- Tokens in `chrome.storage.session`: lost on every browser restart.
+- Tokens in `chrome.storage.local`: unencrypted files in the Chrome profile. Rejected after review; tokens are in memory only (`chrome.storage.session`) and the cost is a new sign-in after a browser restart.
 - Tokens keyed only by settings: one token could be sent to any origin.
 - Bridge version 2: forces a lockstep release; one-shot messages answered `incompatible` are enough.
 
@@ -118,8 +118,10 @@ and repeat that when it expires.
 - Not in R1: RFC 9207 `iss` checking.
 - Token calls go from the person's browser to their own authorization server. Supabase receives only the URLs, client
   id, scopes and audience, like request URLs today.
-- Tokens are stored unencrypted in the Chrome profile, like secrets and the sign-in session. The privacy policy and
-  `docs/store/permissions.md` say so.
+- Tokens are kept in memory only and never written to disk. Client secrets are still in `chrome.storage.local`, like every
+  secret ([ADR-016](../Workbench/09-decision-log.md)); the privacy policy and `docs/store/permissions.md` say so.
+- Known trade-off: a client-credentials token is attached to whichever approved API address the request names. Authorization
+  code asks first (the sign-in window names the API). A per-pair consent for client credentials is a follow-up.
 
 ## Testing
 
@@ -164,7 +166,7 @@ restore the previous `api_auth_ok` after checking no row uses `oauth2`.
 13. `OAuthTokenStatus`, Send stops early, response copy.
 14. Importers: OpenAPI and Postman.
 15. "Tokens on this computer" list with Remove.
-16. Keycloak realm, start script, integration test, E2E, fixture-server routes.
+16. Fixture-server token endpoint and a loopback integration test (done). Keycloak realm, start script and E2E: deferred.
 17. Docs: ADR-017, LLD, requirements, test strategy, privacy policy, permissions, user guide.
 
 ## Open decisions

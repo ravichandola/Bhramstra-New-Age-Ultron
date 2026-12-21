@@ -137,6 +137,17 @@ export function createOAuthClient(deps: OAuthProviderDeps) {
     return { ok: true, token: tokens.accessToken, fresh: true, redact: refreshToken === undefined ? [tokens.accessToken] : [tokens.accessToken, refreshToken] };
   }
 
+  /** The shared result, or `cancelled` as soon as this caller's own signal fires. */
+  function waitFor(shared: Promise<TokenResult>, signal: AbortSignal): Promise<TokenResult> {
+    if (signal.aborted) return Promise.resolve(fail({ code: 'cancelled' }));
+    return new Promise((resolve) => {
+      const onAbort = () => resolve(fail({ code: 'cancelled' }));
+      signal.addEventListener('abort', onAbort, { once: true });
+      void shared.then(resolve, () => resolve(fail({ code: 'oauth_token_unreachable' })))
+        .finally(() => signal.removeEventListener('abort', onAbort));
+    });
+  }
+
   function once(key: string, work: () => Promise<TokenResult>): Promise<TokenResult> {
     const running = inflight.get(key);
     if (running) return running;
@@ -197,7 +208,11 @@ export function createOAuthClient(deps: OAuthProviderDeps) {
           redact: record.refreshToken === undefined ? [record.accessToken] : [record.accessToken, record.refreshToken],
         };
       }
-      return once(JSON.stringify(scope), async () => {
+      // The call is shared by everyone waiting for this token, so it must not be stopped by one caller's cancel: it has
+      // its own timeout. Each caller stops waiting when its own signal fires, and the token (and a rotated refresh
+      // token) is still kept for the others.
+      const shared = once(JSON.stringify(scope), async () => {
+        const signal = new AbortController().signal;
         if (record?.refreshToken !== undefined) {
           const refreshed = await refresh(values, record, signal);
           if (refreshed.ok) return refreshed;
@@ -215,6 +230,7 @@ export function createOAuthClient(deps: OAuthProviderDeps) {
         if (values.grant === 'client_credentials') return clientCredentials(values, signal);
         return fail({ code: 'oauth_token_required' });
       });
+      return waitFor(shared, signal);
     },
   };
 

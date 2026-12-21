@@ -265,7 +265,12 @@ export function parseTokenResponse(status: number, text: string, secrets: readon
     }
     tokens.expiresInSeconds = Math.floor(expires);
   }
-  if (typeof scope === 'string') tokens.scope = scope.replace(/[^\x20-\x7e]/g, '').slice(0, 1024);
+  if (typeof scope === 'string') {
+    // Only well-formed scope names, and never one that holds a value we sent: the Console shows this text.
+    tokens.scope = scope.split(/\s+/)
+      .filter((name) => /^[\x21\x23-\x5b\x5d-\x7e]+$/.test(name) && !secrets.some((value) => value !== '' && name.includes(value)))
+      .join(' ').slice(0, 1024);
+  }
   return { ok: true, tokens };
 }
 

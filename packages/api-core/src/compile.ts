@@ -38,6 +38,10 @@ const oauthValues = oauth2ValuesSchema(secretRefSchema);
 /** Fills `{{var}}` in the OAuth fields, then checks the result the way a saved request is checked. */
 function compileOAuth(auth: Extract<RequestDefinition['auth'], { type: 'oauth2' }>, resolve: Resolve): CompiledRequest['auth'] {
   const { values } = auth;
+  // A value that changes on every send (`{{$guid}}`) would make a new token every time and crowd out the others.
+  if ([values.tokenUrl, values.authUrl, values.clientId, values.scopes, values.audience].some((text) => /\{\{\s*\$/.test(text))) {
+    throw new CompileFailure({ code: 'invalid_auth' });
+  }
   const resolved = oauthValues.safeParse({
     ...values,
     tokenUrl: resolve(values.tokenUrl).trim(),

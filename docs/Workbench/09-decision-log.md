@@ -183,3 +183,4 @@ person on the same computer account. The bridge version stays 1 with three new o
 `OAUTH_START`, `OAUTH_CLEAR`); an older extension answers `incompatible`. The Browser runner shows only "wait for
 response headers" timing, as before. Migration `20261229090000_api_saved_request_oauth.sql` lets the database accept the
 new auth shape and refuses token-like values in the URLs.
+A client-credentials token is attached to any API address the person approved that the request names; only the token address is tied to the client secret. Authorization code asks for the API address in its sign-in window. Asking once per pair of token address and API address for client credentials is a follow-up.

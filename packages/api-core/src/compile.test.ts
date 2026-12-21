@@ -154,6 +154,11 @@ describe('compileRequest', () => {
       expect(JSON.stringify(result)).not.toContain('value-that-must-not-appear');
     });
 
+    it('refuses a value that changes on every send', () => {
+      const result = compileRequest({ ...definition, auth: oauth({ audience: 'https://x/{{$guid}}' }) } as never, { scopes });
+      expect(result).toEqual({ ok: false, error: { code: 'invalid_auth' } });
+    });
+
     it.each([
       ['a plain http token address', { idp: 'http://auth.example.test' }],
       ['a token address with a credential in the query', { idp: 'https://auth.example.test?client_secret=x' }],
