@@ -26,6 +26,13 @@ describe('saved requests panel', () => {
     expect(nav.getByRole('button', { name: 'POST Create order' })).toBeInTheDocument();
   });
 
+  it('shows the method once when an imported request already includes it in its name', () => {
+    const importedTree = { ...tree, requests: [{ ...tree.requests[0]!, method: 'POST', name: 'POST /pet' }] };
+    render(<SavedRequestsPanel state={state({ data: importedTree })} openId={null} onOpen={vi.fn()} onNew={vi.fn()} onAction={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'POST /pet' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'POST POST /pet' })).not.toBeInTheDocument();
+  });
+
   it('opens a request, marks the open one, and collapses a folder', async () => {
     const user = userEvent.setup();
     const onOpen = vi.fn();

@@ -106,9 +106,10 @@ describe('parseOpenApiImport', () => {
     expect(result.plan.title).toBe('Shop API');
     expect(result.plan.specVersion).toBe('OpenAPI 3.0.3');
     expect(result.plan.baseUrl).toBe('https://api.shop.test/v1');
-    expect(result.plan.missingSecrets).toEqual(['bearer_auth']);
+    expect(result.plan.missingSecrets).toEqual(['bearer_auth', 'oauth']);
 
-    const create = result.plan.items.find((i) => i.name === 'Create order')!;
+    const create = result.plan.items.find((i) => i.name === 'POST /orders/{orderId}')!;
+    expect(create.legacyName).toBe('Create order');
     expect(create.method).toBe('POST');
     expect(create.folderPath).toEqual(['Orders']);
     expect(create.url).toBe('{{baseUrl}}/orders/{{orderId}}');
@@ -133,13 +134,14 @@ describe('parseOpenApiImport', () => {
     expect(serialized).not.toContain('leaked-key-999');
     expect(serialized).not.toContain('leaked-header-val');
 
-    const health = result.plan.items.find((i) => i.name === 'Health check')!;
+    const health = result.plan.items.find((i) => i.name === 'GET /public/health')!;
     expect(health.content.definition.auth).toEqual({ type: 'none' });
     expect(health.status).toBe('supported');
 
-    const oauth = result.plan.items.find((i) => i.name === 'OAuth endpoint')!;
-    expect(oauth.status).toBe('manual');
-    expect(oauth.warnings.some((w) => w.includes('oauth2'))).toBe(true);
+    const oauth = result.plan.items.find((i) => i.name === 'GET /oauth/check')!;
+    expect(oauth.status).toBe('warning');
+    expect(oauth.content.definition.auth).toEqual({ type: 'bearer', values: { token: { secret: 'oauth' } } });
+    expect(oauth.warnings).toEqual([expect.stringContaining('Set the access token in Authentication')]);
   });
 
   it('parses Swagger 2.0 JSON with Basic auth, API key, body schema, and formData', () => {
@@ -178,7 +180,7 @@ describe('parseOpenApiImport', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
-    const create = result.plan.items.find((i) => i.name === 'Create user')!;
+    const create = result.plan.items.find((i) => i.name === 'POST /users')!;
     expect(create.content.definition.auth).toEqual({ type: 'basic', values: { username: '', password: { secret: 'basic_login' } } });
     expect(create.content.variables).toEqual([{ key: 'baseUrl', value: 'https://legacy.test/api' }]);
     expect(create.content.definition.body.kind).toBe('raw');
@@ -186,13 +188,122 @@ describe('parseOpenApiImport', () => {
       expect(JSON.parse(create.content.definition.body.text)).toEqual({ email: 'user@example.com' });
     }
 
-    const search = result.plan.items.find((i) => i.name === 'Search')!;
+    const search = result.plan.items.find((i) => i.name === 'GET /search')!;
     expect(search.content.definition.auth).toEqual({
       type: 'api_key',
       values: { location: 'header', name: 'X-Legacy-Key', value: { secret: 'header_key' } },
     });
     // Duplicate header matching API key auth is dropped so Save/Send won't conflict.
     expect(search.content.definition.headers).toEqual([]);
+  });
+
+  it('resolves relative defaults and overrides against the document URL, without copying its query', () => {
+    const result = parseOpenApiImport(JSON.stringify({
+      openapi: '3.0.4',
+      servers: [{ url: '/api/v3' }],
+      paths: {
+        '/pet': { post: { summary: 'Add a new pet to the store.', operationId: 'addPet' } },
+        '/path-override': { servers: [{ url: '../api' }], get: {} },
+        '/op-override': {
+          servers: [{ url: '/ignored' }],
+          get: { servers: [{ url: './{version}', variables: { version: { default: 'v2' } } }] },
+        },
+        '/network-path': { get: { servers: [{ url: '//user:password@alt.test:9443/v4?token=server-secret#private' }] } },
+      },
+    }), 'https://pets.test:8443/specs/current/openapi.json?token=source-secret#source');
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    expect(result.plan.baseUrl).toBe('https://pets.test:8443/api/v3');
+    expect(result.plan.items[0]).toMatchObject({ name: 'POST /pet', legacyName: 'Add a new pet to the store.', url: '{{baseUrl}}/pet', status: 'supported' });
+    expect(result.plan.items.map((item) => item.content.variables[0]?.value)).toEqual([
+      'https://pets.test:8443/api/v3', 'https://pets.test:8443/specs/api', 'https://pets.test:8443/specs/current/v2', 'https://alt.test:9443/v4',
+    ]);
+    const serialized = JSON.stringify(result.plan);
+    expect(serialized).not.toContain('source-secret');
+    expect(serialized).not.toContain('server-secret');
+    expect(serialized).not.toContain('user:password');
+  });
+
+  it('keeps an actionable warning for relative servers pasted without a URL', () => {
+    const spec = JSON.stringify({ openapi: '3.0.4', servers: [{ url: '/api/v3' }], paths: { '/pet': { post: {} } } });
+    const result = parseOpenApiImport(spec);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.plan.items[0]).toMatchObject({ status: 'warning', warnings: [expect.stringContaining('Set baseUrl to the full API URL')] });
+    expect(result.plan.baseUrl).toBe('/api/v3');
+  });
+
+  it('does not turn unresolved template placeholders into a runnable base URL', () => {
+    const spec = JSON.stringify({
+      openapi: '3.1.0',
+      servers: [{ url: '/api/{token}', variables: { token: { default: 'sensitive-default' } } }],
+      paths: { '/pet': { post: {} } },
+    });
+    const result = parseOpenApiImport(spec, 'https://pets.test/openapi.json');
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.plan.baseUrl).toBeUndefined();
+    expect(result.plan.items[0]?.content.variables).toEqual([{ key: 'token', value: '' }]);
+    expect(result.plan.warnings).toContain('The server URL has an unresolved variable. Set baseUrl to the full API URL before sending.');
+    expect(JSON.stringify(result.plan)).not.toContain('sensitive-default');
+  });
+
+  it('uses a fetched source for the default OpenAPI server and implicit Swagger host and scheme', () => {
+    const paths = { '/pet': { get: {} } };
+    const source = 'http://pets.test:8080/docs/openapi.json';
+    expect(parseOpenApiImport(JSON.stringify({ openapi: '3.0.4', paths }), source)).toMatchObject({ plan: { baseUrl: 'http://pets.test:8080' } });
+    expect(parseOpenApiImport(JSON.stringify({ swagger: '2.0', basePath: '/api', paths }), source)).toMatchObject({ plan: { baseUrl: 'http://pets.test:8080/api' } });
+  });
+
+  it('honors Swagger operation schemes before the protocol used to fetch the document', () => {
+    const spec = JSON.stringify({
+      swagger: '2.0', basePath: '/api',
+      paths: {
+        '/secure': { get: { schemes: ['https'] } },
+        '/default': { get: {} },
+        '/socket': { get: { schemes: ['wss'] } },
+      },
+    });
+    const result = parseOpenApiImport(spec, 'http://pets.test/spec.json');
+    if (!result.ok) throw new Error(result.error);
+    expect(result.plan.items[0]?.content.variables).toContainEqual({ key: 'baseUrl', value: 'https://pets.test/api' });
+    expect(result.plan.items[1]?.content.variables).toContainEqual({ key: 'baseUrl', value: 'http://pets.test/api' });
+    expect(result.plan.items[2]?.content.variables).not.toContainEqual(expect.objectContaining({ key: 'baseUrl' }));
+    expect(result.plan.items[2]?.warnings).toEqual(expect.arrayContaining([expect.stringContaining('no HTTP or HTTPS scheme')]));
+  });
+
+  it('uses stable distinct names for long paths with the same prefix', () => {
+    const prefix = '/' + 'a'.repeat(210);
+    const first = { [`${prefix}/one`]: { get: {} } };
+    const second = { [`${prefix}/two`]: { get: {} } };
+    const names = (paths: object) => {
+      const result = parseOpenApiImport(JSON.stringify({ openapi: '3.0.4', servers: [{ url: 'https://pets.test' }], paths }));
+      if (!result.ok) throw new Error(result.error);
+      return result.plan.items.map(({ name }) => name);
+    };
+    const forward = names({ ...first, ...second });
+    expect(new Set(forward).size).toBe(2);
+    expect(forward.every((name) => name.length <= 200 && name.startsWith('GET /'))).toBe(true);
+    expect(names({ ...second, ...first })).toEqual([...forward].reverse());
+  });
+
+  it('chooses a native API key alternative before OAuth2 and keeps composite requirements manual', () => {
+    const result = parseOpenApiImport(JSON.stringify({
+      openapi: '3.0.4',
+      servers: [{ url: 'https://api.test' }],
+      components: { securitySchemes: { oauth: { type: 'oauth2' }, apiKey: { type: 'apiKey', in: 'header', name: 'X-Api-Key' } } },
+      paths: {
+        '/alternative': { get: { security: [{ oauth: [] }, { apiKey: [] }] } },
+        '/both': { get: { security: [{ oauth: [], apiKey: [] }] } },
+        '/optional': { get: { security: [{ oauth: [] }, {}] } },
+      },
+    }));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.plan.items[0]).toMatchObject({ status: 'supported', content: { definition: { auth: { type: 'api_key' } } } });
+    expect(result.plan.items[1]).toMatchObject({ status: 'manual', warnings: [expect.stringContaining('Multiple security schemes required')] });
+    expect(result.plan.items[2]).toMatchObject({ status: 'supported', content: { definition: { auth: { type: 'none' } } } });
   });
 
   it('supports OpenAPI 3.1 nullable type arrays and skips external $ref without fetching', () => {

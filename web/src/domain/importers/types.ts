@@ -25,6 +25,8 @@ export interface ImportedRequestItem {
   /** Folder names under the chosen target collection (e.g. `['Orders']`). */
   folderPath: string[];
   name: string;
+  /** Summary-based name used by older OpenAPI imports, for re-import matching only. */
+  legacyName?: string;
   method: string;
   url: string;
   content: SavedRequestContent;

@@ -60,7 +60,7 @@ describe('ImportModal', () => {
     await waitFor(() => expect(repo.create).toHaveBeenCalledTimes(1));
     expect(repo.createFolder).toHaveBeenNthCalledWith(1, 'w1', null, 'Pet API');
     expect(repo.createFolder).toHaveBeenNthCalledWith(2, 'w1', 'col-pets', 'Pets');
-    expect(repo.create).toHaveBeenCalledWith('w1', 'sub-pets', 'List pets', expect.objectContaining({ format: 1 }));
+    expect(repo.create).toHaveBeenCalledWith('w1', 'sub-pets', 'GET /pets', expect.objectContaining({ format: 1 }));
     expect(onImported).toHaveBeenCalled();
     expect(onClose).toHaveBeenCalled();
   });
@@ -146,21 +146,71 @@ describe('ImportModal', () => {
     expect(screen.getByRole('button', { name: 'Import 1 request' })).toBeInTheDocument();
   });
 
-  it('fetches a spec from a URL and previews it, or reports invalid URL errors', async () => {
+  it('previews an OAuth2 request with its fetched base URL and saves only its secret reference', async () => {
     const user = userEvent.setup();
-    const fetchMock = vi.fn().mockResolvedValue(new Response(SAMPLE_SPEC, { status: 200 }));
+    const spec = JSON.stringify({
+      openapi: '3.0.3', info: { title: 'Pet API' }, servers: [{ url: '/api/v3' }],
+      components: { securitySchemes: { petstore_auth: { type: 'oauth2', flows: {} } } },
+      paths: { '/pet': { post: { summary: 'Add a new pet to the store.', security: [{ petstore_auth: [] }] } } },
+    });
+    const fetchMock = vi.fn().mockResolvedValue(new Response(spec, { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
+    const repo = fakeRepository(sampleTree);
+    try {
+      renderWithServices(
+        <ImportModal open workspaceId="w1" tree={sampleTree} onClose={vi.fn()} onImported={vi.fn()} />,
+        repo,
+      );
+      await user.click(screen.getByRole('button', { name: 'Fetch URL' }));
+      expect(await screen.findByText('Enter a Swagger/OpenAPI JSON or YAML URL.')).toBeInTheDocument();
+
+      await user.type(screen.getByLabelText('Or fetch from URL'), 'https://pets.test/api/v3/openapi.json');
+      await user.click(screen.getByRole('button', { name: 'Fetch URL' }));
+      expect(await screen.findByText('POST /pet')).toBeInTheDocument();
+      expect(screen.getByText('https://pets.test/api/v3/pet')).toBeInTheDocument();
+      expect(screen.getByText(/OAuth2.*Bearer/i)).toBeInTheDocument();
+      expect(screen.getByText('petstore_auth')).toBeInTheDocument();
+      expect(screen.queryByText('Manual', { exact: true })).not.toBeInTheDocument();
+      expect(repo.create).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole('button', { name: 'Back' }));
+      const urlField = screen.getByLabelText('Or fetch from URL');
+      await user.clear(urlField);
+      await user.type(urlField, 'https://unfetched.test/spec.json');
+      await user.click(screen.getByRole('button', { name: 'Preview import' }));
+      expect(await screen.findByText('https://pets.test/api/v3/pet')).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Import 1 request' }));
+      await waitFor(() => expect(repo.create).toHaveBeenCalledWith('w1', expect.any(String), 'POST /pet', expect.objectContaining({
+        definition: expect.objectContaining({
+          auth: { type: 'bearer', values: { token: { secret: 'petstore_auth' } } },
+        }),
+        variables: [{ key: 'baseUrl', value: 'https://pets.test/api/v3' }],
+      })));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('clears the fetched source when the pasted spec text is edited', async () => {
+    const user = userEvent.setup();
+    const spec = SAMPLE_SPEC.replace('https://pets.test', '/api/v3');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(spec, { status: 200 })));
     try {
       renderWithServices(
         <ImportModal open workspaceId="w1" tree={sampleTree} onClose={vi.fn()} onImported={vi.fn()} />,
         fakeRepository(sampleTree),
       );
-      await user.click(screen.getByRole('button', { name: 'Fetch URL' }));
-      expect(await screen.findByText('Enter a Swagger/OpenAPI JSON or YAML URL.')).toBeInTheDocument();
-
       await user.type(screen.getByLabelText('Or fetch from URL'), 'https://pets.test/openapi.yaml');
       await user.click(screen.getByRole('button', { name: 'Fetch URL' }));
-      expect(await screen.findByText('List pets')).toBeInTheDocument();
+      expect(await screen.findByText('https://pets.test/api/v3/pets')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Back' }));
+      const textarea = screen.getByLabelText(/Or paste Swagger/);
+      await user.clear(textarea);
+      await user.paste(spec.replace('Pet API', 'Another API'));
+      await user.click(screen.getByRole('button', { name: 'Preview import' }));
+      expect(await screen.findByText('{{baseUrl}}/pets')).toBeInTheDocument();
+      expect(screen.queryByText('https://pets.test/api/v3/pets')).not.toBeInTheDocument();
     } finally {
       vi.unstubAllGlobals();
     }

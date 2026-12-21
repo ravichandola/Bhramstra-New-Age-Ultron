@@ -1,4 +1,4 @@
-import { BRIDGE_LIMITS, SAVED_REQUEST_LIMITS, type BridgeAuth } from '@bhramastra/api-contracts';
+import { BRIDGE_LIMITS, SAVED_REQUEST_LIMITS, parseHttpUrl, type BridgeAuth } from '@bhramastra/api-contracts';
 import { isCredentialName } from '@bhramastra/api-core';
 import { parseSpecDocument } from './parseDocument';
 import {
@@ -68,11 +68,36 @@ function resolveLocalRef(root: Obj, value: unknown, warnings: string[], depth = 
   return resolveLocalRef(root, cursor, warnings, depth + 1, nextSeen);
 }
 
-function resolveServerUrl(doc: Obj, pathItem: Obj, op: Obj, isSwagger2: boolean, warnings: string[]): { baseUrl: string; vars: Array<{ key: string; value: string }> } {
+function resolveRelativeServerUrl(url: string, sourceUrl: URL | undefined, warnings: string[]): string {
+  if (!sourceUrl) {
+    warnings.push('The server URL is relative. Set baseUrl to the full API URL before sending.');
+    // A network-path reference can include userinfo. Without a scheme, leave it for the user to replace.
+    return url.startsWith('//') ? '' : sanitizeUrl(url.replace(/\/+$/, ''), warnings);
+  }
+  try {
+    const resolved = new URL(url, sourceUrl);
+    if (resolved.username || resolved.password) warnings.push('Credentials in the server URL were removed. Set them under Authentication.');
+    if (resolved.search || resolved.hash) warnings.push('The server URL query or fragment was omitted. Add any needed query parameters to the request.');
+    return sanitizeUrl(`${resolved.origin}${resolved.pathname.replace(/\/+$/, '')}`, warnings);
+  } catch {
+    warnings.push('The relative server URL could not be resolved. Set baseUrl to the full API URL before sending.');
+    return '';
+  }
+}
+
+function resolveServerUrl(doc: Obj, pathItem: Obj, op: Obj, isSwagger2: boolean, sourceUrl: URL | undefined, warnings: string[]): { baseUrl: string; vars: Array<{ key: string; value: string }> } {
   if (isSwagger2) {
-    const host = typeof doc.host === 'string' ? doc.host.trim() : '';
-    const schemes = Array.isArray(doc.schemes) ? doc.schemes.filter((s): s is string => typeof s === 'string') : [];
-    const scheme = schemes.find((s) => s === 'https') ?? schemes.find((s) => s === 'http') ?? 'https';
+    const host = (typeof doc.host === 'string' ? doc.host.trim() : '') || sourceUrl?.host;
+    const schemes = Array.isArray(op.schemes) && op.schemes.length
+      ? op.schemes
+      : Array.isArray(doc.schemes) && doc.schemes.length ? doc.schemes : undefined;
+    const scheme = schemes
+      ? (schemes.includes('https') ? 'https' : schemes.includes('http') ? 'http' : undefined)
+      : sourceUrl?.protocol.slice(0, -1) ?? 'https';
+    if (!scheme) {
+      warnings.push('The Swagger 2.0 operation has no HTTP or HTTPS scheme. Set baseUrl before sending.');
+      return { baseUrl: '', vars: [] };
+    }
     const rawBasePath = typeof doc.basePath === 'string' ? doc.basePath.trim() : '';
     const basePath = !rawBasePath || rawBasePath === '/' ? '' : rawBasePath.startsWith('/') ? rawBasePath : `/${rawBasePath}`;
     if (!host) {
@@ -87,9 +112,9 @@ function resolveServerUrl(doc: Obj, pathItem: Obj, op: Obj, isSwagger2: boolean,
     ?? (Array.isArray(pathItem.servers) && pathItem.servers.length > 0 ? pathItem.servers : undefined)
     ?? (Array.isArray(doc.servers) && doc.servers.length > 0 ? doc.servers : undefined);
   const first = servers && isObj(servers[0]) ? servers[0] : null;
-  if (!first || typeof first.url !== 'string' || !first.url.trim()) {
-    return { baseUrl: '', vars: [] };
-  }
+  if (!servers) return { baseUrl: sourceUrl?.origin ?? '', vars: [] };
+  if (!first || typeof first.url !== 'string' || !first.url.trim()) return { baseUrl: '', vars: [] };
+
   let url = first.url.trim();
   const vars: Array<{ key: string; value: string }> = [];
   if (isObj(first.variables)) {
@@ -110,10 +135,17 @@ function resolveServerUrl(doc: Obj, pathItem: Obj, op: Obj, isSwagger2: boolean,
       }
     }
   }
-  if (/^\/(?!\/)/.test(url)) {
-    warnings.push(`Server URL "${url}" is relative. Add your API origin to the baseUrl variable before sending.`);
+  // Request compilation is single-pass. A template inside the baseUrl value would reach Fetch as literal text.
+  if (/[{}]/.test(url)) {
+    warnings.push('The server URL has an unresolved variable. Set baseUrl to the full API URL before sending.');
+    return { baseUrl: '', vars };
   }
-  return { baseUrl: sanitizeUrl(url.replace(/\/+$/, ''), warnings), vars };
+  if (/^https?:\/\//i.test(url)) return { baseUrl: sanitizeUrl(url.replace(/\/+$/, ''), warnings), vars };
+  if (/^[a-z][a-z0-9+.-]*:/i.test(url) || /[\\\u0000-\u001f\u007f]/.test(url)) {
+    warnings.push('The server URL is not a valid HTTP or HTTPS address. Set baseUrl before sending.');
+    return { baseUrl: '', vars };
+  }
+  return { baseUrl: resolveRelativeServerUrl(url, sourceUrl, warnings), vars };
 }
 
 function formatExamplePrimitive(val: unknown): string {
@@ -235,6 +267,8 @@ function resolveSecurity(
     : (isObj(root.components) && isObj(root.components.securitySchemes) ? root.components.securitySchemes : {});
 
   let manualReason: string | null = null;
+  let oauthFallback: string | null = null;
+  let partialAuth: { auth: BridgeAuth; schemeKey: string } | null = null;
   for (const requirement of security) {
     if (!isObj(requirement)) continue;
     const keys = Object.keys(requirement);
@@ -272,20 +306,31 @@ function resolveSecurity(
         } else if (resolved.in === 'cookie') {
           manualReason = `Cookie API key "${schemeKey}" needs manual setup.`;
         }
+      } else if (lowerType === 'oauth2' && keys.length === 1) {
+        oauthFallback ??= schemeKey;
       } else if (lowerType === 'oauth2' || lowerType === 'openidconnect') {
         manualReason = `Security scheme "${schemeKey}" (${resolved.type}) needs manual setup.`;
       }
 
       if (auth) {
         if (keys.length > 1) {
-          warnings.push(`Multiple security schemes required; imported "${schemeKey}" only.`);
-          return { auth, severity: 'warning' };
+          partialAuth ??= { auth, schemeKey };
+          continue;
         }
         return { auth, severity: 'supported' };
       }
     }
   }
 
+  if (oauthFallback !== null) {
+    const secret = toSecretName(oauthFallback, 'token');
+    warnings.push(`OAuth2 scheme "${oauthFallback}" was imported as Bearer authentication. Set the access token in Authentication. Obtain and refresh it outside Workbench.`);
+    return { auth: { type: 'bearer', values: { token: { secret } } }, severity: 'warning' };
+  }
+  if (partialAuth) {
+    warnings.push(`Multiple security schemes required; imported "${partialAuth.schemeKey}" only.`);
+    return { auth: partialAuth.auth, severity: 'manual' };
+  }
   if (manualReason) {
     warnings.push(manualReason);
     return { auth: { type: 'none' }, severity: 'manual' };
@@ -389,7 +434,21 @@ function bumpSeverity(current: ImportSeverity, next: ImportSeverity): ImportSeve
   return 'supported';
 }
 
-function operationName(method: string, pathKey: string, op: Obj): string {
+function operationName(method: string, pathKey: string): string {
+  const label = `${method} ${pathKey}`.trim();
+  const limit = SAVED_REQUEST_LIMITS.nameChars;
+  if (label.length <= limit) return label;
+
+  // A stable suffix keeps long paths with the same prefix distinct in the saved list.
+  let checksum = 0x811c9dc5;
+  for (let index = 0; index < label.length; index++) {
+    checksum = Math.imul(checksum ^ label.charCodeAt(index), 0x01000193);
+  }
+  const suffix = `…${(checksum >>> 0).toString(36)}`;
+  return label.slice(0, limit - suffix.length) + suffix;
+}
+
+function legacyOperationName(method: string, pathKey: string, op: Obj): string {
   const candidate = typeof op.summary === 'string' && op.summary.trim()
     ? op.summary.trim()
     : typeof op.operationId === 'string' && op.operationId.trim()
@@ -399,7 +458,7 @@ function operationName(method: string, pathKey: string, op: Obj): string {
 }
 
 /** Parses a Swagger 2.0 or OpenAPI 3.0/3.1 JSON/YAML document into a preview-only ImportPlan. */
-export function parseOpenApiImport(raw: string): ImportParseResult {
+export function parseOpenApiImport(raw: string, specUrl?: string): ImportParseResult {
   const parsed = parseSpecDocument(raw);
   if (!parsed.ok) return parsed;
   const doc = parsed.data;
@@ -423,7 +482,8 @@ export function parseOpenApiImport(raw: string): ImportParseResult {
     ? cleanText(info.title, SAVED_REQUEST_LIMITS.nameChars)
     : 'Imported API';
 
-  const rootBase = resolveServerUrl(doc, {}, {}, isSwagger2, docWarnings).baseUrl;
+  const sourceUrl = specUrl ? parseHttpUrl(specUrl.trim()) : undefined;
+  const rootBase = resolveServerUrl(doc, {}, {}, isSwagger2, sourceUrl, docWarnings).baseUrl;
   const items: ImportedRequestItem[] = [];
   let skippedForCap = 0;
 
@@ -445,7 +505,7 @@ export function parseOpenApiImport(raw: string): ImportParseResult {
 
       const warnings: string[] = [];
       let severity: ImportSeverity = 'supported';
-      const server = resolveServerUrl(doc, pathItem, rawOp, isSwagger2, warnings);
+      const server = resolveServerUrl(doc, pathItem, rawOp, isSwagger2, sourceUrl, warnings);
       const { auth, severity: authSeverity } = resolveSecurity(doc, rawOp, isSwagger2, warnings);
       severity = bumpSeverity(severity, authSeverity);
 
@@ -560,7 +620,8 @@ export function parseOpenApiImport(raw: string): ImportParseResult {
 
       const rawTag = Array.isArray(rawOp.tags) && typeof rawOp.tags[0] === 'string' ? [rawOp.tags[0]] : [];
       const folderPath = sanitizeFolderPath(rawTag);
-      const name = operationName(method, pathKey, rawOp);
+      const name = operationName(method, pathKey);
+      const legacyName = legacyOperationName(method, pathKey, rawOp);
 
       const candidate = {
         format: 1 as const,
@@ -593,6 +654,7 @@ export function parseOpenApiImport(raw: string): ImportParseResult {
         id: `oa:${items.length}:${method}:${pathKey}`,
         folderPath,
         name,
+        ...(legacyName !== name ? { legacyName } : {}),
         method,
         url: displayUrl,
         content: validated.content,

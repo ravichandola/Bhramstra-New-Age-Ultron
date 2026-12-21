@@ -15,7 +15,7 @@ import { buildTree, type SavedTree } from '../../domain/savedRequests';
 import { useFeedback } from '../../shared/feedback';
 import { message } from '../../shared/useLoad';
 import { useSpecUrlFetch } from './useSpecUrlFetch';
-import { methodBadgeClass } from './workbenchFormat';
+import { methodBadgeClass, requestNameIncludesMethod } from './workbenchFormat';
 
 const STATUS_BADGE = {
   supported: { label: 'Ready', className: 'border-wb-method-get/30 bg-wb-method-get/12 text-wb-method-get' },
@@ -60,6 +60,7 @@ export function ImportModal({
   const [source, setSource] = useState<ImportSourceKind>('openapi');
   const [specUrl, setSpecUrl] = useState('');
   const [specText, setSpecText] = useState('');
+  const [specSourceUrl, setSpecSourceUrl] = useState<string>();
   const [curlText, setCurlText] = useState('');
   const [parseError, setParseError] = useState<string | null>(null);
   const [rawPlan, setRawPlan] = useState<ImportPlan | null>(null);
@@ -121,12 +122,12 @@ export function ImportModal({
     queueMicrotask(() => collectionInputRef.current?.focus());
   };
 
-  const handlePreview = (textOverride?: string) => {
+  const handlePreview = () => {
     urlFetch.cancel();
     setParseError(null);
     const result = source === 'openapi'
-      ? parseOpenApiImport(textOverride ?? specText)
-      : parseCurlImport(textOverride ?? curlText);
+      ? parseOpenApiImport(specText, specSourceUrl)
+      : parseCurlImport(curlText);
     if (!result.ok) {
       setParseError(result.error);
       return;
@@ -146,6 +147,7 @@ export function ImportModal({
     try {
       const content = await file.text();
       setSpecText(content);
+      setSpecSourceUrl(undefined);
       setParseError(null);
       const result = parseOpenApiImport(content);
       if (!result.ok) {
@@ -160,10 +162,11 @@ export function ImportModal({
 
   const handleFetchUrl = async () => {
     setParseError(null);
-    const text = await urlFetch.fetchUrl(specUrl);
-    if (text === null) return;
-    setSpecText(text);
-    const result = parseOpenApiImport(text);
+    const fetched = await urlFetch.fetchUrl(specUrl);
+    if (fetched === null) return;
+    setSpecText(fetched.text);
+    setSpecSourceUrl(fetched.sourceUrl);
+    const result = parseOpenApiImport(fetched.text, fetched.sourceUrl);
     if (!result.ok) {
       setParseError(result.error);
       return;
@@ -433,7 +436,11 @@ export function ImportModal({
                     rows={8}
                     value={specText}
                     spellCheck={false}
-                    onChange={(event) => setSpecText(event.target.value)}
+                    onChange={(event) => {
+                      urlFetch.cancel();
+                      setSpecText(event.target.value);
+                      setSpecSourceUrl(undefined);
+                    }}
                     placeholder={'openapi: 3.0.3\ninfo:\n  title: My API\npaths:\n  /items:\n    get:\n      summary: List items'}
                     className="wb-scroll w-full resize-y rounded-xl border border-wb-line bg-wb-obsidian p-3 font-mono text-[12px] leading-5 text-wb-text outline-none placeholder:text-wb-dim focus:border-wb-accent/60"
                   />
@@ -540,6 +547,10 @@ export function ImportModal({
             {plan.items.map((item) => {
               const checked = selectedIds.has(item.id);
               const badge = STATUS_BADGE[item.status];
+              const baseUrl = item.content.variables.find((variable) => variable.key === 'baseUrl')?.value;
+              const displayUrl = baseUrl && /^https?:\/\//i.test(baseUrl)
+                ? item.url.replace(/^\{\{baseUrl\}\}/, () => baseUrl)
+                : item.url;
               return (
                 <div
                   key={item.id}
@@ -553,9 +564,11 @@ export function ImportModal({
                       onChange={() => toggleItem(item.id)}
                       className="flex-none"
                     />
-                    <span className={`inline-flex w-12 flex-none items-center justify-center rounded px-1.5 py-0.5 font-mono text-[9.5px] font-semibold leading-tight ${methodBadgeClass(item.method)}`}>
-                      {item.method}
-                    </span>
+                    {!requestNameIncludesMethod(item.name, item.method) && (
+                      <span className={`inline-flex w-12 flex-none items-center justify-center rounded px-1.5 py-0.5 font-mono text-[9.5px] font-semibold leading-tight ${methodBadgeClass(item.method)}`}>
+                        {item.method}
+                      </span>
+                    )}
                     <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-wb-text">
                       {item.name}
                     </span>
@@ -574,7 +587,7 @@ export function ImportModal({
                       {badge.label}
                     </span>
                   </label>
-                  <div className="pl-6 font-mono text-[11px] text-wb-dim break-all">{item.url}</div>
+                  <div className="pl-6 font-mono text-[11px] text-wb-dim break-all">{displayUrl}</div>
                   {item.warnings.length > 0 && (
                     <ul className="m-0 list-disc pl-10 text-[11px] text-wb-method-post">
                       {item.warnings.map((w) => <li key={w}>{w}</li>)}

@@ -29,6 +29,11 @@ const METHOD_BADGE: Record<string, string> = {
 };
 
 /** Text colour utility for an HTTP method select or inline label. */
+/** Generated names already include the verb that would be shown by the method badge. */
+export function requestNameIncludesMethod(name: string, method: string): boolean {
+  return name.startsWith(`${method.toUpperCase()} /`);
+}
+
 export function methodTextClass(method: string): string {
   return METHOD_TEXT[method.toUpperCase()] ?? 'text-wb-muted';
 }

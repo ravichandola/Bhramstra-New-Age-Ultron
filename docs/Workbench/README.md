@@ -51,8 +51,11 @@ See the [Console Send design](../plans/2026-12-21-workbench-console-send.md).
 **Importing requests.** Choose **Import…** (header or **More actions** menu below 1280 px, or Command Palette) to import
 a **Swagger 2.0 / OpenAPI 3.0 / 3.1** JSON or YAML spec (file upload, paste, or URL fetch) or paste a **cURL** command.
 Specs are parsed strictly in the browser (never uploaded to Bhramastra servers), capped at 2 MB and 200 endpoints, and
-never follow external `$ref`s or run scripts. Server URLs become `{{baseUrl}}`, tags become folders, and Bearer / API
-key / Basic schemes map to Authentication secret names only. Example tokens, passwords, and credential-named headers,
+never follow external `$ref`s or run scripts. Server URLs become `{{baseUrl}}`. Relative servers resolve against the
+document URL for **Fetch URL**. File and pasted specs with relative servers need an absolute `baseUrl` before sending.
+New OpenAPI requests use names like `POST /pet`, with tags as folders. Bearer, API key, and Basic schemes map to
+secret names only. OAuth2 can import a Bearer slot with a warning to supply an access token from the provider.
+Example tokens, passwords, and credential-named headers,
 query params, variables, and JSON body string fields are cleared before previewing. Nothing is saved until you confirm
 the preview; matching requests already in the target collection default to skipped so re-importing does not overwrite
 edits. Fetching a spec URL uses the extension bridge when connected (after origin approval, avoiding CORS) or a

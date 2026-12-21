@@ -15,7 +15,7 @@ import { useMemo, useState } from 'react';
 import { buildTree, type FolderNode, type SavedRequestSummary, type SavedTree } from '../../domain/savedRequests';
 import { LoadError, Loading } from '../../shared/layout';
 import type { Draft } from './draftRequest';
-import { methodBadgeClass } from './workbenchFormat';
+import { methodBadgeClass, requestNameIncludesMethod } from './workbenchFormat';
 
 /** What a row's menu asks for. The page decides how each one is done. */
 export type PanelAction =
@@ -140,9 +140,11 @@ function FolderItem({ node, openId, collapsed, searching, onToggle, onOpen, onAc
                 onClick={() => onOpen(request.id)}
                 className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border-0 bg-transparent px-2 py-1.5 text-left text-[12px] text-wb-muted transition hover:bg-wb-elevated hover:text-wb-text aria-[current=true]:bg-wb-elevated aria-[current=true]:text-wb-text"
               >
-                <span className={`inline-flex w-12 flex-none items-center justify-center rounded px-1.5 py-0.5 font-mono text-[9.5px] font-semibold leading-tight ${methodBadgeClass(request.method)}`}>
-                  {request.method}
-                </span>
+                {!requestNameIncludesMethod(request.name, request.method) && (
+                  <span className={`inline-flex w-12 flex-none items-center justify-center rounded px-1.5 py-0.5 font-mono text-[9.5px] font-semibold leading-tight ${methodBadgeClass(request.method)}`}>
+                    {request.method}
+                  </span>
+                )}
                 <span className="min-w-0 truncate">{request.name}</span>
               </button>
               <RowMenu label={`Actions for ${request.name}`}>

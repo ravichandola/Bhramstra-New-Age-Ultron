@@ -36,4 +36,25 @@ describe('reconcileImportPlan', () => {
     const otherCollection = reconcileImportPlan(parsed.plan, tree, 'Other API');
     expect(otherCollection.items.every((i) => i.action === 'add')).toBe(true);
   });
+
+  it('prefers the new method/path name to a matching old summary', () => {
+    const parsed = parseOpenApiImport(JSON.stringify({
+      openapi: '3.0.0', servers: [{ url: 'https://shop.test' }],
+      paths: { '/orders': { get: { summary: 'List orders', tags: ['Orders'] } } },
+    }));
+    if (!parsed.ok) throw new Error(parsed.error);
+    const candidates = { ...tree, requests: [...tree.requests, { ...tree.requests[0]!, id: 'r2', name: 'GET /orders' }] };
+    expect(reconcileImportPlan(parsed.plan, candidates, 'Shop API').items[0])
+      .toMatchObject({ name: 'GET /orders', action: 'skip', existingRequestId: 'r2' });
+  });
+
+  it('does not identify two different operations by the same old summary', () => {
+    const operation = { get: { summary: 'List orders', tags: ['Orders'] } };
+    const parsed = parseOpenApiImport(JSON.stringify({
+      openapi: '3.0.0', servers: [{ url: 'https://shop.test' }],
+      paths: { '/orders': operation, '/archived-orders': operation },
+    }));
+    if (!parsed.ok) throw new Error(parsed.error);
+    expect(reconcileImportPlan(parsed.plan, tree, 'Shop API').items.map(({ action }) => action)).toEqual(['add', 'add']);
+  });
 });

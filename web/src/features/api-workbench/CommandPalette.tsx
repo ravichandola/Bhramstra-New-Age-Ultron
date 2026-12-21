@@ -1,7 +1,7 @@
 import { Plus, Save, Search, Upload } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { SavedTree } from '../../domain/savedRequests';
-import { methodBadgeClass } from './workbenchFormat';
+import { methodBadgeClass, requestNameIncludesMethod } from './workbenchFormat';
 
 interface PaletteItem {
   id: string;
@@ -170,9 +170,11 @@ export function CommandPalette({ open, tree, onClose, onOpenRequest, onNewReques
               >
                 <span className="flex min-w-0 items-center gap-2.5">
                   {item.method ? (
-                    <span className={`inline-flex w-12 flex-none items-center justify-center rounded px-1.5 py-0.5 font-mono text-[9.5px] font-semibold leading-tight ${methodBadgeClass(item.method)}`}>
-                      {item.method}
-                    </span>
+                    !requestNameIncludesMethod(item.label, item.method) && (
+                      <span className={`inline-flex w-12 flex-none items-center justify-center rounded px-1.5 py-0.5 font-mono text-[9.5px] font-semibold leading-tight ${methodBadgeClass(item.method)}`}>
+                        {item.method}
+                      </span>
+                    )
                   ) : item.id === 'action:save' ? (
                     <Save size={14} className="flex-none text-wb-accent-soft" aria-hidden="true" />
                   ) : item.id === 'action:import' ? (

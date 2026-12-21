@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Services, WorkbenchConnection, WorkbenchSendUpdate } from '../../application/ports';
 import { ServicesProvider } from '../../application/services';
 import { IMPORT_LIMITS } from '../../domain/importers';
-import { useSpecUrlFetch, validateSpecUrl } from './useSpecUrlFetch';
+import { useSpecUrlFetch, validateSpecUrl, type FetchedSpec } from './useSpecUrlFetch';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -32,15 +32,15 @@ describe('useSpecUrlFetch', () => {
     const wrapper = ({ children }: { children: ReactNode }) => <ServicesProvider services={services}>{children}</ServicesProvider>;
     const { result } = renderHook(() => useSpecUrlFetch('u1', 'w1'), { wrapper });
 
-    let promise!: Promise<string | null>;
-    act(() => { promise = result.current.fetchUrl('https://api.test/openapi.yaml'); });
+    let promise!: Promise<FetchedSpec | null>;
+    act(() => { promise = result.current.fetchUrl('https://api.test/spec/openapi.yaml?temporary=sample'); });
     act(() => {
       emit({ kind: 'approval_required', origin: 'https://api.test' });
       emit({ kind: 'event', final: false, event: { executionId: 'e1', seq: 1, type: 'headers', data: { status: 200, headers: [] } } });
       emit({ kind: 'event', final: false, event: { executionId: 'e1', seq: 2, type: 'preview_chunk', data: { text: 'openapi: 3.0.0' } } });
       emit({ kind: 'event', final: true, event: { executionId: 'e1', seq: 3, type: 'completed', data: { outcome: 'response', status: 200, truncated: false } } });
     });
-    expect(await promise).toBe('openapi: 3.0.0');
+    expect(await promise).toEqual({ text: 'openapi: 3.0.0', sourceUrl: 'https://api.test/spec/openapi.yaml' });
 
     act(() => { promise = result.current.fetchUrl('https://api.test/huge.yaml'); });
     act(() => {
@@ -66,17 +66,17 @@ describe('useSpecUrlFetch', () => {
     const wrapper = ({ children }: { children: ReactNode }) => <ServicesProvider services={services}>{children}</ServicesProvider>;
     const { result } = renderHook(() => useSpecUrlFetch(undefined, 'w1'), { wrapper });
 
-    let text: string | null = null;
-    await act(async () => { text = await result.current.fetchUrl('https://api.test/spec.json'); });
-    expect(text).toBe('{"openapi":"3.0.0"}');
-    expect(fetchMock).toHaveBeenCalledWith('https://api.test/spec.json', expect.objectContaining({ credentials: 'omit', redirect: 'error' }));
+    let document: FetchedSpec | null = null;
+    await act(async () => { document = await result.current.fetchUrl('https://api.test/spec.json?temporary=sample'); });
+    expect(document).toEqual({ text: '{"openapi":"3.0.0"}', sourceUrl: 'https://api.test/spec.json' });
+    expect(fetchMock).toHaveBeenCalledWith('https://api.test/spec.json?temporary=sample', expect.objectContaining({ credentials: 'omit', redirect: 'error' }));
 
-    await act(async () => { text = await result.current.fetchUrl('https://api.test/big.json'); });
-    expect(text).toBeNull();
+    await act(async () => { document = await result.current.fetchUrl('https://api.test/big.json'); });
+    expect(document).toBeNull();
     expect(result.current.state).toEqual({ phase: 'error', message: expect.stringContaining('2 MB') });
 
-    await act(async () => { text = await result.current.fetchUrl('https://api.test/cors.json'); });
-    expect(text).toBeNull();
+    await act(async () => { document = await result.current.fetchUrl('https://api.test/cors.json'); });
+    expect(document).toBeNull();
     expect(result.current.state).toEqual({ phase: 'error', message: expect.stringContaining('CORS') });
   });
 });

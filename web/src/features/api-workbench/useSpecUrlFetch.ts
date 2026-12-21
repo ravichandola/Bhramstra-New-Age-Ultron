@@ -8,6 +8,12 @@ export type SpecFetchState =
   | { phase: 'fetching'; message: string }
   | { phase: 'error'; message: string };
 
+export interface FetchedSpec {
+  text: string;
+  /** The checked document URL used to resolve relative servers, without request query or fragment. */
+  sourceUrl: string;
+}
+
 const BROWSER_FETCH_MS = 15_000;
 
 /** Validates an http/https spec URL without embedded credentials. */
@@ -76,7 +82,7 @@ export function useSpecUrlFetch(userId: string | undefined, workspaceId: string)
 
   const clearError = useCallback(() => setState({ phase: 'idle' }), []);
 
-  const fetchUrl = useCallback(async (rawUrl: string): Promise<string | null> => {
+  const fetchUrl = useCallback(async (rawUrl: string): Promise<FetchedSpec | null> => {
     runIdRef.current++;
     cancelRef.current?.();
     cancelRef.current = null;
@@ -87,10 +93,13 @@ export function useSpecUrlFetch(userId: string | undefined, workspaceId: string)
       setState({ phase: 'error', message: checked.error });
       return null;
     }
+    // Both transports reject redirects, so the validated request supplies the document's location.
+    const { origin, pathname } = new URL(checked.url);
+    const sourceUrl = origin + pathname;
 
     if (workbenchConnection && userId) {
       setState({ phase: 'fetching', message: 'Fetching spec through the extension…' });
-      return new Promise<string | null>((resolve) => {
+      return new Promise<FetchedSpec | null>((resolve) => {
         let settled = false;
         let status: number | undefined;
         let body = '';
@@ -103,7 +112,7 @@ export function useSpecUrlFetch(userId: string | undefined, workspaceId: string)
             cancelRef.current = null;
             setState(error ? { phase: 'error', message: error } : { phase: 'idle' });
           }
-          resolve(text);
+          resolve(text === null ? null : { text, sourceUrl });
         };
 
         const handle = workbenchConnection.send(
@@ -218,7 +227,7 @@ export function useSpecUrlFetch(userId: string | undefined, workspaceId: string)
           return null;
         }
         setState({ phase: 'idle' });
-        return text;
+        return { text, sourceUrl };
       }
       const read = await readBoundedText(response.body, IMPORT_LIMITS.maxBytes, controller.signal);
       if (runIdRef.current !== mine) return null;
@@ -227,7 +236,7 @@ export function useSpecUrlFetch(userId: string | undefined, workspaceId: string)
         return null;
       }
       setState({ phase: 'idle' });
-      return read.text;
+      return { text: read.text, sourceUrl };
     } catch {
       if (runIdRef.current !== mine) return null;
       setState({
