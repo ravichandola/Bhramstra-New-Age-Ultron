@@ -25,7 +25,8 @@ permissions:
 jobs:
   unit:
     name: Unit tests, typecheck, builds
-    runs-on: ubuntu-latest
+    # Playwright's apt update can fail on the Ubuntu 26.04 runner's Microsoft package feed.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -51,7 +52,7 @@ jobs:
 
   e2e-backend:
     name: Backend E2E (local Supabase)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
