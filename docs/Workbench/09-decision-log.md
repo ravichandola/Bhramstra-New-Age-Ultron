@@ -161,3 +161,25 @@ addresses where they approved the destination and set that secret; it cannot rea
 Team-shared secrets (Supabase Vault) and auth profiles on collections or environments (WB-EXT-01) come later with the
 same references.
 
+## ADR-017: OAuth 2.0 runs in the extension and tokens stay in memory
+
+**Context.** Requests need tokens from an OAuth 2.0 provider, not only a value typed once. Full design:
+[OAuth 2.0](../plans/2026-12-21-workbench-oauth.md).
+**Decision.** Two grants in R1: client credentials, and authorization code with PKCE (S256). The token request runs in
+the extension's service worker, never in the Console. A saved request holds the settings only (grant, token URL,
+authorization URL, client ID, scopes, `audience`, how the client authenticates) and the client secret's name, like any
+other secret ([ADR-016](#adr-016-secrets-live-in-the-extension-of-each-person)). The client secret is set for the token
+URL's origin, and that origin must be approved. The sign-in uses `chrome.identity.launchWebAuthFlow` from an extension
+window; each customer adds `https://<extension-id>.chromiumapp.org/workbench-oauth` to their OAuth client. Access and
+refresh tokens are kept in `chrome.storage.session`, per account, workspace, API origin and settings: memory only,
+never written to the Chrome profile, gone when the browser closes. Tokens are renewed early, one renewal at a time. On
+a 401 the runner renews once and sends again, only when the token came from the cache and the body can be repeated, and
+it says so. Token addresses must be `https:` (or loopback `http:`); the token request does not follow redirects, sends
+no cookies, times out at 15 s and reads at most 64 KB. The Console only ever sees a status. The password grant is not in
+R1 (WB-EXE-05b, R2). The only extra token parameter is `audience`.
+**Consequences.** After a browser restart an authorization-code user signs in again and a client-credentials request
+gets a new token by itself. We chose this over storing a refresh token on disk, which could be read by malware or another
+person on the same computer account. The bridge version stays 1 with three new one-shot messages (`OAUTH_STATUS`,
+`OAUTH_START`, `OAUTH_CLEAR`); an older extension answers `incompatible`. The Browser runner shows only "wait for
+response headers" timing, as before. Migration `20261229090000_api_saved_request_oauth.sql` lets the database accept the
+new auth shape and refuses token-like values in the URLs.

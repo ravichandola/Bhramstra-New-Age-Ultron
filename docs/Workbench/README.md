@@ -14,7 +14,7 @@ The schemas cover saved HTTP requests, API key, bearer and Basic auth with secre
 stream events and execution outcomes. The [request compiler](../../packages/api-core/src/compile.ts) resolves
 variables, validates the resolved HTTP URL and headers, and preserves duplicate query and header order. The
 [runtime auth helper](../../packages/api-core/src/auth.ts) uses an injected resolver to prepare API-key, Bearer and
-Basic credentials in runner memory. The [single-request runner](../../packages/api-core/src/runner.ts) adds
+Basic credentials, and OAuth 2.0 tokens from an injected provider, in runner memory. The [single-request runner](../../packages/api-core/src/runner.ts) adds
 destination approval, cancellation, a total deadline and bounded, redacted response events. A
 [loopback fixture server](./06-test-strategy-stlc.md#3-fixtures) serves synthetic responses for runner tests.
 An extension-local [browser runner](../../src/apiWorkbench/browserRunner.ts) uses Fetch for a single request
@@ -38,6 +38,18 @@ cloud transports, and imports, are pending.
 The response's **Timing** tab shows the browser runner's wait for visible headers and the Console's separate elapsed
 time. Phases the runner cannot measure, such as DNS, TCP, TLS, time to first byte and body transfer, show **Unavailable**.
 
+**OAuth 2.0.** Choose **OAuth 2.0** under **Authentication**, then a grant: **Client credentials** (the extension gets a
+token with the client ID and secret) or **Authorization code (with PKCE)** (you sign in once in a window the extension
+opens). Enter the token URL (and the authorization URL for authorization code), the client ID, optional scopes, and the
+*name* of the client secret; set its value with **Set secret…** (it is set for the token URL's address, which this also
+allows). For authorization code, add the redirect URI shown under **Access token** to your OAuth client (**Copy**), then
+**Get token**. Send uses the token as `Authorization: Bearer`, renews it before it expires, and if the API answers 401
+it gets a new token and sends once more, saying so. **Clear token** forgets it. Tokens are kept in the extension's memory
+only: they are never written to disk and are gone when you close the browser, so after a restart you sign in again
+(authorization code) or the next Send gets a new token (client credentials). **Tokens on this computer** in the
+extension lists them without values, with Remove. The password grant is not supported yet. Token addresses must be
+`https:`. Apply `20261229090000_api_saved_request_oauth.sql` before saving OAuth 2.0 requests.
+
 **Authentication and secrets.** A request can use Bearer, API key (header or query) or Basic authentication. Under
 **Authentication** you choose the type and the *name* of the secret (for example `token`); the value is never typed in
 the Console. **Set secret…** opens a window of the extension where you type the value once. It is kept in the extension
@@ -58,7 +70,7 @@ Bhramastra servers), capped at 2 MB and 200 endpoints, and never follow external
 become `{{baseUrl}}`. Relative servers resolve against the document URL for **Fetch URL**. File and pasted specs with
 relative servers need an absolute `baseUrl` before sending. New OpenAPI requests use names like `POST /pet`; tags and
 Postman folders become folders (up to 5 nested levels under the target collection). Bearer, API key, and Basic schemes
-map to secret names only. OAuth2 can import a Bearer slot with a warning to supply an access token from the provider.
+map to secret names only. OAuth 2.0 client credentials and authorization code schemes import as OAuth 2.0 with their token and sign-in URLs and the scopes the operation needs; fill in the `client_id` variable and set the client secret. Other OAuth 2.0 flows import as a Bearer slot with a warning to supply an access token from the provider. Client secret values in a Postman collection are never imported.
 Example tokens, passwords, and credential-named headers, query params, variables, and JSON body string fields are
 cleared before previewing. Nothing is saved until you confirm the preview; matching requests already in the target
 collection default to skipped so re-importing does not overwrite edits. Fetching a spec URL uses the extension bridge

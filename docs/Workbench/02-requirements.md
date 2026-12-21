@@ -64,7 +64,8 @@ fails, they want to reproduce the API call behind it on its own, and keep it as 
 | WB-EXE-02 | Send streams the status, headers, then the body as it arrives. Cancel stops the transfer and records whether the request had already left. | Must | R1 |
 | WB-EXE-03 | Redirects follow the method rules for 301/302/303 against 307/308, have a hop limit, and drop credentials on a change of origin. Each hop is shown. | Must | R1 |
 | WB-EXE-04 | A cookie jar per environment and per run, which can be viewed and cleared. | Must | R1 |
-| WB-EXE-05 | Auth types: API key (header or query), Bearer, Basic, OAuth 2.0 client credentials, password, and authorization code with PKCE. | Must | R1 |
+| WB-EXE-05 | Auth types: API key (header or query), Bearer, Basic, OAuth 2.0 client credentials, and authorization code with PKCE. | Must | R1 |
+| WB-EXE-05b | OAuth 2.0 password grant. It sends a person's own password to the token endpoint, so it waits for a decision on how to ask for it. | Should | R2 |
 | WB-EXE-06 | Auth types: Digest, AWS Signature v4, client certificates (mTLS), custom CA, proxy. | Should | R4 |
 | WB-EXE-07 | A request that cannot be sent is reported as a configuration or tool error, never as a response from the API. | Must | R1 |
 | WB-EXE-08 | The cloud runner calls only public addresses that pass the destination guard, and every redirect is checked again. | Must | R1 |

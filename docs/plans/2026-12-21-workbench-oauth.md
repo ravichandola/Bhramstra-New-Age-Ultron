@@ -1,6 +1,6 @@
 # OAuth 2.0 for the API Workbench
 
-Size: L. Status: proposed (ADR-017 once approved). Requirement: WB-EXE-05.
+Size: L. Status: approved, built (ADR-017). Requirement: WB-EXE-05.
 
 ## What already exists
 
