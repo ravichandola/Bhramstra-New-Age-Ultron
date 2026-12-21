@@ -33,14 +33,20 @@ export { WORKBENCH_ACTIONS, WORKBENCH_ROLES, WORKBENCH_ROLE_MATRIX, roleAllows }
 export type { WorkbenchAction, WorkbenchRole } from './workbenchRoles.ts';
 
 export { AUTH_PROFILE_NAME_PATTERN, authProfileNameSchema } from './authProfileName.ts';
-export { requestDefinitionSchema, secretRefSchema, timeoutsSchema } from './request.ts';
-export type { RequestDefinition, SecretRef, Timeouts } from './request.ts';
+export {
+  authConfigSchema,
+  profileAuthSchema,
+  requestDefinitionSchema,
+  secretRefSchema,
+  timeoutsSchema,
+} from './request.ts';
+export type { AuthConfig, RequestDefinition, SecretRef, Timeouts } from './request.ts';
 
 export { compiledRequestSchema, httpHeaderNameSchema, httpHeaderValueSchema, parseHttpUrl } from './compiledRequest.ts';
 export type { CompiledRequest } from './compiledRequest.ts';
 
-export { capabilitiesSchema, executionEventSchema, executionResultSchema } from './execution.ts';
-export type { Capabilities, ExecutionEvent, ExecutionResult } from './execution.ts';
+export { capabilitiesSchema, executionEventSchema, executionResultSchema, rawExchangeSchema } from './execution.ts';
+export type { Capabilities, ExecutionEvent, ExecutionResult, RawExchange } from './execution.ts';
 
 export {
   BRIDGE_LIMITS,
@@ -93,5 +99,5 @@ export type {
   WorkbenchPortRequest,
 } from './workbenchBridge.ts';
 
-export { SAVED_REQUEST_LIMITS, savedContentBytes, savedRequestContentSchema, savedRequestNameSchema } from './savedRequest.ts';
-export type { SavedRequestContent } from './savedRequest.ts';
+export { SAVED_REQUEST_LIMITS, savedContentBytes, savedRequestAuthSchema, savedRequestContentSchema, savedRequestNameSchema } from './savedRequest.ts';
+export type { SavedRequestAuth, SavedRequestContent } from './savedRequest.ts';

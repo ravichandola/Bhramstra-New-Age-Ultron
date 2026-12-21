@@ -190,5 +190,11 @@ export function toCurl(compiled: CompiledRequest, options: ToCurlOptions = {}): 
   }
 
   const command = parts.join(continuation(shell));
-  return envVars.length > 0 ? `${envComment(envVars, shell)}\n${command}` : command;
+  const comments: string[] = [];
+  if (auth.type === 'profile') {
+    const prefix = shell === 'cmd' ? 'REM' : '#';
+    comments.push(`${prefix} Auth profile "${singleLine(auth.values.name)}" — resolve before running.`);
+  }
+  if (envVars.length > 0) comments.push(envComment(envVars, shell));
+  return comments.length > 0 ? `${comments.join('\n')}\n${command}` : command;
 }

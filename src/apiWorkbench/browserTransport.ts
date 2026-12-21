@@ -92,6 +92,9 @@ export function createBrowserTransport({ isApproved, fetchRequest }: Options): T
       http2: false,
       maxBodyBytes: maxRequestBytes,
       privateNetwork: true,
+      cookieHeader: false,
+      rawCapture: true,
+      concurrentSends: true,
     }),
     async send(request, { signal, deadlines, onSent, attachments }) {
       if (signal.aborted) return { outcome: 'transport_error', phase: 'wait' };

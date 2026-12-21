@@ -1,14 +1,17 @@
 import {
   BRIDGE_LIMITS,
   capabilitiesSchema,
+  compiledRequestSchema,
   executionEventSchema,
   executionResultSchema,
   httpHeaderValueSchema,
   requestDefinitionSchema,
+  type AuthConfig,
   type Capabilities,
   type CompiledRequest,
   type ExecutionEvent,
   type ExecutionResult,
+  type RawExchange,
   type RequestDefinition,
   type Timeouts,
 } from '@bhramastra/api-contracts';
@@ -17,7 +20,7 @@ import { compileRequest } from './compile.ts';
 import { isSameSite, matchCookies, parseSetCookie, type StoredCookie } from './cookieJar.ts';
 import { isCredentialName } from './credentialNames.ts';
 import { isRedirectStatus, MAX_REDIRECT_LIMIT, resolveRedirectHop } from './redirects.ts';
-import { createResponseRedactor } from './responseRedaction.ts';
+import { createRedactor, type Redactor } from './responseRedaction.ts';
 import type { CompileOptions } from './variables.ts';
 
 export type TransportResult =
@@ -53,6 +56,14 @@ export interface CookieStore {
   apply(url: URL, setCookieHeaders: readonly string[]): Promise<void>;
 }
 
+export interface ExecuteOverrides {
+  authOverride?: AuthConfig;
+  variablesOverride?: Record<string, string>;
+  extraHeaders?: [string, string][];
+}
+
+export type RawExecutionResult = ExecutionResult & { rawExchange?: RawExchange };
+
 export interface RunnerOptions {
   transport: Transport;
   secrets: SecretResolver;
@@ -60,6 +71,8 @@ export interface RunnerOptions {
   tokens?: TokenProvider;
   /** Optional runner-local cookie jar (enabled only when transport can send Cookie headers). */
   cookies?: CookieStore;
+  /** Default named auth profiles for resolving `{ type: 'profile' }` requests. */
+  authProfiles?: Readonly<Record<string, AuthConfig>>;
   checkDestination(url: string, signal: AbortSignal): Promise<boolean>;
   previewBytes?: number;
 }
@@ -69,6 +82,8 @@ export interface ExecuteInput {
   definition: unknown;
   compileOptions?: CompileOptions;
   attachments?: readonly TransportAttachment[];
+  /** One-shot execution overrides; never saved or mutated onto the request definition. */
+  overrides?: ExecuteOverrides;
 }
 
 export interface EventSink {
@@ -208,7 +223,29 @@ function prepareAttachments(
   return { ok: true, attachments: remapped };
 }
 
-function redactRedirectUrl(url: string, redactor: ReturnType<typeof createResponseRedactor>): string {
+function buildRawRequest(hopRequest: TransportRequest, limit: number): RawExchange['request'] {
+  const bodyText = hopRequest.body?.kind === 'raw' || hopRequest.body?.kind === 'urlencoded'
+    ? hopRequest.body.text
+    : undefined;
+  if (bodyText === undefined) {
+    return {
+      method: hopRequest.method,
+      url: hopRequest.url,
+      headers: hopRequest.headers.map(([k, v]) => [k, v]),
+      bodyTruncated: false,
+    };
+  }
+  const bounded = limitRedactedPreview(bodyText, limit);
+  return {
+    method: hopRequest.method,
+    url: hopRequest.url,
+    headers: hopRequest.headers.map(([k, v]) => [k, v]),
+    bodyPreview: bounded.text,
+    bodyTruncated: bounded.truncated,
+  };
+}
+
+function redactRedirectUrl(url: string, redactor: Pick<Redactor, 'text'>): string {
   try {
     const parsed = new URL(url);
     for (const key of [...parsed.searchParams.keys()]) {
@@ -226,7 +263,7 @@ function discardBody(body?: ReadableStream<Uint8Array>) {
 
 /** Executes one manually authored request using injected runner-local ports. */
 export function createRunner(options: RunnerOptions) {
-  const { transport, secrets, checkDestination, tokens, cookies } = options;
+  const { transport, secrets, checkDestination, tokens, cookies, authProfiles } = options;
   const limit = options.previewBytes === undefined || !Number.isFinite(options.previewBytes)
     ? maxPreviewBytes
     : Math.max(0, Math.min(Math.floor(options.previewBytes), maxPreviewBytes));
@@ -235,20 +272,45 @@ export function createRunner(options: RunnerOptions) {
     cookieJar: Boolean(cookies && (transport.capabilities().cookieJar || transport.capabilities().forbiddenHeaders)),
   });
 
-  async function execute(input: ExecuteInput, sink: EventSink, signal: AbortSignal): Promise<ExecutionResult> {
+  async function runExecution(
+    input: ExecuteInput,
+    sink: EventSink,
+    signal: AbortSignal,
+    captureRaw: boolean,
+  ): Promise<{ result: ExecutionResult; rawExchange?: RawExchange }> {
     const { executionId } = input;
+    const redactor = createRedactor();
+    let capturedRaw: RawExchange | undefined;
     let seq = 0;
     const emit = (event: EventPayload) =>
       sink.emit(executionEventSchema.parse({ ...event, executionId, seq: ++seq }));
-    const finish = (result: ExecutionResult): ExecutionResult => {
+    const finish = (rawResult: ExecutionResult): { result: ExecutionResult; rawExchange?: RawExchange } => {
+      const result: ExecutionResult = rawResult.outcome === 'config_error' && rawResult.name !== undefined
+        ? { ...rawResult, name: redactor.text(rawResult.name, false) }
+        : rawResult;
       if (result.outcome === 'response') emit({ type: 'completed', data: result });
       else emit({ type: 'error', data: result });
-      return result;
+      return captureRaw && capturedRaw ? { result, rawExchange: capturedRaw } : { result };
     };
 
     emit({ type: 'accepted', data: {} });
     if (signal.aborted) return finish(cancelled(false));
-    const compiled = compileRequest(input.definition, input.compileOptions);
+
+    const overrides = input.overrides;
+    const mergedCompileOptions: CompileOptions = {
+      ...input.compileOptions,
+      ...(authProfiles !== undefined && input.compileOptions?.authProfiles === undefined ? { authProfiles } : {}),
+      ...(overrides?.authOverride !== undefined ? { authOverride: overrides.authOverride } : {}),
+      ...(overrides?.variablesOverride !== undefined
+        ? {
+          scopes: {
+            ...input.compileOptions?.scopes,
+            local: { ...input.compileOptions?.scopes?.local, ...overrides.variablesOverride },
+          },
+        }
+        : {}),
+    };
+    const compiled = compileRequest(input.definition, mergedCompileOptions);
     if (!compiled.ok) {
       const error = compiled.error;
       return finish(configError(error.code, 'name' in error ? error.name : undefined));
@@ -259,7 +321,16 @@ export function createRunner(options: RunnerOptions) {
     }
     if (signal.aborted) return finish(cancelled(false));
 
-    const request = compiled.request;
+    let extraHeaders: [string, string][] = [];
+    if (overrides?.extraHeaders !== undefined) {
+      const parsedExtra = compiledRequestSchema.shape.headers.safeParse(overrides.extraHeaders);
+      if (!parsedExtra.success) return finish(configError('invalid_header'));
+      extraHeaders = parsedExtra.data;
+    }
+    const request: CompiledRequest = extraHeaders.length > 0
+      ? { ...compiled.request, headers: [...compiled.request.headers, ...extraHeaders] }
+      : compiled.request;
+
     const parsedDef = requestDefinitionSchema.safeParse(input.definition);
     const preparedAttachments = parsedDef.success
       ? prepareAttachments(parsedDef.data, request.body, input.attachments)
@@ -295,11 +366,10 @@ export function createRunner(options: RunnerOptions) {
       if (hasStopped()) return cancelled(sent);
       if (approved !== true) return configError('destination_denied');
 
-      const resolvedSecrets: string[] = [];
       const resolver: SecretResolver = {
         async resolve(ref, currentSignal) {
           const value = await secrets.resolve(ref, currentSignal);
-          if (!currentSignal.aborted && value) resolvedSecrets.push(value);
+          if (!currentSignal.aborted && value) redactor.addSecret(value);
           return value;
         },
       };
@@ -315,17 +385,22 @@ export function createRunner(options: RunnerOptions) {
       let tokenFresh: boolean | undefined;
       let currentRequest: TransportRequest | undefined;
       let response: TransportResult;
-      let redactionInput: Pick<TransportRequest, 'url' | 'headers'>;
       for (;;) {
         if (!currentRequest) {
-          const auth = await materializeAuth(request, resolver, effectiveSignal, { tokens, renew });
+          const auth = await materializeAuth(request, resolver, effectiveSignal, {
+            tokens,
+            renew,
+            onSecret: (value) => redactor.addSecret(value),
+          });
           if (hasStopped()) return cancelled(sent);
           if (!auth.ok) {
             const error = auth.error;
             return configError(error.code, 'name' in error ? error.name : undefined);
           }
           tokenFresh = auth.token?.fresh;
-          if (auth.token) resolvedSecrets.push(...auth.token.redact.filter(Boolean));
+          if (auth.token) {
+            for (const secret of auth.token.redact) redactor.addSecret(secret);
+          }
           currentRequest = auth.request;
         }
 
@@ -347,15 +422,13 @@ export function createRunner(options: RunnerOptions) {
             if (httpHeaderValueSchema.safeParse(serialized).success) {
               hopRequest.headers.push(['Cookie', serialized]);
               jarCookieSent = true;
-              for (const c of matched) if (c.value) resolvedSecrets.push(c.value);
+              for (const c of matched) redactor.addSecret(c.value);
             }
           }
         }
 
-        redactionInput = {
-          url: hopRequest.url,
-          headers: hopRequest.headers.map(([name, value]) => [name, value]),
-        };
+        redactor.addRequestContext(hopRequest.url, hopRequest.headers);
+        if (captureRaw) capturedRaw = { request: buildRawRequest(hopRequest, limit) };
         if (hasStopped()) return cancelled(sent);
         response = await transport.send(hopRequest, {
           signal: effectiveSignal, deadlines: request.settings.timeouts,
@@ -371,7 +444,7 @@ export function createRunner(options: RunnerOptions) {
           if (setCookies.length > 0) {
             for (const header of setCookies) {
               const parsed = parseSetCookie(header, hopUrl);
-              if (parsed?.value) resolvedSecrets.push(parsed.value);
+              if (parsed?.value) redactor.addSecret(parsed.value);
             }
             await cookies.apply(hopUrl, setCookies);
             if (hasStopped()) {
@@ -401,12 +474,12 @@ export function createRunner(options: RunnerOptions) {
             && !step.droppedHeaders.some((name) => name.toLowerCase() === 'cookie')
             ? [...step.droppedHeaders, 'Cookie']
             : step.droppedHeaders;
-          const hopRedactor = createResponseRedactor(redactionInput, resolvedSecrets, response.headers);
+          redactor.addResponseHeaders(response.headers);
           emit({
             type: 'redirect',
             data: {
               status: step.status,
-              url: redactRedirectUrl(step.url, hopRedactor),
+              url: redactRedirectUrl(step.url, redactor),
               hop: ++hop,
               methodAfter: step.methodAfter,
               droppedHeaders,
@@ -425,9 +498,8 @@ export function createRunner(options: RunnerOptions) {
         discardBody(response.body);
         return { outcome: 'tool_error', traceId: executionId };
       }
-      let redactor: ReturnType<typeof createResponseRedactor>;
       try {
-        redactor = createResponseRedactor(redactionInput, resolvedSecrets, response.headers);
+        redactor.addResponseHeaders(response.headers);
         const headers = redactor.headers(response.headers);
         if (hasStopped()) {
           discardBody(response.body);
@@ -442,7 +514,20 @@ export function createRunner(options: RunnerOptions) {
         discardBody(response.body);
         throw error;
       }
-      if (!response.body) return { outcome: 'response', status, truncated: false };
+      if (!response.body) {
+        if (captureRaw && capturedRaw) {
+          capturedRaw = {
+            ...capturedRaw,
+            response: {
+              status,
+              headers: response.headers.map(([k, v]) => [k, v]),
+              bodyPreview: '',
+              bodyTruncated: false,
+            },
+          };
+        }
+        return { outcome: 'response', status, truncated: false };
+      }
       if (hasStopped()) {
         discardBody(response.body);
         return cancelled(sent);
@@ -455,6 +540,17 @@ export function createRunner(options: RunnerOptions) {
         return { outcome: 'transport_error', phase: 'transfer' };
       }
       if (hasStopped()) return cancelled(sent);
+      if (captureRaw && capturedRaw) {
+        capturedRaw = {
+          ...capturedRaw,
+          response: {
+            status,
+            headers: response.headers.map(([k, v]) => [k, v]),
+            bodyPreview: preview.text,
+            bodyTruncated: preview.truncated,
+          },
+        };
+      }
       const safe = limitRedactedPreview(redactor.text(preview.text, preview.truncated), limit);
       if (hasStopped()) return cancelled(sent);
       if (safe.text) emit({ type: 'preview_chunk', data: { text: safe.text } });
@@ -471,5 +567,15 @@ export function createRunner(options: RunnerOptions) {
     }
   }
 
-  return { capabilities, execute };
+  async function execute(input: ExecuteInput, sink: EventSink, signal: AbortSignal): Promise<ExecutionResult> {
+    return (await runExecution(input, sink, signal, false)).result;
+  }
+
+  /** In-process-only raw capture (WB-EXT-03). Never exposed over the browser extension bridge. */
+  async function executeRaw(input: ExecuteInput, sink: EventSink, signal: AbortSignal): Promise<RawExecutionResult> {
+    const { result, rawExchange } = await runExecution(input, sink, signal, true);
+    return rawExchange ? { ...result, rawExchange } : result;
+  }
+
+  return { capabilities, execute, executeRaw };
 }

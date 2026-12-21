@@ -8,7 +8,8 @@ import {
 } from '@bhramastra/api-contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { TokenProvider, TokenResult } from './auth.ts';
-import { createRunner, type ExecuteInput } from './runner.ts';
+import { createRedactor } from './responseRedaction.ts';
+import { createRunner, type ExecuteInput, type RunnerOptions } from './runner.ts';
 
 type Dependencies = Parameters<typeof createRunner>[0];
 type Send = Dependencies['transport']['send'];
@@ -20,6 +21,7 @@ type Overrides = {
   previewBytes?: number;
   capabilities?: Partial<Capabilities>;
   tokens?: TokenProvider;
+  authProfiles?: RunnerOptions['authProfiles'];
 };
 
 const fixtureSecret = 'demo-runner-secret';
@@ -33,6 +35,9 @@ const capabilities: Capabilities = {
   http2: false,
   maxBodyBytes: 4096,
   privateNetwork: true,
+  cookieHeader: false,
+  rawCapture: false,
+  concurrentSends: false,
 };
 
 function definition(overrides: Partial<RequestDefinition> = {}): RequestDefinition {
@@ -72,6 +77,7 @@ function harness(overrides: Overrides = {}) {
     transport: { capabilities: () => ({ ...capabilities, ...overrides.capabilities }), send },
     secrets: { resolve },
     checkDestination,
+    ...(overrides.authProfiles === undefined ? {} : { authProfiles: overrides.authProfiles }),
     ...(overrides.tokens === undefined ? {} : { tokens: overrides.tokens }),
     ...(overrides.previewBytes === undefined ? {} : { previewBytes: overrides.previewBytes }),
   });
@@ -792,6 +798,140 @@ describe('Workbench single-request runner', () => {
       const { execute, send } = harness({ tokens, send: async (_request, { onSent }) => { onSent(); return status(401); } });
       await expect(execute(oauthRequest())).resolves.toEqual({ outcome: 'config_error', code: 'oauth_token_failed', name: 'invalid_grant' });
       expect(send).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // WB-EXT-01, 02, 03, 09
+  describe('auth profiles, overrides, late-learned secrets and executeRaw', () => {
+    it('resolves named profiles, fails closed on unknown or cyclic profiles, and applies one-shot overrides', async () => {
+      const req = definition({
+        url: 'https://{{host}}/me',
+        auth: { type: 'profile', values: { name: 'admin' } },
+      });
+      const authProfiles = {
+        admin: { type: 'bearer' as const, values: { token: { secret: 'admin_tok' } } },
+        user: { type: 'bearer' as const, values: { token: { secret: 'user_tok' } } },
+      };
+
+      const missing = harness({ authProfiles });
+      await expect(missing.execute(definition({ auth: { type: 'profile', values: { name: 'ghost' } } })))
+        .resolves.toEqual({ outcome: 'config_error', code: 'auth_profile_not_found', name: 'ghost' });
+      expect(missing.checkDestination).not.toHaveBeenCalled();
+      expect(missing.send).not.toHaveBeenCalled();
+
+      const cyclic = harness({
+        authProfiles: {
+          a: { type: 'profile', values: { name: 'b' } },
+          b: { type: 'bearer', values: { token: { secret: 'tok' } } },
+        },
+      });
+      await expect(cyclic.execute(definition({ auth: { type: 'profile', values: { name: 'a' } } })))
+        .resolves.toEqual({ outcome: 'config_error', code: 'invalid_auth' });
+      expect(cyclic.send).not.toHaveBeenCalled();
+
+      const seen: { url: string; headers: [string, string][] }[] = [];
+      const ok = harness({
+        authProfiles,
+        resolve: async ({ secret }) => (secret === 'user_tok' ? 'user-secret-canary' : 'admin-secret-canary'),
+        send: async (r, { onSent }) => {
+          seen.push({ url: r.url, headers: r.headers });
+          onSent();
+          return { outcome: 'response', status: 200, headers: [] };
+        },
+      });
+      const result = await ok.runner.execute(
+        {
+          executionId: 'ovr-1',
+          definition: req,
+          compileOptions: { scopes: { environment: { host: 'default.test' } } },
+          overrides: {
+            authOverride: { type: 'profile', values: { name: 'user' } },
+            variablesOverride: { host: 'override.test' },
+            extraHeaders: [['X-Trace', 'one-shot']],
+          },
+        },
+        { emit: (e) => ok.events.push(e) },
+        ok.controller.signal,
+      );
+      expect(result).toEqual({ outcome: 'response', status: 200, truncated: false });
+      expect(seen[0]).toEqual({
+        url: 'https://override.test/me',
+        headers: [
+          ['X-Trace', 'one-shot'],
+          ['Authorization', 'Bearer user-secret-canary'],
+        ],
+      });
+      // Original request definition is untouched.
+      expect(req.auth).toEqual({ type: 'profile', values: { name: 'admin' } });
+      expect(req.headers).toEqual([]);
+    });
+
+    it('masks a late-learned token in subsequent events and error text', async () => {
+      const lateCanary = 'late-midrun-token-xyz';
+      const redactor = createRedactor();
+      redactor.addSecret(lateCanary);
+      expect(redactor.text(`Error: invalid ${encodeURIComponent(lateCanary)}`)).toBe('Error: invalid [redacted]');
+      expect(redactor.headers([['X-Debug', `tok=${lateCanary}`]])).toEqual([['X-Debug', 'tok=[redacted]']]);
+
+      const tokens: TokenProvider = {
+        accessToken: vi.fn<TokenProvider['accessToken']>(async (_v, _s, { renew }) => (
+          renew
+            ? { ok: true, token: lateCanary, fresh: true, redact: [lateCanary] }
+            : { ok: true, token: 'cached-old-tok', fresh: false, redact: ['cached-old-tok'] }
+        )),
+      };
+      const runner = harness({
+        tokens,
+        capabilities: { redirectHops: true },
+        send: async (request, { onSent }) => {
+          onSent();
+          const auth = request.headers.find(([k]) => k.toLowerCase() === 'authorization')?.[1];
+          if (auth === 'Bearer cached-old-tok') return { outcome: 'response', status: 401, headers: [] };
+          return {
+            outcome: 'response',
+            status: 302,
+            headers: [['Location', `https://other.test/next?leak=${lateCanary}`]],
+          };
+        },
+      });
+      const oauthDef = definition({
+        auth: {
+          type: 'oauth2',
+          values: {
+            grant: 'client_credentials', tokenUrl: 'https://auth.test/token', authUrl: '',
+            clientId: 'wb', clientSecret: { secret: 'cs' }, scopes: '', audience: '', clientAuth: 'basic',
+          },
+        },
+      });
+      await runner.execute(oauthDef);
+      expect(JSON.stringify(runner.events)).not.toContain(lateCanary);
+    });
+
+    it('returns unredacted rawExchange only from executeRaw while keeping emitted events redacted', async () => {
+      const secret = 'raw-exchange-secret-777';
+      const ok = harness({
+        resolve: async () => secret,
+        send: async (_r, { onSent }) => {
+          onSent();
+          return {
+            outcome: 'response',
+            status: 200,
+            headers: [['Set-Cookie', 'sid=cookie-val-888']],
+            body: readable(`echo:${secret}`),
+          };
+        },
+      });
+      const res = await ok.runner.executeRaw(
+        { executionId: 'raw-1', definition: definition() },
+        { emit: (e) => ok.events.push(e) },
+        ok.controller.signal,
+      );
+      expect(res.outcome).toBe('response');
+      expect(res.rawExchange?.request.headers).toContainEqual(['Authorization', `Bearer ${secret}`]);
+      expect(res.rawExchange?.response?.headers).toContainEqual(['Set-Cookie', 'sid=cookie-val-888']);
+      expect(res.rawExchange?.response?.bodyPreview).toBe(`echo:${secret}`);
+      expect(JSON.stringify(ok.events)).not.toContain(secret);
+      expect(JSON.stringify(ok.events)).not.toContain('cookie-val-888');
     });
   });
 });

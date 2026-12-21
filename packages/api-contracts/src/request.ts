@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { authProfileNameSchema } from './authProfileName.ts';
 import { oauth2ValuesSchema } from './oauth2';
 
 const name = z.string().trim().min(1);
@@ -10,10 +11,15 @@ const headerValue = z.string().refine((value) => !/[\r\n\0]/.test(value));
 
 export const secretRefSchema = z.strictObject({ secret: name });
 
+export const profileAuthSchema = z.strictObject({
+  type: z.literal('profile'),
+  values: z.strictObject({ name: authProfileNameSchema }),
+});
+
 const field = z.strictObject({ key: z.string(), value: z.string(), enabled: z.boolean() });
 const header = field.extend({ key: name, value: headerValue });
 
-const auth = z.discriminatedUnion('type', [
+export const authConfigSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('none') }),
   z.strictObject({
     type: z.literal('api_key'),
@@ -25,7 +31,10 @@ const auth = z.discriminatedUnion('type', [
     values: z.strictObject({ username: z.string(), password: secretRefSchema }),
   }),
   z.strictObject({ type: z.literal('oauth2'), values: oauth2ValuesSchema(secretRefSchema) }),
+  profileAuthSchema,
 ]);
+
+const auth = authConfigSchema;
 
 const part = z.discriminatedUnion('kind', [
   field.extend({ kind: z.literal('text'), contentType: contentType.optional() }),
@@ -70,5 +79,6 @@ export const requestDefinitionSchema = z.strictObject({
 });
 
 export type SecretRef = z.infer<typeof secretRefSchema>;
+export type AuthConfig = z.infer<typeof authConfigSchema>;
 export type Timeouts = z.infer<typeof timeoutsSchema>;
 export type RequestDefinition = z.infer<typeof requestDefinitionSchema>;

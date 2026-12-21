@@ -8,6 +8,7 @@ import {
   isUrlAllowedByHosts,
   isValidAllowedHostPattern,
 } from './environment.ts';
+import { savedRequestContentSchema } from './savedRequest.ts';
 
 describe('environment contracts & allowed hosts (WB-ENV-01, WB-ADM-01)', () => {
   it('validates exact hosts, subdomain wildcards, and optional ports while refusing bare * and URLs', () => {
@@ -84,5 +85,22 @@ describe('environment contracts & allowed hosts (WB-ENV-01, WB-ADM-01)', () => {
     }).success).toBe(false);
     const tooMany = Object.fromEntries(Array.from({ length: ENVIRONMENT_AUTH_PROFILES_LIMIT + 1 }, (_, i) => [`p${i}`, { type: 'none' }]));
     expect(authProfilesSchema.safeParse(tooMany).success).toBe(false);
+  });
+
+  it('validates saved profile auth (WB-EXT-01)', () => {
+    const saved = savedRequestContentSchema.parse({
+      format: 1,
+      definition: {
+        method: 'GET',
+        url: 'https://api.test/me',
+        query: [],
+        headers: [],
+        auth: { type: 'profile', values: { name: 'admin' } },
+        body: { kind: 'none' },
+        settings: { followRedirects: false, maxRedirects: 0, timeouts: { connectMs: 1000, headersMs: 2000, totalMs: 3000 } },
+      },
+      variables: [],
+    });
+    expect(saved.definition.auth).toEqual({ type: 'profile', values: { name: 'admin' } });
   });
 });

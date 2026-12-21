@@ -10,6 +10,9 @@ export const capabilitiesSchema = z.strictObject({
   http2: z.boolean(),
   maxBodyBytes: z.int().nonnegative(),
   privateNetwork: z.boolean(),
+  cookieHeader: z.boolean().default(false),
+  rawCapture: z.boolean().default(false),
+  concurrentSends: z.boolean().default(false),
 });
 
 const status = z.int().min(100).max(599);
@@ -42,6 +45,23 @@ const failure = z.discriminatedUnion('outcome', [
 ]);
 
 export const executionResultSchema = z.discriminatedUnion('outcome', [response, failure]);
+
+/** In-process-only raw exchange returned by `executeRaw`; never carried on bridge messages or events. */
+export const rawExchangeSchema = z.strictObject({
+  request: z.strictObject({
+    method: z.string().min(1),
+    url: z.string(),
+    headers: z.array(z.tuple([z.string(), z.string()])),
+    bodyPreview: z.string().optional(),
+    bodyTruncated: z.boolean(),
+  }),
+  response: z.strictObject({
+    status,
+    headers: z.array(z.tuple([z.string(), z.string()])),
+    bodyPreview: z.string(),
+    bodyTruncated: z.boolean(),
+  }).optional(),
+});
 
 const envelope = z.strictObject({ executionId: z.string().min(1), seq: z.int().positive() });
 
@@ -80,3 +100,4 @@ export const executionEventSchema = z.discriminatedUnion('type', [
 export type Capabilities = z.infer<typeof capabilitiesSchema>;
 export type ExecutionEvent = z.infer<typeof executionEventSchema>;
 export type ExecutionResult = z.infer<typeof executionResultSchema>;
+export type RawExchange = z.infer<typeof rawExchangeSchema>;

@@ -8,7 +8,12 @@ export type {
 } from './auth.ts';
 
 export { createRunner } from './runner.ts';
-export type { EventSink, ExecuteInput, RunnerOptions, Transport, TransportAttachment, TransportResult } from './runner.ts';
+export type {
+  CookieStore, EventSink, ExecuteInput, ExecuteOverrides, RawExecutionResult, RunnerOptions, Transport, TransportAttachment, TransportResult,
+} from './runner.ts';
+
+export { createRedactor, createResponseRedactor } from './responseRedaction.ts';
+export type { Redactor } from './responseRedaction.ts';
 
 export { isCredentialName } from './credentialNames.ts';
 

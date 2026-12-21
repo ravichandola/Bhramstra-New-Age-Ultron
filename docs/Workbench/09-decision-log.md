@@ -187,3 +187,31 @@ person on the same computer account. The bridge version stays 1 with three new o
 response headers" timing, as before. Migration `20261229090000_api_saved_request_oauth.sql` lets the database accept the
 new auth shape and refuses token-like values in the URLs.
 A client-credentials token is attached to any API address the person approved that the request names; only the token address is tied to the client secret. Authorization code asks for the API address in its sign-in window. Asking once per pair of token address and API address for client credentials is a follow-up.
+
+## ADR-018: Auth profiles live in environments and raw capture is in-process only
+
+**Context.** Security testing ([ADR-013](#adr-013-the-security-module-is-built-on-the-workbench)) needs to replay the
+same saved request under different identities, supply one-shot overrides without mutating definitions, capture full
+unredacted exchanges inside trusted runners, and mask secrets obtained mid-run. See
+[Plan 07](../plans/workbench/07-auth-profiles-and-overrides.md).
+**Decision.**
+- **Named auth profiles (`WB-EXT-01`)** are stored on immutable environment revisions (`api_environment_revisions.auth_profiles`,
+  max 20 entries / 32 KiB, edited under `secret_ref.write`). Each profile is a concrete auth config (`none`, `bearer`,
+  `api_key`, `basic`, or `oauth2`) holding secret-name slots only; profiles cannot reference other profiles (no cycles).
+  Saved requests may store `{ type: 'profile', values: { name } }`. Profile names match `^[a-z][a-z0-9_-]{0,39}$` so
+  pasted tokens fail validation in both Zod and PostgreSQL.
+- **Resolution and overrides (`WB-EXT-02`).** `compileRequest` and `Runner.execute` resolve auth in order:
+  `overrides.authOverride`, then the request's named profile, then the request's own auth. Unknown profiles fail closed
+  with `config_error auth_profile_not_found` before destination approval or transport. `variablesOverride` overrides
+  `scopes.local` and `extraHeaders` are validated and appended for that single execution only.
+- **Bridge v1 unchanged (`WB-EXT-03`).** `workbenchExecuteSchema` and `bridgeAuthSchema` are unchanged — no `rawExchange`
+  flag and no `profile` variant cross the browser bridge. The Console resolves profile auth against the active shared
+  environment before sending over the bridge. In-process trusted callers invoke the separate `runner.executeRaw(...)`
+  method, which returns `{ ...result, rawExchange }` while still emitting only redacted events to the `EventSink`.
+- **Capabilities and late-learned secrets (`WB-EXT-07`, `WB-EXT-09`).** `capabilitiesSchema` adds `cookieHeader`,
+  `rawCapture`, and `concurrentSends` defaulting to `false` (browser runner reports `false`, `true`, `true`).
+  `createRedactor()` exposes `addSecret(value)` so tokens obtained mid-run (such as OAuth 401 renewal or cookies) are
+  masked in all subsequent headers, redirect URLs, previews, and error names.
+**Consequences.** Existing extension builds continue to parse v1 bridge messages without breaking changes. Migration
+`20261231110000_api_environment_auth_profiles.sql` must be applied before saving environment auth profiles or
+profile-backed requests.

@@ -1,14 +1,32 @@
-# API Workbench: plans for what is not built yet
+# API Workbench plans
 
 One plan per feature. Each plan can be given to any AI (or a person) on its own: it says what exists, what to build,
 which files to touch, the tests, and when it is done. The programme documents stay the source of truth for the
 bigger picture: [Workbench README](../../Workbench/README.md), [requirements](../../Workbench/02-requirements.md),
 [LLD](../../Workbench/04-design-lld.md), [agent work plan](../../Workbench/07-agent-work-plan.md).
 
-**Status as of 21 December 2026.** Built: shared contracts, engine (compile, variables, auth, OAuth 2.0, runner,
+The initial release included shared contracts, engine (compile, variables, auth, OAuth 2.0, runner,
 redaction), the extension browser runner and bridge, secrets and destination approval, the Console editor, Send,
 import (OpenAPI, Postman, cURL), saved requests with revisions and conflicts, variable profiles, timing tab.
-Everything below is **not** in the repo.
+
+## Implementation status
+
+| Plan | Work available in the repository | Pending |
+| --- | --- | --- |
+| 01 | Multipart and binary request bodies with file re-selection and metadata-only persistence | Live verification against the supported browser versions |
+| 02 | Redirect and cookie engine, plus Console request settings | Live redirect following and custom cookie sending on a supported transport |
+| 03 | Copy as cURL and Postman v2.1 export | Version-specific interoperability checks outside the repository |
+| 04 | Persistent tabs, draft restoration, and revision conflict indicators | Live browser verification |
+| 05 | Shared environments, revision conflicts, and allowed-host checks | Companion and Cloud execution |
+| 06 | Workbench role checks and structured activity | See [roles and activity log](./06-roles-and-activity-log.md) for acceptance checks |
+| 07 | Manual auth-profile settings and saved secret references | Request integration and execution extensions |
+| 08–09 | Browser execution remains available | Companion and Cloud Workbench runners |
+| 10 | Manual status, header presence, elapsed time, and body text checks on a displayed response | Saved checks, JSON assertions, extraction, and suggestions |
+| 11–13 | Saved requests and shared environments | Suites, approvals, scheduling, and CI packaging |
+| 14 | Existing local secret storage | Hosted secrets, metering, and retention |
+| 15 | Download a complete displayed text response | Binary downloads, local body retention, and shared history |
+| 16 | Existing recorder and OpenAPI import | Browser-to-API evidence integration and operation coverage |
+| 17 | Existing OAuth client credentials and authorization code flows | Each parity item requires the decision in its plan |
 
 ## The plans
 

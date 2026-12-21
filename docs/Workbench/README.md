@@ -124,6 +124,16 @@ and use **Auth profiles**. Owners and admins can add or remove profiles and save
 name from the local secret store to reference a credential. Apply `20261231110000_api_environment_auth_profiles.sql`
 before enabling profile editing.
 
+**Auth profiles and run overrides.** Shared environments can store named **auth profiles** (up to 20, 32 KiB total,
+managed by owners and admins under `secret_ref.write`) holding secret slots only — never secret values and never nested
+profile references. In a request's **Authentication** tab, choose **Use profile…** to reference a profile by name
+(`{ type: 'profile', values: { name } }`); the Console resolves it against the active shared environment before sending
+over the unchanged v1 browser bridge, while `packages/api-core` supports one-shot run `overrides` (`authOverride`,
+`variablesOverride`, `extraHeaders`), mutable secret redaction (`createRedactor().addSecret(...)`), runner capability
+flags (`cookieHeader`, `rawCapture`, `concurrentSends`), and in-process-only raw capture via `runner.executeRaw(...)`.
+Apply `20261231110000_api_environment_auth_profiles.sql` before using environment auth profiles or saving profile-backed
+requests. See [ADR-018](./09-decision-log.md#adr-018-auth-profiles-live-in-environments-and-raw-capture-is-in-process-only).
+
 **Roles and activity log.** Apply `20261231090000_api_roles_and_activity.sql` to enforce the Workbench role matrix
 (`private.api_role_allows`, mirrored in `packages/api-contracts/src/workbenchRoles.ts`) and write structured
 `workbench.*` activity entries (IDs, names, revisions and changed field lists only — never URLs, headers, bodies or

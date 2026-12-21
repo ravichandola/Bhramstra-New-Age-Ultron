@@ -125,6 +125,18 @@ describe('Workbench execute protocol', () => {
     expect(workbenchExecuteSchema.safeParse({ ...execute, variables: many }).success).toBe(false);
   });
 
+  it('refuses rawExchange and profile auth on the public bridge schema (WB-EXT-03)', () => {
+    expect(workbenchExecuteSchema.safeParse({ ...execute, rawExchange: true }).success).toBe(false);
+    expect(workbenchExecuteSchema.safeParse({
+      ...execute,
+      definition: { ...definition, rawExchange: true },
+    }).success).toBe(false);
+    expect(workbenchExecuteSchema.safeParse({
+      ...execute,
+      definition: { ...definition, auth: { type: 'profile', values: { name: 'admin' } } },
+    }).success).toBe(false);
+  });
+
   it('validates replies from the extension', () => {
     const state = { type: 'BHRAMASTRA_WORKBENCH_STATE', version: 1, executionId, state: 'approval_required', origin: 'https://api.test' };
     const event = { type: 'BHRAMASTRA_WORKBENCH_EVENT', version: 1, event: { executionId: 'e', seq: 1, type: 'accepted', data: {} } };

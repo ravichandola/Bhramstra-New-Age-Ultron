@@ -49,7 +49,7 @@ const saveEnv = (
   JSON.stringify(over.authProfiles ?? {}),
 );
 
-describe('shared environment auth profile storage', () => {
+describe('environment auth profiles & saved profile auth (WB-EXT-01)', () => {
   it('saves valid authProfiles with secret slots only and restricts changes to admin/owner', async () => {
     // Tester cannot create an environment with auth profiles (secret_ref.write).
     await expect(saveEnv(t.asha, {
@@ -204,5 +204,38 @@ describe('shared environment auth profile storage', () => {
       expect(String(error)).toMatch(/Invalid auth profile name/i);
       expect(String(error)).not.toContain(canary);
     }
+  });
+
+  it('allows saved requests to store { type: "profile", values: { name } } and refuses bad profile shapes', async () => {
+    const folder = await call<{ id: string }>(t.ravi, 'api_create_folder', t.ws, null, 'Profiles');
+    const baseContent = (auth: unknown) => JSON.stringify({
+      format: 1,
+      definition: {
+        method: 'GET',
+        url: 'https://api.staging.test/me',
+        query: [],
+        headers: [],
+        auth,
+        body: { kind: 'none' },
+        settings: { followRedirects: false, maxRedirects: 0, timeouts: { connectMs: 1000, headersMs: 2000, totalMs: 3000 } },
+      },
+      variables: [],
+    });
+
+    const created = await call<{ id: string; content: { definition: { auth: unknown } } }>(
+      t.ravi, 'api_create_request', t.ws, folder.id, 'Profiled',
+      baseContent({ type: 'profile', values: { name: 'admin' } }),
+    );
+    expect(created.content.definition.auth).toEqual({ type: 'profile', values: { name: 'admin' } });
+
+    await expect(call(
+      t.ravi, 'api_create_request', t.ws, folder.id, 'BadToken',
+      baseContent({ type: 'profile', values: { name: 'eyJhbGciOiJIUzI1NiJ9' } }),
+    )).rejects.toThrow(/Authentication/i);
+
+    await expect(call(
+      t.ravi, 'api_create_request', t.ws, folder.id, 'ExtraKey',
+      baseContent({ type: 'profile', values: { name: 'admin', token: 'secret' } }),
+    )).rejects.toThrow(/Authentication/i);
   });
 });

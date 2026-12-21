@@ -161,6 +161,7 @@ function toPostmanUrl(rawBaseUrl: string, queryRows: SavedRequestContent['defini
 function toPostmanAuth(auth: SavedRequestContent['definition']['auth'], secretVars: Set<string>): Record<string, unknown> | undefined {
   switch (auth.type) {
     case 'none':
+    case 'profile':
       return undefined;
     case 'bearer': {
       secretVars.add(auth.values.token.secret);
