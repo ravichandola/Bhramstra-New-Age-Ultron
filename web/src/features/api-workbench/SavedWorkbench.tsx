@@ -1,5 +1,5 @@
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@bhramastra/ui';
-import { Check, History, Menu as MenuIcon, MoreVertical, Save, Search, Zap } from 'lucide-react';
+import { Check, History, Menu as MenuIcon, MoreVertical, Save, Search, Upload, Zap } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ExtensionConnectionStatus } from '../../application/ports';
 import { useServices } from '../../application/services';
@@ -7,6 +7,7 @@ import { folderOptions } from '../../domain/savedRequests';
 import { CommandPalette } from './CommandPalette';
 import { CONNECTION_MESSAGE } from './connectionMessages';
 import { cloneDraft, type Draft } from './draftRequest';
+import { ImportModal } from './ImportModal';
 import { ProfilesManagerModal } from './ProfilesManagerModal';
 import { ProfileSwitcher } from './ProfileSwitcher';
 import { RequestEditor } from './RequestEditor';
@@ -31,6 +32,7 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
   const { workbenchConnection } = useServices();
   const doc = useRequestDocument(workspaceId);
   const [saveAsOpen, setSaveAsOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [overflowOpen, setOverflowOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -108,7 +110,6 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
         : 'Check extension';
 
   const hasExtensionCheck = Boolean(workbenchConnection && userId);
-  const hasOverflowActions = hasExtensionCheck || Boolean(opened);
 
   useEffect(() => {
     if (!overflowOpen || typeof window.matchMedia !== 'function') return;
@@ -199,6 +200,15 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
           </button>
         )}
 
+        <button
+          type="button"
+          onClick={() => setImportOpen(true)}
+          className="hidden items-center gap-1.5 rounded-lg border border-transparent bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-wb-muted transition hover:bg-wb-elevated hover:text-wb-text xl:inline-flex"
+        >
+          <Upload size={13} aria-hidden="true" />
+          Import…
+        </button>
+
         {opened && (
           <button
             type="button"
@@ -210,45 +220,46 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
           </button>
         )}
 
-        {hasOverflowActions && (
-          <Menu open={overflowOpen} onOpenChange={setOverflowOpen}>
-            <MenuTrigger asChild>
-              <button
-                type="button"
-                aria-label="More actions"
-                title="More actions"
-                className="flex size-8 flex-none items-center justify-center rounded-lg border border-wb-line bg-wb-elevated text-wb-muted transition hover:border-wb-line-strong hover:bg-wb-hover hover:text-wb-text xl:hidden"
+        <Menu open={overflowOpen} onOpenChange={setOverflowOpen}>
+          <MenuTrigger asChild>
+            <button
+              type="button"
+              aria-label="More actions"
+              title="More actions"
+              className="flex size-8 flex-none items-center justify-center rounded-lg border border-wb-line bg-wb-elevated text-wb-muted transition hover:border-wb-line-strong hover:bg-wb-hover hover:text-wb-text xl:hidden"
+            >
+              <MoreVertical size={15} aria-hidden="true" />
+            </button>
+          </MenuTrigger>
+          <MenuContent>
+            {hasExtensionCheck && (
+              <MenuItem
+                disabled={extStatus === 'checking'}
+                title={extStatus && extStatus !== 'checking' ? CONNECTION_MESSAGE[extStatus] : 'Check browser extension connection'}
+                onSelect={() => void checkExtension()}
               >
-                <MoreVertical size={15} aria-hidden="true" />
-              </button>
-            </MenuTrigger>
-            <MenuContent>
-              {hasExtensionCheck && (
-                <MenuItem
-                  disabled={extStatus === 'checking'}
-                  title={extStatus && extStatus !== 'checking' ? CONNECTION_MESSAGE[extStatus] : 'Check browser extension connection'}
-                  onSelect={() => void checkExtension()}
-                >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <span className={`size-2 flex-none rounded-full ${extDotClass}`} aria-hidden="true" />
-                    <span className="min-w-0 truncate">{extLabel}</span>
-                  </span>
-                </MenuItem>
-              )}
-              {hasExtensionCheck && opened && <MenuSeparator />}
-              {opened && (
-                <MenuItem icon={History} onSelect={() => setHistoryOpen(true)}>
-                  History
-                </MenuItem>
-              )}
-              {opened && (
-                <MenuItem disabled={saving || unreadable} onSelect={() => setSaveAsOpen(true)}>
-                  Save as…
-                </MenuItem>
-              )}
-            </MenuContent>
-          </Menu>
-        )}
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className={`size-2 flex-none rounded-full ${extDotClass}`} aria-hidden="true" />
+                  <span className="min-w-0 truncate">{extLabel}</span>
+                </span>
+              </MenuItem>
+            )}
+            {hasExtensionCheck && <MenuSeparator />}
+            <MenuItem icon={Upload} onSelect={() => setImportOpen(true)}>
+              Import…
+            </MenuItem>
+            {opened && (
+              <MenuItem icon={History} onSelect={() => setHistoryOpen(true)}>
+                History
+              </MenuItem>
+            )}
+            {opened && (
+              <MenuItem disabled={saving || unreadable} onSelect={() => setSaveAsOpen(true)}>
+                Save as…
+              </MenuItem>
+            )}
+          </MenuContent>
+        </Menu>
 
         <ProfileSwitcher
           profiles={profileStore.profiles}
@@ -356,6 +367,15 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
         onOpenRequest={(id) => void doc.openRequest(id)}
         onNewRequest={() => void doc.newRequest()}
         onSave={() => { if (!unreadable && !saving) save(); }}
+        onImport={() => setImportOpen(true)}
+      />
+      <ImportModal
+        open={importOpen}
+        workspaceId={workspaceId}
+        userId={userId}
+        tree={doc.tree.data}
+        onClose={() => setImportOpen(false)}
+        onImported={() => doc.tree.reload()}
       />
       <ProfilesManagerModal
         open={profilesOpen}

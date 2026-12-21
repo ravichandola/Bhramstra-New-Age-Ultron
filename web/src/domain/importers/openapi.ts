@@ -1,0 +1,627 @@
+import { BRIDGE_LIMITS, SAVED_REQUEST_LIMITS, type BridgeAuth } from '@bhramastra/api-contracts';
+import { isCredentialName } from '@bhramastra/api-core';
+import { parseSpecDocument } from './parseDocument';
+import {
+  cleanText,
+  DEFAULT_TIMEOUTS,
+  isValidMethod,
+  sanitizeFolderPath,
+  sanitizeHeaderValue,
+  sanitizeJsonValue,
+  sanitizePairValue,
+  sanitizeRawBodyText,
+  sanitizeUrl,
+  secretNamesOf,
+  toSecretName,
+  uniqueWarnings,
+  validateSavedContent,
+} from './sanitize';
+import { IMPORT_LIMITS, type ImportedRequestItem, type ImportParseResult, type ImportSeverity } from './types';
+
+type Obj = Record<string, unknown>;
+
+const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'] as const;
+
+const isObj = (v: unknown): v is Obj => v !== null && typeof v === 'object' && !Array.isArray(v);
+const hasOwn = (o: Obj, key: string) => Object.prototype.hasOwnProperty.call(o, key);
+
+function unescapePointer(segment: string): string {
+  let decoded = segment;
+  try {
+    decoded = decodeURIComponent(segment);
+  } catch {
+    // Keep raw segment if percent-encoding is malformed.
+  }
+  return decoded.replace(/~1/g, '/').replace(/~0/g, '~');
+}
+
+/** Resolves only local `#/...` JSON pointers. External `$ref`s are refused and reported. */
+function resolveLocalRef(root: Obj, value: unknown, warnings: string[], depth = 0, seen = new Set<string>()): unknown {
+  if (!isObj(value) || typeof value.$ref !== 'string') return value;
+  const ref = value.$ref.trim();
+  if (!ref.startsWith('#/')) {
+    warnings.push(`External $ref "${ref}" was skipped.`);
+    return undefined;
+  }
+  if (depth >= IMPORT_LIMITS.maxRefDepth || seen.has(ref)) {
+    warnings.push(`Circular or deeply nested $ref "${ref}" was skipped.`);
+    return undefined;
+  }
+  let cursor: unknown = root;
+  for (const part of ref.slice(2).split('/').map(unescapePointer)) {
+    if (Array.isArray(cursor)) {
+      const idx = /^\d+$/.test(part) ? Number(part) : -1;
+      if (idx < 0 || idx >= cursor.length) {
+        warnings.push(`Unresolved local $ref "${ref}" was skipped.`);
+        return undefined;
+      }
+      cursor = cursor[idx];
+    } else if (isObj(cursor) && hasOwn(cursor, part)) {
+      cursor = cursor[part];
+    } else {
+      warnings.push(`Unresolved local $ref "${ref}" was skipped.`);
+      return undefined;
+    }
+  }
+  const nextSeen = new Set(seen);
+  nextSeen.add(ref);
+  return resolveLocalRef(root, cursor, warnings, depth + 1, nextSeen);
+}
+
+function resolveServerUrl(doc: Obj, pathItem: Obj, op: Obj, isSwagger2: boolean, warnings: string[]): { baseUrl: string; vars: Array<{ key: string; value: string }> } {
+  if (isSwagger2) {
+    const host = typeof doc.host === 'string' ? doc.host.trim() : '';
+    const schemes = Array.isArray(doc.schemes) ? doc.schemes.filter((s): s is string => typeof s === 'string') : [];
+    const scheme = schemes.find((s) => s === 'https') ?? schemes.find((s) => s === 'http') ?? 'https';
+    const rawBasePath = typeof doc.basePath === 'string' ? doc.basePath.trim() : '';
+    const basePath = !rawBasePath || rawBasePath === '/' ? '' : rawBasePath.startsWith('/') ? rawBasePath : `/${rawBasePath}`;
+    if (!host) {
+      warnings.push('No host defined in Swagger 2.0 spec. Set the baseUrl variable before sending.');
+      return { baseUrl: '', vars: [] };
+    }
+    const raw = `${scheme}://${host}${basePath}`.replace(/\/+$/, '');
+    return { baseUrl: sanitizeUrl(raw, warnings), vars: [] };
+  }
+
+  const servers = (Array.isArray(op.servers) && op.servers.length > 0 ? op.servers : undefined)
+    ?? (Array.isArray(pathItem.servers) && pathItem.servers.length > 0 ? pathItem.servers : undefined)
+    ?? (Array.isArray(doc.servers) && doc.servers.length > 0 ? doc.servers : undefined);
+  const first = servers && isObj(servers[0]) ? servers[0] : null;
+  if (!first || typeof first.url !== 'string' || !first.url.trim()) {
+    return { baseUrl: '', vars: [] };
+  }
+  let url = first.url.trim();
+  const vars: Array<{ key: string; value: string }> = [];
+  if (isObj(first.variables)) {
+    for (const [varName, def] of Object.entries(first.variables)) {
+      if (!isObj(def)) continue;
+      const safeVarName = varName.startsWith('$') ? `p_${varName.slice(1)}` : varName;
+      const defaultValue = typeof def.default === 'string' ? def.default : '';
+      if (url.includes(`{${varName}}`)) {
+        if (defaultValue && !isCredentialName(varName)) {
+          url = url.replaceAll(`{${varName}}`, defaultValue);
+        } else {
+          if (defaultValue && isCredentialName(varName)) {
+            warnings.push(`Default value for credential server variable "${varName}" was cleared.`);
+          }
+          url = url.replaceAll(`{${varName}}`, `{{${safeVarName}}}`);
+          vars.push({ key: safeVarName, value: '' });
+        }
+      }
+    }
+  }
+  if (/^\/(?!\/)/.test(url)) {
+    warnings.push(`Server URL "${url}" is relative. Add your API origin to the baseUrl variable before sending.`);
+  }
+  return { baseUrl: sanitizeUrl(url.replace(/\/+$/, ''), warnings), vars };
+}
+
+function formatExamplePrimitive(val: unknown): string {
+  if (val === undefined || val === null) return '';
+  if (typeof val === 'string') return val;
+  if (typeof val === 'number' || typeof val === 'boolean') return String(val);
+  try {
+    return JSON.stringify(val);
+  } catch {
+    return '';
+  }
+}
+
+function paramExample(param: Obj, root: Obj, warnings: string[]): string {
+  if (param.example !== undefined) return formatExamplePrimitive(param.example);
+  if (isObj(param.examples)) {
+    for (const entry of Object.values(param.examples)) {
+      const resolved = resolveLocalRef(root, entry, warnings);
+      if (isObj(resolved) && resolved.value !== undefined) return formatExamplePrimitive(resolved.value);
+    }
+  }
+  const schema = resolveLocalRef(root, param.schema, warnings);
+  if (isObj(schema)) {
+    if (schema.example !== undefined) return formatExamplePrimitive(schema.example);
+    if (Array.isArray(schema.examples) && schema.examples.length > 0) return formatExamplePrimitive(schema.examples[0]);
+    if (schema.default !== undefined) return formatExamplePrimitive(schema.default);
+    if (Array.isArray(schema.enum) && schema.enum.length > 0) return formatExamplePrimitive(schema.enum[0]);
+  }
+  if (param.default !== undefined) return formatExamplePrimitive(param.default);
+  if (Array.isArray(param.enum) && param.enum.length > 0) return formatExamplePrimitive(param.enum[0]);
+  return '';
+}
+
+function synthesizeExample(
+  root: Obj,
+  schemaInput: unknown,
+  warnings: string[],
+  budget: { nodes: number },
+  depth = 0,
+): unknown {
+  if (depth >= IMPORT_LIMITS.maxExampleDepth || budget.nodes >= IMPORT_LIMITS.maxSchemaNodes) return undefined;
+  budget.nodes++;
+  const schema = resolveLocalRef(root, schemaInput, warnings);
+  if (!isObj(schema)) return undefined;
+
+  if (schema.example !== undefined) return schema.example;
+  if (Array.isArray(schema.examples) && schema.examples.length > 0) return schema.examples[0];
+  if (schema.default !== undefined) return schema.default;
+  if (Array.isArray(schema.enum) && schema.enum.length > 0) return schema.enum[0];
+
+  if (Array.isArray(schema.allOf) && schema.allOf.length > 0) {
+    const merged: Obj = {};
+    let hasObj = false;
+    for (const branch of schema.allOf) {
+      const sample = synthesizeExample(root, branch, warnings, budget, depth + 1);
+      if (isObj(sample)) {
+        Object.assign(merged, sample);
+        hasObj = true;
+      }
+    }
+    if (hasObj) return merged;
+  }
+  if (Array.isArray(schema.oneOf) && schema.oneOf.length > 0) {
+    return synthesizeExample(root, schema.oneOf[0], warnings, budget, depth + 1);
+  }
+  if (Array.isArray(schema.anyOf) && schema.anyOf.length > 0) {
+    return synthesizeExample(root, schema.anyOf[0], warnings, budget, depth + 1);
+  }
+
+  const rawType = Array.isArray(schema.type)
+    ? schema.type.find((t) => t !== 'null') ?? schema.type[0]
+    : schema.type;
+  const type = typeof rawType === 'string' ? rawType : isObj(schema.properties) ? 'object' : isObj(schema.items) ? 'array' : undefined;
+
+  if (type === 'object' || isObj(schema.properties)) {
+    const obj: Obj = {};
+    if (isObj(schema.properties)) {
+      for (const [propKey, propSchema] of Object.entries(schema.properties)) {
+        if (propKey === '__proto__' || propKey === 'constructor' || propKey === 'prototype') continue;
+        if (budget.nodes >= IMPORT_LIMITS.maxSchemaNodes) break;
+        const val = synthesizeExample(root, propSchema, warnings, budget, depth + 1);
+        obj[propKey] = val === undefined ? '' : val;
+      }
+    }
+    return obj;
+  }
+  if (type === 'array') {
+    const item = schema.items ? synthesizeExample(root, schema.items, warnings, budget, depth + 1) : undefined;
+    return item === undefined ? [] : [item];
+  }
+  if (type === 'integer' || type === 'number') return 0;
+  if (type === 'boolean') return false;
+  if (type === 'string') {
+    if (schema.format === 'email') return 'user@example.com';
+    if (schema.format === 'uri' || schema.format === 'url') return 'https://example.com';
+    if (schema.format === 'date-time') return '2026-01-01T00:00:00Z';
+    if (schema.format === 'date') return '2026-01-01';
+    if (schema.format === 'uuid') return '00000000-0000-0000-0000-000000000000';
+    return 'string';
+  }
+  return undefined;
+}
+
+function resolveSecurity(
+  root: Obj,
+  op: Obj,
+  isSwagger2: boolean,
+  warnings: string[],
+): { auth: BridgeAuth; severity: ImportSeverity } {
+  const security = Array.isArray(op.security)
+    ? op.security
+    : Array.isArray(root.security)
+      ? root.security
+      : [];
+  if (security.length === 0) return { auth: { type: 'none' }, severity: 'supported' };
+
+  const schemes = isSwagger2
+    ? (isObj(root.securityDefinitions) ? root.securityDefinitions : {})
+    : (isObj(root.components) && isObj(root.components.securitySchemes) ? root.components.securitySchemes : {});
+
+  let manualReason: string | null = null;
+  for (const requirement of security) {
+    if (!isObj(requirement)) continue;
+    const keys = Object.keys(requirement);
+    if (keys.length === 0) return { auth: { type: 'none' }, severity: 'supported' };
+
+    for (const schemeKey of keys) {
+      if (!hasOwn(schemes, schemeKey)) continue;
+      const resolved = resolveLocalRef(root, schemes[schemeKey], warnings);
+      if (!isObj(resolved) || typeof resolved.type !== 'string') continue;
+
+      const lowerType = resolved.type.toLowerCase();
+      let auth: BridgeAuth | null = null;
+
+      if (isSwagger2 && lowerType === 'basic') {
+        auth = { type: 'basic', values: { username: '', password: { secret: toSecretName(schemeKey, 'password') } } };
+      } else if (lowerType === 'http' && typeof resolved.scheme === 'string') {
+        const httpScheme = resolved.scheme.toLowerCase();
+        if (httpScheme === 'bearer') {
+          auth = { type: 'bearer', values: { token: { secret: toSecretName(schemeKey, 'token') } } };
+        } else if (httpScheme === 'basic') {
+          auth = { type: 'basic', values: { username: '', password: { secret: toSecretName(schemeKey, 'password') } } };
+        }
+      } else if (lowerType === 'apikey') {
+        const location = resolved.in === 'header' || resolved.in === 'query' ? resolved.in : null;
+        const headerOrParam = typeof resolved.name === 'string' ? resolved.name.trim() : '';
+        if (location && headerOrParam) {
+          auth = {
+            type: 'api_key',
+            values: {
+              location,
+              name: headerOrParam.slice(0, BRIDGE_LIMITS.keyChars),
+              value: { secret: toSecretName(schemeKey, 'api_key') },
+            },
+          };
+        } else if (resolved.in === 'cookie') {
+          manualReason = `Cookie API key "${schemeKey}" needs manual setup.`;
+        }
+      } else if (lowerType === 'oauth2' || lowerType === 'openidconnect') {
+        manualReason = `Security scheme "${schemeKey}" (${resolved.type}) needs manual setup.`;
+      }
+
+      if (auth) {
+        if (keys.length > 1) {
+          warnings.push(`Multiple security schemes required; imported "${schemeKey}" only.`);
+          return { auth, severity: 'warning' };
+        }
+        return { auth, severity: 'supported' };
+      }
+    }
+  }
+
+  if (manualReason) {
+    warnings.push(manualReason);
+    return { auth: { type: 'none' }, severity: 'manual' };
+  }
+  return { auth: { type: 'none' }, severity: 'supported' };
+}
+
+function buildBodyFromMedia(
+  root: Obj,
+  content: Obj,
+  warnings: string[],
+): { body: { kind: 'none' } | { kind: 'raw'; mime: string; text: string }; severity: ImportSeverity } {
+  const entries = Object.entries(content).filter((entry): entry is [string, Obj] => isObj(entry[1]));
+  if (entries.length === 0) return { body: { kind: 'none' }, severity: 'supported' };
+
+  const picked =
+    entries.find(([mime]) => mime.toLowerCase().startsWith('application/json'))
+    ?? entries.find(([mime]) => mime.toLowerCase().includes('+json'))
+    ?? entries.find(([mime]) => mime.toLowerCase().startsWith('application/x-www-form-urlencoded'))
+    ?? entries.find(([mime]) => mime.toLowerCase().startsWith('text/plain'))
+    ?? entries[0]!;
+
+  const [rawMime, media] = picked;
+  const mime = cleanText(rawMime.split(';')[0] ?? rawMime, BRIDGE_LIMITS.keyChars) || 'application/json';
+  const lower = mime.toLowerCase();
+
+  if (lower.startsWith('multipart/') || lower === 'application/octet-stream') {
+    warnings.push(`Body type "${mime}" needs manual setup in the browser runner.`);
+    return { body: { kind: 'none' }, severity: 'manual' };
+  }
+
+  let sample: unknown;
+  if (media.example !== undefined) {
+    sample = media.example;
+  } else if (isObj(media.examples)) {
+    for (const ex of Object.values(media.examples)) {
+      const resolved = resolveLocalRef(root, ex, warnings);
+      if (isObj(resolved) && resolved.value !== undefined) {
+        sample = resolved.value;
+        break;
+      }
+    }
+  }
+  if (sample === undefined && media.schema !== undefined) {
+    sample = synthesizeExample(root, media.schema, warnings, { nodes: 0 });
+  }
+
+  if (lower.includes('json')) {
+    const clean = sample === undefined
+      ? {}
+      : typeof sample === 'string'
+        ? sanitizeRawBodyText(sample, mime, warnings)
+        : sanitizeJsonValue(sample, warnings);
+    const text = typeof clean === 'string' ? clean : JSON.stringify(clean, null, 2);
+    return {
+      body: { kind: 'raw', mime, text: text.slice(0, BRIDGE_LIMITS.bodyChars) },
+      severity: 'supported',
+    };
+  }
+  if (lower.startsWith('application/x-www-form-urlencoded')) {
+    const params = new URLSearchParams();
+    if (isObj(sample)) {
+      for (const [k, v] of Object.entries(sample)) {
+        const safeNested = v !== null && typeof v === 'object' ? sanitizeJsonValue(v, warnings) : v;
+        params.append(k, sanitizePairValue(k, formatExamplePrimitive(safeNested), 'query', warnings));
+      }
+    } else if (typeof sample === 'string') {
+      for (const [k, v] of new URLSearchParams(sample)) {
+        params.append(k, sanitizePairValue(k, v, 'query', warnings));
+      }
+    }
+    return { body: { kind: 'raw', mime, text: params.toString().slice(0, BRIDGE_LIMITS.bodyChars) }, severity: 'supported' };
+  }
+  const text = typeof sample === 'string'
+    ? sanitizeRawBodyText(sample, mime, warnings)
+    : sample === undefined
+      ? ''
+      : JSON.stringify(sanitizeJsonValue(sample, warnings), null, 2);
+  return { body: { kind: 'raw', mime, text: text.slice(0, BRIDGE_LIMITS.bodyChars) }, severity: 'supported' };
+}
+
+function mergeParameters(root: Obj, pathItem: Obj, op: Obj, warnings: string[]): Obj[] {
+  const combined = new Map<string, Obj>();
+  const addList = (list: unknown) => {
+    if (!Array.isArray(list)) return;
+    for (const raw of list) {
+      const resolved = resolveLocalRef(root, raw, warnings);
+      if (!isObj(resolved) || typeof resolved.name !== 'string' || typeof resolved.in !== 'string') continue;
+      const keyName = resolved.in === 'header' ? resolved.name.toLowerCase() : resolved.name;
+      combined.set(`${resolved.in}:${keyName}`, resolved);
+    }
+  };
+  addList(pathItem.parameters);
+  addList(op.parameters);
+  return [...combined.values()];
+}
+
+function bumpSeverity(current: ImportSeverity, next: ImportSeverity): ImportSeverity {
+  if (current === 'manual' || next === 'manual') return 'manual';
+  if (current === 'warning' || next === 'warning') return 'warning';
+  return 'supported';
+}
+
+function operationName(method: string, pathKey: string, op: Obj): string {
+  const candidate = typeof op.summary === 'string' && op.summary.trim()
+    ? op.summary.trim()
+    : typeof op.operationId === 'string' && op.operationId.trim()
+      ? op.operationId.trim()
+      : `${method} ${pathKey}`;
+  return cleanText(candidate, SAVED_REQUEST_LIMITS.nameChars);
+}
+
+/** Parses a Swagger 2.0 or OpenAPI 3.0/3.1 JSON/YAML document into a preview-only ImportPlan. */
+export function parseOpenApiImport(raw: string): ImportParseResult {
+  const parsed = parseSpecDocument(raw);
+  if (!parsed.ok) return parsed;
+  const doc = parsed.data;
+
+  const swaggerVersion = typeof doc.swagger === 'string' ? doc.swagger.trim() : '';
+  const openApiVersion = typeof doc.openapi === 'string' ? doc.openapi.trim() : '';
+  const isSwagger2 = swaggerVersion === '2.0';
+  const isOpenApi3 = /^3\.[01]\b/.test(openApiVersion);
+
+  if (!isSwagger2 && !isOpenApi3) {
+    return { ok: false, error: 'Unsupported document. Expected Swagger 2.0 or OpenAPI 3.0 / 3.1.' };
+  }
+  if (!isObj(doc.paths)) {
+    return { ok: false, error: 'This OpenAPI/Swagger document has no paths section.' };
+  }
+
+  const docWarnings: string[] = [];
+  const specVersion = isSwagger2 ? 'Swagger 2.0' : `OpenAPI ${openApiVersion}`;
+  const info = isObj(doc.info) ? doc.info : {};
+  const title = typeof info.title === 'string' && info.title.trim()
+    ? cleanText(info.title, SAVED_REQUEST_LIMITS.nameChars)
+    : 'Imported API';
+
+  const rootBase = resolveServerUrl(doc, {}, {}, isSwagger2, docWarnings).baseUrl;
+  const items: ImportedRequestItem[] = [];
+  let skippedForCap = 0;
+
+  for (const [pathKey, rawPathItem] of Object.entries(doc.paths)) {
+    const pathItem = resolveLocalRef(doc, rawPathItem, docWarnings);
+    if (!isObj(pathItem)) continue;
+
+    for (const methodKey of HTTP_METHODS) {
+      const rawOp = pathItem[methodKey];
+      if (!isObj(rawOp)) continue;
+
+      if (items.length >= IMPORT_LIMITS.maxEndpoints) {
+        skippedForCap++;
+        continue;
+      }
+
+      const method = methodKey.toUpperCase();
+      if (!isValidMethod(method)) continue;
+
+      const warnings: string[] = [];
+      let severity: ImportSeverity = 'supported';
+      const server = resolveServerUrl(doc, pathItem, rawOp, isSwagger2, warnings);
+      const { auth, severity: authSeverity } = resolveSecurity(doc, rawOp, isSwagger2, warnings);
+      severity = bumpSeverity(severity, authSeverity);
+
+      const query: Array<{ key: string; value: string; enabled: boolean }> = [];
+      const headers: Array<{ key: string; value: string; enabled: boolean }> = [];
+      const variables = new Map<string, string>();
+      if (server.baseUrl) variables.set('baseUrl', server.baseUrl);
+      for (const sv of server.vars) if (!variables.has(sv.key)) variables.set(sv.key, sv.value);
+
+      const params = mergeParameters(doc, pathItem, rawOp, warnings);
+      const formFields: Array<{ key: string; value: string; enabled: boolean }> = [];
+      let bodyParam: Obj | undefined;
+      let hasFileForm = false;
+
+      for (const param of params) {
+        const paramName = (param.name as string).trim();
+        const location = param.in as string;
+        const required = Boolean(param.required);
+        const rawExample = paramExample(param, doc, warnings);
+
+        if (location === 'query') {
+          if (auth.type === 'api_key' && auth.values.location === 'query' && auth.values.name.toLowerCase() === paramName.toLowerCase()) continue;
+          if (query.length >= BRIDGE_LIMITS.rows) {
+            warnings.push('Some query parameters were skipped (limit reached).');
+            continue;
+          }
+          const value = sanitizePairValue(paramName, rawExample, 'query', warnings).slice(0, BRIDGE_LIMITS.valueChars);
+          query.push({ key: paramName.slice(0, BRIDGE_LIMITS.keyChars), value, enabled: required || value !== '' });
+        } else if (location === 'header') {
+          const lowerName = paramName.toLowerCase();
+          if (lowerName === 'authorization' && (auth.type === 'bearer' || auth.type === 'basic')) continue;
+          if (auth.type === 'api_key' && auth.values.location === 'header' && auth.values.name.toLowerCase() === lowerName) continue;
+          if (lowerName === 'content-type') continue;
+          if (headers.length >= BRIDGE_LIMITS.rows) {
+            warnings.push('Some headers were skipped (limit reached).');
+            continue;
+          }
+          const value = sanitizeHeaderValue(sanitizePairValue(paramName, rawExample, 'header', warnings));
+          headers.push({ key: paramName.slice(0, BRIDGE_LIMITS.keyChars), value, enabled: required || value !== '' });
+        } else if (location === 'path') {
+          const safeName = paramName.startsWith('$') ? `p_${paramName.slice(1)}` : paramName;
+          const value = sanitizePairValue(safeName, rawExample, 'variable', warnings);
+          if (!variables.has(safeName)) variables.set(safeName, value);
+        } else if (location === 'cookie') {
+          warnings.push(`Cookie parameter "${paramName}" needs manual setup.`);
+          severity = bumpSeverity(severity, 'manual');
+        } else if (isSwagger2 && location === 'body') {
+          bodyParam = param;
+        } else if (isSwagger2 && location === 'formData') {
+          if (param.type === 'file') {
+            hasFileForm = true;
+          } else {
+            formFields.push({
+              key: paramName,
+              value: sanitizePairValue(paramName, rawExample, 'query', warnings),
+              enabled: true,
+            });
+          }
+        }
+      }
+
+      // Build URL using {{baseUrl}} and convert OpenAPI {param} path segments to {{param}}.
+      const convertedPath = pathKey.replace(/\{([^}\s]+)\}/g, (_match, rawParam: string) => {
+        const clean = rawParam.startsWith('$') ? `p_${rawParam.slice(1)}` : rawParam;
+        if (!variables.has(clean)) variables.set(clean, '');
+        return `{{${clean}}}`;
+      });
+      const normalizedPath = convertedPath.startsWith('/') ? convertedPath : `/${convertedPath}`;
+      const displayUrl = sanitizeUrl(`{{baseUrl}}${normalizedPath}`, warnings);
+
+      // Build request body.
+      let body: { kind: 'none' } | { kind: 'raw'; mime: string; text: string } = { kind: 'none' };
+      if (method !== 'GET' && method !== 'HEAD') {
+        if (isSwagger2) {
+          const consumes = Array.isArray(rawOp.consumes) ? rawOp.consumes : Array.isArray(doc.consumes) ? doc.consumes : [];
+          const primaryConsume = typeof consumes[0] === 'string' && consumes[0].trim()
+            ? cleanText(consumes[0].split(';')[0] ?? consumes[0], BRIDGE_LIMITS.keyChars)
+            : 'application/json';
+          const isMultipart = consumes.some((c) => typeof c === 'string' && c.toLowerCase().startsWith('multipart/'));
+          if (bodyParam) {
+            const sample = synthesizeExample(doc, bodyParam.schema, warnings, { nodes: 0 });
+            const text = primaryConsume.toLowerCase().includes('json')
+              ? JSON.stringify(sample === undefined ? {} : sanitizeJsonValue(sample, warnings), null, 2)
+              : typeof sample === 'string'
+                ? sanitizeRawBodyText(sample, primaryConsume, warnings)
+                : JSON.stringify(sample === undefined ? {} : sanitizeJsonValue(sample, warnings), null, 2);
+            body = { kind: 'raw', mime: primaryConsume, text: text.slice(0, BRIDGE_LIMITS.bodyChars) };
+          } else if (hasFileForm || isMultipart) {
+            warnings.push('File upload (multipart/form-data) needs manual setup in the browser runner.');
+            severity = bumpSeverity(severity, 'manual');
+          } else if (formFields.length > 0) {
+            const paramsOut = new URLSearchParams();
+            for (const f of formFields) paramsOut.append(f.key, f.value);
+            body = { kind: 'raw', mime: 'application/x-www-form-urlencoded', text: paramsOut.toString().slice(0, BRIDGE_LIMITS.bodyChars) };
+          }
+        } else if (rawOp.requestBody !== undefined) {
+          const reqBody = resolveLocalRef(doc, rawOp.requestBody, warnings);
+          if (isObj(reqBody) && isObj(reqBody.content)) {
+            const builtBody = buildBodyFromMedia(doc, reqBody.content, warnings);
+            body = builtBody.body;
+            severity = bumpSeverity(severity, builtBody.severity);
+          }
+        }
+      }
+
+      const variableRows = [...variables.entries()]
+        .slice(0, SAVED_REQUEST_LIMITS.variables)
+        .map(([key, value]) => ({
+          key: key.slice(0, BRIDGE_LIMITS.keyChars),
+          value: isCredentialName(key) ? '' : value,
+        }));
+
+      const rawTag = Array.isArray(rawOp.tags) && typeof rawOp.tags[0] === 'string' ? [rawOp.tags[0]] : [];
+      const folderPath = sanitizeFolderPath(rawTag);
+      const name = operationName(method, pathKey, rawOp);
+
+      const candidate = {
+        format: 1 as const,
+        definition: {
+          method,
+          url: displayUrl,
+          query,
+          headers,
+          auth,
+          body,
+          settings: { followRedirects: false, maxRedirects: 0, timeouts: DEFAULT_TIMEOUTS },
+          source: {
+            kind: 'openapi' as const,
+            ref: cleanText(typeof rawOp.operationId === 'string' && rawOp.operationId.trim() ? rawOp.operationId : `${method} ${pathKey}`, 200),
+          },
+        },
+        variables: variableRows,
+      };
+
+      const validated = validateSavedContent(candidate);
+      if (!validated.ok) {
+        docWarnings.push(`Skipped "${name}" (${method} ${pathKey}): ${validated.error}`);
+        continue;
+      }
+
+      const dedupedWarnings = uniqueWarnings(warnings);
+      if (dedupedWarnings.length > 0 && severity === 'supported') severity = 'warning';
+
+      items.push({
+        id: `oa:${items.length}:${method}:${pathKey}`,
+        folderPath,
+        name,
+        method,
+        url: displayUrl,
+        content: validated.content,
+        status: severity,
+        action: 'add',
+        warnings: dedupedWarnings,
+        missingSecrets: secretNamesOf(validated.content),
+      });
+    }
+  }
+
+  if (skippedForCap > 0) {
+    docWarnings.push(`Only the first ${IMPORT_LIMITS.maxEndpoints} endpoints were loaded (${skippedForCap} more skipped).`);
+  }
+  if (items.length === 0) {
+    return { ok: false, error: 'No supported HTTP operations were found in this Swagger/OpenAPI document.' };
+  }
+
+  const missingSecrets = [...new Set(items.flatMap((item) => item.missingSecrets))];
+  return {
+    ok: true,
+    plan: {
+      source: 'openapi',
+      title,
+      specVersion,
+      baseUrl: rootBase || undefined,
+      items,
+      warnings: uniqueWarnings(docWarnings),
+      missingSecrets,
+    },
+  };
+}

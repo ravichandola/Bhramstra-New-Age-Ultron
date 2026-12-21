@@ -1,4 +1,4 @@
-import { Plus, Save, Search } from 'lucide-react';
+import { Plus, Save, Search, Upload } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { SavedTree } from '../../domain/savedRequests';
 import { methodBadgeClass } from './workbenchFormat';
@@ -12,13 +12,14 @@ interface PaletteItem {
 }
 
 /** Keyboard-first Obsidian command palette (Cmd/Ctrl+K) built on the native modal `<dialog>`. */
-export function CommandPalette({ open, tree, onClose, onOpenRequest, onNewRequest, onSave }: {
+export function CommandPalette({ open, tree, onClose, onOpenRequest, onNewRequest, onSave, onImport }: {
   open: boolean;
   tree: SavedTree | null;
   onClose: () => void;
   onOpenRequest: (id: string) => void;
   onNewRequest: () => void;
   onSave: () => void;
+  onImport?: () => void;
 }) {
   const titleId = useId();
   const listboxId = useId();
@@ -52,6 +53,7 @@ export function CommandPalette({ open, tree, onClose, onOpenRequest, onNewReques
     const actions: PaletteItem[] = [
       { id: 'action:new', label: 'New request', detail: 'Start a fresh draft', run: onNewRequest },
       { id: 'action:save', label: 'Save request', detail: 'Save current draft (⌘S)', run: onSave },
+      ...(onImport ? [{ id: 'action:import', label: 'Import OpenAPI or cURL…', detail: 'Preview before saving', run: onImport }] : []),
     ];
     const requests: PaletteItem[] = (tree?.requests ?? []).map((request) => ({
       id: `req:${request.id}`,
@@ -67,7 +69,7 @@ export function CommandPalette({ open, tree, onClose, onOpenRequest, onNewReques
       item.detail.toLowerCase().includes(q) ||
       (item.method?.toLowerCase().includes(q) ?? false)
     );
-  }, [query, tree, folderNames, onNewRequest, onSave, onOpenRequest]);
+  }, [query, tree, folderNames, onNewRequest, onSave, onOpenRequest, onImport]);
 
   const safeIndex = items.length > 0 ? Math.min(activeIndex, items.length - 1) : -1;
   const activeOptionId = safeIndex >= 0 ? `${listboxId}-opt-${safeIndex}` : undefined;
@@ -173,6 +175,8 @@ export function CommandPalette({ open, tree, onClose, onOpenRequest, onNewReques
                     </span>
                   ) : item.id === 'action:save' ? (
                     <Save size={14} className="flex-none text-wb-accent-soft" aria-hidden="true" />
+                  ) : item.id === 'action:import' ? (
+                    <Upload size={14} className="flex-none text-wb-accent-soft" aria-hidden="true" />
                   ) : (
                     <Plus size={14} className="flex-none text-wb-accent-soft" aria-hidden="true" />
                   )}

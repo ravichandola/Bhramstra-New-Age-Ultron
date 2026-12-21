@@ -449,13 +449,17 @@ describe('saved workbench: overflow menu and recent history', () => {
     expect(await screen.findByRole('dialog', { name: 'Save request' })).toBeInTheDocument();
   });
 
-  it('hides the overflow trigger when there are no overflow actions and opens History from the menu when available', async () => {
+  it('keeps Import in the overflow menu when no request is open and opens History from the menu when available', async () => {
     const user = userEvent.setup();
     const repo = fakeRepository(sampleTree);
     repo.revisions.mockResolvedValue([{ revision: 1, contentHash: 'h1', bytes: 100, createdAt: '2026-12-21T09:00:00Z', createdByName: 'Asha Rao' }]);
     show(repo);
     await screen.findByRole('button', { name: 'GET List items' });
-    expect(screen.queryByRole('button', { name: 'More actions' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(screen.getByRole('menuitem', { name: 'Import…' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Check extension' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'History' })).not.toBeInTheDocument();
+    await user.keyboard('{Escape}');
 
     await user.click(screen.getByRole('button', { name: 'GET List items' }));
     await user.click(screen.getByRole('button', { name: 'More actions' }));
