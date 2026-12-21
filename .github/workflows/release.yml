@@ -11,8 +11,7 @@ permissions:
 
 jobs:
   release:
-    # Match CI's runner for Playwright's Chromium system dependencies.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -27,6 +26,8 @@ jobs:
         run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec wxt prepare
+      - name: Prepare APT sources for Playwright
+        run: bash .github/scripts/prepare-playwright-apt.sh
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test
       - run: pnpm typecheck

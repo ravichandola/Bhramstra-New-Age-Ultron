@@ -25,8 +25,7 @@ permissions:
 jobs:
   unit:
     name: Unit tests, typecheck, builds
-    # Playwright's apt update can fail on the Ubuntu 26.04 runner's Microsoft package feed.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -40,6 +39,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # tsconfig.json extends .wxt/tsconfig.json, which is generated (not committed); Vitest needs it.
       - run: pnpm exec wxt prepare
+      - name: Prepare APT sources for Playwright
+        run: bash .github/scripts/prepare-playwright-apt.sh
       # Some companion tests (deep scan) drive a real browser, including the headless shell.
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
@@ -52,7 +53,7 @@ jobs:
 
   e2e-backend:
     name: Backend E2E (local Supabase)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
@@ -77,6 +78,8 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - name: Prepare APT sources for Playwright
+        run: bash .github/scripts/prepare-playwright-apt.sh
       - name: Install Chromium
         if: steps.pw-cache.outputs.cache-hit != 'true'
         run: pnpm exec playwright install --with-deps --no-shell chromium
