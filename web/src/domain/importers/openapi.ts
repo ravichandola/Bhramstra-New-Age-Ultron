@@ -5,6 +5,7 @@ import {
   cleanText,
   DEFAULT_TIMEOUTS,
   isValidMethod,
+  oauthAuthFrom,
   sanitizeFolderPath,
   sanitizeHeaderValue,
   sanitizeJsonValue,
@@ -249,6 +250,32 @@ function synthesizeExample(
   return undefined;
 }
 
+/** The OAuth 2.0 settings of one security scheme: the client credentials or authorization code flow, if it has one. */
+function oauthFlowOf(
+  scheme: Obj,
+  requiredScopes: unknown,
+  schemeKey: string,
+  isSwagger2: boolean,
+): { auth: BridgeAuth; grant: 'client_credentials' | 'authorization_code' } | null {
+  const candidates: Array<{ grant: 'client_credentials' | 'authorization_code'; flow: Obj }> = [];
+  if (isSwagger2) {
+    if (scheme.flow === 'application') candidates.push({ grant: 'client_credentials', flow: scheme });
+    if (scheme.flow === 'accessCode') candidates.push({ grant: 'authorization_code', flow: scheme });
+  } else if (isObj(scheme.flows)) {
+    if (isObj(scheme.flows.clientCredentials)) candidates.push({ grant: 'client_credentials', flow: scheme.flows.clientCredentials });
+    if (isObj(scheme.flows.authorizationCode)) candidates.push({ grant: 'authorization_code', flow: scheme.flows.authorizationCode });
+  }
+  const scopes = Array.isArray(requiredScopes) ? requiredScopes.filter((scope): scope is string => typeof scope === 'string') : [];
+  for (const { grant, flow } of candidates) {
+    const auth = oauthAuthFrom({
+      grant, tokenUrl: flow.tokenUrl, authUrl: flow.authorizationUrl, scopes,
+      secretName: toSecretName(`${schemeKey}_client_secret`, 'client_secret'),
+    });
+    if (auth) return { auth, grant };
+  }
+  return null;
+}
+
 function resolveSecurity(
   root: Obj,
   op: Obj,
@@ -306,9 +333,15 @@ function resolveSecurity(
         } else if (resolved.in === 'cookie') {
           manualReason = `Cookie API key "${schemeKey}" needs manual setup.`;
         }
-      } else if (lowerType === 'oauth2' && keys.length === 1) {
-        oauthFallback ??= schemeKey;
-      } else if (lowerType === 'oauth2' || lowerType === 'openidconnect') {
+      } else if (lowerType === 'oauth2') {
+        const flow = oauthFlowOf(resolved, requirement[schemeKey], schemeKey, isSwagger2);
+        if (flow && keys.length === 1) {
+          warnings.push(`OAuth 2.0 scheme "${schemeKey}" was imported with its token URL${flow.grant === 'authorization_code' ? ' and sign-in URL' : ''}. Fill in the "client_id" variable and set the client secret in Authentication.`);
+          return { auth: flow.auth, severity: 'warning' };
+        }
+        if (keys.length === 1) oauthFallback ??= schemeKey;
+        else manualReason = `Security scheme "${schemeKey}" (${resolved.type}) needs manual setup.`;
+      } else if (lowerType === 'openidconnect') {
         manualReason = `Security scheme "${schemeKey}" (${resolved.type}) needs manual setup.`;
       }
 
@@ -513,6 +546,7 @@ export function parseOpenApiImport(raw: string, specUrl?: string): ImportParseRe
       const headers: Array<{ key: string; value: string; enabled: boolean }> = [];
       const variables = new Map<string, string>();
       if (server.baseUrl) variables.set('baseUrl', server.baseUrl);
+      if (auth.type === 'oauth2' && auth.values.clientId.includes('{{client_id}}')) variables.set('client_id', '');
       for (const sv of server.vars) if (!variables.has(sv.key)) variables.set(sv.key, sv.value);
 
       const params = mergeParameters(doc, pathItem, rawOp, warnings);

@@ -11,6 +11,7 @@ import {
   sanitizePairValue,
   sanitizeRawBodyText,
   sanitizeUrl,
+  oauthAuthFrom,
   secretNamesOf,
   toSecretName,
   uniqueWarnings,
@@ -150,6 +151,37 @@ function resolvePostmanAuth(authInput: unknown, warnings: string[]): { auth: Bri
       },
       severity: 'supported',
     };
+  }
+
+  if (kind === 'oauth2') {
+    const kv = postmanKeyValueMap(authInput, 'oauth2');
+    const grantType = (kv.get('grant_type') ?? 'authorization_code').trim().toLowerCase();
+    const grant = grantType === 'client_credentials' ? 'client_credentials'
+      : grantType === 'authorization_code' || grantType === 'authorization_code_with_pkce' ? 'authorization_code' : null;
+    if (!grant) {
+      warnings.push(`OAuth 2.0 grant type "${cleanText(grantType, 40)}" needs manual setup.`);
+      return { auth: { type: 'none' }, severity: 'manual' };
+    }
+    if (grant === 'authorization_code' && grantType !== 'authorization_code_with_pkce') {
+      warnings.push('OAuth 2.0 authorization code is imported with PKCE, which the extension always uses. Check your provider allows it.');
+    }
+    const clientId = (kv.get('clientId') ?? '').trim();
+    const authType = (kv.get('client_authentication') ?? 'header').trim().toLowerCase();
+    const auth = oauthAuthFrom({
+      grant,
+      tokenUrl: kv.get('accessTokenUrl'),
+      authUrl: kv.get('authUrl'),
+      clientId: clientId || undefined,
+      scopes: (kv.get('scope') ?? '').split(/\s+/).filter(Boolean),
+      secretName: 'client_secret',
+      clientAuth: authType === 'body' ? 'body' : 'basic',
+    });
+    if (!auth) {
+      warnings.push('OAuth 2.0 needs manual setup: the token URL must be a complete https address.');
+      return { auth: { type: 'none' }, severity: 'manual' };
+    }
+    if ((kv.get('clientSecret') ?? '').trim()) warnings.push('The OAuth 2.0 client secret value was not imported. Set the "client_secret" secret in the extension.');
+    return { auth, severity: 'warning' };
   }
 
   warnings.push(`Authentication type "${cleanText(authInput.type, 40)}" needs manual setup.`);
@@ -452,6 +484,7 @@ export function parsePostmanImport(raw: string): ImportParseResult {
         ...filteredQuery.flatMap((q) => [q.key, q.value]),
         ...headers.flatMap((h) => [h.key, h.value]),
         auth.type === 'api_key' ? auth.values.name : auth.type === 'basic' ? auth.values.username : '',
+        ...(auth.type === 'oauth2' ? [auth.values.tokenUrl, auth.values.authUrl, auth.values.clientId, auth.values.scopes] : []),
         body.kind === 'raw' ? body.mime : '',
         body.kind === 'raw' ? body.text : '',
       ]);
@@ -462,6 +495,7 @@ export function parsePostmanImport(raw: string): ImportParseResult {
           varMap.set(name, collectionVars.get(name)!);
         }
       }
+      if (auth.type === 'oauth2' && auth.values.clientId.includes('{{client_id}}') && !varMap.has('client_id')) varMap.set('client_id', '');
       for (const paramName of pathParamNames) {
         if (!varMap.has(paramName)) varMap.set(paramName, '');
       }
