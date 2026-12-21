@@ -173,6 +173,22 @@ Build the extension with `WXT_WORKBENCH_BRIDGE=1` and `WXT_ADMIN_URL` set to the
 Chrome Web Store `WXT_EXTENSION_URL` or set `WXT_WORKBENCH_EXTENSION_ID` to the ID of the unpacked build under
 `chrome://extensions`. The local Console and extension need to use the same Supabase project and account.
 
+### Send history and kept response bodies
+
+Every send is remembered on this computer: the extension keeps the last 50 (method, address without query values, status, time, runner).
+If a person turns on **Keep response bodies on this computer**, the extension also keeps the body bytes in the browser database: 50 MB
+in all, 7 days each, never in synced storage. A body that was kept completely downloads as the exact bytes under a safe file name;
+over the cap the viewer says "Too large to keep" and offers no download. The Console never renders a body as HTML.
+
+The **Sends** button opens History with two tabs. **Mine** lists this computer's sends and can share one, on purpose, with the
+workspace. **Shared** lists what people shared (who and when), opens an entry as an unsaved draft, and lets the owner of an entry, or an
+admin, delete it. The shared copy holds the same request snapshot a saved request holds (secret names, never values), the status, the
+timings and the runner. A response body is stored only when the workspace allows it (`api_retention_days` above 0) and the sender ticks
+"Include the response body"; the database keeps a reference with an expiry, and an expired body leaves the entry with "Body expired".
+Uploading the body bytes to Storage is behind a port (`HistoryBodyUploader`) that has no real implementation yet, so the tick stays off
+until the Storage bucket and the extension-to-Console hand-off of kept bytes are added. Migration `20270103090000_api_history.sql`
+must be applied first.
+
 ## The plan in one view
 
 ```mermaid
