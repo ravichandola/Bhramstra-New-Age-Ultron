@@ -16,7 +16,7 @@ export const IMPORT_LIMITS = {
   maxSchemaNodes: 500,
 } as const;
 
-export type ImportSourceKind = 'openapi' | 'curl';
+export type ImportSourceKind = 'openapi' | 'postman' | 'curl';
 export type ImportSeverity = 'supported' | 'warning' | 'manual';
 
 export interface ImportedRequestItem {

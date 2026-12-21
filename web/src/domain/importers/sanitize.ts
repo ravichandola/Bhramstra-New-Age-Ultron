@@ -172,17 +172,30 @@ export function sanitizeJsonValue(value: unknown, warnings: string[], depth = 0,
   }
 }
 
-/** Redacts literal JSON/form credential values inside plain or invalid-JSON body text without failing parsing. */
+/** Redacts literal JSON or form-encoded credential values inside raw body text without failing parsing. */
 export function sanitizeRawBodyText(text: string, mime: string, warnings: string[]): string {
   const trimmed = text.trim();
   if (!trimmed) return text;
-  if (mime.toLowerCase().includes('json') || /^[{[]/.test(trimmed)) {
+  const lowerMime = mime.toLowerCase();
+  if (lowerMime.includes('json') || /^[{[]/.test(trimmed)) {
     try {
       return JSON.stringify(sanitizeJsonValue(JSON.parse(trimmed), warnings), null, 2);
     } catch {
       warnings.push('Request body was cleared because it could not be safely parsed as JSON.');
       return '';
     }
+  }
+  const looksFormEncoded = lowerMime.includes('x-www-form-urlencoded') || (/^[^=\s]+=[^&]*(&[^=\s]+=[^&]*)+$/.test(trimmed));
+  if (looksFormEncoded) {
+    const params = new URLSearchParams(trimmed);
+    const out = new URLSearchParams();
+    let changed = false;
+    for (const [k, v] of params) {
+      const safe = sanitizePairValue(k, v, 'query', warnings);
+      if (safe !== v) changed = true;
+      out.append(k, safe);
+    }
+    return changed ? out.toString() : text;
   }
   return text;
 }

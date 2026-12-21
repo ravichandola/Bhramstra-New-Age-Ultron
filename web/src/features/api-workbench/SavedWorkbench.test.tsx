@@ -194,14 +194,42 @@ describe('saved workbench: opening and saving again', () => {
     });
   });
 
-  it('opens a request this Console cannot read as read-only', async () => {
+  it('opens a request this Console cannot read as read-only and blocks restoring over it', async () => {
     const user = userEvent.setup();
     const repo = show();
-    repo.open.mockResolvedValue(opened({ content: null }));
+    repo.open.mockResolvedValue(opened({ revision: 2, headRevision: 2, content: null }));
+    repo.revisions.mockResolvedValue([
+      { revision: 2, contentHash: 'h2', bytes: 100, createdAt: '2026-12-21T10:00:00Z', createdByName: 'Asha Rao' },
+      { revision: 1, contentHash: 'h1', bytes: 100, createdAt: '2026-12-21T09:00:00Z', createdByName: 'Asha Rao' },
+    ]);
     await user.click(await screen.findByRole('button', { name: 'GET List items' }));
     expect(await screen.findByText(/saved by a newer Console/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(screen.getByLabelText('Request URL')).toBeDisabled();
     expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'History' }));
+    const list = await screen.findByRole('list', { name: 'Revisions' });
+    expect(within(list).getByText('Revision 1')).toBeInTheDocument();
+    await user.click(within(list).getByRole('button', { name: 'Restore revision 1' }));
+    expect(await screen.findByText('This request was saved by a newer Console and cannot be edited here.')).toBeInTheDocument();
+  });
+
+  it('detaches the draft as unsaved when saving a request deleted by someone else', async () => {
+    const user = userEvent.setup();
+    const repo = show();
+    repo.save.mockRejectedValueOnce(Object.assign(new Error('That saved request no longer exists.'), { code: 'P0002' }));
+    await user.click(await screen.findByRole('button', { name: 'GET List items' }));
+    await setUrl(user, 'https://api.test/still-here');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByText(/deleted by someone else/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'New request' })).toBeInTheDocument();
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+    expect(screen.getByLabelText('Request URL')).toHaveValue('https://api.test/still-here');
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('dialog', { name: 'Save request' })).toBeInTheDocument();
   });
 
   it('shows an error and reloads the list when the request is gone', async () => {

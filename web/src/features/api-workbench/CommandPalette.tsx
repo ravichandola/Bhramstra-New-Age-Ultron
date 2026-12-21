@@ -53,7 +53,7 @@ export function CommandPalette({ open, tree, onClose, onOpenRequest, onNewReques
     const actions: PaletteItem[] = [
       { id: 'action:new', label: 'New request', detail: 'Start a fresh draft', run: onNewRequest },
       { id: 'action:save', label: 'Save request', detail: 'Save current draft (⌘S)', run: onSave },
-      ...(onImport ? [{ id: 'action:import', label: 'Import OpenAPI or cURL…', detail: 'Preview before saving', run: onImport }] : []),
+      ...(onImport ? [{ id: 'action:import', label: 'Import OpenAPI, Postman or cURL…', detail: 'Preview before saving', run: onImport }] : []),
     ];
     const requests: PaletteItem[] = (tree?.requests ?? []).map((request) => ({
       id: `req:${request.id}`,

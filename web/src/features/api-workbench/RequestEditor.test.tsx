@@ -216,6 +216,56 @@ describe('Workbench request editor', () => {
       expect((send.send as ReturnType<typeof vi.fn>).mock.calls[0]![0].variables.baseUrl).toBe('https://dev.api.test');
     });
 
+    it('sends only variables referenced by the request and omits unused profile or draft values', async () => {
+      const user = userEvent.setup();
+      const send = fakeSend();
+      const richProfile: VariableProfile = {
+        id: 'dev',
+        name: 'Development',
+        variables: [
+          { id: 1, key: 'baseUrl', value: 'https://dev.api.test', enabled: true },
+          { id: 2, key: 'unusedProfileVar', value: 'should-not-be-sent', enabled: true },
+          { id: 3, key: 'hdrVal', value: 'ok', enabled: true },
+          { id: 4, key: 'bodyVal', value: 'hello', enabled: true },
+          { id: 5, key: 'basicUser', value: 'alice', enabled: true },
+        ],
+      };
+      const draftWithUnused = {
+        ...EMPTY_DRAFT,
+        method: 'POST',
+        url: '{{ baseUrl }}/items',
+        auth: { type: 'basic' as const, username: '{{basicUser}}', secret: 'password' },
+        bodyKind: 'raw' as const,
+        mime: 'application/json',
+        text: '{"msg":"{{bodyVal}}"}',
+        headers: [
+          { id: 1, key: 'X-Used', value: '{{hdrVal}}', enabled: true },
+          { id: 2, key: 'X-Off', value: '{{disabledOnly}}', enabled: false },
+        ],
+        variables: [
+          { id: 3, key: 'disabledOnly', value: 'off', enabled: true },
+          { id: 4, key: 'unusedDraftVar', value: 'skip', enabled: true },
+        ],
+      };
+      const secrets = fakeSecrets(['password']);
+      render(<Harness send={send} secrets={secrets} activeProfile={richProfile} initial={draftWithUnused} />);
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      await waitFor(() => expect(send.send).toHaveBeenCalledOnce());
+      expect((send.send as ReturnType<typeof vi.fn>).mock.calls[0]![0].variables).toEqual({
+        baseUrl: 'https://dev.api.test',
+        hdrVal: 'ok',
+        bodyVal: 'hello',
+        basicUser: 'alice',
+      });
+    });
+
+    it('disables editing and sending when readOnly is true', () => {
+      const send = fakeSend();
+      render(<RequestEditor draft={EMPTY_DRAFT} onChange={vi.fn()} send={send} readOnly />);
+      expect(screen.getByLabelText('Request URL')).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    });
+
     it('asks the extension about the secret for the profile address', async () => {
       const secrets = fakeSecrets();
       renderAuth(<Harness secrets={secrets} activeProfile={profile} initial={{ ...templated, auth: { type: 'bearer', secret: 'token' } }} />);

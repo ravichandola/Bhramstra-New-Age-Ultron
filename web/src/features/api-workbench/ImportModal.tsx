@@ -1,11 +1,12 @@
 import { Button } from '@bhramastra/ui';
-import { AlertTriangle, CheckCircle2, FileUp, Globe, Loader2, ShieldAlert, Terminal, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, FileJson, FileUp, Globe, Loader2, ShieldAlert, Terminal, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { useServices } from '../../application/services';
 import {
   IMPORT_LIMITS,
   parseCurlImport,
   parseOpenApiImport,
+  parsePostmanImport,
   reconcileImportPlan,
   type ImportPlan,
   type ImportSourceKind,
@@ -55,12 +56,15 @@ export function ImportModal({
   const pressedOutsideRef = useRef(false);
   const closingFromPropRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const postmanFileRef = useRef<HTMLInputElement | null>(null);
   const collectionInputRef = useRef<HTMLInputElement | null>(null);
 
   const [source, setSource] = useState<ImportSourceKind>('openapi');
   const [specUrl, setSpecUrl] = useState('');
   const [specText, setSpecText] = useState('');
+  const [postmanText, setPostmanText] = useState('');
   const [curlText, setCurlText] = useState('');
+  const postmanTextId = useId();
   const [parseError, setParseError] = useState<string | null>(null);
   const [rawPlan, setRawPlan] = useState<ImportPlan | null>(null);
   const [targetCollection, setTargetCollection] = useState('');
@@ -121,12 +125,18 @@ export function ImportModal({
     queueMicrotask(() => collectionInputRef.current?.focus());
   };
 
+  const parseForSource = (kind: ImportSourceKind, text: string) =>
+    kind === 'openapi'
+      ? parseOpenApiImport(text)
+      : kind === 'postman'
+        ? parsePostmanImport(text)
+        : parseCurlImport(text);
+
   const handlePreview = (textOverride?: string) => {
     urlFetch.cancel();
     setParseError(null);
-    const result = source === 'openapi'
-      ? parseOpenApiImport(textOverride ?? specText)
-      : parseCurlImport(textOverride ?? curlText);
+    const currentText = source === 'openapi' ? specText : source === 'postman' ? postmanText : curlText;
+    const result = parseForSource(source, textOverride ?? currentText);
     if (!result.ok) {
       setParseError(result.error);
       return;
@@ -134,7 +144,7 @@ export function ImportModal({
     applyPlan(result.plan);
   };
 
-  const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (event: ChangeEvent<HTMLInputElement>, kind: 'openapi' | 'postman' = 'openapi') => {
     urlFetch.cancel();
     const file = event.target.files?.[0];
     event.target.value = '';
@@ -145,9 +155,10 @@ export function ImportModal({
     }
     try {
       const content = await file.text();
-      setSpecText(content);
+      if (kind === 'postman') setPostmanText(content);
+      else setSpecText(content);
       setParseError(null);
-      const result = parseOpenApiImport(content);
+      const result = parseForSource(kind, content);
       if (!result.ok) {
         setParseError(result.error);
         return;
@@ -302,7 +313,7 @@ export function ImportModal({
         <div>
           <h1 id={titleId} className="m-0 text-[15px] font-semibold text-wb-text">Import requests</h1>
           <p className="m-0 mt-0.5 text-[11.5px] text-wb-dim">
-            Parsed locally in your browser. Example tokens, keys, and passwords are never saved.
+            Parsed locally in your browser. Example tokens, keys, and passwords are never saved. Scripts are never run.
           </p>
         </div>
         <button
@@ -322,11 +333,12 @@ export function ImportModal({
       {!plan ? (
         <div className="flex flex-col gap-4 p-5">
           {/* Source tabs */}
-          <div role="tablist" aria-label="Import source" className="flex gap-1 border-b border-wb-line">
+          <div role="tablist" aria-label="Import source" className="flex gap-1 overflow-x-auto border-b border-wb-line">
             {([
               { id: 'openapi', label: 'OpenAPI / Swagger', Icon: FileUp },
+              { id: 'postman', label: 'Postman v2.1', Icon: FileJson },
               { id: 'curl', label: 'cURL', Icon: Terminal },
-            ] as const).map(({ id, label, Icon }) => {
+            ] as const).map(({ id, label, Icon }, index, list) => {
               const selected = source === id;
               return (
                 <button
@@ -340,7 +352,12 @@ export function ImportModal({
                   onKeyDown={(event) => {
                     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== 'Home' && event.key !== 'End') return;
                     event.preventDefault();
-                    const next: ImportSourceKind = event.key === 'Home' ? 'openapi' : event.key === 'End' ? 'curl' : id === 'openapi' ? 'curl' : 'openapi';
+                    const nextIdx = event.key === 'Home'
+                      ? 0
+                      : event.key === 'End'
+                        ? list.length - 1
+                        : (index + (event.key === 'ArrowRight' ? 1 : -1) + list.length) % list.length;
+                    const next = list[nextIdx]!.id;
                     urlFetch.cancel();
                     setSource(next);
                     setParseError(null);
@@ -351,7 +368,7 @@ export function ImportModal({
                     setSource(id);
                     setParseError(null);
                   }}
-                  className="relative inline-flex items-center gap-1.5 border-0 bg-transparent px-3 py-2 text-[12.5px] font-medium text-wb-muted transition hover:text-wb-text aria-[selected=true]:text-wb-text aria-[selected=true]:after:absolute aria-[selected=true]:after:inset-x-0 aria-[selected=true]:after:bottom-0 aria-[selected=true]:after:border-b-2 aria-[selected=true]:after:border-wb-accent"
+                  className="relative inline-flex flex-none items-center gap-1.5 whitespace-nowrap border-0 bg-transparent px-3 py-2 text-[12.5px] font-medium text-wb-muted transition hover:text-wb-text aria-[selected=true]:text-wb-text aria-[selected=true]:after:absolute aria-[selected=true]:after:inset-x-0 aria-[selected=true]:after:bottom-0 aria-[selected=true]:after:border-b-2 aria-[selected=true]:after:border-wb-accent"
                 >
                   <Icon size={14} aria-hidden="true" />
                   {label}
@@ -435,6 +452,39 @@ export function ImportModal({
                     spellCheck={false}
                     onChange={(event) => setSpecText(event.target.value)}
                     placeholder={'openapi: 3.0.3\ninfo:\n  title: My API\npaths:\n  /items:\n    get:\n      summary: List items'}
+                    className="wb-scroll w-full resize-y rounded-xl border border-wb-line bg-wb-obsidian p-3 font-mono text-[12px] leading-5 text-wb-text outline-none placeholder:text-wb-dim focus:border-wb-accent/60"
+                  />
+                </div>
+              </>
+            ) : source === 'postman' ? (
+              <>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    ref={postmanFileRef}
+                    type="file"
+                    accept=".json,application/json"
+                    aria-label="Upload Postman v2.1 collection file"
+                    onChange={(event) => void handleFileChange(event, 'postman')}
+                    className="sr-only"
+                  />
+                  <Button onClick={() => postmanFileRef.current?.click()} size="small">
+                    <FileJson size={14} aria-hidden="true" />
+                    Choose Postman JSON file
+                  </Button>
+                  <span className="text-[11.5px] text-wb-dim">Max 2 MB, up to 200 requests</span>
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor={postmanTextId} className="text-[11.5px] font-semibold text-wb-muted">
+                    Or paste Postman Collection v2.1 JSON
+                  </label>
+                  <textarea
+                    id={postmanTextId}
+                    rows={8}
+                    value={postmanText}
+                    spellCheck={false}
+                    onChange={(event) => setPostmanText(event.target.value)}
+                    placeholder={'{\n  "info": { "name": "My Collection", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json" },\n  "item": []\n}'}
                     className="wb-scroll w-full resize-y rounded-xl border border-wb-line bg-wb-obsidian p-3 font-mono text-[12px] leading-5 text-wb-text outline-none placeholder:text-wb-dim focus:border-wb-accent/60"
                   />
                 </div>
