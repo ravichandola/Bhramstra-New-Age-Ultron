@@ -11,6 +11,7 @@ import type { DraftContent, ReviewDecision, SharedTestCase, TestCaseSummary, Wai
 import type { Me, Person, Settings, Workspace, WorkspaceRole } from '../domain/workspace';
 import type { ProviderId } from '../shared-kernel/providers';
 import type { LibraryCase } from '../domain/stepLibrary';
+import type { HistoryBodyRef, OpenedHistoryEntry, ShareHistoryInput, SharedHistoryEntry } from '../domain/apiHistory';
 import type { EnvironmentSaveInput, EnvironmentSaveOutcome, EnvironmentSummary, OpenedEnvironment } from '../domain/environments';
 import type { OpenedRequest, RevisionSummary, SaveOutcome, SavedFolder, SavedTree } from '../domain/savedRequests';
 import type { ReusableBlock } from '../shared-kernel/testCases';
@@ -281,6 +282,19 @@ export interface EnvironmentRepository {
   remove(workspaceId: string, id: string): Promise<void>;
 }
 
+export interface HistoryRepository {
+  settings(workspaceId: string): Promise<{ retentionDays: number }>;
+  list(workspaceId: string, before?: string): Promise<SharedHistoryEntry[]>;
+  get(workspaceId: string, id: string): Promise<OpenedHistoryEntry>;
+  share(workspaceId: string, input: ShareHistoryInput): Promise<{ id: string }>;
+  remove(workspaceId: string, id: string): Promise<void>;
+}
+
+/** Puts a response body into workspace Storage and returns the reference. Behind a port so tests use a fake. */
+export interface HistoryBodyUploader {
+  upload(workspaceId: string, bytes: Uint8Array, contentType: string): Promise<HistoryBodyRef>;
+}
+
 export interface Services {
   config: AppConfig;
   auth: AuthGateway;
@@ -299,4 +313,7 @@ export interface Services {
   workbenchConnection?: WorkbenchConnection;
   savedRequests: SavedRequestRepository;
   environments?: EnvironmentRepository;
+  history?: HistoryRepository;
+  /** Not wired yet: sharing a body needs the Storage bucket. Without it the body option stays off. */
+  historyBodies?: HistoryBodyUploader;
 }
