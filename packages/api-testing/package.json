@@ -5,6 +5,7 @@
   "description": "Test fixtures for the Bhramastra API Workbench.",
   "type": "module",
   "exports": {
-    ".": "./src/fixtureServer.ts"
+    ".": "./src/fixtureServer.ts",
+    "./ssrf": "./src/ssrf/index.ts"
   }
 }
