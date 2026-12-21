@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 import { settingsKey } from '@bhramastra/api-core';
-import { OAUTH_CALLBACK_TYPE, createOAuthExternalListener, handleOAuthCallback, tokenState } from './oauthBridge';
+import { OAUTH_CALLBACK_TYPE, OAUTH_TOKEN_REMOVE_TYPE, createOAuthExternalListener, handleOAuthCallback, handleTokenRemove, tokenState } from './oauthBridge';
 import { settingsFrom } from './oauthProvider';
 import type { PendingOAuth } from './oauthPrompt';
 import { createTokenStorage, tokenFor } from './oauthTokens';
@@ -358,5 +358,35 @@ describe('the sign-in callback', () => {
     const ctx = setup();
     ctx.prompt.readPending.mockRejectedValue(new Error('storage'));
     expect((await finish(ctx, msg())).reply).toEqual({ ok: false, code: 'check_failed' });
+  });
+});
+
+describe('removing a token from the extension list', () => {
+  const runtimeId = 'my-extension-id';
+  const prefix = 'chrome-extension://my-extension-id/workbench-approval.html';
+  const scope = { workspaceId: 'w1', origin: 'https://api.test', settingsKey: 'k1' };
+  const message = { type: OAUTH_TOKEN_REMOVE_TYPE, ...scope };
+  const run = (msg: unknown, sender: object, userId: string | null = 'u1') => {
+    const remove = vi.fn(async () => {});
+    let outcome: boolean | undefined;
+    const handled = handleTokenRemove(msg, sender, runtimeId, prefix, { currentUserId: async () => userId, remove }, (ok) => { outcome = ok; });
+    return { handled, remove, outcome: () => outcome };
+  };
+
+  it('removes the token of the signed-in account, never one chosen by the page', async () => {
+    const r = run({ ...message, userId: 'someone-else' }, { id: runtimeId, url: prefix });
+    expect(r.handled).toBe(true);
+    await vi.waitFor(() => expect(r.outcome()).toBe(true));
+    expect(r.remove).toHaveBeenCalledWith({ userId: 'u1', ...scope });
+  });
+
+  it('ignores other senders and malformed messages, and fails when nobody is signed in', async () => {
+    expect(run(message, { id: 'other', url: prefix }).handled).toBe(false);
+    expect(run(message, { id: runtimeId, url: 'https://evil.test/' }).handled).toBe(false);
+    expect(run({ ...message, settingsKey: 5 }, { id: runtimeId, url: prefix }).handled).toBe(false);
+    expect(run({ type: 'other' }, { id: runtimeId, url: prefix }).handled).toBe(false);
+    const r = run(message, { id: runtimeId, url: prefix }, null);
+    await vi.waitFor(() => expect(r.outcome()).toBe(false));
+    expect(r.remove).not.toHaveBeenCalled();
   });
 });

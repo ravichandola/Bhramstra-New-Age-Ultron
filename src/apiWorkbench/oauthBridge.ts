@@ -14,7 +14,7 @@ import type { ApprovalStore } from './destinationApprovals';
 import { isApproved } from './destinationApprovals';
 import { createOAuthClient, settingsFrom } from './oauthProvider';
 import type { OAuthPrompt } from './oauthPrompt';
-import { tokenFor, type TokenStorage } from './oauthTokens';
+import { tokenFor, type TokenScope, type TokenStorage } from './oauthTokens';
 import type { SecretStorage } from './secretStore';
 import { isConsoleSender, verifyWorkbenchAccess, type ConsoleSender, type WorkbenchAccess } from './workbenchAccess';
 
@@ -154,6 +154,32 @@ export function createOAuthExternalListener(deps: OAuthBridgeDeps) {
 type PageSender = Pick<chrome.runtime.MessageSender, 'id' | 'url'>;
 const fromPage = (sender: PageSender, runtimeId: string, pageUrlPrefix: string) =>
   sender.id === runtimeId && typeof sender.url === 'string' && sender.url.startsWith(pageUrlPrefix);
+
+export const OAUTH_TOKEN_REMOVE_TYPE = 'BHRAMASTRA_WORKBENCH_OAUTH_TOKEN_REMOVE';
+
+/** Removes one token of the signed-in account from the extension's own list. Only the extension's page may ask. */
+export function handleTokenRemove(
+  message: unknown,
+  sender: PageSender,
+  runtimeId: string,
+  pageUrlPrefix: string,
+  deps: { currentUserId(): Promise<string | null>; remove(scope: TokenScope): Promise<unknown> },
+  done: (ok: boolean) => void,
+): boolean {
+  if (typeof message !== 'object' || message === null) return false;
+  const { type, workspaceId, origin, settingsKey } = message as Record<string, unknown>;
+  if (type !== OAUTH_TOKEN_REMOVE_TYPE) return false;
+  if (!fromPage(sender, runtimeId, pageUrlPrefix)) return false;
+  if (typeof workspaceId !== 'string' || typeof origin !== 'string' || typeof settingsKey !== 'string') return false;
+  void deps.currentUserId()
+    .then(async (userId) => {
+      if (!userId) return done(false);
+      await deps.remove({ userId, workspaceId, origin, settingsKey });
+      done(true);
+    })
+    .catch(() => done(false));
+  return true;
+}
 
 export type OAuthCallbackReply =
   | { ok: true }

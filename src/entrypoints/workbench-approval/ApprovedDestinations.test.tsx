@@ -2,6 +2,8 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { APPROVALS_KEY, REMOVE_TYPE } from '../../apiWorkbench/destinationApprovals';
+import { OAUTH_TOKEN_REMOVE_TYPE } from '../../apiWorkbench/oauthBridge';
+import { OAUTH_TOKENS_KEY } from '../../apiWorkbench/oauthTokens';
 import { SECRET_REMOVE_TYPE } from '../../apiWorkbench/secretBridge';
 import { SECRETS_KEY } from '../../apiWorkbench/secretStore';
 
@@ -16,7 +18,8 @@ vi.mock('../../apiWorkbench/workbenchAccess', () => ({
 import { ApprovedDestinations } from './ApprovedDestinations';
 
 const store = (items: object[]) => ({ v: 1, items });
-const stored = vi.hoisted(() => ({ value: undefined as unknown, secrets: undefined as unknown }));
+const stored = vi.hoisted(() => ({ value: undefined as unknown, secrets: undefined as unknown, tokens: undefined as unknown }));
+const token = (over: object = {}) => ({ userId: 'u1', workspaceId: 'w1', origin: 'https://tok.test', settingsKey: 'k1', tokenOrigin: 'https://auth.test', grant: 'client_credentials', accessToken: 'ACCESS-CANARY', obtainedAt: 1, usableUntil: null, ...over });
 const secret = (over: object = {}) => ({ userId: 'u1', workspaceId: 'w1', origin: 'https://keys.test', name: 'token', value: 'SECRET-VALUE-1', updatedAt: 1, ...over });
 const sendMessage = vi.fn();
 
@@ -28,9 +31,13 @@ beforeEach(() => {
     { userId: 'u2', origin: 'https://other.test', approvedAt: 2 },
   ]);
   stored.secrets = { v: 1, items: [secret(), secret({ name: 'api_key', origin: 'https://keys2.test', updatedAt: 2 }), secret({ userId: 'u2', name: 'theirs' })] };
+  stored.tokens = { v: 1, items: [token(), token({ userId: 'u2', origin: 'https://theirs.test' })] };
   vi.stubGlobal('chrome', {
     runtime: { sendMessage },
-    storage: { local: { get: vi.fn(async () => ({ [APPROVALS_KEY]: stored.value, [SECRETS_KEY]: stored.secrets })) } },
+    storage: {
+      local: { get: vi.fn(async () => ({ [APPROVALS_KEY]: stored.value, [SECRETS_KEY]: stored.secrets })) },
+      session: { get: vi.fn(async () => ({ [OAUTH_TOKENS_KEY]: stored.tokens })) },
+    },
   });
 });
 
@@ -101,5 +108,20 @@ describe('Approved API destinations page', () => {
     render(<ApprovedDestinations />);
     await screen.findByText('https://api.test');
     expect(screen.queryByText('Secrets on this computer')).not.toBeInTheDocument();
+  });
+
+  it('lists only this account\'s tokens without their values, and removes one through the extension', async () => {
+    const user = userEvent.setup();
+    sendMessage.mockImplementation(async () => {
+      stored.tokens = { v: 1, items: [] };
+      return { ok: true };
+    });
+    render(<ApprovedDestinations />);
+    expect(await screen.findByText('Tokens on this computer')).toBeInTheDocument();
+    expect(screen.queryByText('https://theirs.test')).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('ACCESS-CANARY');
+    await user.click(screen.getByRole('button', { name: 'Remove token for https://tok.test' }));
+    expect(sendMessage).toHaveBeenCalledWith({ type: OAUTH_TOKEN_REMOVE_TYPE, workspaceId: 'w1', origin: 'https://tok.test', settingsKey: 'k1' });
+    await waitFor(() => expect(screen.queryByText('Tokens on this computer')).not.toBeInTheDocument());
   });
 });

@@ -6,7 +6,7 @@ import { REMOVE_TYPE, createApprovalStorage, handleRemoveMessage } from './desti
 import { createBrowserExecuteDeps, createExecuteBridge } from './executeBridge';
 import { createChromeSecretPrompt } from './secretPrompt';
 import { SECRET_REMOVE_TYPE, SECRET_SAVE_TYPE, createSecretExternalListener, handleSecretRemove, handleSecretSave } from './secretBridge';
-import { OAUTH_CALLBACK_TYPE, createOAuthExternalListener, handleOAuthCallback } from './oauthBridge';
+import { OAUTH_CALLBACK_TYPE, OAUTH_TOKEN_REMOVE_TYPE, createOAuthExternalListener, handleOAuthCallback, handleTokenRemove } from './oauthBridge';
 import { createChromeOAuthPrompt } from './oauthPrompt';
 import { createTokenStorage } from './oauthTokens';
 import { createSecretStorage } from './secretStore';
@@ -15,7 +15,7 @@ import { createSupabaseWorkbenchAccess } from './workbenchAccess';
 /** Messages the Workbench listener answers itself. Other listeners must not reply to them. */
 export function isWorkbenchPageMessage(message: unknown): boolean {
   const type = typeof message === 'object' && message !== null ? (message as { type?: unknown }).type : undefined;
-  return type === DECISION_TYPE || type === REMOVE_TYPE || type === SECRET_SAVE_TYPE || type === SECRET_REMOVE_TYPE || type === OAUTH_CALLBACK_TYPE;
+  return type === DECISION_TYPE || type === REMOVE_TYPE || type === SECRET_SAVE_TYPE || type === SECRET_REMOVE_TYPE || type === OAUTH_CALLBACK_TYPE || type === OAUTH_TOKEN_REMOVE_TYPE;
 }
 
 /** Only in a bridge build with a backend. Called once from the background worker. */
@@ -43,6 +43,10 @@ export function registerWorkbenchExecute(): void {
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (prompt.handleDecision(message, sender, chrome.runtime.id, pagePrefix)) return false;
     if (handleOAuthCallback(message, sender, chrome.runtime.id, pagePrefix, oauthDeps, (reply) => respond(reply))) return true;
+    if (handleTokenRemove(message, sender, chrome.runtime.id, pagePrefix, {
+      currentUserId: () => access.currentUserId(),
+      remove: (scope) => tokens.remove(scope),
+    }, (ok) => respond({ ok }))) return true;
     if (handleSecretSave(message, sender, chrome.runtime.id, pagePrefix, { access, secrets, approvals, prompt: secretPrompt }, (ok) => respond({ ok }))) return true;
     if (handleSecretRemove(message, sender, chrome.runtime.id, pagePrefix, {
       currentUserId: () => access.currentUserId(),
