@@ -935,3 +935,28 @@ describe('Workbench single-request runner', () => {
     });
   });
 });
+
+describe('credential-named variables are masked in responses', () => {
+  const echoed = 'echo-SECRET-value-1';
+  const run = async (variable: string) => {
+    const { execute, events } = harness({
+      send: async (_request, { onSent }) => {
+        onSent();
+        return { outcome: 'response', status: 200, headers: [], body: readable(`got ${echoed} back`) };
+      },
+    });
+    const request = definition({ auth: { type: 'none' }, url: 'https://example.test/{{path}}' });
+    await execute(request, { scopes: { local: { path: 'x', [variable]: echoed } } });
+    return previewText(events);
+  };
+
+  it('masks the value of a variable named like a credential when the API echoes it', async () => {
+    const preview = await run('sessionToken');
+    expect(preview).not.toContain(echoed);
+    expect(preview).toContain('[redacted]');
+  });
+
+  it('leaves the value of an ordinary variable alone', async () => {
+    expect(await run('color')).toContain(echoed);
+  });
+});

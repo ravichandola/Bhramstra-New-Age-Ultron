@@ -5,6 +5,12 @@ import { createAssertionContext, type AssertionResponse } from './registry.ts';
 import { regexInputOk, safeRegex } from './safeRegex.ts';
 
 const MAX_VALUE = 8 * 1024;
+const credentialWord = /(?:token|secret|password|passwd|apikey|api_key|session|jwt|cookie|credential|authorization)/i;
+
+/** True when a header name or a JSON path points at something that normally holds a credential. */
+export function looksLikeCredentialSource(source: string): boolean {
+  return isCredentialName(source) || credentialWord.test(source);
+}
 
 export interface ExtractionResult {
   name: string;
@@ -36,7 +42,7 @@ export function extractValues(specs: readonly unknown[], response: AssertionResp
     }
     const spec: ExtractionSpec = parsed.data;
     // A value is secret when its name or where it comes from looks like a credential.
-    const secret = isCredentialName(spec.name) || (spec.from === 'header' ? isCredentialName(spec.expr) : spec.from === 'jsonPath' && /(?:token|secret|password|passwd|apikey|api_key|session|jwt|cookie|credential|authorization)/i.test(spec.expr));
+    const secret = isCredentialName(spec.name) || (spec.from !== 'regex' && looksLikeCredentialSource(spec.expr));
     const base = { name: spec.name, secret };
     const outcome = (() => {
       if (spec.from === 'header') {

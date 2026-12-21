@@ -310,6 +310,12 @@ export function createRunner(options: RunnerOptions) {
         }
         : {}),
     };
+    // A variable named like a credential (a token a check extracted) is masked wherever a response echoes it.
+    for (const scope of Object.values(mergedCompileOptions.scopes ?? {})) {
+      for (const [name, value] of Object.entries(scope ?? {})) {
+        if (value.length >= 4 && isCredentialName(name)) redactor.addSecret(value);
+      }
+    }
     const compiled = compileRequest(input.definition, mergedCompileOptions);
     if (!compiled.ok) {
       const error = compiled.error;
