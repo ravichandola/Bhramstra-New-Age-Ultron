@@ -6,8 +6,11 @@ import { join } from 'node:path';
 import { startWorkbenchFixtureServer, type WorkbenchFixtureServer } from '@bhramastra/api-testing';
 import { createInMemoryKeyring, createUnavailableKeyring } from '@bhramastra/api-node';
 import type { ExecutionEvent } from '@bhramastra/api-contracts';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startScanCompanionServer, type CompanionServerHandle } from '../companion.ts';
+
+// The companion starts slowly on a busy machine (it loads the PDF reader for /v1/health).
+vi.setConfig({ testTimeout: 20_000, hookTimeout: 20_000 });
 
 const EXT = 'chrome-extension://abcdefghijklmnopabcdefghijklmnop';
 const TOKEN = 'api-routes-test-token';
@@ -22,11 +25,13 @@ const keyring = createInMemoryKeyring();
 let holdServer: Server;
 let holdOrigin = '';
 const holdClosed: string[] = [];
+const holdOpened: string[] = [];
 
 beforeAll(async () => {
   fixture = await startWorkbenchFixtureServer();
   holdServer = createServer((req, res) => {
     if (req.url === '/to-fixture') { res.writeHead(302, { Location: `${fixture.origin}/echo` }).end(); return; }
+    holdOpened.push(req.url ?? '');
     res.once('close', () => holdClosed.push(req.url ?? ''));
     res.writeHead(200, { 'Content-Type': 'text/plain' });
     res.write('started\n');
@@ -220,7 +225,8 @@ describe('cancel', () => {
     const id = ID(30);
     const response = await post('/v1/api/execute', executeBody(id, `${holdOrigin}/hold-cancel`, [holdOrigin]));
     const reader = response.body!.getReader();
-    await reader.read(); // the first event arrived: the send is under way
+    await reader.read(); // the first event arrived
+    await expect.poll(() => holdOpened.includes('/hold-cancel'), { timeout: 3000 }).toBe(true); // the send is under way
     const cancelled = await post('/v1/api/cancel', { protocol: 1, executionId: id });
     expect(await cancelled.json()).toEqual({ cancelled: true });
     const rest = new TextDecoder().decode((await reader.read()).value);
@@ -234,6 +240,7 @@ describe('cancel', () => {
     const controller = new AbortController();
     const response = await post('/v1/api/execute', executeBody(ID(31), `${holdOrigin}/hold-close`, [holdOrigin]), {}, controller.signal);
     await response.body!.getReader().read();
+    await expect.poll(() => holdOpened.includes('/hold-close'), { timeout: 3000 }).toBe(true);
     controller.abort();
     await expect.poll(() => holdClosed.includes('/hold-close'), { timeout: 3000 }).toBe(true);
     const status = await fetch(`${companion.baseUrl}/v1/health`, { headers: headers() });
