@@ -20,6 +20,8 @@ const KIND_LABEL: Record<LogEntry['kind'], string> = {
   scans: 'Scans',
   settings: 'Shared settings',
   ci: 'CI tokens',
+  connectors: 'Connectors',
+  workbench: 'API Workbench',
 };
 
 /** Colours for some kinds of change, from the shared tones; the rest are accent. */

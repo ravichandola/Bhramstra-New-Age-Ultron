@@ -29,8 +29,17 @@ same account, and can access Workbench in the selected workspace; it carries onl
 body. The first send to a new address opens a window of the extension that asks the person to allow it; the choice is
 kept for that account until it is removed under **Approved API destinations** in the extension's account menu.
 Requests go without the browser's cookies, with no authentication and with text or form bodies only; redirects are
-not followed. Saved requests, secrets, companion and cloud transports, and imports are pending.
+not followed. Secrets, companion and cloud transports, and imports are pending.
 See the [Console Send design](../plans/2026-12-21-workbench-console-send.md).
+
+**Saved requests.** The panel beside the editor lists collections, folders and requests. Save (Cmd or Ctrl+S) makes the
+next revision; **Save as…** makes a new request; **History** lists every revision and restores one into the editor as
+unsaved changes. Each row has a menu to rename, duplicate, move and delete. Everyone in the workspace sees the same
+list, and every role can change it. A header or query value that looks like a credential is refused, and a variable
+named like a credential is saved empty; use `{{name}}` instead. A request is limited to 256 KiB. If someone saved
+first, a note lists what they changed and lets you load theirs, save yours after theirs, or save yours as a copy.
+Apply the migration `20261227090000_api_saved_requests.sql` before using it. See the
+[Saved requests design](../plans/2026-12-21-workbench-saved-requests.md).
 
 Build the extension with `WXT_WORKBENCH_BRIDGE=1` and `WXT_ADMIN_URL` set to the exact Console origin. For the Console, use its configured
 Chrome Web Store `WXT_EXTENSION_URL` or set `WXT_WORKBENCH_EXTENSION_ID` to the ID of the unpacked build under

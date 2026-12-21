@@ -1,27 +1,30 @@
 import { Button, Card, Field, Input, Note, Select, Textarea } from '@bhramastra/ui';
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { GRID2, H2 } from '../../shared/layout';
-import { useLeaveGuard } from '../../shared/leaveGuard';
-import { draftRequest, EMPTY_DRAFT, METHODS, previewDraft, type Draft, type Preview, type RowGroup } from './draftRequest';
+import { nextRowId } from './draftContent';
+import { draftRequest, METHODS, previewDraft, type Draft, type Preview, type RowGroup } from './draftRequest';
 import { RequestRows } from './RequestRows';
 import { ResponseViewer } from './ResponseViewer';
 import { isBusy } from './sendState';
 import { SendProgress } from './SendProgress';
 import type { WorkbenchSend } from './useWorkbenchSend';
 
-export function RequestEditor({ send }: { send?: WorkbenchSend }) {
-  const [draft, setDraft] = useState(EMPTY_DRAFT);
+/** The form for one request. The draft belongs to the caller, so a saved request can be opened into it. */
+export function RequestEditor({ draft, onChange, send, toolbar }: {
+  draft: Draft;
+  onChange: (draft: Draft) => void;
+  send?: WorkbenchSend;
+  /** Shown above the form: the request's name, its state and Save. */
+  toolbar?: ReactNode;
+}) {
   const [preview, setPreview] = useState<Preview | null>(null);
-  const nextRowId = useRef(0);
-  useLeaveGuard(draft !== EMPTY_DRAFT);
+  // Any change to the draft, including opening another request, makes the last preview stale.
+  useEffect(() => setPreview(null), [draft]);
 
-  const change = (patch: Partial<Draft>) => {
-    setDraft((current) => ({ ...current, ...patch }));
-    setPreview(null);
-  };
+  const change = (patch: Partial<Draft>) => onChange({ ...draft, ...patch });
 
   const add = (group: RowGroup) => {
-    const row = { id: nextRowId.current++, key: '', value: '', enabled: true };
+    const row = { id: nextRowId(draft), key: '', value: '', enabled: true };
     change({ [group]: [...draft[group], row] });
   };
 
@@ -40,6 +43,7 @@ export function RequestEditor({ send }: { send?: WorkbenchSend }) {
 
   return (
     <div className="flex flex-col gap-4">
+      {toolbar}
       <div className={GRID2}>
         <Card as="form" onSubmit={submit} aria-labelledby="workbench-request-title" className="!gap-5">
           <h2 id="workbench-request-title" className={H2}>Request</h2>

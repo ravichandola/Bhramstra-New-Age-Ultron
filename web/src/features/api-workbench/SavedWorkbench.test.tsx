@@ -1,0 +1,413 @@
+import { act, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearDirty } from '../../shared/leaveGuard';
+import { SavedWorkbench } from './SavedWorkbench';
+import { content, emptyTree, fakeRepository, opened, renderWithServices, sampleTree } from './savedTestKit';
+import { IDLE } from './sendState';
+import type { WorkbenchSend } from './useWorkbenchSend';
+
+const send: WorkbenchSend = {
+  available: false, state: IDLE, elapsedMs: null, busy: false, send: vi.fn(), cancel: vi.fn(), reset: vi.fn(),
+};
+const show = (repo = fakeRepository(sampleTree)) => {
+  renderWithServices(<SavedWorkbench workspaceId="w1" send={send} />, repo);
+  return repo;
+};
+const setUrl = async (user: ReturnType<typeof userEvent.setup>, value: string) => {
+  const field = screen.getByLabelText('Request URL');
+  await user.clear(field);
+  await user.click(field);
+  await user.paste(value);
+};
+
+beforeEach(() => clearDirty());
+
+describe('saved workbench: first save', () => {
+  it('makes the first collection, then shows the saved request with its revision', async () => {
+    const user = userEvent.setup();
+    const repo = show(fakeRepository(emptyTree));
+    await screen.findByText(/Nothing saved yet/);
+    await setUrl(user, 'https://api.test/items');
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Save request' });
+    await user.click(screen.getByLabelText('Name'));
+    await user.paste('List items');
+    expect(screen.getByLabelText('Collection')).toHaveValue('My requests');
+    await user.click(screen.getByRole('button', { name: 'Save request' }));
+
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(repo.createFolder).toHaveBeenCalledWith('w1', null, 'My requests');
+    expect(repo.create).toHaveBeenCalledWith('w1', 'new-folder', 'List items', expect.objectContaining({ format: 1 }));
+    expect(await screen.findByRole('heading', { name: 'List items' })).toBeInTheDocument();
+    expect(screen.getByText('Revision 1')).toBeInTheDocument();
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument();
+  });
+
+  it('asks for a name before saving and says what is wrong with the draft', async () => {
+    const user = userEvent.setup();
+    const repo = show(fakeRepository(sampleTree));
+    await user.click(await screen.findByRole('button', { name: 'Save' }));
+    await user.click(screen.getByRole('button', { name: 'Save request' }));
+    expect(screen.getByText('Enter a name.')).toBeInTheDocument();
+    await user.click(screen.getByLabelText('Name'));
+    await user.paste('Draft');
+    await user.click(screen.getByRole('button', { name: 'Save request' }));
+    expect(await screen.findByText('Enter a request URL.')).toBeInTheDocument();
+    expect(repo.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('saved workbench: opening and saving again', () => {
+  it('opens a saved request into the editor, and Save makes the next revision', async () => {
+    const user = userEvent.setup();
+    const repo = show();
+    await user.click(await screen.findByRole('button', { name: 'GET List items' }));
+    expect(await screen.findByLabelText('Request URL')).toHaveValue('https://api.test/items');
+    expect(screen.getByText('Revision 1')).toBeInTheDocument();
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument();
+
+    await setUrl(user, 'https://api.test/v2');
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(repo.save).toHaveBeenCalledWith('w1', 'r1', expect.objectContaining({ format: 1 }), 1));
+    expect(await screen.findByText('Revision 2')).toBeInTheDocument();
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument();
+  });
+
+  it('saves with Ctrl+S', async () => {
+    const user = userEvent.setup();
+    const repo = show();
+    await user.click(await screen.findByRole('button', { name: 'GET List items' }));
+    await setUrl(user, 'https://api.test/v3');
+    await user.keyboard('{Control>}s{/Control}');
+    await waitFor(() => expect(repo.save).toHaveBeenCalled());
+  });
+
+  it('says nothing was saved when the content is the same', async () => {
+    const user = userEvent.setup();
+    const repo = show();
+    repo.save.mockResolvedValue({ status: 'unchanged', request: opened() } as never);
+    await user.click(await screen.findByRole('button', { name: 'GET List items' }));
+    await setUrl(user, 'https://api.test/other');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('No changes to save')).toBeInTheDocument();
+  });
+
+  it('asks before discarding edits when opening another request or starting a new one', async () => {
+    const user = userEvent.setup();
+    const repo = show();
+    await user.click(await screen.findByRole('button', { name: 'GET List items' }));
+    await setUrl(user, 'https://api.test/edited');
+
+    await user.click(screen.getByRole('button', { name: 'New request' }));
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(screen.getByLabelText('Request URL')).toHaveValue('https://api.test/edited');
+
+    await user.click(screen.getByRole('button', { name: 'New request' }));
+    await user.click(await screen.findByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(screen.getByLabelText('Request URL')).toHaveValue(''));
+    expect(screen.getByRole('heading', { name: 'New request' })).toBeInTheDocument();
+    expect(repo.open).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the draft and shows the error when saving fails', async () => {
+    const user = userEvent.setup();
+    const repo = show();
+    repo.save.mockRejectedValue(new Error('Could not reach the server. Check your connection and try again.'));
+    await user.click(await screen.findByRole('button', { name: 'GET List items' }));
+    await setUrl(user, 'https://api.test/v2');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(/Could not reach the server/)).toBeInTheDocument();
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+    expect(screen.getByLabelText('Request URL')).toHaveValue('https://api.test/v2');
+  });
+
+  describe('when someone saved first', () => {
+    const theirs = () => opened({ revision: 2, headRevision: 2, createdByName: 'Meera Nair', content: content('https://api.test/theirs') });
+
+    async function conflicted() {
+      const user = userEvent.setup();
+      const repo = show();
+      repo.save.mockResolvedValueOnce({ status: 'conflict', head: theirs() } as never);
+      await user.click(await screen.findByRole('button', { name: 'GET List items' }));
+      await setUrl(user, 'https://api.test/mine');
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await screen.findByText(/Meera Nair saved a newer version/);
+      return { user, repo };
+    }
+
+    it('says who saved, what they changed, and keeps the draft', async () => {
+      await conflicted();
+      expect(screen.getByRole('list', { name: 'What changed in their version' })).toHaveTextContent('URL changed');
+      expect(screen.getByLabelText('Request URL')).toHaveValue('https://api.test/mine');
+    });
+
+    it('loads their version and drops the draft', async () => {
+      const { user } = await conflicted();
+      await user.click(screen.getByRole('button', { name: 'Load their version' }));
+      expect(screen.getByLabelText('Request URL')).toHaveValue('https://api.test/theirs');
+      expect(screen.getByText('Revision 2')).toBeInTheDocument();
+      expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument();
+      expect(screen.queryByText(/saved a newer version/)).not.toBeInTheDocument();
+    });
+
+    it('saves mine as the revision after theirs', async () => {
+      const { user, repo } = await conflicted();
+      await user.click(screen.getByRole('button', { name: 'Save mine as new revision' }));
+      await waitFor(() => expect(repo.save).toHaveBeenLastCalledWith('w1', 'r1', expect.anything(), 2));
+      expect(await screen.findByText('Revision 3')).toBeInTheDocument();
+      expect(screen.queryByText(/saved a newer version/)).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Request URL')).toHaveValue('https://api.test/mine');
+    });
+
+    it('shows the next conflict when someone saved again meanwhile', async () => {
+      const { user, repo } = await conflicted();
+      repo.save.mockResolvedValueOnce({ status: 'conflict', head: opened({ revision: 3, headRevision: 3, createdByName: 'Kiran Rao' }) } as never);
+      await user.click(screen.getByRole('button', { name: 'Save mine as new revision' }));
+      expect(await screen.findByText(/Kiran Rao saved a newer version/)).toBeInTheDocument();
+    });
+
+    it('saves mine as a copy and leaves their version alone', async () => {
+      const { user, repo } = await conflicted();
+      await user.click(screen.getByRole('button', { name: 'Save mine as a copy' }));
+      await user.click(await screen.findByRole('button', { name: 'Save request' }));
+      await waitFor(() => expect(repo.create).toHaveBeenCalled());
+      expect(repo.save).toHaveBeenCalledTimes(1);
+    });
+
+    it('cannot load their version when this Console cannot read it', async () => {
+      const user = userEvent.setup();
+      const repo = show();
+      repo.save.mockResolvedValueOnce({ status: 'conflict', head: opened({ revision: 2, headRevision: 2, content: null }) } as never);
+      await user.click(await screen.findByRole('button', { name: 'GET List items' }));
+      await setUrl(user, 'https://api.test/mine');
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByRole('button', { name: 'Load their version' })).toBeDisabled();
+      expect(screen.getByText(/saved by a newer Console, so it cannot be shown/)).toBeInTheDocument();
+    });
+  });
+
+  it('opens a request this Console cannot read as read-only', async () => {
+    const user = userEvent.setup();
+    const repo = show();
+    repo.open.mockResolvedValue(opened({ content: null }));
+    await user.click(await screen.findByRole('button', { name: 'GET List items' }));
+    expect(await screen.findByText(/saved by a newer Console/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument();
+  });
+
+  it('shows an error and reloads the list when the request is gone', async () => {
+    const user = userEvent.setup();
+    const repo = show();
+    repo.open.mockRejectedValue(new Error('That saved request no longer exists.'));
+    await user.click(await screen.findByRole('button', { name: 'GET List items' }));
+    expect(await screen.findByText('That saved request no longer exists.')).toBeInTheDocument();
+    await waitFor(() => expect(repo.tree).toHaveBeenCalledTimes(2));
+  });
+
+  it('offers Save as for a saved request, with the folder list', async () => {
+    const user = userEvent.setup();
+    const repo = show();
+    await user.click(await screen.findByRole('button', { name: 'GET List items' }));
+    await user.click(screen.getByRole('button', { name: 'Save as…' }));
+    expect(screen.getByLabelText('Name')).toHaveValue('List items copy');
+    expect(screen.getByRole('option', { name: 'Shop' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save request' }));
+    await waitFor(() => expect(repo.create).toHaveBeenCalledWith('w1', 'f1', 'List items copy', content()));
+    act(() => undefined);
+  });
+
+  it('sends on from a saved request, so Send keeps working on what is open', async () => {
+    const user = userEvent.setup();
+    const sendFn = vi.fn();
+    renderWithServices(<SavedWorkbench workspaceId="w1" send={{ ...send, available: true, send: sendFn }} />, fakeRepository(sampleTree));
+    await user.click(await screen.findByRole('button', { name: 'GET List items' }));
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(sendFn).toHaveBeenCalledWith(expect.objectContaining({ definition: expect.objectContaining({ url: 'https://api.test/items' }) }));
+  });
+});
+
+describe('saved workbench: managing requests and folders', () => {
+  async function menu(user: ReturnType<typeof userEvent.setup>, row: string, item: string) {
+    await user.click(await screen.findByRole('button', { name: `Actions for ${row}` }));
+    await user.click(screen.getByRole('menuitem', { name: item }));
+  }
+
+  it('renames a request, and the open request shows the new name', async () => {
+    const user = userEvent.setup();
+    const repo = show();
+    await user.click(await screen.findByRole('button', { name: 'GET List items' }));
+    await menu(user, 'List items', 'Rename');
+    const name = await screen.findByLabelText('Name');
+    await user.clear(name);
+    await user.type(name, 'Get items');
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    await waitFor(() => expect(repo.rename).toHaveBeenCalledWith('w1', 'r1', 'Get items'));
+    expect(await screen.findByRole('heading', { name: 'Get items' })).toBeInTheDocument();
+  });
+
+  it('duplicates with a free name, and moves to another folder', async () => {
+    const user = userEvent.setup();
+    const tree = { folders: [...sampleTree.folders, { id: 'f2', parentId: null, name: 'Admin' }], requests: sampleTree.requests };
+    const repo = show(fakeRepository(tree));
+    await menu(user, 'List items', 'Duplicate');
+    expect(await screen.findByLabelText('Name of the copy')).toHaveValue('List items copy');
+    await user.click(screen.getByRole('button', { name: 'Duplicate' }));
+    await waitFor(() => expect(repo.duplicate).toHaveBeenCalledWith('w1', 'r1', 'List items copy'));
+
+    await menu(user, 'List items', 'Move to…');
+    await user.selectOptions(await screen.findByLabelText('Folder'), 'f2');
+    await user.click(screen.getByRole('button', { name: 'Move request' }));
+    await waitFor(() => expect(repo.move).toHaveBeenCalledWith('w1', 'r1', 'f2'));
+  });
+
+  it('creates a collection and a folder, and renames a folder', async () => {
+    const user = userEvent.setup();
+    const repo = show();
+    await user.click(await screen.findByRole('button', { name: 'New collection' }));
+    await user.type(await screen.findByLabelText('Collection name'), 'Admin');
+    await user.click(screen.getByRole('button', { name: 'Create collection' }));
+    await waitFor(() => expect(repo.createFolder).toHaveBeenCalledWith('w1', null, 'Admin'));
+
+    await menu(user, 'Shop', 'New folder inside');
+    await user.type(await screen.findByLabelText('Folder name'), 'Orders');
+    await user.click(screen.getByRole('button', { name: 'Create folder' }));
+    await waitFor(() => expect(repo.createFolder).toHaveBeenCalledWith('w1', 'f1', 'Orders'));
+
+    await menu(user, 'Shop', 'Rename');
+    const field = await screen.findByLabelText('Folder name');
+    await user.clear(field);
+    await user.type(field, 'Store');
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    await waitFor(() => expect(repo.renameFolder).toHaveBeenCalledWith('w1', 'f1', 'Store'));
+  });
+
+  it('asks before deleting a request, and keeps the open draft, unsaved, when it was the open one', async () => {
+    const user = userEvent.setup();
+    const repo = show();
+    await user.click(await screen.findByRole('button', { name: 'GET List items' }));
+    await menu(user, 'List items', 'Delete');
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(repo.remove).not.toHaveBeenCalled();
+
+    await menu(user, 'List items', 'Delete');
+    expect(await screen.findByText('Delete "List items"?')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Delete request' }));
+    await waitFor(() => expect(repo.remove).toHaveBeenCalledWith('w1', 'r1'));
+    expect(await screen.findByText(/Your draft is still open, unsaved/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Request URL')).toHaveValue('https://api.test/items');
+    expect(screen.getByRole('heading', { name: 'New request' })).toBeInTheDocument();
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+  });
+
+  it('says how many requests go with a folder before deleting it', async () => {
+    const user = userEvent.setup();
+    const repo = show();
+    await menu(user, 'Shop', 'Delete');
+    expect(await screen.findByText('Delete "Shop" and 1 request?')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Delete folder' }));
+    await waitFor(() => expect(repo.deleteFolder).toHaveBeenCalledWith('w1', 'f1'));
+  });
+
+  it('shows the error and keeps the drawer when an action fails', async () => {
+    const user = userEvent.setup();
+    const repo = show();
+    repo.rename.mockRejectedValue(new Error('That saved request no longer exists.'));
+    await menu(user, 'List items', 'Rename');
+    await user.click(await screen.findByRole('button', { name: 'Rename' }));
+    expect(await screen.findByText('That saved request no longer exists.')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Rename request' })).toBeInTheDocument();
+  });
+});
+
+describe('saved workbench: revision history', () => {
+  const rev = (revision: number, by: string | null = 'Asha Rao') => ({ revision, contentHash: `h${revision}`, bytes: 900, createdAt: '2026-12-21T09:00:00Z', createdByName: by });
+
+  it('lists revisions with the current one marked, and restores an old one as unsaved changes', async () => {
+    const user = userEvent.setup();
+    const repo = show();
+    repo.open.mockImplementation(async (_w: string, _id: string, revision?: number) =>
+      revision === 1 ? opened({ revision: 1, headRevision: 2, content: content('https://api.test/old') }) : opened({ revision: 2, headRevision: 2, content: content('https://api.test/items') }));
+    repo.revisions.mockResolvedValue([rev(2), rev(1, null)]);
+    await user.click(await screen.findByRole('button', { name: 'GET List items' }));
+    await user.click(await screen.findByRole('button', { name: 'History' }));
+
+    const list = await screen.findByRole('list', { name: 'Revisions' });
+    expect(within(list).getByText('Current')).toBeInTheDocument();
+    expect(within(list).getByText(/Someone who left/)).toBeInTheDocument();
+    expect(within(list).queryByRole('button', { name: 'Restore revision 2' })).not.toBeInTheDocument();
+
+    await user.click(within(list).getByRole('button', { name: 'Restore revision 1' }));
+    await waitFor(() => expect(screen.getByLabelText('Request URL')).toHaveValue('https://api.test/old'));
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+    expect(repo.save).not.toHaveBeenCalled();
+    expect(screen.queryByRole('list', { name: 'Revisions' })).not.toBeInTheDocument();
+  });
+
+  it('warns when restoring would replace unsaved changes, and shows a load error', async () => {
+    const user = userEvent.setup();
+    const repo = show();
+    repo.revisions.mockRejectedValueOnce(new Error('Could not load the history.'));
+    await user.click(await screen.findByRole('button', { name: 'GET List items' }));
+    const url = await screen.findByLabelText('Request URL');
+    await user.type(url, 'x');
+    await user.click(screen.getByRole('button', { name: 'History' }));
+    expect(await screen.findByText('Could not load the history.')).toBeInTheDocument();
+    expect(screen.getByText('Restoring replaces the changes you have not saved.')).toBeInTheDocument();
+  });
+
+  it('pages older revisions when a full page came back', async () => {
+    const user = userEvent.setup();
+    const repo = show();
+    const first = Array.from({ length: 50 }, (_, i) => rev(120 - i));
+    repo.revisions.mockResolvedValueOnce(first).mockResolvedValueOnce([rev(70)]);
+    repo.open.mockResolvedValue(opened({ revision: 120, headRevision: 120 }));
+    await user.click(await screen.findByRole('button', { name: 'GET List items' }));
+    await user.click(await screen.findByRole('button', { name: 'History' }));
+    await user.click(await screen.findByRole('button', { name: 'Show older revisions' }));
+    await waitFor(() => expect(repo.revisions).toHaveBeenLastCalledWith('w1', 'r1', 71));
+    expect(await screen.findByText('Revision 70')).toBeInTheDocument();
+  });
+});
+
+describe('saved workbench: answers that arrive late', () => {
+  it('keeps the request that is open when a save of the previous one finishes later', async () => {
+    const user = userEvent.setup();
+    const repo = show(fakeRepository({
+      folders: sampleTree.folders,
+      requests: [...sampleTree.requests, { id: 'r2', folderId: 'f1', name: 'Other', method: 'GET', revision: 1, updatedAt: '2026-12-21T00:00:00Z', updatedByName: null }],
+    }));
+    let finish!: (value: never) => void;
+    repo.save.mockReturnValueOnce(new Promise((resolve) => { finish = resolve as never; }) as never);
+    repo.open.mockImplementation(async (_w: string, id: string) => (id === 'r2' ? opened({ id: 'r2', name: 'Other', content: content('https://api.test/other') }) : opened()));
+    await user.click(await screen.findByRole('button', { name: 'GET List items' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(await screen.findByRole('button', { name: 'GET Other' }));
+    await screen.findByRole('heading', { name: 'Other' });
+
+    await act(async () => finish({ status: 'saved', request: opened({ revision: 2, headRevision: 2 }) } as never));
+    expect(screen.getByRole('heading', { name: 'Other' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Request URL')).toHaveValue('https://api.test/other');
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument();
+  });
+
+  it('keeps a typed secret on the page after the first save', async () => {
+    const user = userEvent.setup();
+    show(fakeRepository(emptyTree));
+    await screen.findByText(/Nothing saved yet/);
+    await setUrl(user, 'https://api.test/items');
+    await user.click(screen.getByRole('button', { name: 'Add variable' }));
+    await user.type(screen.getByLabelText('Variable 1 name'), 'token');
+    await user.type(screen.getByLabelText('Variable 1 value'), 'eyJsecret');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.type(await screen.findByLabelText('Name'), 'Items');
+    await user.click(screen.getByRole('button', { name: 'Save request' }));
+    await screen.findByRole('heading', { name: 'Items' });
+    expect(screen.getByLabelText('Variable 1 value')).toHaveValue('eyJsecret');
+  });
+});
+

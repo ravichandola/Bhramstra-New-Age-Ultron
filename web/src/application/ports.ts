@@ -11,8 +11,9 @@ import type { DraftContent, ReviewDecision, SharedTestCase, TestCaseSummary, Wai
 import type { Me, Person, Settings, Workspace, WorkspaceRole } from '../domain/workspace';
 import type { ProviderId } from '../shared-kernel/providers';
 import type { LibraryCase } from '../domain/stepLibrary';
+import type { OpenedRequest, RevisionSummary, SaveOutcome, SavedFolder, SavedTree } from '../domain/savedRequests';
 import type { ReusableBlock } from '../shared-kernel/testCases';
-import type { BridgeDefinition, ExecutionEvent, WorkbenchHelloResponse, WorkbenchPortReply } from '@bhramastra/api-contracts';
+import type { SavedRequestContent, BridgeDefinition, ExecutionEvent, WorkbenchHelloResponse, WorkbenchPortReply } from '@bhramastra/api-contracts';
 
 /**
  * What the screens need from the outside world. Screens depend on these interfaces only; the Supabase
@@ -203,6 +204,26 @@ export interface WorkbenchConnection {
   send(input: WorkbenchSendInput, onUpdate: (update: WorkbenchSendUpdate) => void): { cancel(): void };
 }
 
+/** Saved API Workbench requests, in folders, each save an immutable revision. */
+export interface SavedRequestRepository {
+  tree(workspaceId: string): Promise<SavedTree>;
+  createFolder(workspaceId: string, parentId: string | null, name: string): Promise<SavedFolder>;
+  renameFolder(workspaceId: string, id: string, name: string): Promise<void>;
+  /** Returns how many requests were deleted with it. */
+  deleteFolder(workspaceId: string, id: string): Promise<number>;
+  /** The head, or a given revision. */
+  open(workspaceId: string, id: string, revision?: number): Promise<OpenedRequest>;
+  create(workspaceId: string, folderId: string, name: string, content: SavedRequestContent): Promise<OpenedRequest>;
+  /** Saves as the next revision when nobody saved since `expectedRevision`. */
+  save(workspaceId: string, id: string, content: SavedRequestContent, expectedRevision: number): Promise<SaveOutcome>;
+  rename(workspaceId: string, id: string, name: string): Promise<void>;
+  move(workspaceId: string, id: string, folderId: string): Promise<void>;
+  duplicate(workspaceId: string, id: string, name: string): Promise<OpenedRequest>;
+  remove(workspaceId: string, id: string): Promise<void>;
+  /** Newest first. Pass the oldest revision seen as `before` for the next page. */
+  revisions(workspaceId: string, id: string, before?: number): Promise<RevisionSummary[]>;
+}
+
 export interface Services {
   config: AppConfig;
   auth: AuthGateway;
@@ -219,4 +240,5 @@ export interface Services {
   /** Only under `pnpm admin:dev`: runs the functional tests on this computer. */
   functional?: FunctionalRunner;
   workbenchConnection?: WorkbenchConnection;
+  savedRequests: SavedRequestRepository;
 }

@@ -1,0 +1,46 @@
+import { z } from 'zod';
+import { bridgeDefinitionSchema } from './workbenchBridge.ts';
+
+/** Limits for saved requests. The database repeats them as a backstop; keep the two in step. */
+export const SAVED_REQUEST_LIMITS = {
+  nameChars: 200,
+  /** What the Console allows, measured as JSON text in UTF-8. */
+  contentBytes: 256 * 1024,
+  /** What the database allows: jsonb text adds spaces, so it has headroom. */
+  serverContentBytes: 288 * 1024,
+  folderDepth: 6,
+  folders: 500,
+  requests: 2_000,
+  variables: 100,
+} as const;
+
+const limits = SAVED_REQUEST_LIMITS;
+
+export const savedRequestNameSchema = z.string().trim().min(1).max(limits.nameChars);
+
+/**
+ * A request as saved. The definition has no id or revision: the content hash then means "this content", and a reader
+ * rebuilds a `RequestDefinition` from the request id and the revision. Only what the browser runner can send today is
+ * allowed: no auth and no files.
+ */
+export const savedRequestContentSchema = z.strictObject({
+  format: z.literal(1),
+  definition: bridgeDefinitionSchema.omit({ id: true, revision: true }),
+  /** Defaults for the `{{name}}` references in the definition. Values of credential-like names are saved empty. */
+  variables: z.array(z.strictObject({ key: z.string().trim().min(1).max(256), value: z.string() })).max(limits.variables),
+}).superRefine((content, ctx) => {
+  const names = content.variables.map((variable) => variable.key);
+  if (names.some((name) => name.startsWith('$')) || new Set(names).size !== names.length) {
+    ctx.addIssue({ code: 'custom', path: ['variables'], message: 'Variable names must be unique and cannot start with $.' });
+  }
+  if (savedContentBytes(content) > limits.contentBytes) {
+    ctx.addIssue({ code: 'custom', message: 'The saved request is too large.' });
+  }
+});
+
+export type SavedRequestContent = z.infer<typeof savedRequestContentSchema>;
+
+/** The size the Console checks against `SAVED_REQUEST_LIMITS.contentBytes`. */
+export function savedContentBytes(content: unknown): number {
+  return new TextEncoder().encode(JSON.stringify(content)).byteLength;
+}

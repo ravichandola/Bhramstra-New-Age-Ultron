@@ -30,3 +30,6 @@ export type {
   WorkbenchPortReply,
   WorkbenchPortRequest,
 } from './workbenchBridge.ts';
+
+export { SAVED_REQUEST_LIMITS, savedContentBytes, savedRequestContentSchema, savedRequestNameSchema } from './savedRequest.ts';
+export type { SavedRequestContent } from './savedRequest.ts';

@@ -128,3 +128,18 @@ without secrets, files or credentials crosses the bridge, within fixed size limi
 **Consequences.** A Console script can send to destinations already approved, with any method and body. The strict
 CSP, per-origin approval and requests without cookies reduce this risk. Executions do not survive a worker restart;
 the Console shows them as interrupted and never resends.
+
+## ADR-015: Saved requests keep variables, never credential values
+
+**Context.** Saved requests are shared with the workspace and stored in Supabase. Secrets and credentials are not
+designed yet. Full design: [Saved requests](../plans/2026-12-21-workbench-saved-requests.md).
+**Decision.** A saved request holds its definition and its request variables. The Console refuses a literal value in a
+header or query row whose name looks like a credential (for example `Authorization`, `api_key`) and saves a
+credential-named variable with an empty value. A reference such as `{{token}}` or `Bearer {{token}}` is allowed. Every
+role can create, edit, rename, move, duplicate and delete; delete is soft and logged. Content is limited to 256 KiB in
+the Console, with a 288 KiB backstop in the database. Every save is an immutable revision; a save names the revision it
+started from and a newer one returns a conflict as data, which the person resolves in the editor.
+**Consequences.** Non-credential variable values and definitions now leave the browser for Supabase; the privacy policy
+says so. The credential rule is a guard in the Console, not a database check, so a changed client could still write a
+credential: the database limits size and shape only. Secret references arrive with environments (ADR-009).
+
