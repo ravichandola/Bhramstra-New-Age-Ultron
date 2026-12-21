@@ -23,8 +23,14 @@ to an approved origin.
 Owners and admins can enable API Workbench in **Features → Workspace features**. Once enabled, workspace
 members can open **Testing → API Workbench** to validate a draft with a method, URL, ordered query and header
 rows, draft variables, and an optional raw text body. The preview shows the resolved origin and request summary.
-Drafts live in the page, and previews do not send requests. Console Send, the extension bridge, saved requests,
-companion and cloud transports, and imports are pending.
+Drafts live in the page, and previews do not send requests. **Check extension connection** verifies that a
+configured extension is reachable, uses the same account, and can access Workbench in the selected workspace.
+The check carries only the account and workspace IDs and the protocol version. It never sends a draft or API request.
+Console Send, saved requests, companion and cloud transports, and imports are pending.
+
+Build the extension with `WXT_WORKBENCH_BRIDGE=1` and `WXT_ADMIN_URL` set to the exact Console origin. For the Console, use its configured
+Chrome Web Store `WXT_EXTENSION_URL` or set `WXT_WORKBENCH_EXTENSION_ID` to the ID of the unpacked build under
+`chrome://extensions`. The local Console and extension need to use the same Supabase project and account.
 
 ## The plan in one view
 

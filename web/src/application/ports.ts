@@ -12,6 +12,7 @@ import type { Me, Person, Settings, Workspace, WorkspaceRole } from '../domain/w
 import type { ProviderId } from '../shared-kernel/providers';
 import type { LibraryCase } from '../domain/stepLibrary';
 import type { ReusableBlock } from '../shared-kernel/testCases';
+import type { WorkbenchHelloResponse } from '@bhramastra/api-contracts';
 
 /**
  * What the screens need from the outside world. Screens depend on these interfaces only; the Supabase
@@ -174,6 +175,12 @@ export interface FunctionalRunner {
   reportUrl(id: string): string;
 }
 
+export type ExtensionConnectionStatus = WorkbenchHelloResponse['status'] | 'unavailable';
+
+export interface WorkbenchConnection {
+  check(userId: string, workspaceId: string): Promise<ExtensionConnectionStatus>;
+}
+
 export interface Services {
   config: AppConfig;
   auth: AuthGateway;
@@ -189,4 +196,5 @@ export interface Services {
   features: FeatureRepository;
   /** Only under `pnpm admin:dev`: runs the functional tests on this computer. */
   functional?: FunctionalRunner;
+  workbenchConnection?: WorkbenchConnection;
 }

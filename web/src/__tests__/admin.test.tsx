@@ -48,6 +48,7 @@ const api = vi.hoisted(() => ({
   setFeature: vi.fn(),
   apiWorkbenchEnabled: vi.fn(),
   setApiWorkbenchEnabled: vi.fn(),
+  checkWorkbenchConnection: vi.fn(),
   cancelRun: vi.fn(),
 }));
 const session = { id: 'u1', email: 'ravi@acme.in', name: 'Ravi Chandola' };
@@ -56,6 +57,7 @@ const auth = vi.hoisted(() => ({ session: null as unknown, signOut: vi.fn() }));
 /** The screens see only these interfaces, so the tests hand them fakes instead of mocking modules. */
 const services = {
   features: { mine: api.myFeatures, access: api.featureAccess, set: api.setFeature },
+  workbenchConnection: { check: api.checkWorkbenchConnection },
   config: {
     configured: true,
     region: 'ap-northeast-1',
@@ -128,6 +130,7 @@ beforeEach(() => {
   api.featureAccess.mockResolvedValue({});
   api.apiWorkbenchEnabled.mockResolvedValue(false);
   api.setApiWorkbenchEnabled.mockResolvedValue(true);
+  api.checkWorkbenchConnection.mockResolvedValue('ready');
   api.ciTokens.mockResolvedValue([]);
   api.workspaceTestCases.mockResolvedValue([]);
   api.workspaceBlocks.mockResolvedValue([]);
@@ -162,6 +165,22 @@ describe('Admin Console', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByLabelText('Request URL')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'API Workbench' })).toBeInTheDocument();
+  });
+
+  it('checks the extension for the signed-in person and selected workspace on demand', async () => {
+    window.location.hash = '/workbench';
+    api.apiWorkbenchEnabled.mockResolvedValue(true);
+    api.checkWorkbenchConnection.mockResolvedValueOnce('account_mismatch');
+    const user = userEvent.setup();
+    render(<App services={services} />);
+
+    const check = await screen.findByRole('button', { name: 'Check extension connection' });
+    expect(api.checkWorkbenchConnection).not.toHaveBeenCalled();
+    await user.click(check);
+    expect(await screen.findByText('Use the same account in the Console and the extension.')).toBeInTheDocument();
+    expect(api.checkWorkbenchConnection).toHaveBeenCalledWith(session.id, acme.id);
+    await user.click(check);
+    expect(await screen.findByText('The extension account matches and can access this workspace.')).toBeInTheDocument();
   });
 
   it('updates the workspace-wide Workbench switch and sidebar after an admin saves it', async () => {

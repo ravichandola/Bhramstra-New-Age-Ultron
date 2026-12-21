@@ -292,6 +292,15 @@ when the extension answers a `hello` with a matching user and protocol version. 
 in `connect-src` and `frame-src 'self' blob:` for the sandboxed HTML preview. The Workbench is a separate route chunk,
 and CodeMirror loads with the editor.
 
+The implemented connection check uses one `runtime.sendMessage` call with a five-second Console timeout. The
+manifest enables web messaging for the configured Console host and port when the build opts in. The worker checks the sender's exact
+origin and top frame before accepting a versioned hello. It checks the extension's current account with Supabase,
+then checks workspace membership, sign-in eligibility, and the Workbench switch. The response contains a status.
+
+This result is a readiness diagnostic. Console-supplied account and workspace IDs are claims to compare with the
+extension session. A future execution handler must independently verify authorization and destination approval
+at dispatch time. No Workbench request definition, URL, or credential crosses this message boundary.
+
 ## 11. Database
 
 Additive migrations, all tables in `private` and reached through `security definer` RPCs, like the existing
