@@ -7,7 +7,7 @@ flowchart BT
   Contracts["packages/api-contracts<br/>types + zod"]
   Core["packages/api-core<br/>engine, ports only"] --> Contracts
   Node["packages/api-node<br/>undici, guard, keyring"] --> Core
-  Browser["src/apiWorkbench<br/>fetch, session secrets, bridge"] --> Core
+  Browser["src/apiWorkbench<br/>fetch, local secrets, bridge"] --> Core
   GW["server/api/gateway"] --> Node
   WK["server/api/worker"] --> Node
   CLI["server/api/cli"] --> Node
@@ -138,6 +138,11 @@ compares header names case-insensitively and checks the decoded query key. API-k
 framing or proxy control fields. A missing secret names its reference. Resolver errors omit the provider's message
 and credential values. Keep the credential-bearing transport request in runner memory and apply redaction before
 publishing any preview, event or log.
+
+In the browser runner the resolver is [secretStore.ts](../../src/apiWorkbench/secretStore.ts): it reads the extension's
+local storage when asked and answers only for the account, workspace and destination origin of this execution, so a
+name set for another address is not found. The saved definition and the bridge carry `{secret: name}` only
+([ADR-016](09-decision-log.md#adr-016-secrets-live-in-the-extension-of-each-person)).
 
 The [single-request runner](../../packages/api-core/src/runner.ts) uses an injected destination check, secret
 resolver, transport and event sink. The destination check runs before secret lookup. The transport makes a single

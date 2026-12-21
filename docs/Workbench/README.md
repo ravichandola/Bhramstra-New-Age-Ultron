@@ -28,8 +28,20 @@ same account, and can access Workbench in the selected workspace; it carries onl
 **Send** runs the draft in the extension's browser runner and shows the status, headers and a text preview of the
 body. The first send to a new address opens a window of the extension that asks the person to allow it; the choice is
 kept for that account until it is removed under **Approved API destinations** in the extension's account menu.
-Requests go without the browser's cookies, with no authentication and with text or form bodies only; redirects are
-not followed. Secrets, companion and cloud transports, and imports are pending.
+Requests go without the browser's cookies, with text or form bodies only; redirects are not followed. Companion and
+cloud transports, and imports, are pending.
+
+**Authentication and secrets.** A request can use Bearer, API key (header or query) or Basic authentication. Under
+**Authentication** you choose the type and the *name* of the secret (for example `token`); the value is never typed in
+the Console. **Set secret…** opens a window of the extension where you type the value once. It is kept in the extension
+on your computer, for that account, workspace and address only, and is sent only to that address with requests you send
+from the Workbench. Setting it also allows the address. Each person sets their own value: a teammate who opens a shared
+request sees "Not set" and sets theirs. Send stops and names a secret that is not set. Under **Approved API
+destinations** in the extension, **Secrets on this computer** lists them (names and addresses, never values) with
+Remove. Values are stored in the Chrome profile without encryption, like the sign-in session. Saved requests keep only
+the secret's name, and the database refuses anything else. Needs an extension build with this feature: an older one
+says "Update the Bhramastra extension". Apply `20261228090000_api_saved_request_auth.sql` before saving requests with
+authentication. See the [design](../plans/2026-12-21-workbench-secrets-auth.md).
 See the [Console Send design](../plans/2026-12-21-workbench-console-send.md).
 
 **Saved requests.** The panel beside the editor lists collections, folders and requests. Save (Cmd or Ctrl+S) makes the

@@ -20,7 +20,9 @@ Builds that opt into the Workbench connection check declare `externally_connecta
 Console host and port. The extension checks the exact origin and accepts only a top-level readiness message with
 the account and workspace IDs, and, for Console Send, a request the person wrote in the Console. A request is sent only
 to a destination the person approved in a window the extension opens itself, and without the browser's cookies. The
-approval list (origins only) stays in the extension's local storage. This manifest restriction adds no Chrome
+approval list (origins only) stays in the extension's local storage. Secret values the person types for
+API Workbench (for example an API token) are kept in the same local storage, per account, workspace and address, and
+are read only by the extension to send a request to that address. This manifest restriction adds no Chrome
 permission grants.
 
 **Remote code:** No. All code is in the package.

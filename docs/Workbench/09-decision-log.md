@@ -143,3 +143,21 @@ started from and a newer one returns a conflict as data, which the person resolv
 says so. The credential rule is a guard in the Console, not a database check, so a changed client could still write a
 credential: the database limits size and shape only. Secret references arrive with environments (ADR-009).
 
+## ADR-016: Secrets live in the extension of each person
+
+**Context.** Saved requests need real authentication (Bearer, API key, Basic) without secret values ever reaching
+Supabase or the Console. Full design: [Secrets and auth](../plans/2026-12-21-workbench-secrets-auth.md).
+**Decision.** A saved request names the secret it uses, for example `{type: 'bearer', values: {token: {secret: 'token'}}}`.
+A secret name is lower-case and short (`^[a-z][a-z0-9_]{0,39}$`), so a pasted token fails the pattern in the Console and
+in the database. The value is typed once, in an extension window, and kept in the extension's local storage per
+account, workspace, destination origin and name. A secret is only ever attached to a request to the origin it was set
+for. Setting a secret also approves that address. The value never crosses the bridge: the Console sends the name, and
+the extension looks the value up after its own access checks, compile and destination approval. Two new one-shot
+messages (`SECRET_STATUS`, `SECRET_SETUP`) return names and open the window; the bridge version stays 1. Values are
+not shared with teammates: each person sets their own.
+**Consequences.** A teammate who opens a shared request sets the secret once. Values are stored unencrypted in the Chrome
+profile, like the sign-in session. A script injected into the Console could send authenticated requests as the person to
+addresses where they approved the destination and set that secret; it cannot read a value or send it elsewhere.
+Team-shared secrets (Supabase Vault) and auth profiles on collections or environments (WB-EXT-01) come later with the
+same references.
+

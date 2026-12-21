@@ -42,7 +42,7 @@ The "experienced" tester sends what it sees on the tested page, and your instruc
 - Signing in opens your chosen provider (Google, Microsoft, GitHub).
 - Installing the companion downloads files from GitHub.
 - Scans and test runs connect to the sites you test.
-- API Workbench sends the requests you write in the Admin Console from your browser, only to addresses you approve in the extension. The request and the response stay between your browser and that address. If you save a request, its definition and its variables, without credential values, are stored in your team's workspace in Supabase and are visible to its members; responses are never saved. The list of approved addresses stays in the extension on your computer.
+- API Workbench sends the requests you write in the Admin Console from your browser, only to addresses you approve in the extension. The request and the response stay between your browser and that address. If you save a request, its definition and its variables, without credential values, are stored in your team's workspace in Supabase and are visible to its members; responses are never saved. Secret values you set for API Workbench (such as an API token) stay in the extension on your computer, for one account, workspace and address, and are sent only to that address with requests you send; Bhramastra's servers never receive them, and a saved request keeps only the secret's name. The list of approved addresses stays in the extension on your computer.
 
 ## What we do not do
 
