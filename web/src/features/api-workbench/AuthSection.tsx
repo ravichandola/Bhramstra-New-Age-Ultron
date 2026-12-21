@@ -1,11 +1,35 @@
-import { Field, Input, Select } from '@bhramastra/ui';
+import { Input, Select } from '@bhramastra/ui';
+import { useId } from 'react';
 import { authForType, type DraftAuth } from './draftRequest';
 
 const LABELS: Record<DraftAuth['type'], string> = { none: 'None', bearer: 'Bearer token', api_key: 'API key', basic: 'Basic' };
 
+const EXPLAIN: Record<DraftAuth['type'], string> = {
+  none: 'This request is sent without credentials.',
+  bearer: 'The Authorization header is added automatically when you send the request.',
+  api_key: 'The key is added to the request automatically, as a header or a query parameter, when you send it.',
+  basic: 'The Authorization header is added automatically when you send the request.',
+};
+
+/** One row of the form: the label on the left, the control on the right. */
+function Row({ label, hint, children }: { label: string; hint?: string; children: (ids: { id: string; 'aria-describedby'?: string }) => React.ReactNode }) {
+  const id = useId();
+  const hintId = `${id}-hint`;
+  return (
+    <div className="grid grid-cols-1 gap-x-4 gap-y-1.5 sm:grid-cols-[9.5rem_minmax(0,1fr)] sm:items-start">
+      <label htmlFor={id} className="pt-2 text-[12.5px] font-medium text-wb-muted">{label}</label>
+      <div className="flex min-w-0 flex-col gap-1.5">
+        {children({ id, 'aria-describedby': hint ? hintId : undefined })}
+        {hint && <p id={hintId} className="m-0 text-[12px] text-wb-dim">{hint}</p>}
+      </div>
+    </div>
+  );
+}
+
 /**
- * How the request authenticates. It holds a secret's name only: the value is typed once in an extension window, so
- * it is never in this page, in a saved request or in the activity log.
+ * How the request authenticates, laid out like an Authorization tab: the type and what it does on the left, the
+ * fields on the right. It holds a secret's name only: the value is typed once in an extension window, so it is
+ * never in this page, in a saved request or in the activity log.
  */
 export function AuthSection({ auth, onChange, status }: {
   auth: DraftAuth;
@@ -14,47 +38,58 @@ export function AuthSection({ auth, onChange, status }: {
   status?: React.ReactNode;
 }) {
   const secretLabel = auth.type === 'basic' ? 'Password secret name' : auth.type === 'api_key' ? 'API key secret name' : 'Token secret name';
+  const secretNoun = auth.type === 'basic' ? 'password' : auth.type === 'api_key' ? 'API key' : 'token';
+  const secretExample = auth.type === 'api_key' ? 'api_key' : auth.type === 'basic' ? 'password' : 'token';
+  const typeId = useId();
   return (
-    <fieldset className="m-0 flex min-w-0 shrink-0 flex-col gap-2.5 border-0 p-0">
-      <legend className="mb-1 p-0 text-[13.5px] font-semibold text-text">Authentication</legend>
-      <div className="flex flex-wrap items-end gap-3">
-        <Field label="Type" className="w-[12rem] min-w-[10rem]">
-          <Select value={auth.type} onChange={(event) => onChange(authForType(event.target.value as DraftAuth['type']))}>
+    <fieldset className="m-0 min-w-0 shrink-0 border-0 p-0">
+      <legend className="mb-3 p-0 text-[13.5px] font-semibold text-wb-text">Authentication</legend>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
+        <div className="flex flex-col gap-2">
+          <label htmlFor={typeId} className="text-[12.5px] font-medium text-wb-muted">Type</label>
+          <Select id={typeId} value={auth.type} onChange={(event) => onChange(authForType(event.target.value as DraftAuth['type']))}>
             {(Object.keys(LABELS) as DraftAuth['type'][]).map((type) => <option key={type} value={type}>{LABELS[type]}</option>)}
           </Select>
-        </Field>
-        {auth.type === 'api_key' && (
-          <>
-            <Field label="Send in" className="w-[8rem]">
-              <Select value={auth.location} onChange={(event) => onChange({ ...auth, location: event.target.value === 'query' ? 'query' : 'header' })}>
-                <option value="header">Header</option>
-                <option value="query">Query</option>
-              </Select>
-            </Field>
-            <Field label={auth.location === 'header' ? 'Header name' : 'Parameter name'} className="min-w-[10rem] flex-1 max-w-[16rem]">
-              <Input value={auth.name} spellCheck={false} autoComplete="off" onChange={(event) => onChange({ ...auth, name: event.target.value })} />
-            </Field>
-          </>
-        )}
-        {auth.type === 'basic' && (
-          <Field label="User name" className="min-w-[10rem] flex-1 max-w-[16rem]">
-            <Input value={auth.username} spellCheck={false} autoComplete="off" onChange={(event) => onChange({ ...auth, username: event.target.value })} />
-          </Field>
-        )}
+          <p className="m-0 text-[12px] leading-relaxed text-wb-dim">{EXPLAIN[auth.type]}</p>
+        </div>
+
         {auth.type !== 'none' && (
-          <Field label={secretLabel} className="min-w-[10rem] flex-1 max-w-[18rem]">
-            <Input value={auth.secret} spellCheck={false} autoComplete="off" maxLength={40} onChange={(event) => onChange({ ...auth, secret: event.target.value.trim() })} />
-          </Field>
+          <div className="flex min-w-0 flex-col gap-4 lg:border-l lg:border-wb-line lg:pl-6">
+            {auth.type === 'api_key' && (
+              <>
+                <Row label={auth.location === 'header' ? 'Header name' : 'Parameter name'}>
+                  {(ids) => <Input {...ids} value={auth.name} spellCheck={false} autoComplete="off" onChange={(event) => onChange({ ...auth, name: event.target.value })} />}
+                </Row>
+                <Row label="Send in">
+                  {(ids) => (
+                    <Select {...ids} value={auth.location} onChange={(event) => onChange({ ...auth, location: event.target.value === 'query' ? 'query' : 'header' })}>
+                      <option value="header">Header</option>
+                      <option value="query">Query</option>
+                    </Select>
+                  )}
+                </Row>
+              </>
+            )}
+            {auth.type === 'basic' && (
+              <Row label="User name">
+                {(ids) => <Input {...ids} value={auth.username} spellCheck={false} autoComplete="off" onChange={(event) => onChange({ ...auth, username: event.target.value })} />}
+              </Row>
+            )}
+            <Row label={secretLabel} hint={`Only a label for your ${secretNoun}, such as "${secretExample}". Do not type the ${secretNoun} itself here.`}>
+              {(ids) => <Input {...ids} value={auth.secret} spellCheck={false} autoComplete="off" maxLength={40} onChange={(event) => onChange({ ...auth, secret: event.target.value.trim() })} />}
+            </Row>
+            <div className="grid grid-cols-1 gap-x-4 gap-y-1.5 sm:grid-cols-[9.5rem_minmax(0,1fr)] sm:items-start">
+              <span className="pt-2 text-[12.5px] font-medium text-wb-muted">Value</span>
+              <div className="flex min-w-0 flex-col gap-2">
+                {status}
+                <p className="m-0 text-[12px] text-wb-dim">
+                  The value is entered in the extension, never here. Each person sets their own value; the saved request keeps only the secret&apos;s name.
+                </p>
+              </div>
+            </div>
+          </div>
         )}
       </div>
-      {auth.type !== 'none' && (
-        <>
-          <p className="m-0 text-[12px] text-muted">
-            The value is entered in the extension, never here. Each person sets their own value; the saved request keeps only the secret&apos;s name.
-          </p>
-          {status}
-        </>
-      )}
     </fieldset>
   );
 }

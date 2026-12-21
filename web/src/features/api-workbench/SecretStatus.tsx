@@ -1,4 +1,4 @@
-import { Badge, Button } from '@bhramastra/ui';
+import { Badge, Button, Note } from '@bhramastra/ui';
 import { useState } from 'react';
 import { CONNECTION_MESSAGE } from './connectionMessages';
 import type { SecretCheck } from './useSecretCheck';
@@ -36,17 +36,17 @@ export function SecretStatus({ name, origin, check, secrets }: {
   }
 
   return (
-    <div className="flex flex-col gap-2" aria-live="polite">
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="text-[12.5px] text-muted">For <span className="break-all font-mono">{origin}</span></span>
+    <div className="flex flex-col gap-2.5" aria-live="polite">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-wb-line bg-wb-obsidian px-3 py-2.5">
+        <span className="min-w-0 flex-1 text-[12.5px] text-wb-muted">For <span className="break-all font-mono text-wb-text">{origin}</span></span>
         {check?.result === 'checking' && !result && <Badge size="small">Checking…</Badge>}
         {result && result.status === 'ready' && (isSet ? <Badge tone="success" size="small">Set on this computer</Badge> : <Badge tone="warning" size="small">Not set</Badge>)}
-        <Button size="small" onClick={() => void setSecret()}>{isSet ? 'Change secret…' : 'Set secret…'}</Button>
+        <Button size="small" variant={isSet ? 'ghost' : 'primary'} onClick={() => void setSecret()}>{isSet ? 'Change secret…' : 'Set secret…'}</Button>
       </div>
       {result && result.status !== 'ready' && (
-        <p className="m-0 text-[12.5px] text-muted">{result.status === 'incompatible' ? SECRET_MESSAGE.incompatible : CONNECTION_MESSAGE[result.status]}</p>
+        <Note tone="error" icon>{result.status === 'incompatible' ? SECRET_MESSAGE.incompatible : CONNECTION_MESSAGE[result.status]}</Note>
       )}
-      {message && <p className="m-0 text-[12.5px] text-muted">{message}</p>}
+      {message && <Note icon>{message}</Note>}
     </div>
   );
 }

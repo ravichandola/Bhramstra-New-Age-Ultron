@@ -296,6 +296,17 @@ describe('Workbench request editor', () => {
       expect(preview.getByText('Bearer token (secret token)')).toBeInTheDocument();
     });
 
+    it('says the secret name is a label, not the value, and shows no secret step without credentials', async () => {
+      const user = userEvent.setup();
+      renderAuth(<Harness />);
+      expect(screen.getByText('This request is sent without credentials.')).toBeInTheDocument();
+      expect(screen.queryByText(/The value is entered in the extension/)).not.toBeInTheDocument();
+      await pickType(user, 'API key');
+      expect(screen.getByLabelText('API key secret name')).toHaveAccessibleDescription(/Only a label for your API key.*Do not type the API key itself here/);
+      expect(screen.getByText(/The value is entered in the extension, never here/)).toBeInTheDocument();
+      expect(screen.queryByText('This request is sent without credentials.')).not.toBeInTheDocument();
+    });
+
     it('shows the header or query choice and name for an API key, and the user name for Basic', async () => {
       const user = userEvent.setup();
       renderAuth(<Harness />);
