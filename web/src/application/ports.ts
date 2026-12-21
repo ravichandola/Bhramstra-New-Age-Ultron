@@ -12,7 +12,9 @@ import type { Me, Person, Settings, Workspace, WorkspaceRole } from '../domain/w
 import type { ProviderId } from '../shared-kernel/providers';
 import type { LibraryCase } from '../domain/stepLibrary';
 import type { OpenedRequest, RevisionSummary, SaveOutcome, SavedFolder, SavedTree } from '../domain/savedRequests';
+import type { CoverageRow, EvidenceLink, KeptOperation } from '../domain/evidence';
 import type { ReusableBlock } from '../shared-kernel/testCases';
+import type { EvidenceExchangeSource } from '@bhramastra/api-core';
 import type {
   SavedRequestContent, BridgeDefinition, ExecutionEvent, WorkbenchHelloResponse, WorkbenchOAuthStartRequest, WorkbenchPortReply,
 } from '@bhramastra/api-contracts';
@@ -251,6 +253,15 @@ export interface WorkbenchConnection {
   send(input: WorkbenchSendInput, onUpdate: (update: WorkbenchSendUpdate) => void): { cancel(): void };
 }
 
+/** Kept spec operations and the evidence links a person confirmed (plan 16). */
+export interface EvidenceRepository {
+  operations(workspaceId: string): Promise<KeptOperation[]>;
+  links(workspaceId: string, stepRef?: string): Promise<EvidenceLink[]>;
+  confirm(workspaceId: string, input: { operationId: string; stepRef: string; confidence: number; reason: string; requestId?: string }): Promise<{ id: string }>;
+  remove(workspaceId: string, linkId: string): Promise<void>;
+  coverage(workspaceId: string): Promise<CoverageRow[]>;
+}
+
 /** Saved API Workbench requests, in folders, each save an immutable revision. */
 export interface SavedRequestRepository {
   tree(workspaceId: string): Promise<SavedTree>;
@@ -288,4 +299,7 @@ export interface Services {
   functional?: FunctionalRunner;
   workbenchConnection?: WorkbenchConnection;
   savedRequests: SavedRequestRepository;
+  evidence: EvidenceRepository;
+  /** Where redacted browser exchanges come from. Absent until the extension capture (Browser platform C2) is connected. */
+  evidenceSource?: EvidenceExchangeSource;
 }
