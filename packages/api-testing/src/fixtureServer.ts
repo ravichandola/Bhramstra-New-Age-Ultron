@@ -16,7 +16,11 @@ export interface WorkbenchFixtureServer {
 }
 
 /** The synthetic OAuth 2.0 client the fixture accepts. These are fixtures, not credentials. */
-export const FIXTURE_OAUTH = { clientId: 'fixture-client', clientSecret: 'fixture-client-secret' } as const;
+export const FIXTURE_OAUTH = {
+  clientId: 'fixture-client', clientSecret: 'fixture-client-secret',
+  /** The one person the password grant accepts. */
+  username: 'fixture-user', password: 'fixture-user-password',
+} as const;
 
 async function readBody(request: IncomingMessage, limit = maxRequestBytes): Promise<Buffer | undefined> {
   const chunks: Buffer[] = [];
@@ -38,6 +42,7 @@ function sendDelayed(response: ServerResponse, send: () => void) {
 interface OAuthState {
   valid: Set<string>;
   issued: { grant: string; token: string }[];
+  refresh?: string;
 }
 
 function clientOf(request: IncomingMessage, form: URLSearchParams): { id: string; secret: string } {
@@ -64,11 +69,22 @@ async function respondOAuth(path: string, request: IncomingMessage, response: Se
   if (request.method !== 'POST') return void response.writeHead(405).end();
   if (client.id !== FIXTURE_OAUTH.clientId || client.secret !== FIXTURE_OAUTH.clientSecret) return json(401, { error: 'invalid_client' });
   const grant = form.get('grant_type') ?? '';
-  if (grant !== 'client_credentials') return json(400, { error: 'unsupported_grant_type' });
+  if (grant === 'password') {
+    if (form.get('username') !== FIXTURE_OAUTH.username || form.get('password') !== FIXTURE_OAUTH.password) {
+      return json(400, { error: 'invalid_grant', error_description: 'The user name or password is wrong.' });
+    }
+  } else if (grant === 'refresh_token') {
+    if (form.get('refresh_token') !== state.refresh) return json(400, { error: 'invalid_grant' });
+  } else if (grant !== 'client_credentials') {
+    return json(400, { error: 'unsupported_grant_type' });
+  }
   const token = `fixture-access-${state.issued.length + 1}`;
   state.valid.add(token);
   state.issued.push({ grant, token });
-  json(200, { access_token: token, token_type: 'Bearer', expires_in: 300, scope: form.get('scope') ?? '' });
+  // The password grant hands out a refresh token, which a later refresh_token call must present.
+  if (grant === 'password') state.refresh = `fixture-refresh-${state.issued.length}`;
+  const refresh = grant === 'client_credentials' ? {} : { refresh_token: state.refresh };
+  json(200, { access_token: token, token_type: 'Bearer', expires_in: 300, scope: form.get('scope') ?? '', ...refresh });
 }
 
 async function respond(request: IncomingMessage, response: ServerResponse, oauth: OAuthState): Promise<void> {

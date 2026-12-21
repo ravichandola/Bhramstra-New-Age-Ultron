@@ -89,3 +89,92 @@ describe('OAuth 2.0 against the loopback fixture', () => {
     expect(result).toEqual({ outcome: 'config_error', code: 'oauth_token_failed', name: 'invalid_client' });
   });
 });
+
+describe('OAuth 2.0 password grant against the loopback fixture', () => {
+  const USER = { username: FIXTURE_OAUTH.username, password: FIXTURE_OAUTH.password };
+  const passwordRequest = (): RequestDefinition => {
+    const base = request();
+    return {
+      ...base,
+      auth: { type: 'oauth2', values: { ...(base.auth as { values: Record<string, unknown> }).values, grant: 'password' } },
+    } as RequestDefinition;
+  };
+  const values = () => (passwordRequest().auth as { values: never }).values;
+
+  async function passwordSetup() {
+    const stores: Record<string, unknown> = {};
+    const store = (key: string) => ({
+      get: async () => (stores[key] === undefined ? {} : { [key]: stores[key] }),
+      set: async (items: Record<string, unknown>) => { stores[key] = items[key]; },
+    });
+    const secretStorage = createSecretStorage(store(SECRETS_KEY));
+    await secretStorage.save({ userId: 'u1', workspaceId: 'w1', origin: fixture.origin }, 'client_secret', FIXTURE_OAUTH.clientSecret);
+    const tokens = createTokenStorage(store(OAUTH_TOKENS_KEY));
+    const client = createOAuthClient({
+      tokens, secrets: secretStorage, isApproved: async (origin) => origin === fixture.origin,
+      scope: { userId: 'u1', workspaceId: 'w1', apiOrigin: fixture.origin },
+    });
+    const runner = createBrowserWorkbenchRunner({
+      approvedOrigins: [fixture.origin],
+      secrets: createSecretResolver(secretStorage, { userId: 'u1', workspaceId: 'w1', origin: fixture.origin }),
+      tokens: client.provider,
+    });
+    return { client, runner, tokens, stores };
+  }
+
+  const sendPassword = (runner: Awaited<ReturnType<typeof passwordSetup>>['runner']) => {
+    const events: ExecutionEvent[] = [];
+    return runner
+      .execute({ executionId: crypto.randomUUID(), definition: passwordRequest() }, { emit: (event) => { events.push(event); } }, new AbortController().signal)
+      .then((result) => ({ result, events }));
+  };
+
+  it('trades the user name and password for tokens, sends with them, and keeps neither value', async () => {
+    const { client, runner, stores } = await passwordSetup();
+    const before = fixture.issued.length;
+    const got = await client.exchangePassword(values(), USER, new AbortController().signal);
+    expect(got).toMatchObject({ ok: true, fresh: true });
+    expect(fixture.issued.slice(before).map((i) => i.grant)).toEqual(['password']);
+    const { result, events } = await sendPassword(runner);
+    expect(result).toMatchObject({ outcome: 'response', status: 200 });
+    expect(fixture.issued.length - before).toBe(1);
+    // Canary: the password and the user name are in no storage, event or result.
+    for (const text of [JSON.stringify(stores), JSON.stringify(events), JSON.stringify(result), JSON.stringify(got)]) {
+      expect(text).not.toContain(FIXTURE_OAUTH.password);
+      expect(text).not.toContain(FIXTURE_OAUTH.username);
+    }
+    expect(JSON.stringify(stores)).toContain('fixture-refresh-');
+  });
+
+  it('renews with the refresh token when the access token is revoked, with no password', async () => {
+    const { client, runner } = await passwordSetup();
+    await client.exchangePassword(values(), USER, new AbortController().signal);
+    fixture.revokeTokens();
+    const before = fixture.issued.length;
+    const { result } = await sendPassword(runner);
+    expect(result).toMatchObject({ outcome: 'response', status: 200 });
+    expect(fixture.issued.slice(before).map((i) => i.grant)).toEqual(['refresh_token']);
+  });
+
+  it('asks for a new sign-in when there is no token, and never asks for the password itself', async () => {
+    const { runner } = await passwordSetup();
+    const before = fixture.issued.length;
+    const { result } = await sendPassword(runner);
+    expect(result).toMatchObject({ outcome: 'config_error', code: 'oauth_token_required' });
+    expect(fixture.issued.length).toBe(before);
+  });
+
+  it('names the provider error for a wrong password and echoes none of it', async () => {
+    const { client, stores } = await passwordSetup();
+    const wrong = { username: FIXTURE_OAUTH.username, password: 'wrong-password-canary' };
+    const got = await client.exchangePassword(values(), wrong, new AbortController().signal);
+    expect(got).toEqual({ ok: false, error: { code: 'oauth_token_failed', name: 'invalid_grant' } });
+    expect(JSON.stringify(got) + JSON.stringify(stores)).not.toContain('wrong-password-canary');
+  });
+
+  it('refuses to use the password call for another grant', async () => {
+    const { client } = await passwordSetup();
+    const other = { ...values(), grant: 'client_credentials' };
+    expect(await client.exchangePassword(other, USER, new AbortController().signal)).toEqual({ ok: false, error: { code: 'invalid_auth' } });
+  });
+});
