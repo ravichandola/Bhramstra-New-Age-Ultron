@@ -203,11 +203,13 @@ export function createBrowserExecuteDeps(
   base: Pick<ExecuteBridgeDeps, 'origin' | 'access' | 'approvals' | 'prompt'> & {
     secrets: Pick<SecretStorage, 'read'>;
     tokens?: Pick<TokenStorage, 'read' | 'save' | 'remove'>;
+    /** Shared with the OAuth bridge, so Get token and Send for the same token make one token call. */
+    inflight?: Map<string, Promise<TokenResult>>;
   },
 ): ExecuteBridgeDeps {
-  const { secrets, tokens, ...rest } = base;
+  const { secrets, tokens, inflight: shared, ...rest } = base;
   // Shared by every execution, so two Sends at once for the same token make one token call.
-  const inflight = new Map<string, Promise<TokenResult>>();
+  const inflight = shared ?? new Map<string, Promise<TokenResult>>();
   return {
     ...rest,
     createRunner: (approvedOrigins, scope) => createBrowserWorkbenchRunner({

@@ -107,6 +107,53 @@ export const workbenchSecretSetupResponseSchema = z.strictObject({
   status: z.union([accessStatus, z.enum(['opened', 'busy'])]),
 });
 
+const oauthRequest = {
+  version: z.int().positive(),
+  userId: z.uuid(),
+  workspaceId: z.uuid(),
+  /** The API the token is for (the request's origin). The token endpoint is in `oauth.tokenUrl`. */
+  origin: canonicalOrigin,
+  /** The compiled settings. Nothing here is secret: the client secret is a name. */
+  oauth: oauth2ValuesSchema(secretSlot),
+};
+
+/** Where the token for these settings stands on this computer. No token ever crosses the bridge. */
+export const workbenchOAuthStatusRequestSchema = z.strictObject({ type: z.literal('BHRAMASTRA_WORKBENCH_OAUTH_STATUS'), ...oauthRequest });
+export const workbenchOAuthStatusResponseSchema = z.strictObject({
+  type: z.literal('BHRAMASTRA_WORKBENCH_OAUTH_STATUS_RESULT'),
+  version: z.literal(WORKBENCH_BRIDGE_VERSION),
+  status: z.union([accessStatus, z.literal('invalid_settings')]),
+  /** `refreshable`: expired, but a refresh token can get a new one on Send. */
+  token: z.enum(['none', 'valid', 'expired', 'refreshable']),
+  /** Milliseconds since the epoch, or null when the provider gave no lifetime. */
+  expiresAt: z.number().nullable(),
+  scope: z.string().max(1024).optional(),
+  /** The address to add to the OAuth client, for authorization code. */
+  redirectUri: z.string().max(512).optional(),
+});
+
+/**
+ * Get a token. Client credentials fetch it now (`ready`); authorization code opens the extension's sign-in window
+ * (`opened`). The reply holds a status, and a secret's name or an RFC 6749 error name, never a value.
+ */
+export const workbenchOAuthStartRequestSchema = z.strictObject({ type: z.literal('BHRAMASTRA_WORKBENCH_OAUTH_START'), ...oauthRequest });
+export const workbenchOAuthStartResponseSchema = z.strictObject({
+  type: z.literal('BHRAMASTRA_WORKBENCH_OAUTH_START_RESULT'),
+  version: z.literal(WORKBENCH_BRIDGE_VERSION),
+  status: z.union([accessStatus, z.enum([
+    'opened', 'busy', 'invalid_settings', 'missing_secret', 'oauth_not_approved', 'oauth_token_failed', 'oauth_token_unreachable',
+  ])]),
+  name: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/).optional(),
+});
+
+/** Forget the token for these settings on this computer. */
+export const workbenchOAuthClearRequestSchema = z.strictObject({ type: z.literal('BHRAMASTRA_WORKBENCH_OAUTH_CLEAR'), ...oauthRequest });
+export const workbenchOAuthClearResponseSchema = z.strictObject({
+  type: z.literal('BHRAMASTRA_WORKBENCH_OAUTH_CLEAR_RESULT'),
+  version: z.literal(WORKBENCH_BRIDGE_VERSION),
+  status: z.union([accessStatus, z.literal('invalid_settings')]),
+});
+
 export type WorkbenchSecretStatusRequest = z.infer<typeof workbenchSecretStatusRequestSchema>;
 export type WorkbenchSecretStatusResponse = z.infer<typeof workbenchSecretStatusResponseSchema>;
 export type WorkbenchSecretSetupRequest = z.infer<typeof workbenchSecretSetupRequestSchema>;
@@ -194,3 +241,9 @@ export type BridgeDefinition = z.infer<typeof bridgeDefinitionSchema>;
 export type WorkbenchExecute = z.infer<typeof workbenchExecuteSchema>;
 export type WorkbenchPortRequest = z.infer<typeof workbenchPortRequestSchema>;
 export type WorkbenchPortReply = z.infer<typeof workbenchPortReplySchema>;
+export type WorkbenchOAuthStatusRequest = z.infer<typeof workbenchOAuthStatusRequestSchema>;
+export type WorkbenchOAuthStatusResponse = z.infer<typeof workbenchOAuthStatusResponseSchema>;
+export type WorkbenchOAuthStartRequest = z.infer<typeof workbenchOAuthStartRequestSchema>;
+export type WorkbenchOAuthStartResponse = z.infer<typeof workbenchOAuthStartResponseSchema>;
+export type WorkbenchOAuthClearRequest = z.infer<typeof workbenchOAuthClearRequestSchema>;
+export type WorkbenchOAuthClearResponse = z.infer<typeof workbenchOAuthClearResponseSchema>;
