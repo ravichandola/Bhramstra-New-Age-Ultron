@@ -24,3 +24,6 @@ export { DEFAULT_MAX_REDIRECTS, checkDestination, checkRedirect, classifyAddress
 export type {
   BlockedRange, GuardAllowed, GuardOptions, GuardReason, GuardRefused, GuardResult, Resolver,
 } from './destinationGuard.ts';
+
+export { GATEWAY_LIMITS, createTokenBuckets, normalizeHost, validateGatewayRequest } from './gatewayLimits.ts';
+export type { GatewayRequest, GatewayRequestResult, TakeResult, TokenBucketOptions } from './gatewayLimits.ts';
