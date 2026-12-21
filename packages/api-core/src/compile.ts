@@ -2,11 +2,14 @@ import {
   compiledRequestSchema,
   httpHeaderNameSchema,
   httpHeaderValueSchema,
+  oauth2ValuesSchema,
   parseHttpUrl,
   requestDefinitionSchema,
+  secretRefSchema,
   type CompiledRequest,
   type RequestDefinition,
 } from '@bhramastra/api-contracts';
+import { oauthEndpointsOk } from './oauth.ts';
 import { CompileFailure, createTemplateResolver, type CompileDiagnostic, type CompileOptions, type CompileWarning } from './variables.ts';
 
 type Resolve = (text: string) => string;
@@ -30,10 +33,28 @@ function compileUrl(definition: RequestDefinition, resolve: Resolve): string {
   return url.href;
 }
 
+const oauthValues = oauth2ValuesSchema(secretRefSchema);
+
+/** Fills `{{var}}` in the OAuth fields, then checks the result the way a saved request is checked. */
+function compileOAuth(auth: Extract<RequestDefinition['auth'], { type: 'oauth2' }>, resolve: Resolve): CompiledRequest['auth'] {
+  const { values } = auth;
+  const resolved = oauthValues.safeParse({
+    ...values,
+    tokenUrl: resolve(values.tokenUrl).trim(),
+    authUrl: resolve(values.authUrl).trim(),
+    clientId: resolve(values.clientId).trim(),
+    scopes: resolve(values.scopes).split(/\s+/).filter(Boolean).join(' '),
+    audience: resolve(values.audience).trim(),
+  });
+  if (!resolved.success || !oauthEndpointsOk(resolved.data).ok) throw new CompileFailure({ code: 'invalid_auth' });
+  return { type: 'oauth2', values: resolved.data };
+}
+
 function compileAuth(auth: RequestDefinition['auth'], resolve: Resolve): CompiledRequest['auth'] {
   if (auth.type === 'basic') {
     return { type: 'basic', values: { ...auth.values, username: resolve(auth.values.username) } };
   }
+  if (auth.type === 'oauth2') return compileOAuth(auth, resolve);
   if (auth.type !== 'api_key') return auth;
 
   const name = resolve(auth.values.name);

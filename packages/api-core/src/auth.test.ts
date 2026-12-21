@@ -2,7 +2,7 @@
 import { startWorkbenchFixtureServer, type WorkbenchFixtureServer } from '@bhramastra/api-testing';
 import type { CompiledRequest, RequestDefinition } from '@bhramastra/api-contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { compileRequest, materializeAuth } from './index.ts';
+import { compileRequest, materializeAuth, type TokenProvider } from './index.ts';
 
 const ref = { secret: 'catalog-credential' };
 const bearer = { type: 'bearer', values: { token: ref } } as const;
@@ -31,8 +31,7 @@ describe('Workbench auth materialization (WB-EXE-05)', () => {
     expect(resolve).not.toHaveBeenCalled();
   });
 
-  // WB-EXE-05: the OAuth 2.0 settings are in the contract, but nothing sends them until a token provider is wired in.
-  it('refuses OAuth 2.0 as invalid_auth without asking for a secret or sending anything', async () => {
+  describe('OAuth 2.0 (WB-EXE-05)', () => {
     const oauth = {
       type: 'oauth2',
       values: {
@@ -40,10 +39,66 @@ describe('Workbench auth materialization (WB-EXE-05)', () => {
         clientSecret: ref, scopes: '', audience: '', clientAuth: 'basic',
       },
     } as const;
-    const resolve = vi.fn();
-    await expect(materializeAuth(compiled(oauth), { resolve }, new AbortController().signal))
-      .resolves.toEqual({ ok: false, error: { code: 'invalid_auth' } });
-    expect(resolve).not.toHaveBeenCalled();
+    const provider = (result: Awaited<ReturnType<TokenProvider['accessToken']>>) => ({ accessToken: vi.fn(async () => result) });
+    const run = (request: CompiledRequest, tokens?: TokenProvider, renew?: boolean) =>
+      materializeAuth(request, { resolve: vi.fn() }, new AbortController().signal, { tokens, renew });
+
+    it('is refused as invalid_auth when there is no token provider, and nothing is sent', async () => {
+      const resolve = vi.fn();
+      await expect(materializeAuth(compiled(oauth), { resolve }, new AbortController().signal))
+        .resolves.toEqual({ ok: false, error: { code: 'invalid_auth' } });
+      expect(resolve).not.toHaveBeenCalled();
+    });
+
+    it('puts the token in a Bearer Authorization header and says whether it is fresh and what to mask', async () => {
+      const tokens = provider({ ok: true, token: 'tok.en-1', fresh: false, redact: ['tok.en-1', 'refresh-1'] });
+      const result = await run(compiled(oauth, { headers: [['Accept', 'application/json']] }), tokens);
+      expect(result).toEqual({
+        ok: true,
+        request: { method: 'GET', url: 'https://example.test/echo', headers: [['Accept', 'application/json'], ['Authorization', 'Bearer tok.en-1']], settings },
+        token: { fresh: false, redact: ['tok.en-1', 'refresh-1'] },
+      });
+      expect(tokens.accessToken).toHaveBeenCalledWith(oauth.values, expect.any(AbortSignal), { renew: false });
+    });
+
+    it('asks for a new token when told to renew', async () => {
+      const tokens = provider({ ok: true, token: 'new', fresh: true, redact: ['new'] });
+      await run(compiled(oauth), tokens, true);
+      expect(tokens.accessToken).toHaveBeenCalledWith(oauth.values, expect.any(AbortSignal), { renew: true });
+    });
+
+    it('rejects an occupied Authorization header before asking for a token', async () => {
+      const tokens = provider({ ok: true, token: 'new', fresh: true, redact: [] });
+      await expect(run(compiled(oauth, { headers: [['authorization', 'manual']] }), tokens)).resolves.toEqual({ ok: false, error: { code: 'auth_conflict' } });
+      expect(tokens.accessToken).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [{ code: 'oauth_token_required' }], [{ code: 'oauth_not_approved' }], [{ code: 'oauth_token_unreachable' }],
+      [{ code: 'oauth_token_failed', name: 'invalid_client' }], [{ code: 'missing_secret', name: 'client_secret' }],
+    ] as const)('passes the provider failure %j on', async (error) => {
+      await expect(run(compiled(oauth), provider({ ok: false, error }))).resolves.toEqual({ ok: false, error });
+    });
+
+    it('refuses a token that is not a Bearer token, so it cannot add headers', async () => {
+      for (const token of ['a b', 'a\r\nX-Evil: 1', '', 'a,b']) {
+        await expect(run(compiled(oauth), provider({ ok: true, token, fresh: true, redact: [] })))
+          .resolves.toEqual({ ok: false, error: { code: 'invalid_secret' } });
+      }
+    });
+
+    it('does not let a throwing provider leak its message', async () => {
+      const tokens: TokenProvider = { accessToken: async () => { throw new Error('boom hunter2'); } };
+      const result = await run(compiled(oauth), tokens);
+      expect(result).toEqual({ ok: false, error: { code: 'secret_lookup_failed' } });
+    });
+
+    it('reports cancelled when the signal aborts while the token is fetched', async () => {
+      const controller = new AbortController();
+      const tokens: TokenProvider = { accessToken: async () => { controller.abort(); return { ok: true, token: 'late', fresh: true, redact: [] }; } };
+      await expect(materializeAuth(compiled(oauth), { resolve: vi.fn() }, controller.signal, { tokens }))
+        .resolves.toEqual({ ok: false, error: { code: 'cancelled' } });
+    });
   });
 
   it.each([

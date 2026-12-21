@@ -128,6 +128,50 @@ describe('compileRequest', () => {
     expect(invalid).toEqual({ ok: false, error: { code: 'invalid_auth' } });
   });
 
+  // WB-EXE-05
+  describe('OAuth 2.0 settings', () => {
+    const oauth = (values: Record<string, unknown> = {}) => ({
+      type: 'oauth2',
+      values: {
+        grant: 'authorization_code', tokenUrl: '{{idp}}/oauth/token', authUrl: '{{idp}}/oauth/authorize', clientId: '{{client_id}}',
+        clientSecret: null, scopes: '{{scopes}}', audience: '{{aud}}', clientAuth: 'body', ...values,
+      },
+    });
+    const scopes = { environment: { idp: 'https://auth.example.test', client_id: ' workbench ', scopes: 'read   write\tadmin', aud: ' https://api.example.test ' } };
+
+    it('fills variables in the addresses, client id, scopes and audience, and tidies the text', () => {
+      const result = compileRequest({ ...definition, auth: oauth() }, { scopes });
+      expect(result).toMatchObject({ ok: true, request: { auth: { type: 'oauth2', values: {
+        grant: 'authorization_code', tokenUrl: 'https://auth.example.test/oauth/token', authUrl: 'https://auth.example.test/oauth/authorize',
+        clientId: 'workbench', clientSecret: null, scopes: 'read write admin', audience: 'https://api.example.test', clientAuth: 'body',
+      } } } });
+    });
+
+    it('keeps the client secret as a name and never takes its value from a variable', () => {
+      const input = { ...definition, auth: oauth({ grant: 'client_credentials', authUrl: '', clientSecret: { secret: 'client_secret' } }) };
+      const result = compileRequest(input, { scopes: { environment: { ...scopes.environment, client_secret: 'value-that-must-not-appear' } } });
+      expect(result).toMatchObject({ ok: true, request: { auth: { values: { clientSecret: { secret: 'client_secret' } } } } });
+      expect(JSON.stringify(result)).not.toContain('value-that-must-not-appear');
+    });
+
+    it.each([
+      ['a plain http token address', { idp: 'http://auth.example.test' }],
+      ['a token address with a credential in the query', { idp: 'https://auth.example.test?client_secret=x' }],
+      ['a token address with a user name', { idp: 'https://user:pw@auth.example.test' }],
+      ['a relative address', { idp: '' }],
+      ['a scope with a quote', { scopes: 'a"b' }],
+      ['an empty client id', { client_id: '   ' }],
+    ])('refuses %s as invalid_auth', (_name, change) => {
+      const result = compileRequest({ ...definition, auth: oauth() }, { scopes: { environment: { ...scopes.environment, ...change } } });
+      expect(result).toEqual({ ok: false, error: { code: 'invalid_auth' } });
+    });
+
+    it('lets plain http through for localhost', () => {
+      const result = compileRequest({ ...definition, auth: oauth() }, { scopes: { environment: { ...scopes.environment, idp: 'http://localhost:8080' } } });
+      expect(result).toMatchObject({ ok: true });
+    });
+  });
+
   it('returns value-free diagnostics for a dynamic variable provider failure', () => {
     const result = compileRequest({ ...definition, url: 'https://example.test/{{$id}}' }, {
       dynamic: new Map([['$id', () => { throw new Error('provider payload'); }]]),
