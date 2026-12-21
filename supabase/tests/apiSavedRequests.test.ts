@@ -126,11 +126,16 @@ describe('saved requests: folders', () => {
     const shop = await folder(t.asha, 'Shop');
     await call(t.asha, 'api_rename_folder', t.ws, shop.id, 'Store');
     await call(t.asha, 'api_delete_folder', t.ws, shop.id);
-    const entries = await t.db.as(t.ravi, "select actor_id, message from public.activity_log where kind = 'workbench' order by id");
+    const entries = await t.db.as(t.ravi, `
+      select actor_id, message, detail->>'event' as event
+      from public.activity_log
+      where kind = 'workbench' and detail->>'event' like 'workbench.collection.%'
+      order by id
+    `);
     expect(entries).toEqual([
-      { actor_id: t.asha.id, message: 'Created the API collection "Shop"' },
-      { actor_id: t.asha.id, message: 'Renamed the API folder "Shop" to "Store"' },
-      { actor_id: t.asha.id, message: 'Deleted the API folder "Store" and 0 requests' },
+      { actor_id: t.asha.id, message: 'Created the API collection "Shop"', event: 'workbench.collection.created' },
+      { actor_id: t.asha.id, message: 'Renamed the API folder "Shop" to "Store"', event: 'workbench.collection.updated' },
+      { actor_id: t.asha.id, message: 'Deleted the API folder "Store" and 0 requests', event: 'workbench.collection.deleted' },
     ]);
   });
 });
