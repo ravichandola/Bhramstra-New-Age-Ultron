@@ -39,6 +39,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # tsconfig.json extends .wxt/tsconfig.json, which is generated (not committed); Vitest needs it.
       - run: pnpm exec wxt prepare
+      - name: Prepare APT sources for Playwright
+        run: bash .github/scripts/prepare-playwright-apt.sh
       # Some companion tests (deep scan) drive a real browser, including the headless shell.
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
@@ -76,6 +78,8 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - name: Prepare APT sources for Playwright
+        run: bash .github/scripts/prepare-playwright-apt.sh
       - name: Install Chromium
         if: steps.pw-cache.outputs.cache-hit != 'true'
         run: pnpm exec playwright install --with-deps --no-shell chromium

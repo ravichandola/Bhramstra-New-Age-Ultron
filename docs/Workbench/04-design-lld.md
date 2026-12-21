@@ -51,7 +51,10 @@ interface RequestDefinition {
   source?: { kind: 'postman' | 'openapi' | 'curl' | 'manual'; ref?: string; scripts?: ScriptBlock[] };
 }
 
-interface CompiledRequest { method: string; url: string; headers: [string, string][]; body?: BodySource }
+interface CompiledRequest {
+  method: string; url: string; headers: [string, string][];
+  auth: AuthConfig; body?: BodySource; settings: RequestDefinition['settings'];
+}
 
 type SecretRef = { secret: string };                                 // never the value
 
@@ -63,7 +66,7 @@ interface Capabilities {
 
 interface ExecutionEvent {
   executionId: string; seq: number;
-  type: 'accepted' | 'redirect' | 'headers' | 'preview_chunk' | 'timing' | 'assertion' | 'completed' | 'error';
+  type: 'accepted' | 'warning' | 'redirect' | 'headers' | 'preview_chunk' | 'timing' | 'assertion' | 'completed' | 'error';
   data: unknown;                                                     // typed per event type with zod
 }
 ```
@@ -73,9 +76,10 @@ interface ExecutionEvent {
 ```ts
 interface Transport {
   capabilities(): Capabilities;
-  send(req: CompiledRequest, opts: { signal: AbortSignal; deadlines: Timeouts; onEvent(e: TransportEvent): void }): Promise<RawResponse>;
+  send(req: TransportRequest, opts: { signal: AbortSignal; deadlines: Timeouts; onSent(): void }): Promise<TransportResult>;
 }
-interface SecretResolver { resolve(ref: SecretRef): Promise<string | undefined> }
+type TransportRequest = Omit<CompiledRequest, 'auth'>;
+interface SecretResolver { resolve(ref: Readonly<SecretRef>, signal: AbortSignal): Promise<string | undefined> }
 interface CookieStore { forUrl(url: string): Promise<string | undefined>; store(url: string, setCookies: string[]): Promise<void> }
 interface DestinationGuard { check(url: string): Promise<{ ok: true; pinned?: string } | { ok: false; reason: string }> }
 interface EventSink { emit(e: ExecutionEvent): void }
@@ -109,14 +113,56 @@ Dynamic variables (`{{$guid}}`, `{{$timestamp}}`, `{{$randomInt}}`, and a docume
 from a registry. An unknown one is a configuration error. The `Clock` and `IdSource` ports make them deterministic in
 tests.
 
+The compiler accepts an explicit dynamic registry. Templates resolve in one pass. An empty value in a higher
+scope wins, and substituted values keep any template syntax they contain.
+
 ## 6. Execution pipeline
 
 ```mermaid
 flowchart LR
-  A["Definition + environment"] --> B["resolve variables"] --> C["resolve secrets"] --> D["auth strategy"]
-  D --> E["compile"] --> F["capability check"] --> G["destination guard"] --> H["transport.send"]
+  A["Definition + environment"] --> B["resolve variables"] --> E["compile"]
+  E --> G["destination guard"] --> C["resolve secrets"] --> D["auth strategy"]
+  D --> F["capability check"] --> H["transport.send"]
   H --> I["redirect policy"] --> J["capture with caps"] --> K["extract"] --> L["assert"] --> M["redact"] --> N["result + events"]
 ```
+
+Compilation requires an absolute HTTP(S) URL. Use an environment variable for the base URL. The compiler rejects
+credentials in the URL and unresolved host templates, strips the fragment, preserves existing inline query encoding,
+and appends enabled query rows in order. Templates in the URL field substitute as URL text. To percent-encode an
+individual query parameter, put its template in a query row. The runner resolves auth secrets and file references
+before transport.
+
+`materializeAuth` prepares API-key, Bearer and Basic credentials after destination approval. A runner injects its
+secret resolver and cancellation signal. Materialization rejects an occupied credential slot before lookup. It
+compares header names case-insensitively and checks the decoded query key. API-key headers cannot occupy routing,
+framing or proxy control fields. A missing secret names its reference. Resolver errors omit the provider's message
+and credential values. Keep the credential-bearing transport request in runner memory and apply redaction before
+publishing any preview, event or log.
+
+The [single-request runner](../../packages/api-core/src/runner.ts) uses an injected destination check, secret
+resolver, transport and event sink. The destination check runs before secret lookup. The transport makes a single
+HTTP hop and marks when request bytes may have left. The runner returns 3xx as an HTTP response and reports
+`redirectHops: false` even for a saved request configured to follow redirects. Following redirects is a separate
+runner capability. The injected check approves the URL. A future hosted transport still needs its own DNS pinning
+and egress controls.
+
+The total deadline covers destination approval, credential lookup, the send and preview capture. The runner emits
+warnings for missing variables in a Postman draft before dispatch. It emits sequenced headers, then one bounded
+body preview after capture and redaction. Redaction covers credential headers and their known values, including
+matches spanning response chunks. Body capture is capped at 2 MiB.
+
+The [browser runner](../../src/apiWorkbench/browserRunner.ts) snapshots the approved canonical HTTP(S) origins.
+Its [Fetch adapter](../../src/apiWorkbench/browserTransport.ts) checks that same approval before giving a request
+to Fetch. It omits ambient browser credentials and uses the Workbench's configured auth. It supports empty, raw
+and URL-encoded bodies up to 2 MiB. Multipart and file bodies are pending. A header deadline covers the time from
+Fetch handoff to response headers. The browser exposes no separate connect deadline or phase timings in this
+adapter. Cancellation remains active during the body read.
+
+Browser redirects stay manual and are never followed. When Fetch hides the status and headers, the result is
+`response_unavailable` with reason `opaque_redirect`. The sent indicator records handoff to Fetch because
+the browser does not expose when the first request byte leaves. A network failure after handing a write to Fetch
+has an unknown outcome. Visible headers retain the browser's filtering and merging behavior.
+[Fetch response types](https://developer.mozilla.org/en-US/docs/Web/API/Response/type)
 
 ### Execution states
 
@@ -143,6 +189,7 @@ Every result has exactly one `outcome`, and a target status only when a response
 | --- | --- | --- |
 | `response` | The API answered (any status, also 500) | The status; the tests decide pass or fail |
 | `config_error` | Bhramastra refused before sending | What to fix |
+| `response_unavailable` | The browser filtered the response after dispatch | The reason the response is hidden |
 | `transport_error` | DNS, connect, TLS, reset before a response | Network problem, with the phase |
 | `timeout` | A deadline passed | Which deadline |
 | `cancelled` | User or system stop; `sent: boolean` | Whether the request left |

@@ -38,12 +38,27 @@ flowchart TB
 
 ## 3. Fixtures
 
-**Fixture server** (`packages/api-testing/src/fixtureServer.ts`, Node, no dependencies beyond `node:http`). It
-answers on routes that echo exactly what arrived (method, raw headers in order, query, body bytes), and serves:
-- redirect chains for each 3xx code and a cross-origin hop;
-- `Set-Cookie` with each attribute;
-- chunked, gzip, brotli and deflate bodies, a decompression bomb, a binary file;
-- slow first byte, a slow body, a dropped connection after the request body, a never-ending body;
+**Fixture server** (`packages/api-testing/src/fixtureServer.ts`, Node built-ins). Start it with
+`startWorkbenchFixtureServer()` and call `close()` in test teardown. Each instance binds to loopback on an
+ephemeral port. Use synthetic request data.
+
+| Route | Behaviour |
+| --- | --- |
+| `/echo` | Echoes the method, raw request target, ordered raw headers and base64 body. Refuses bodies over 1 MiB. |
+| `/redirect/<status>` | Returns 301, 302, 303, 307 or 308 with `Location: /echo`. |
+| `/cookies` | Returns two independent `Set-Cookie` headers. |
+| `/delay/headers` | Delays sending the headers and body. |
+| `/stream` | Sends a text chunk and delays the last chunk. |
+| `/binary` | Sends a small binary response. |
+| `/status/500` | Returns a completed HTTP 500 response. |
+| `/drop` | Reads the request body, then closes the connection before responding. |
+
+The remaining fixtures cover these cases.
+
+- Redirect chains and a cross-origin hop.
+- A wider set of cookie attributes.
+- Gzip, brotli and deflate bodies and decompression limits.
+- A never-ending body to test cancellation.
 - 401 with `WWW-Authenticate`, an OAuth token endpoint, and an echo that checks a bearer token.
 
 **Import corpus** (`packages/api-testing/src/corpus/`): real-world-shaped Postman collections (nested folders, auth

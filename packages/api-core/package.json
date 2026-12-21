@@ -1,0 +1,16 @@
+{
+  "name": "@bhramastra/api-core",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Transport-independent engine for the Bhramastra API Workbench.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@bhramastra/api-contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "@bhramastra/api-testing": "workspace:*"
+  }
+}

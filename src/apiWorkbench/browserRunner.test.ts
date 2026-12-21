@@ -1,0 +1,78 @@
+// @vitest-environment node
+import type { ExecutionEvent, RequestDefinition } from '@bhramastra/api-contracts';
+import { startWorkbenchFixtureServer } from '@bhramastra/api-testing';
+import { describe, expect, it, vi } from 'vitest';
+import { createBrowserWorkbenchRunner } from './browserRunner.ts';
+
+const timeouts = { connectMs: 1_000, headersMs: 2_000, totalMs: 3_000 };
+
+function definition(url: string): RequestDefinition {
+  return {
+    id: 'echo', revision: 1, method: 'GET', url, query: [], headers: [],
+    auth: { type: 'bearer', values: { token: { secret: 'fixture-token' } } },
+    body: { kind: 'none' },
+    settings: { followRedirects: true, maxRedirects: 10, timeouts },
+  };
+}
+
+function execute(runner: ReturnType<typeof createBrowserWorkbenchRunner>, request: RequestDefinition, events: ExecutionEvent[] = []) {
+  return runner.execute(
+    { executionId: 'browser-fixture', definition: request },
+    { emit: (event) => { events.push(event); } },
+    new AbortController().signal,
+  );
+}
+
+describe('Workbench browser runner', () => {
+  it.each([
+    'http://example.test/echo',
+    'https://example.test:444/echo',
+    'https://child.example.test/echo',
+  ])('requires approval of the exact scheme, host and port (%s)', async (url) => {
+    const resolve = vi.fn();
+    const runner = createBrowserWorkbenchRunner({ approvedOrigins: ['https://example.test'], secrets: { resolve } });
+    await expect(execute(runner, definition(url))).resolves.toEqual({ outcome: 'config_error', code: 'destination_denied' });
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it.each(['https://example.test/path', 'https://user@example.test', 'file:///sample'])('rejects a non-origin approval (%s)', (origin) => {
+    expect(() => createBrowserWorkbenchRunner({ approvedOrigins: [origin], secrets: { resolve: vi.fn() } }))
+      .toThrow('Expected a canonical HTTP(S) origin');
+  });
+
+  it('snapshots the caller approval list', async () => {
+    const approvedOrigins = ['https://example.test'];
+    const resolve = vi.fn();
+    const runner = createBrowserWorkbenchRunner({ approvedOrigins, secrets: { resolve } });
+    approvedOrigins.push('https://other.example.test');
+    await expect(execute(runner, definition('https://other.example.test/echo')))
+      .resolves.toEqual({ outcome: 'config_error', code: 'destination_denied' });
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it('sends an approved authenticated request through native Fetch and redacts the real HTTP echo', async () => {
+    const fixture = await startWorkbenchFixtureServer();
+    try {
+      const syntheticCredential = 'browser-fixture-token';
+      const resolve = vi.fn().mockResolvedValue(syntheticCredential);
+      const runner = createBrowserWorkbenchRunner({ approvedOrigins: [fixture.origin], secrets: { resolve } });
+      const events: ExecutionEvent[] = [];
+      const request = {
+        ...definition(`${fixture.origin}/echo`),
+        method: 'POST', body: { kind: 'raw', mime: 'text/plain', text: 'test payload' } as const,
+      };
+
+      await expect(execute(runner, request, events)).resolves.toEqual({ outcome: 'response', status: 200, truncated: false });
+      expect(resolve).toHaveBeenCalledTimes(1);
+      const preview = events.find((event) => event.type === 'preview_chunk');
+      const echo = JSON.parse(preview?.data.text ?? 'null') as { rawHeaders: string[]; bodyBase64: string };
+      expect(echo.bodyBase64).toBe(Buffer.from('test payload').toString('base64'));
+      const auth = echo.rawHeaders.findIndex((name, index) => index % 2 === 0 && name.toLowerCase() === 'authorization');
+      expect(auth).toBeGreaterThanOrEqual(0);
+      expect(echo.rawHeaders[auth + 1]).toBe('[redacted]');
+      expect(JSON.stringify(events)).not.toContain(syntheticCredential);
+    } finally {
+      await fixture.close();
+    }
+  });
+});

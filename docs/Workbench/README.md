@@ -3,7 +3,23 @@
 A Postman-class API client in the Bhramastra Admin Console. Import, edit, sign in, send, debug, share and automate
 API requests, and link a recorded browser step to an API test.
 
-**Status:** design, ready for wave 0 (16 December 2026). Nothing in this folder is built yet.
+**Status:** R0 foundation started. The first slice adds
+[shared request and execution schemas](../../packages/api-contracts/src/index.ts) and the
+[workspace access migration](../../supabase/migrations/20261226090000_api_workbench.sql).
+The migration defaults every workspace to disabled. An owner or admin can change
+`workspace_settings.api_workbench` through the existing settings permissions. Future Workbench RPCs must
+call `private.require_api_workbench` with the roles allowed by the operation.
+
+The schemas cover saved HTTP requests, API key, bearer and Basic auth with secret references, runner capabilities,
+stream events and execution outcomes. The [request compiler](../../packages/api-core/src/compile.ts) resolves
+variables, validates the resolved HTTP URL and headers, and preserves duplicate query and header order. The
+[runtime auth helper](../../packages/api-core/src/auth.ts) uses an injected resolver to prepare API-key, Bearer and
+Basic credentials in runner memory. The [single-request runner](../../packages/api-core/src/runner.ts) adds
+destination approval, cancellation, a total deadline and bounded, redacted response events. A
+[loopback fixture server](./06-test-strategy-stlc.md#3-fixtures) serves synthetic responses for runner tests.
+An extension-local [browser runner](../../src/apiWorkbench/browserRunner.ts) uses Fetch for a single request
+to an approved origin. The Console Send flow, extension bridge, companion and cloud transports, imports and
+technical spikes are pending.
 
 ## The plan in one view
 
