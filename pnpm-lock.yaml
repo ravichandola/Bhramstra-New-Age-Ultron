@@ -17,6 +17,9 @@ importers:
       '@bhramastra/api-core':
         specifier: workspace:*
         version: link:packages/api-core
+      '@bhramastra/api-node':
+        specifier: workspace:*
+        version: link:packages/api-node
       '@bhramastra/ui':
         specifier: workspace:*
         version: link:packages/ui
