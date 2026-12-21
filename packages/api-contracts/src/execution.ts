@@ -56,7 +56,13 @@ export const executionEventSchema = z.discriminatedUnion('type', [
   }),
   envelope.extend({
     type: z.literal('redirect'),
-    data: z.strictObject({ status: redirectStatus, url: z.string(), hop: z.int().positive() }),
+    data: z.strictObject({
+      status: redirectStatus,
+      url: z.string(),
+      hop: z.int().positive(),
+      methodAfter: z.string().min(1).optional(),
+      droppedHeaders: z.array(z.string()).optional(),
+    }),
   }),
   envelope.extend({
     type: z.literal('headers'),

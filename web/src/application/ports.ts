@@ -14,7 +14,7 @@ import type { LibraryCase } from '../domain/stepLibrary';
 import type { OpenedRequest, RevisionSummary, SaveOutcome, SavedFolder, SavedTree } from '../domain/savedRequests';
 import type { ReusableBlock } from '../shared-kernel/testCases';
 import type {
-  SavedRequestContent, BridgeDefinition, ExecutionEvent, WorkbenchHelloResponse, WorkbenchOAuthStartRequest, WorkbenchPortReply,
+  SavedRequestContent, BridgeDefinition, ExecutionEvent, WorkbenchAttachment, WorkbenchHelloResponse, WorkbenchOAuthStartRequest, WorkbenchPortReply,
 } from '@bhramastra/api-contracts';
 
 /**
@@ -185,6 +185,7 @@ export interface WorkbenchSendInput {
   workspaceId: string;
   definition: BridgeDefinition;
   variables: Record<string, string>;
+  attachments?: WorkbenchAttachment[];
 }
 
 /** What a send reports, in order. The last one has `final: true`, or is one of the stopping kinds. */

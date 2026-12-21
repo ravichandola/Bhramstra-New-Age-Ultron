@@ -1,8 +1,23 @@
-import { ArrowRight, Check, ChevronDown, Copy, Loader2 } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, Copy, Loader2, Paperclip, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { nextRowId } from './draftContent';
-import { cloneDraft, draftOrigin, draftRequest, METHODS, previewDraft, resolveOAuth, secretNameOf, type Draft, type Preview, type RowGroup } from './draftRequest';
+import {
+  buildSentBodySummary,
+  cloneDraft,
+  draftOrigin,
+  draftRequest,
+  encodeDraftAttachments,
+  METHODS,
+  previewDraft,
+  resolveOAuth,
+  secretNameOf,
+  type Draft,
+  type Preview,
+  type RowGroup,
+  type SentBodySummary,
+} from './draftRequest';
 import { AuthSection } from './AuthSection';
+import { MultipartPartsEditor } from './MultipartPartsEditor';
 import { RequestRows } from './RequestRows';
 import { SecretStatus, SECRET_MESSAGE } from './SecretStatus';
 import { OAuthTokenStatus, OAUTH_MESSAGE } from './OAuthTokenStatus';
@@ -16,9 +31,9 @@ import { isBusy } from './sendState';
 import { SendProgress } from './SendProgress';
 import type { WorkbenchSend } from './useWorkbenchSend';
 import { profileVariableMap, type VariableProfile } from './variableProfiles';
-import { buildCurlCommand, methodTextClass, prettyJson, resolveInlineUrl } from './workbenchFormat';
+import { buildCurlCommand, formatBytesCompact, methodTextClass, prettyJson, resolveInlineUrl } from './workbenchFormat';
 
-type RequestTab = 'params' | 'auth' | 'headers' | 'body' | 'variables' | 'preview';
+type RequestTab = 'params' | 'auth' | 'headers' | 'body' | 'variables' | 'settings' | 'preview';
 type ResponseLayout = 'bottom' | 'right';
 
 const LAYOUT_KEY = 'bhramastra:wb:response-layout';
@@ -45,6 +60,7 @@ const TABS: Array<{ id: RequestTab; label: string }> = [
   { id: 'headers', label: 'Headers' },
   { id: 'body', label: 'Body' },
   { id: 'variables', label: 'Variables' },
+  { id: 'settings', label: 'Settings' },
   { id: 'preview', label: 'Preview' },
 ];
 
@@ -74,7 +90,7 @@ async function copyTextSafe(text: string): Promise<boolean> {
 }
 
 /** Split-pane Obsidian IDE matching the mockup: Floating Request Bar + Single-tab Builder | Full-height Response Viewer. */
-export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, toolbar, readOnly = false, activeProfile, onUpdateProfileVariable, onOpenProfiles }: {
+export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, toolbar, readOnly = false, requestKey, activeProfile, onUpdateProfileVariable, onOpenProfiles }: {
   draft: Draft;
   onChange: (draft: Draft) => void;
   send?: WorkbenchSend;
@@ -85,12 +101,15 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
   toolbar?: ReactNode;
   /** True when the opened request cannot be read by this Console and must stay read-only. */
   readOnly?: boolean;
+  /** Identifies the currently open request so stale sent-body summaries clear on switch. */
+  requestKey?: string;
   activeProfile?: VariableProfile | null;
   onUpdateProfileVariable?: (name: string, nextValue: string) => void;
   onOpenProfiles?: () => void;
 }) {
   const tabsId = useId();
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [sentBody, setSentBody] = useState<SentBodySummary | null>(null);
   const [activeTab, setActiveTab] = useState<RequestTab>('params');
   const [responseLayout, setResponseLayout] = useState<ResponseLayout>(readLayout);
   const [bodyFormatError, setBodyFormatError] = useState<string | null>(null);
@@ -111,6 +130,14 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
     setBodyFormatError(null);
   }, [draft]);
 
+  useEffect(() => {
+    setSentBody(null);
+  }, [requestKey]);
+
+  useEffect(() => {
+    if (send?.state.phase === 'idle') setSentBody(null);
+  }, [send?.state.phase]);
+
   useEffect(() => () => {
     if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
   }, []);
@@ -126,6 +153,15 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
   const add = (group: RowGroup) => {
     const row = { id: nextRowId(draft), key: '', value: '', enabled: true };
     change({ [group]: [...draft[group], row] });
+  };
+
+  const addMultipartPart = () => {
+    change({
+      multipartParts: [
+        ...draft.multipartParts,
+        { id: nextRowId(draft), kind: 'text', key: '', value: '', fileRef: '', contentType: '', enabled: true },
+      ],
+    });
   };
 
   const upsertVariable = (name: string, nextValue: string) => {
@@ -171,7 +207,16 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
       return;
     }
     // A secret that is not set stops the send here, naming it, before anything is opened or sent.
-    const stop = (message: string) => { setBlocked(message); setActiveTab('auth'); };
+    const stop = (message: string, tab: RequestTab = 'auth') => { setBlocked(message); setActiveTab(tab); };
+    let encoded: Awaited<ReturnType<typeof encodeDraftAttachments>>;
+    try {
+      encoded = await encodeDraftAttachments(draft);
+    } catch {
+      if (draftRef.current !== started) return;
+      return stop('Could not read one of the selected files. Choose it again.', 'body');
+    }
+    if (draftRef.current !== started) return;
+    if ('error' in encoded) return stop(encoded.error, 'body');
     const target = resolveOAuth(draft, profileVars);
     const secretAddress = draft.auth.type === 'oauth2' ? target?.tokenOrigin ?? null : checked.origin;
     if (secretName && secretAddress) {
@@ -191,8 +236,12 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
     }
     const built = draftRequest(draft, profileVars);
     if (!('error' in built) && send?.available && !send.busy) {
+      const payload = encoded.attachments.length > 0 ? { ...built, attachments: encoded.attachments } : built;
       // Call send first and snapshot only when the send actually starts (handles rapid back-to-back calls).
-      if (send.send(built) !== false) onSendStarted?.(cloneDraft(started));
+      if (send.send(payload) !== false) {
+        setSentBody(buildSentBodySummary(started, profileVars));
+        onSendStarted?.(cloneDraft(started));
+      }
     }
   };
 
@@ -406,7 +455,7 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
                   {tab.id === 'auth' && draft.auth.type !== 'none' && (
                     <span className="size-1.5 rounded-full bg-wb-accent" aria-hidden="true" />
                   )}
-                  {tab.id === 'body' && draft.bodyKind === 'raw' && (
+                  {tab.id === 'body' && draft.bodyKind !== 'none' && (
                     <span className="size-1.5 rounded-full bg-wb-accent" aria-hidden="true" />
                   )}
                 </button>
@@ -443,20 +492,30 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
                     <select
                       id="wb-body-format"
                       value={draft.bodyKind}
-                      onChange={(event) => change({ bodyKind: event.target.value === 'raw' ? 'raw' : 'none' })}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        const nextKind: Draft['bodyKind'] = value === 'raw' || value === 'multipart' || value === 'binary' ? value : 'none';
+                        change({ bodyKind: nextKind });
+                      }}
                       className="rounded-lg border border-wb-line bg-wb-panel px-2.5 py-1 text-[12px] text-wb-text outline-none focus:border-wb-accent/55"
                     >
                       <option value="none" className="bg-wb-panel">No body</option>
                       <option value="raw" className="bg-wb-panel">Raw text</option>
+                      <option value="multipart" className="bg-wb-panel">Multipart form</option>
+                      <option value="binary" className="bg-wb-panel">Binary file</option>
                     </select>
-                    {draft.bodyKind === 'raw' && (
+                    {(draft.bodyKind === 'raw' || draft.bodyKind === 'binary') && (
                       <input
                         type="text"
                         aria-label="Content type"
-                        value={draft.mime}
-                        onChange={(event) => change({ mime: event.target.value })}
-                        placeholder="application/json"
-                        className="w-44 rounded-lg border border-wb-line bg-wb-panel px-2.5 py-1 font-mono text-[11.5px] text-wb-muted outline-none focus:border-wb-accent/55 focus:text-wb-text"
+                        value={draft.bodyKind === 'raw' ? draft.mime : draft.binaryContentType}
+                        onChange={(event) => (
+                          draft.bodyKind === 'raw'
+                            ? change({ mime: event.target.value })
+                            : change({ binaryContentType: event.target.value })
+                        )}
+                        placeholder={draft.bodyKind === 'raw' ? 'application/json' : 'application/octet-stream'}
+                        className="w-48 rounded-lg border border-wb-line bg-wb-panel px-2.5 py-1 font-mono text-[11.5px] text-wb-muted outline-none focus:border-wb-accent/55 focus:text-wb-text"
                       />
                     )}
                   </div>
@@ -500,9 +559,70 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
                       className="wb-scroll min-w-0 flex-1 resize-none border-0 bg-transparent p-3 font-mono text-[12px] leading-6 text-syntax-string outline-none placeholder:text-wb-dim"
                     />
                   </div>
+                ) : draft.bodyKind === 'multipart' ? (
+                  <MultipartPartsEditor
+                    parts={draft.multipartParts}
+                    disabled={readOnly}
+                    onChange={(multipartParts) => change({ multipartParts })}
+                    onAdd={addMultipartPart}
+                  />
+                ) : draft.bodyKind === 'binary' ? (
+                  <div className="flex flex-col gap-3 rounded-xl border border-wb-line bg-wb-panel/70 p-4">
+                    <p className="m-0 text-[11.5px] text-wb-dim">
+                      Files stay in this browser tab only and are never saved with the request (max 25 MB).
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className={`inline-flex items-center gap-1.5 rounded-lg border border-wb-line bg-wb-elevated px-3 py-1.5 text-[12px] font-medium text-wb-text transition focus-within:ring-1 focus-within:ring-wb-accent/45 ${readOnly ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:bg-wb-hover'}`}>
+                        <Paperclip size={13} aria-hidden="true" className="text-wb-muted" />
+                        <span>{draft.binaryFile ? 'Change file…' : 'Choose file…'}</span>
+                        <input
+                          type="file"
+                          aria-label={draft.binaryFile ? 'Change file… (binary body)' : 'Choose file… (binary body)'}
+                          className="sr-only"
+                          onChange={(event) => {
+                            const picked = event.target.files?.[0];
+                            event.target.value = '';
+                            if (!picked) return;
+                            change({
+                              binaryFile: picked,
+                              binaryFileRef: picked.name,
+                              binaryContentType: draft.binaryContentType || picked.type || 'application/octet-stream',
+                            });
+                          }}
+                        />
+                      </label>
+                      {draft.binaryFile ? (
+                        <span className="inline-flex min-w-0 items-center gap-1.5 rounded-lg bg-wb-obsidian/70 px-2.5 py-1 font-mono text-[11.5px] text-wb-text">
+                          <span className="max-w-[16rem] truncate">{draft.binaryFile.name}</span>
+                          <span className="flex-none text-wb-dim">({formatBytesCompact(draft.binaryFile.size)})</span>
+                          <button
+                            type="button"
+                            aria-label="Clear binary file"
+                            onClick={() => change({ binaryFile: undefined })}
+                            className="flex size-4 items-center justify-center rounded border-0 bg-transparent p-0 text-wb-dim hover:text-wb-text"
+                          >
+                            <X size={12} aria-hidden="true" />
+                          </button>
+                        </span>
+                      ) : draft.binaryFileRef ? (
+                        <span className="font-mono text-[11.5px] text-wb-dim">Hint: {draft.binaryFileRef}</span>
+                      ) : null}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label htmlFor="wb-binary-file-hint" className="text-[11.5px] text-wb-muted">File name hint</label>
+                      <input
+                        id="wb-binary-file-hint"
+                        type="text"
+                        value={draft.binaryFileRef}
+                        placeholder="payload.bin"
+                        onChange={(event) => change({ binaryFileRef: event.target.value })}
+                        className="w-56 rounded-lg border border-wb-line bg-wb-obsidian/60 px-2.5 py-1 font-mono text-[11.5px] text-wb-text outline-none placeholder:text-wb-dim focus:border-wb-accent/55"
+                      />
+                    </div>
+                  </div>
                 ) : (
                   <div className="rounded-xl border border-dashed border-wb-line py-12 text-center text-[12px] text-wb-dim">
-                    Select <strong className="text-wb-muted">Raw text</strong> to compose a request payload.
+                    Select <strong className="text-wb-muted">Raw text</strong>, <strong className="text-wb-muted">Multipart form</strong> or <strong className="text-wb-muted">Binary file</strong> to compose a request payload.
                   </div>
                 )}
               </div>
@@ -544,6 +664,59 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
               </div>
             )}
 
+            {activeTab === 'settings' && (
+              <div className="flex flex-col gap-3 rounded-xl border border-wb-line bg-wb-panel/70 p-4">
+                <label className="flex items-center gap-2.5 text-[12.5px] font-medium text-wb-text">
+                  <input
+                    type="checkbox"
+                    checked={draft.followRedirects}
+                    onChange={(event) => {
+                      const next = event.target.checked;
+                      change({
+                        followRedirects: next,
+                        maxRedirects: next && draft.maxRedirects === 0 ? 10 : draft.maxRedirects,
+                      });
+                    }}
+                  />
+                  <span>Follow redirects</span>
+                </label>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <label htmlFor="wb-max-redirects" className="text-[12px] text-wb-muted">Max redirects (0–20)</label>
+                  <input
+                    id="wb-max-redirects"
+                    type="number"
+                    min={0}
+                    max={20}
+                    disabled={!draft.followRedirects}
+                    value={draft.maxRedirects}
+                    onChange={(event) => {
+                      const raw = Number(event.target.value);
+                      const clamped = Number.isFinite(raw) ? Math.min(Math.max(Math.trunc(raw), 0), 20) : 0;
+                      change({ maxRedirects: clamped });
+                    }}
+                    className="w-20 rounded-lg border border-wb-line bg-wb-obsidian/60 px-2.5 py-1 font-mono text-[12px] text-wb-text outline-none focus:border-wb-accent/55 disabled:opacity-50"
+                  />
+                </div>
+
+                <label className="flex items-center gap-2.5 text-[12px] text-wb-muted">
+                  <input
+                    type="checkbox"
+                    disabled={!draft.followRedirects}
+                    checked={draft.allowDowngrade}
+                    onChange={(event) => change({ allowDowngrade: event.target.checked })}
+                  />
+                  <span>Allow HTTPS → HTTP redirect downgrade</span>
+                </label>
+
+                <p className="m-0 text-[11.5px] text-wb-dim">
+                  Cross-origin redirects drop Authorization, Cookie and credential-named headers, and each hop requires
+                  destination approval. Browser Fetch hides redirect headers, so redirect following runs on the
+                  Companion and Cloud runners (Spike S3; no extra Chrome permission added).
+                </p>
+              </div>
+            )}
+
             {activeTab === 'preview' && (
               <div role="region" aria-label="Request preview" className="flex flex-col gap-3">
                 {preview === null ? (
@@ -575,7 +748,7 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
                         </>
                       )}
                       <dt className="text-wb-dim">Body</dt>
-                      <dd className="m-0 font-mono text-wb-muted">{preview.bodyBytes === null ? 'None' : `${preview.bodyBytes} bytes`}</dd>
+                      <dd className="m-0 font-mono text-wb-muted">{preview.bodySummary ?? (preview.bodyBytes === null ? 'None' : `${preview.bodyBytes} bytes`)}</dd>
                     </dl>
                   </div>
                 )}
@@ -595,6 +768,7 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
             <ResponseViewer
               send={send}
               curl={curlCommand}
+              sentBody={sentBody}
               embedded
               layout={responseLayout}
               onToggleLayout={toggleResponseLayout}

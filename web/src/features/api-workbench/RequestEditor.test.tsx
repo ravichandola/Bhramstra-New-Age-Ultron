@@ -87,7 +87,7 @@ describe('Workbench request editor', () => {
     await user.click(screen.getByRole('tab', { name: /Body/ }));
     await user.clear(screen.getByLabelText('Content type'));
     await user.click(screen.getByRole('button', { name: 'Validate request' }));
-    expect(screen.getByText('Enter a valid content type for the request body.')).toBeInTheDocument();
+    expect(screen.getByText('Check the body content type and multipart field names.')).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: /Body/ }));
     await user.type(screen.getByLabelText('Content type'), 'text/plain');
@@ -485,6 +485,101 @@ describe('Workbench request editor', () => {
       await user.click(screen.getByRole('button', { name: 'Send' }));
       await waitFor(() => expect(send.send).toHaveBeenCalledOnce());
       expect(secrets.status).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('multipart and binary bodies', () => {
+    it('adds text and file parts, blocks send until file is chosen, then sends base64 attachments and exposes Request summary without bytes', async () => {
+      const user = userEvent.setup();
+      const send = fakeSend({
+        phase: 'done',
+        result: { outcome: 'response', status: 200, truncated: false },
+        status: 200,
+        body: '{"ok":true}',
+      });
+      render(
+        <Harness
+          send={send}
+          initial={{ ...EMPTY_DRAFT, method: 'POST', url: 'https://api.test/upload', bodyKind: 'multipart', multipartParts: [
+            { id: 1, kind: 'file', key: 'doc', value: '', fileRef: 'paper.pdf', contentType: 'application/pdf', enabled: true },
+          ] }}
+        />,
+      );
+      await user.click(screen.getByRole('tab', { name: /Body/ }));
+      expect(screen.getByText('Hint: paper.pdf')).toBeInTheDocument();
+
+      // Missing file blocks Send and names the part.
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      expect(await screen.findByText('Choose a file for the "doc" part before sending.')).toBeInTheDocument();
+      expect(send.send).not.toHaveBeenCalled();
+
+      // Add a text part and pick a file.
+      await user.click(screen.getByRole('button', { name: '+ Add Part' }));
+      await user.type(screen.getByLabelText('Part 2 name'), 'caption');
+      await user.type(screen.getByLabelText('Part 2 value'), 'hello');
+      const file = new File(['file-canary-xyz'], 'paper.pdf', { type: 'application/pdf' });
+      await user.upload(screen.getByLabelText('Choose file… (Part 1)'), file);
+      expect(screen.getByText('paper.pdf')).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      await waitFor(() => expect(send.send).toHaveBeenCalledOnce());
+      const payload = (send.send as ReturnType<typeof vi.fn>).mock.calls[0]![0];
+      expect(payload.definition.body.kind).toBe('multipart');
+      expect(payload.attachments).toEqual([
+        { partIndex: 0, fileName: 'paper.pdf', contentType: 'application/pdf', size: file.size, dataBase64: btoa('file-canary-xyz') },
+      ]);
+      expect(JSON.stringify(payload.definition)).not.toContain('file-canary-xyz');
+
+      await user.click(screen.getByRole('button', { name: 'Request' }));
+      const region = screen.getByRole('region', { name: 'Request as sent' });
+      expect(within(region).getByText('paper.pdf')).toBeInTheDocument();
+      expect(within(region).getByText('caption')).toBeInTheDocument();
+      expect(region.textContent).not.toContain('file-canary-xyz');
+    });
+
+    it('removes a multipart part cleanly and handles binary file picker', async () => {
+      const user = userEvent.setup();
+      render(<Harness initial={{ ...EMPTY_DRAFT, method: 'POST', url: 'https://api.test/upload' }} />);
+      await user.click(screen.getByRole('tab', { name: /Body/ }));
+      await user.selectOptions(screen.getByLabelText('Body format'), 'multipart');
+      await user.click(screen.getByRole('button', { name: '+ Add Part' }));
+      await user.click(screen.getByRole('button', { name: 'Remove Part 1' }));
+      expect(screen.getByText(/No form parts yet/)).toBeInTheDocument();
+
+      await user.selectOptions(screen.getByLabelText('Body format'), 'binary');
+      const bin = new File(['abc'], 'raw.bin', { type: 'application/octet-stream' });
+      await user.upload(screen.getByLabelText('Choose file… (binary body)'), bin);
+      expect(screen.getByText('raw.bin')).toBeInTheDocument();
+    });
+  });
+
+  describe('Settings tab', () => {
+    it('configures followRedirects, defaults maxRedirects to 10, clamps to 20, and toggles allowDowngrade', async () => {
+      const user = userEvent.setup();
+      const send = fakeSend();
+      render(<Harness send={send} initial={{ ...EMPTY_DRAFT, url: 'https://api.test/start' }} />);
+      await user.click(screen.getByRole('tab', { name: 'Settings' }));
+
+      const follow = screen.getByRole('checkbox', { name: 'Follow redirects' });
+      const maxInput = screen.getByLabelText('Max redirects (0–20)');
+      const downgrade = screen.getByRole('checkbox', { name: 'Allow HTTPS → HTTP redirect downgrade' });
+      expect(maxInput).toBeDisabled();
+      expect(downgrade).toBeDisabled();
+
+      await user.click(follow);
+      expect(maxInput).toHaveValue(10);
+      await user.clear(maxInput);
+      await user.type(maxInput, '25');
+      expect(maxInput).toHaveValue(20);
+      await user.click(downgrade);
+
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      await waitFor(() => expect(send.send).toHaveBeenCalledOnce());
+      expect((send.send as ReturnType<typeof vi.fn>).mock.calls[0]![0].definition.settings).toMatchObject({
+        followRedirects: true,
+        maxRedirects: 20,
+        allowDowngrade: true,
+      });
     });
   });
 });

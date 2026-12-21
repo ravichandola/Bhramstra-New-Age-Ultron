@@ -49,6 +49,21 @@ describe('Workbench HTTP fixture', () => {
     expect(echo.rawHeaders.slice(2, 6)).toEqual(['X-Order', 'First', 'x-order', 'Second']);
   });
 
+  it('echoes multipart/form-data and binary uploads on /upload (WB-REQ-02)', async () => {
+    const form = new FormData();
+    form.append('note', 'hello world');
+    form.append('file', new Blob([new Uint8Array([0x01, 0x02, 0x03])], { type: 'application/octet-stream' }), 'tiny.bin');
+    const res = await fetch(`${fixture.origin}/upload`, { method: 'POST', body: form });
+    expect(res.status).toBe(200);
+    const json = await res.json() as { contentType: string; byteLength: number; bodyBase64: string };
+    expect(json.contentType).toMatch(/^multipart\/form-data; boundary=/);
+    const decoded = Buffer.from(json.bodyBase64, 'base64').toString('latin1');
+    expect(decoded).toContain('name="note"');
+    expect(decoded).toContain('hello world');
+    expect(decoded).toContain('filename="tiny.bin"');
+    expect(json.byteLength).toBeGreaterThan(0);
+  });
+
   it('bounds the request bytes kept for echo', async () => {
     const response = await fetch(`${fixture.origin}/echo`, {
       method: 'POST',
@@ -63,6 +78,21 @@ describe('Workbench HTTP fixture', () => {
     expect(response.status).toBe(status);
     expect(response.headers.get('Location')).toBe('/echo');
     await response.text();
+  });
+
+  it('serves /r/301-post, /r/loop, /r/chain/n, and /r/final redirect routes (WB-EXE-03)', async () => {
+    const post301 = await fetch(`${fixture.origin}/r/301-post`, { method: 'POST', redirect: 'manual' });
+    expect(post301.status).toBe(301);
+    expect(post301.headers.get('Location')).toBe('/r/final');
+    const loop = await fetch(`${fixture.origin}/r/loop`, { redirect: 'manual' });
+    expect(loop.headers.get('Location')).toBe('/r/loop');
+    const chain2 = await fetch(`${fixture.origin}/r/chain/2`, { redirect: 'manual' });
+    expect(chain2.headers.get('Location')).toBe('/r/chain/1');
+    const chain1 = await fetch(`${fixture.origin}/r/chain/1`, { redirect: 'manual' });
+    expect(chain1.headers.get('Location')).toBe('/r/final');
+    const finalRes = await fetch(`${fixture.origin}/r/final`);
+    expect(finalRes.status).toBe(200);
+    await finalRes.json();
   });
 
   it('returns repeated Set-Cookie headers (WB-EXE-04)', async () => {

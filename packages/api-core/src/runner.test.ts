@@ -79,9 +79,9 @@ function harness(overrides: Overrides = {}) {
 
   return {
     runner, send, checkDestination, resolve, events, controller,
-    execute(request = definition(), compileOptions?: ExecuteInput['compileOptions']) {
+    execute(request = definition(), compileOptions?: ExecuteInput['compileOptions'], attachments?: ExecuteInput['attachments']) {
       return runner.execute(
-        { executionId: 'run-example', definition: request, compileOptions },
+        { executionId: 'run-example', definition: request, compileOptions, attachments },
         { emit: (event) => { events.push(event); } },
         controller.signal,
       );
@@ -207,7 +207,7 @@ describe('Workbench single-request runner', () => {
     expect(events.map(({ type }) => type)).toEqual(['accepted', 'headers', 'completed']);
   });
 
-  it('returns a redirect response without following it or sending credentials again', async () => {
+  it('returns a redirect response without following it when followRedirects is false', async () => {
     const { runner, execute, send, checkDestination } = harness({
       capabilities: { redirectHops: true },
       send: async (_request, { onSent }) => {
@@ -216,10 +216,159 @@ describe('Workbench single-request runner', () => {
       },
     });
 
-    await expect(execute()).resolves.toMatchObject({ outcome: 'response', status: 307 });
-    expect(runner.capabilities().redirectHops).toBe(false);
+    await expect(execute(definition({ settings: { ...definition().settings, followRedirects: false } }))).resolves.toMatchObject({ outcome: 'response', status: 307 });
+    expect(runner.capabilities().redirectHops).toBe(true);
     expect(send).toHaveBeenCalledTimes(1);
     expect(checkDestination).toHaveBeenCalledTimes(1);
+  });
+
+  it('follows 301 POST -> GET across origins, strips Authorization, approves every hop, and detects loops', async () => {
+    const seen: { method: string; url: string; auth?: string }[] = [];
+    const { execute, events, checkDestination } = harness({
+      capabilities: { redirectHops: true },
+      send: async (request, { onSent }) => {
+        onSent();
+        seen.push({
+          method: request.method,
+          url: request.url,
+          auth: request.headers.find(([k]) => k.toLowerCase() === 'authorization')?.[1],
+        });
+        if (seen.length === 1) {
+          return { outcome: 'response', status: 301, headers: [['Location', 'https://other.example.test/final']] };
+        }
+        return { outcome: 'response', status: 200, headers: [], body: readable('done') };
+      },
+    });
+    const post = definition({ method: 'POST', body: { kind: 'raw', mime: 'application/json', text: '{"a":1}' } });
+    await expect(execute(post)).resolves.toEqual({ outcome: 'response', status: 200, truncated: false });
+    expect(seen).toEqual([
+      { method: 'POST', url: 'https://example.test/catalog', auth: `Bearer ${fixtureSecret}` },
+      { method: 'GET', url: 'https://other.example.test/final', auth: undefined },
+    ]);
+    expect(checkDestination).toHaveBeenCalledTimes(2);
+    expect(events.find((e) => e.type === 'redirect')).toMatchObject({
+      type: 'redirect',
+      data: { status: 301, url: 'https://other.example.test/final', hop: 1, methodAfter: 'GET' },
+    });
+
+    const leakingHop = harness({
+      capabilities: { redirectHops: true },
+      send: async (r, { onSent }) => {
+        onSent();
+        if (r.url.includes('/catalog')) {
+          return { outcome: 'response', status: 302, headers: [['Location', `https://other.example.test/cb?access_token=tok-leak&echo=${fixtureSecret}`]] };
+        }
+        return { outcome: 'response', status: 200, headers: [], body: readable('ok') };
+      },
+    });
+    await leakingHop.execute();
+    const leakText = JSON.stringify(leakingHop.events);
+    expect(leakText).not.toContain('tok-leak');
+    expect(leakText).not.toContain(fixtureSecret);
+
+    const denied = harness({
+      capabilities: { redirectHops: true },
+      checkDestination: async (url) => url.startsWith('https://example.test'),
+      send: async (_r, { onSent }) => { onSent(); return { outcome: 'response', status: 302, headers: [['Location', 'https://blocked.test/']] }; },
+    });
+    await expect(denied.execute()).resolves.toEqual({ outcome: 'config_error', code: 'redirect_not_approved' });
+
+    const loop = harness({
+      capabilities: { redirectHops: true },
+      send: async (_r, { onSent }) => { onSent(); return { outcome: 'response', status: 302, headers: [['Location', '/catalog']] }; },
+    });
+    await expect(loop.execute(definition({ settings: { ...definition().settings, maxRedirects: 2 } })))
+      .resolves.toEqual({ outcome: 'config_error', code: 'too_many_redirects' });
+  });
+
+  it('uses the injected CookieStore to apply Set-Cookie, send Cookie, and redact cookie values', async () => {
+    const cookieCanary = 'jar-canary-9876';
+    const jar: import('./cookieJar.ts').StoredCookie[] = [];
+    const cookies: import('./runner.ts').CookieStore = {
+      read: async () => jar,
+      apply: async (_url, headers) => {
+        if (headers.some((h) => h.includes(cookieCanary))) {
+          jar.push({
+            name: 'sid', value: cookieCanary, domain: 'example.test', hostOnly: true,
+            path: '/', secure: true, httpOnly: true, sameSite: 'Lax', expiresAt: null, createdAt: 1,
+          });
+        }
+      },
+    };
+    const send = vi.fn<Send>(async (request, { onSent }) => {
+      onSent();
+      const sentCookie = request.headers.find(([k]) => k.toLowerCase() === 'cookie')?.[1] ?? '';
+      return {
+        outcome: 'response',
+        status: 200,
+        headers: [['Set-Cookie', `sid=${cookieCanary}; Path=/; Secure`]],
+        body: readable(`echo:${sentCookie}`),
+      };
+    });
+    const events: ExecutionEvent[] = [];
+    const runner = createRunner({
+      transport: { capabilities: () => ({ ...capabilities, forbiddenHeaders: true, cookieJar: true }), send },
+      secrets: { resolve: async () => fixtureSecret },
+      cookies,
+      checkDestination: async () => true,
+    });
+    await runner.execute({ executionId: 'c1', definition: definition() }, { emit: (e) => events.push(e) }, new AbortController().signal);
+    await runner.execute({ executionId: 'c2', definition: definition() }, { emit: (e) => events.push(e) }, new AbortController().signal);
+    expect(send.mock.calls[1]?.[0].headers).toContainEqual(['Cookie', `sid=${cookieCanary}`]);
+    expect(JSON.stringify(events)).not.toContain(cookieCanary);
+  });
+
+  it('reports jar Cookie as dropped across origins, taints SameSite on cross-site redirects, and redacts hop Set-Cookie values', async () => {
+    const hop0Secret = 'hop0-set-cookie-canary';
+    const baseCookie = {
+      hostOnly: true, path: '/', secure: true, httpOnly: true, expiresAt: null, createdAt: 1,
+    } as const;
+    const jarByOrigin = new Map<string, import('./cookieJar.ts').StoredCookie[]>([
+      ['https://example.test', [{ ...baseCookie, name: 'a', value: 'alpha-jar-canary', domain: 'example.test', sameSite: 'Strict' }]],
+      ['https://other.test', [
+        { ...baseCookie, name: 'strict', value: 'strict-canary', domain: 'other.test', sameSite: 'Strict' },
+        { ...baseCookie, name: 'lax', value: 'lax-canary', domain: 'other.test', sameSite: 'Lax' },
+        { ...baseCookie, name: 'none', value: 'none-canary', domain: 'other.test', sameSite: 'None' },
+      ]],
+    ]);
+    const sentCookies: string[] = [];
+    const send = vi.fn<Send>(async (request, { onSent }) => {
+      onSent();
+      sentCookies.push(request.headers.find(([k]) => k.toLowerCase() === 'cookie')?.[1] ?? '');
+      if (request.url === 'https://example.test/catalog') {
+        return {
+          outcome: 'response',
+          status: 302,
+          headers: [
+            ['Location', 'https://other.test/bounce'],
+            ['Set-Cookie', `scoped=${hop0Secret}; Path=/only-here; Secure`],
+          ],
+        };
+      }
+      if (request.url === 'https://other.test/bounce') {
+        return { outcome: 'response', status: 302, headers: [['Location', 'https://example.test/final']] };
+      }
+      return { outcome: 'response', status: 200, headers: [], body: readable(`leaked:${hop0Secret}`) };
+    });
+    const events: ExecutionEvent[] = [];
+    const runner = createRunner({
+      transport: { capabilities: () => ({ ...capabilities, forbiddenHeaders: true, redirectHops: true, cookieJar: true }), send },
+      secrets: { resolve: async () => fixtureSecret },
+      cookies: {
+        read: async (url) => jarByOrigin.get(url.origin) ?? [],
+        apply: async () => undefined,
+      },
+      checkDestination: async () => true,
+    });
+    await runner.execute(
+      { executionId: 'xsite', definition: definition() },
+      { emit: (e) => events.push(e) },
+      new AbortController().signal,
+    );
+    expect(sentCookies).toEqual(['a=alpha-jar-canary', 'none=none-canary', '']);
+    const firstRedirect = events.find((e) => e.type === 'redirect' && e.data.hop === 1);
+    expect(firstRedirect).toMatchObject({ data: { droppedHeaders: expect.arrayContaining(['Authorization', 'Cookie']) } });
+    expect(JSON.stringify(events)).not.toContain(hop0Secret);
   });
 
   it('checks transport header restrictions after materializing auth', async () => {
@@ -546,11 +695,66 @@ describe('Workbench single-request runner', () => {
       expect(b.send).toHaveBeenCalledTimes(1);
     });
 
+    it('stops with missing_file or body_too_large and remaps enabled multipart attachment indices', async () => {
+      const multi = definition({
+        method: 'POST',
+        body: {
+          kind: 'multipart',
+          parts: [
+            { kind: 'file', key: 'ignored', fileRef: 'skip.bin', enabled: false },
+            { kind: 'text', key: 'label', value: 'hello', enabled: true },
+            { kind: 'file', key: 'doc', fileRef: 'paper.pdf', enabled: true, contentType: 'application/pdf' },
+          ],
+        },
+      });
+      const missing = harness();
+      await expect(missing.execute(multi)).resolves.toEqual({ outcome: 'config_error', code: 'missing_file', name: 'doc' });
+      expect(missing.checkDestination).not.toHaveBeenCalled();
+      expect(missing.send).not.toHaveBeenCalled();
+
+      const ok = harness();
+      const canaryBytes = new TextEncoder().encode('file-canary-bytes-999');
+      await expect(ok.execute(multi, undefined, [
+        { partIndex: 2, fileName: 'paper.pdf', contentType: 'application/pdf', bytes: canaryBytes },
+      ])).resolves.toEqual({ outcome: 'response', status: 200, truncated: false });
+      expect(ok.send.mock.calls[0]?.[1].attachments).toEqual([
+        { partIndex: 1, fileName: 'paper.pdf', contentType: 'application/pdf', bytes: canaryBytes },
+      ]);
+      expect(JSON.stringify(ok.events)).not.toContain('file-canary-bytes-999');
+
+      const missingBin = harness();
+      await expect(missingBin.execute(definition({ method: 'POST', body: { kind: 'binary', fileRef: 'blob.bin' } })))
+        .resolves.toEqual({ outcome: 'config_error', code: 'missing_file', name: 'blob.bin' });
+
+      const huge = harness();
+      await expect(huge.execute(definition({ method: 'POST', body: { kind: 'binary', fileRef: 'huge.bin' } }), undefined, [
+        { partIndex: 0, fileName: 'huge.bin', contentType: 'application/octet-stream', bytes: new Uint8Array(25 * 1024 * 1024 + 1) },
+      ])).resolves.toEqual({ outcome: 'config_error', code: 'body_too_large' });
+      expect(huge.send).not.toHaveBeenCalled();
+
+      const disabledAtt = harness();
+      await expect(disabledAtt.execute(multi, undefined, [
+        { partIndex: 0, fileName: 'skip.bin', contentType: 'application/octet-stream', bytes: new Uint8Array([1]) },
+        { partIndex: 2, fileName: 'paper.pdf', contentType: 'application/pdf', bytes: new Uint8Array([2]) },
+      ])).resolves.toEqual({ outcome: 'config_error', code: 'invalid_body' });
+      expect(disabledAtt.checkDestination).not.toHaveBeenCalled();
+
+      const getWithBody = harness();
+      await expect(getWithBody.execute(definition({ method: 'GET', body: { kind: 'binary', fileRef: 'blob.bin' } }), undefined, [
+        { partIndex: 0, fileName: 'blob.bin', contentType: 'application/octet-stream', bytes: new Uint8Array([1]) },
+      ])).resolves.toEqual({ outcome: 'config_error', code: 'invalid_body' });
+      expect(getWithBody.checkDestination).not.toHaveBeenCalled();
+    });
+
     it('does not retry a request whose body may not be repeatable', async () => {
       const tokens = provider(cached('old'), fresh('new'));
       const { execute, send } = harness({ tokens, send: async (_request, { onSent }) => { onSent(); return status(401); } });
-      await execute(oauthRequest({ method: 'POST', body: { kind: 'binary', fileRef: 'f1' } }));
-      expect(send.mock.calls.length).toBeLessThanOrEqual(1);
+      await execute(
+        oauthRequest({ method: 'POST', body: { kind: 'binary', fileRef: 'f1' } }),
+        undefined,
+        [{ partIndex: 0, fileName: 'f1', contentType: 'application/octet-stream', bytes: new Uint8Array([1, 2]) }],
+      );
+      expect(send).toHaveBeenCalledTimes(1);
     });
 
     it('retries a text body and sends it again unchanged', async () => {

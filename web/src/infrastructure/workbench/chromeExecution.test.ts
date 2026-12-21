@@ -37,6 +37,18 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe('Console execution client', () => {
+  it('forwards optional attachments on EXECUTE', () => {
+    const attachment = { partIndex: 0, fileName: 'a.bin', contentType: 'application/octet-stream', size: 3, dataBase64: 'YWJj' };
+    const port = { postMessage: vi.fn(), disconnect: vi.fn(), onMessage: { addListener: vi.fn() }, onDisconnect: { addListener: vi.fn() } };
+    const runtime: ExecutionRuntime = { connect: vi.fn(() => port) };
+    startExecution(runtime, id, {
+      ...input,
+      definition: { ...definition, method: 'POST', body: { kind: 'binary', fileRef: 'a.bin' } },
+      attachments: [attachment],
+    }, vi.fn(), () => executionId);
+    expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ attachments: [attachment] }));
+  });
+
   it('connects, posts one EXECUTE and reports events until the last one', () => {
     const { port, runtime, updates, receive } = setup();
     expect(runtime.connect).toHaveBeenCalledWith(id, { name: 'bhramastra-workbench-execute' });

@@ -71,10 +71,38 @@ describe('Workbench execute protocol', () => {
     expect(withAuth({ type: 'oauth2', values: {} })).toBe(false);
   });
 
-  it('rejects anything that carries a file or a multipart body', () => {
-    const withDefinition = (patch: object) => workbenchExecuteSchema.safeParse({ ...execute, definition: { ...definition, ...patch } });
-    expect(withDefinition({ body: { kind: 'multipart', parts: [] } }).success).toBe(false);
-    expect(withDefinition({ body: { kind: 'binary', fileRef: 'f' } }).success).toBe(false);
+  it('validates multipart and binary bodies and optional execution attachments', () => {
+    const multipart = {
+      kind: 'multipart',
+      parts: [
+        { kind: 'text', key: 'note', value: 'hello', enabled: true },
+        { kind: 'file', key: 'doc', fileRef: 'paper.pdf', enabled: true, contentType: 'application/pdf' },
+      ],
+    };
+    const fileAtt = { partIndex: 1, fileName: 'paper.pdf', contentType: 'application/pdf', size: 3, dataBase64: 'YWJj' };
+    expect(workbenchPortRequestSchema.safeParse({ ...execute, definition: { ...definition, body: multipart }, attachments: [fileAtt] }).success).toBe(true);
+    expect(workbenchPortRequestSchema.safeParse({
+      ...execute, definition: { ...definition, body: { kind: 'binary', fileRef: 'paper.pdf', contentType: 'application/pdf' } },
+      attachments: [{ ...fileAtt, partIndex: 0 }],
+    }).success).toBe(true);
+    // Reject mismatched index, text-part target, duplicate index, bad base64 size, bytes on body, and attachments on raw body.
+    expect(workbenchExecuteSchema.safeParse({ ...execute, definition: { ...definition, body: multipart }, attachments: [{ ...fileAtt, partIndex: 0 }] }).success).toBe(false);
+    expect(workbenchExecuteSchema.safeParse({
+      ...execute,
+      definition: { ...definition, body: { kind: 'multipart', parts: [{ kind: 'file', key: 'doc', fileRef: 'paper.pdf', enabled: false }] } },
+      attachments: [{ ...fileAtt, partIndex: 0 }],
+    }).success).toBe(false);
+    expect(workbenchExecuteSchema.safeParse({ ...execute, definition: { ...definition, body: multipart }, attachments: [fileAtt, fileAtt] }).success).toBe(false);
+    expect(workbenchExecuteSchema.safeParse({ ...execute, definition: { ...definition, body: multipart }, attachments: [{ ...fileAtt, size: 4 }] }).success).toBe(false);
+    expect(workbenchExecuteSchema.safeParse({ ...execute, attachments: [{ ...fileAtt, partIndex: 0 }] }).success).toBe(false);
+    expect(workbenchExecuteSchema.safeParse({
+      ...execute,
+      definition: { ...definition, body: { kind: 'multipart', parts: [{ kind: 'file', key: 'doc', fileRef: 'a.pdf', enabled: true, dataBase64: 'YWJj' }] } },
+    }).success).toBe(false);
+    expect(workbenchExecuteSchema.safeParse({
+      ...execute,
+      definition: { ...definition, body: { kind: 'binary', fileRef: 'a.pdf', contentType: 'bad\r\ntype' } },
+    }).success).toBe(false);
   });
 
   it('enforces the size and timeout limits at their boundary', () => {

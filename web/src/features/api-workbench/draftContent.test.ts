@@ -255,3 +255,83 @@ describe('authentication', () => {
   });
 });
 
+describe('multipart and binary bodies', () => {
+  const file = (name = 'secret.pdf', body = 'file-canary-bytes', type = 'application/pdf') =>
+    new File([body], name, { type });
+
+  it('saves multipart and binary metadata only, never file bytes', () => {
+    const multi = content(draft({
+      method: 'POST',
+      bodyKind: 'multipart',
+      multipartParts: [
+        { id: 1, kind: 'text', key: 'caption', value: '{{caption}}', fileRef: '', contentType: 'text/plain', enabled: true },
+        { id: 2, kind: 'file', key: 'doc', value: '', fileRef: 'old.pdf', contentType: 'application/pdf', enabled: true, file: file() },
+      ],
+    }));
+    expect(multi.definition.body).toEqual({
+      kind: 'multipart',
+      parts: [
+        { kind: 'text', key: 'caption', value: '{{caption}}', enabled: true, contentType: 'text/plain' },
+        { kind: 'file', key: 'doc', fileRef: 'secret.pdf', enabled: true, contentType: 'application/pdf' },
+      ],
+    });
+    expect(JSON.stringify(multi)).not.toContain('file-canary-bytes');
+    const reopened = contentToDraft(multi);
+    expect(reopened.bodyKind).toBe('multipart');
+    expect(reopened.multipartParts[1]).toMatchObject({ kind: 'file', key: 'doc', fileRef: 'secret.pdf', contentType: 'application/pdf' });
+    expect(reopened.multipartParts[1]?.file).toBeUndefined();
+
+    const bin = content(draft({
+      method: 'POST',
+      bodyKind: 'binary',
+      binaryFileRef: '',
+      binaryContentType: 'application/pdf',
+      binaryFile: file('blob.pdf', 'bin-canary-bytes'),
+    }));
+    expect(bin.definition.body).toEqual({ kind: 'binary', fileRef: 'blob.pdf', contentType: 'application/pdf' });
+    expect(JSON.stringify(bin)).not.toContain('bin-canary-bytes');
+    const reopenedBin = contentToDraft(bin);
+    expect(reopenedBin).toMatchObject({ bodyKind: 'binary', binaryFileRef: 'blob.pdf', binaryContentType: 'application/pdf' });
+    expect(reopenedBin.binaryFile).toBeUndefined();
+  });
+
+  it('applies the credential-name rule to multipart text parts and their variables', () => {
+    expect(error(draft({
+      method: 'POST',
+      bodyKind: 'multipart',
+      multipartParts: [{ id: 1, kind: 'text', key: 'api_key', value: 'literal-secret', fileRef: '', contentType: '', enabled: true }],
+    }))).toMatch(/api_key/);
+
+    const saved = content(draft({
+      method: 'POST',
+      bodyKind: 'multipart',
+      multipartParts: [{ id: 1, kind: 'text', key: 'token', value: '{{t}}', fileRef: '', contentType: '', enabled: true }],
+      variables: [row(2, 't', 'eyJ-secret')],
+    }));
+    expect(saved.variables).toEqual([{ key: 't', value: '' }]);
+  });
+
+  it('rejects GET/HEAD with multipart or binary bodies and missing file name hints', () => {
+    expect(error(draft({ method: 'GET', bodyKind: 'binary', binaryFileRef: 'a.bin' }))).toBe('Choose No body for GET and HEAD requests.');
+    expect(error(draft({ method: 'POST', bodyKind: 'binary', binaryFileRef: ' ' }))).toMatch(/file name hint/);
+    expect(error(draft({
+      method: 'POST',
+      bodyKind: 'multipart',
+      multipartParts: [{ id: 1, kind: 'file', key: 'doc', value: '', fileRef: '', contentType: '', enabled: true }],
+    }))).toMatch(/doc/);
+  });
+
+  it('round-trips redirect settings (followRedirects, maxRedirects, allowDowngrade)', () => {
+    const saved = content(draft({ followRedirects: true, maxRedirects: 12, allowDowngrade: true }));
+    expect(saved.definition.settings).toMatchObject({ followRedirects: true, maxRedirects: 12, allowDowngrade: true });
+    expect(contentToDraft(saved)).toMatchObject({ followRedirects: true, maxRedirects: 12, allowDowngrade: true });
+
+    const disabled = content(draft({ followRedirects: false, maxRedirects: 12, allowDowngrade: true }));
+    expect(disabled.definition.settings).toMatchObject({ followRedirects: false, maxRedirects: 0 });
+    expect(disabled.definition.settings).not.toHaveProperty('allowDowngrade');
+
+    expect(content(draft({ followRedirects: true, maxRedirects: -3 })).definition.settings.maxRedirects).toBe(0);
+    expect(content(draft({ followRedirects: true, maxRedirects: 99 })).definition.settings.maxRedirects).toBe(20);
+  });
+});
+

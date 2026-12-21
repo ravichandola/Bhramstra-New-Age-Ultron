@@ -638,6 +638,68 @@ describe('execute bridge: OAuth 2.0', () => {
     expect(JSON.stringify(p.posted)).toContain('invalid_auth');
   });
 
+  it('decodes base64 attachments for multipart uploads and skips approval when a required file is missing', async () => {
+    vi.useRealTimers();
+    const fetchMock = vi.fn(async (request: Request) => {
+      const form = await request.formData();
+      const file = form.get('doc') as File;
+      return new Response(JSON.stringify({ note: form.get('note'), name: file.name, size: file.size }), {
+        status: 200, headers: { 'content-type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const multipartDef = {
+      ...definition,
+      method: 'POST',
+      body: {
+        kind: 'multipart',
+        parts: [
+          { kind: 'text', key: 'note', value: 'hi', enabled: true },
+          { kind: 'file', key: 'doc', fileRef: 'doc.txt', enabled: true, contentType: 'text/plain' },
+        ],
+      },
+    };
+    const missingCtx = setup();
+    const missingBridge = createExecuteBridge(createBrowserExecuteDeps({
+      origin, access: missingCtx.access, approvals: missingCtx.approvals, prompt: missingCtx.prompt, secrets: createSecretStorage(fakeArea() as never),
+    }));
+    const missingPort = fakePort();
+    missingBridge(missingPort.port);
+    missingPort.send(execute({ definition: multipartDef }));
+    await vi.waitFor(() => expect(missingPort.raw.disconnect).toHaveBeenCalled());
+    expect(missingCtx.prompt.request).not.toHaveBeenCalled();
+    expect(JSON.stringify(missingPort.posted)).toContain('missing_file');
+
+    const okBase = setup({ store: withApproval({ v: 1, items: [] }, userId, 'https://api.test', 1) });
+    const okBridge = createExecuteBridge(createBrowserExecuteDeps({
+      origin, access: okBase.access, approvals: okBase.approvals, prompt: okBase.prompt, secrets: createSecretStorage(fakeArea() as never),
+    }));
+    const okPort = fakePort();
+    okBridge(okPort.port);
+    okPort.send(execute({
+      definition: multipartDef,
+      attachments: [{ partIndex: 1, fileName: 'doc.txt', contentType: 'text/plain', size: 5, dataBase64: btoa('hello') }],
+    }));
+    await vi.waitFor(() => expect(okPort.raw.disconnect).toHaveBeenCalled());
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const preview = okPort.posted.find((m) => m.event?.type === 'preview_chunk')?.event.data.text;
+    expect(JSON.parse(preview)).toEqual({ note: 'hi', name: 'doc.txt', size: 5 });
+
+    const getCtx = setup();
+    const getBridge = createExecuteBridge(createBrowserExecuteDeps({
+      origin, access: getCtx.access, approvals: getCtx.approvals, prompt: getCtx.prompt, secrets: createSecretStorage(fakeArea() as never),
+    }));
+    const getPort = fakePort();
+    getBridge(getPort.port);
+    getPort.send(execute({
+      definition: { ...definition, method: 'GET', body: { kind: 'binary', fileRef: 'doc.txt' } },
+      attachments: [{ partIndex: 0, fileName: 'doc.txt', contentType: 'text/plain', size: 5, dataBase64: btoa('hello') }],
+    }));
+    await vi.waitFor(() => expect(getPort.raw.disconnect).toHaveBeenCalled());
+    expect(getCtx.prompt.request).not.toHaveBeenCalled();
+    expect(JSON.stringify(getPort.posted)).toContain('invalid_body');
+  });
+
   it('does not use a token stored for another account, workspace or API', async () => {
     const { calls } = await run({ cached: true, auth: oauth({ scopes: 'write' }) });
     expect(calls.map((c) => c.url)).toEqual([`${IDP}/oauth/token`, `${API}/items`]);

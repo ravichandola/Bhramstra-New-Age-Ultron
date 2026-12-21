@@ -96,6 +96,15 @@ describe('response viewer', () => {
     [{ outcome: 'config_error', code: 'oauth_token_required' }, 'Get a token under Authentication, then send again.'],
     [{ outcome: 'config_error', code: 'oauth_token_unreachable' }, 'The extension could not reach the token URL. Check the address and your network.'],
     [{ outcome: 'config_error', code: 'oauth_token_failed', name: 'invalid_client' }, 'The provider refused the token request (invalid_client). Check the client ID, secret, scopes and token URL.'],
+    [{ outcome: 'config_error', code: 'missing_file', name: 'doc' }, 'Choose a file for "doc" before sending.'],
+    [{ outcome: 'config_error', code: 'body_too_large' }, 'Selected files exceed the 25 MB limit, so nothing was sent.'],
+    [{ outcome: 'config_error', code: 'invalid_body' }, 'Check the body content type and multipart field names.'],
+    [{ outcome: 'config_error', code: 'invalid_definition' }, 'Enter a URL and give each enabled header and file part a name.'],
+    [{ outcome: 'config_error', code: 'too_many_redirects' }, 'Too many redirects (redirect loop or max hops reached).'],
+    [{ outcome: 'config_error', code: 'redirect_not_approved' }, 'A redirect destination was not approved, so following stopped.'],
+    [{ outcome: 'config_error', code: 'redirect_downgrade' }, 'Redirect from HTTPS to HTTP was blocked for safety.'],
+    [{ outcome: 'config_error', code: 'invalid_redirect_location' }, 'The server returned an invalid redirect Location header.'],
+    [{ outcome: 'config_error', code: 'non_repeatable_body' }, 'Cannot replay this request body across a 307/308 redirect.'],
     [{ outcome: 'config_error', code: 'something_new' }, 'The request could not be prepared. Check its settings.'],
   ] as [ExecutionResult, string][])('explains %j', (result, message) => {
     expect(resultMessage(result as never)).toBe(message);
@@ -109,5 +118,60 @@ describe('formatBody', () => {
     expect(formatBody('{"a":[1]}', false)).toBe('{\n  "a": [\n    1\n  ]\n}');
     expect(formatBody('{"a":[1]}', true)).toBe('{"a":[1]}');
     expect(formatBody('plain', false)).toBe('plain');
+  });
+
+  it('hides the Request tab on failed sends and falls back to Pretty when sentBody clears', async () => {
+    const user = userEvent.setup();
+    const sentBody = { kind: 'binary' as const, fileName: 'a.bin', contentType: 'application/octet-stream', size: 3 };
+    const makeSend = (result: ExecutionResult): WorkbenchSend => ({
+      available: true, state: { ...IDLE, phase: 'done', result, body: 'ok' }, elapsedMs: 10, busy: false, send: vi.fn(), cancel: vi.fn(), reset: vi.fn(),
+    });
+    const { rerender } = render(<ResponseViewer send={makeSend({ outcome: 'config_error', code: 'missing_secret', name: 'token' })} sentBody={sentBody} />);
+    expect(screen.queryByRole('button', { name: 'Request' })).not.toBeInTheDocument();
+
+    rerender(<ResponseViewer send={makeSend({ outcome: 'response', status: 200, truncated: false })} sentBody={sentBody} />);
+    await user.click(screen.getByRole('button', { name: 'Request' }));
+    expect(screen.getByRole('region', { name: 'Request as sent' })).toBeInTheDocument();
+
+    rerender(<ResponseViewer send={makeSend({ outcome: 'response', status: 200, truncated: false })} sentBody={null} />);
+    expect(screen.queryByRole('button', { name: 'Request' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pretty' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('shows redirect hops, method after, and dropped headers in the Redirects tab', async () => {
+    const user = userEvent.setup();
+    viewer(done({ outcome: 'response', status: 200, truncated: false }, {
+      redirects: [{ hop: 1, status: 301, url: 'https://other.test/final', methodAfter: 'GET', droppedHeaders: ['Authorization', 'Cookie'] }],
+      body: 'ok',
+    }));
+    await user.click(screen.getByRole('button', { name: 'Redirects (1)' }));
+    const region = screen.getByRole('region', { name: 'Redirect hops' });
+    expect(within(region).getByText('301')).toBeInTheDocument();
+    expect(within(region).getByText('https://other.test/final')).toBeInTheDocument();
+    expect(within(region).getByText('GET')).toBeInTheDocument();
+    expect(within(region).getByText('Authorization, Cookie')).toBeInTheDocument();
+  });
+
+  it('shows the redirect table alongside the error alert on too_many_redirects', async () => {
+    const user = userEvent.setup();
+    viewer(done({ outcome: 'config_error', code: 'too_many_redirects' }, {
+      redirects: [{ hop: 1, status: 302, url: 'https://api.test/loop', methodAfter: 'GET', droppedHeaders: [] }],
+    }));
+    await user.click(screen.getByRole('button', { name: 'Redirects (1)' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Too many redirects');
+    expect(within(screen.getByRole('region', { name: 'Redirect hops' })).getByText('https://api.test/loop')).toBeInTheDocument();
+  });
+
+  it('shows redirect hops while a request is still sending', async () => {
+    const user = userEvent.setup();
+    const state: SendState = {
+      ...IDLE,
+      phase: 'sending',
+      redirects: [{ hop: 1, status: 302, url: 'https://api.test/step-2', methodAfter: 'GET', droppedHeaders: [] }],
+    };
+    render(<ResponseViewer embedded send={{ available: true, state, elapsedMs: null, busy: true, send: vi.fn(), cancel: vi.fn(), reset: vi.fn() }} />);
+    await user.click(screen.getByRole('button', { name: 'Redirects (1)' }));
+    expect(within(screen.getByRole('region', { name: 'Redirect hops' })).getByText('https://api.test/step-2')).toBeInTheDocument();
+    expect(screen.queryByText('No response yet')).not.toBeInTheDocument();
   });
 });

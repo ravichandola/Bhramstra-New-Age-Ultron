@@ -20,8 +20,8 @@ export const savedRequestNameSchema = z.string().trim().min(1).max(limits.nameCh
 
 /**
  * A request as saved. The definition has no id or revision: the content hash then means "this content", and a reader
- * rebuilds a `RequestDefinition` from the request id and the revision. Only what the browser runner can send today is
- * allowed: no auth or auth that names a secret (never holds its value), and no files.
+ * rebuilds a `RequestDefinition` from the request id and the revision. Auth only names a secret (never holds its value),
+ * and multipart/binary bodies keep part names, file name hints and content types only (never file bytes).
  */
 export const savedRequestContentSchema = z.strictObject({
   format: z.literal(1),

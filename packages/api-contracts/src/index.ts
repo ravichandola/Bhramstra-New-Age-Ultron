@@ -13,7 +13,9 @@ export type { Capabilities, ExecutionEvent, ExecutionResult } from './execution.
 export {
   BRIDGE_LIMITS,
   WORKBENCH_BRIDGE_VERSION,
+  base64ByteLength,
   bridgeDefinitionSchema,
+  workbenchAttachmentSchema,
   workbenchCancelSchema,
   workbenchEventSchema,
   workbenchOAuthClearRequestSchema,
@@ -41,6 +43,7 @@ export {
 export type {
   BridgeAuth,
   BridgeDefinition,
+  WorkbenchAttachment,
   WorkbenchOAuthClearRequest,
   WorkbenchOAuthClearResponse,
   WorkbenchOAuthStartRequest,

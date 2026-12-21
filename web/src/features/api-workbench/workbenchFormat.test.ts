@@ -85,6 +85,7 @@ describe('workbench formatting helpers', () => {
   it('formats byte lengths compactly', () => {
     expect(formatBytesCompact(42)).toBe('42 B');
     expect(formatBytesCompact(1536)).toBe('1.50 KB');
+    expect(formatBytesCompact(12 * 1024 * 1024)).toBe('12.0 MB');
   });
 
   it('copies a cURL command that shows where the credential goes and never its value', () => {
@@ -104,6 +105,25 @@ describe('workbench formatting helpers', () => {
     expect(post).toContain("-H 'Content-Type: application/json'");
     expect(post).toContain(`-d '{"a":1}'`);
     expect(buildCurlCommand(draft({ url: 'https://api.test/a', method: 'HEAD' }))).toMatch(/^curl -I 'https:\/\/api\.test\/a'/);
+  });
+
+  it('uses --form-string for multipart text, trims names before redaction, and drops Content-Type header', () => {
+    const curl = buildCurlCommand(draft({
+      url: 'https://api.test/upload',
+      method: 'POST',
+      headers: [{ id: 1, key: 'Content-Type', value: 'multipart/form-data', enabled: true }],
+      bodyKind: 'multipart',
+      multipartParts: [
+        { id: 2, kind: 'text', key: ' api_key ', value: 'leaked-curl-secret', fileRef: '', contentType: '', enabled: true },
+        { id: 3, kind: 'text', key: 'note', value: '@/etc/passwd', fileRef: '', contentType: '', enabled: true },
+        { id: 4, kind: 'file', key: 'doc', value: '', fileRef: 'report.pdf', contentType: 'application/pdf', enabled: true },
+      ],
+    }));
+    expect(curl).not.toContain('leaked-curl-secret');
+    expect(curl).not.toContain('Content-Type:');
+    expect(curl).toContain("--form-string ' api_key =<redacted>'");
+    expect(curl).toContain("--form-string 'note=@/etc/passwd'");
+    expect(curl).toContain("-F 'doc=@report.pdf;type=application/pdf'");
   });
 });
 

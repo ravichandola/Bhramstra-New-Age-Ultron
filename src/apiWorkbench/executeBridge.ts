@@ -3,10 +3,11 @@ import {
   parseHttpUrl,
   workbenchPortRequestSchema,
   type ExecutionEvent,
+  type WorkbenchAttachment,
   type WorkbenchExecute,
   type WorkbenchPortReply,
 } from '@bhramastra/api-contracts';
-import { compileRequest, type EventSink, type TokenResult } from '@bhramastra/api-core';
+import { compileRequest, type EventSink, type TokenResult, type TransportAttachment } from '@bhramastra/api-core';
 import type { ApprovalOutcome, ApprovalRequest } from './approvalPrompt';
 import type { ApprovalStore } from './destinationApprovals';
 import { isApproved } from './destinationApprovals';
@@ -42,6 +43,32 @@ export interface ExecuteBridgeDeps {
 const APPROVAL_REFUSAL: Record<Exclude<ApprovalOutcome, 'approved'>, Refusal> = {
   denied: 'approval_denied', timeout: 'approval_timeout', busy: 'approval_busy',
 };
+
+const BASE64_CHUNK = 64 * 1024;
+
+function decodeBase64(dataBase64: string, size: number): Uint8Array {
+  const out = new Uint8Array(size);
+  let offset = 0;
+  for (let i = 0; i < dataBase64.length; i += BASE64_CHUNK) {
+    const bin = atob(dataBase64.slice(i, i + BASE64_CHUNK));
+    for (let j = 0; j < bin.length; j++) out[offset++] = bin.charCodeAt(j);
+  }
+  return out;
+}
+
+function allowsBody(definition: WorkbenchExecute['definition']): boolean {
+  const method = definition.method.toUpperCase();
+  return definition.body.kind === 'none' || (method !== 'GET' && method !== 'HEAD');
+}
+
+function hasRequiredAttachments(definition: WorkbenchExecute['definition'], attachments: readonly WorkbenchAttachment[] = []): boolean {
+  const present = new Set(attachments.map((att) => att.partIndex));
+  if (definition.body.kind === 'binary') return present.has(0);
+  if (definition.body.kind === 'multipart') {
+    return definition.body.parts.every((part, idx) => !part.enabled || part.kind !== 'file' || present.has(idx));
+  }
+  return true;
+}
 
 /** Handles one execution port at a time: check the sender and the person, ask for approval, run, stream events. */
 export function createExecuteBridge(deps: ExecuteBridgeDeps) {
@@ -122,7 +149,7 @@ export function createExecuteBridge(deps: ExecuteBridgeDeps) {
         let approvedOrigins: string[] = [];
         let scope: SecretScope | undefined;
 
-        if (compiled.ok) {
+        if (compiled.ok && allowsBody(request.definition) && hasRequiredAttachments(request.definition, request.attachments)) {
           const destination = parseHttpUrl(compiled.request.url)?.origin;
           if (!destination) return refuse(id, 'invalid_request');
           if (!isApproved(await approvals.read(), request.userId, destination)) {
@@ -133,10 +160,20 @@ export function createExecuteBridge(deps: ExecuteBridgeDeps) {
           approvedOrigins = [destination];
           scope = { userId: request.userId, workspaceId: request.workspaceId, origin: destination };
         }
-        // A request that does not compile still goes through the runner, so its config_error looks like any other.
+        const attachments: TransportAttachment[] | undefined = approvedOrigins.length > 0 && request.attachments?.length
+          ? request.attachments.map((att) => ({
+            partIndex: att.partIndex,
+            fileName: att.fileName,
+            contentType: att.contentType,
+            bytes: decodeBase64(att.dataBase64, att.size),
+          }))
+          : undefined;
+        // A request that does not compile or lacks a required file still goes through the runner, so its config_error looks like any other.
         settled = true;
         await deps.createRunner(approvedOrigins, scope).execute(
-          { executionId: id, definition: request.definition, compileOptions }, sink, controller.signal,
+          { executionId: id, definition: request.definition, compileOptions, ...(attachments ? { attachments } : {}) },
+          sink,
+          controller.signal,
         );
       } catch {
         // A storage or runner fault ends closed. If the runner had not started, tell the Console plainly.

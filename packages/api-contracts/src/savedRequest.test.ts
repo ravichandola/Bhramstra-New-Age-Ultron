@@ -27,13 +27,28 @@ describe('saved request content', () => {
     expect(ok(content({ definition: { ...definition, revision: 1 } }))).toBe(false);
   });
 
-  it('rejects anything that could hold a secret or a file', () => {
+  it('accepts multipart and binary metadata while rejecting file bytes or extra keys', () => {
     const withDefinition = (patch: object) => ok(content({ definition: { ...definition, ...patch } }));
     expect(withDefinition({ auth: { type: 'bearer', values: { token: { secret: 'token' } } } })).toBe(true);
     expect(withDefinition({ auth: { type: 'bearer', values: { token: 'eyJhbGciOi' } } })).toBe(false);
     expect(withDefinition({ auth: { type: 'bearer', values: { token: { secret: 'T' } } } })).toBe(false);
-    expect(withDefinition({ body: { kind: 'multipart', parts: [] } })).toBe(false);
-    expect(withDefinition({ body: { kind: 'binary', fileRef: 'f' } })).toBe(false);
+    expect(withDefinition({
+      body: {
+        kind: 'multipart',
+        parts: [
+          { kind: 'text', key: 'note', value: 'hi', enabled: true, contentType: 'text/plain' },
+          { kind: 'file', key: 'doc', fileRef: 'paper.pdf', enabled: true, contentType: 'application/pdf' },
+        ],
+      },
+    })).toBe(true);
+    expect(withDefinition({ body: { kind: 'binary', fileRef: 'paper.pdf', contentType: 'application/pdf' } })).toBe(true);
+    expect(withDefinition({
+      body: { kind: 'multipart', parts: [{ kind: 'file', key: 'doc', fileRef: 'paper.pdf', enabled: true, value: 'bytes' }] },
+    })).toBe(false);
+    expect(withDefinition({
+      body: { kind: 'binary', fileRef: 'paper.pdf', dataBase64: 'YWJj' },
+    })).toBe(false);
+    expect(ok(content({ attachments: [] }))).toBe(false);
   });
 
   it('limits and checks variables', () => {

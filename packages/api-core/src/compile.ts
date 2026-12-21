@@ -84,13 +84,24 @@ function compileBody(body: RequestDefinition['body'], resolve: Resolve): Compile
         kind: 'multipart',
         parts: body.parts.filter((part) => part.enabled).map((part) => {
           const key = resolve(part.key);
-          if (part.kind === 'text') return { kind: 'text', key, value: resolve(part.value) };
+          const rawType = part.contentType !== undefined ? resolve(part.contentType).trim() : undefined;
+          if (rawType !== undefined && (!rawType || !httpHeaderValueSchema.safeParse(rawType).success)) {
+            throw new CompileFailure({ code: 'invalid_body' });
+          }
+          if (part.kind === 'text') {
+            return { kind: 'text', key, value: resolve(part.value), ...(rawType ? { contentType: rawType } : {}) };
+          }
           if (!key) throw new CompileFailure({ code: 'invalid_body' });
-          return { kind: 'file', key, fileRef: part.fileRef };
+          return { kind: 'file', key, fileRef: part.fileRef, ...(rawType ? { contentType: rawType } : {}) };
         }),
       };
-    case 'binary':
-      return body;
+    case 'binary': {
+      const rawType = body.contentType !== undefined ? resolve(body.contentType).trim() : undefined;
+      if (rawType !== undefined && (!rawType || !httpHeaderValueSchema.safeParse(rawType).success)) {
+        throw new CompileFailure({ code: 'invalid_body' });
+      }
+      return { kind: 'binary', fileRef: body.fileRef, ...(rawType ? { contentType: rawType } : {}) };
+    }
   }
 }
 

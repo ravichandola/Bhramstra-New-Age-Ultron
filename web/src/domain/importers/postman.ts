@@ -44,11 +44,62 @@ function collectUsedVars(texts: readonly string[]): Set<string> {
   return used;
 }
 
+type ImportedBody =
+  | { kind: 'none' }
+  | { kind: 'raw'; mime: string; text: string }
+  | {
+    kind: 'multipart';
+    parts: Array<
+      | { kind: 'text'; key: string; value: string; enabled: boolean; contentType?: string }
+      | { kind: 'file'; key: string; fileRef: string; enabled: boolean; contentType?: string }
+    >;
+  }
+  | { kind: 'binary'; fileRef: string; contentType?: string };
+
+/** Extracts only the base file name hint from a Postman `src` path so local directories are never saved. */
+function basenameHint(src: unknown, fallback: string): string {
+  const raw = typeof src === 'string'
+    ? src
+    : Array.isArray(src) && typeof src[0] === 'string'
+      ? src[0]
+      : '';
+  const base = raw.split(/[\\/]/).pop()?.replace(/[\r\n\0]/g, '').trim() ?? '';
+  const safeBase = base && base !== '.' && base !== '..' ? base : '';
+  return cleanText(safeBase || fallback || 'file', BRIDGE_LIMITS.keyChars) || 'file';
+}
+
+function collectStructuredCredentialVars(text: string, mime: string, addFrom: (value: string) => void): void {
+  const trimmed = text.trim();
+  if (!trimmed) return;
+  if (mime.toLowerCase().includes('json') || /^[{[]/.test(trimmed)) {
+    const walk = (v: unknown, depth = 0) => {
+      if (depth > IMPORT_LIMITS.maxExampleDepth || !v || typeof v !== 'object') return;
+      if (Array.isArray(v)) {
+        for (const entry of v) walk(entry, depth + 1);
+        return;
+      }
+      for (const [k, entry] of Object.entries(v as Record<string, unknown>)) {
+        if (isCredentialName(k) && typeof entry === 'string') addFrom(entry);
+        else walk(entry, depth + 1);
+      }
+    };
+    try {
+      walk(JSON.parse(trimmed));
+    } catch {
+      // Invalid JSON is already cleared by sanitizeRawBodyText.
+    }
+  } else if (mime.toLowerCase().includes('x-www-form-urlencoded') || /^[^=\s]+=[^&]*(&[^=\s]+=[^&]*)+$/.test(trimmed)) {
+    for (const [k, v] of new URLSearchParams(trimmed)) {
+      if (isCredentialName(k)) addFrom(v);
+    }
+  }
+}
+
 function collectCredentialTemplateVars(
   rawHeaders: readonly KvRow[],
   rawQuery: readonly KvRow[],
   auth: BridgeAuth,
-  body: { kind: 'none' } | { kind: 'raw'; mime: string; text: string },
+  body: ImportedBody,
 ): Set<string> {
   const secretVars = new Set<string>();
   const addFrom = (text: string) => {
@@ -61,30 +112,14 @@ function collectCredentialTemplateVars(
   for (const row of rawQuery) if (isCredentialName(row.key.trim())) addFrom(row.value);
   if (auth.type === 'basic') addFrom(auth.values.username);
   if (auth.type === 'api_key') addFrom(auth.values.name);
-  if (body.kind === 'raw') {
-    const trimmed = body.text.trim();
-    if (body.mime.toLowerCase().includes('json') || /^[{[]/.test(trimmed)) {
-      const walk = (v: unknown, depth = 0) => {
-        if (depth > IMPORT_LIMITS.maxExampleDepth || !v || typeof v !== 'object') return;
-        if (Array.isArray(v)) {
-          for (const entry of v) walk(entry, depth + 1);
-          return;
-        }
-        for (const [k, entry] of Object.entries(v as Record<string, unknown>)) {
-          if (isCredentialName(k) && typeof entry === 'string') addFrom(entry);
-          else walk(entry, depth + 1);
-        }
-      };
-      try {
-        walk(JSON.parse(trimmed));
-      } catch {
-        // Invalid JSON is already cleared by sanitizeRawBodyText.
-      }
-    } else if (body.mime.toLowerCase().includes('x-www-form-urlencoded') || /^[^=\s]+=[^&]*(&[^=\s]+=[^&]*)+$/.test(trimmed)) {
-      for (const [k, v] of new URLSearchParams(trimmed)) {
-        if (isCredentialName(k)) addFrom(v);
-      }
+  if (body.kind === 'multipart') {
+    for (const part of body.parts) {
+      if (part.kind !== 'text') continue;
+      if (isCredentialName(part.key.trim())) addFrom(part.value);
+      collectStructuredCredentialVars(part.value, part.contentType ?? '', addFrom);
     }
+  } else if (body.kind === 'raw') {
+    collectStructuredCredentialVars(body.text, body.mime, addFrom);
   }
   return secretVars;
 }
@@ -457,7 +492,7 @@ export function parsePostmanImport(raw: string): ImportParseResult {
         ? query.filter((q) => q.key.toLowerCase() !== auth.values.name.toLowerCase())
         : query;
 
-      let body: { kind: 'none' } | { kind: 'raw'; mime: string; text: string } = { kind: 'none' };
+      let body: ImportedBody = { kind: 'none' };
       if (method !== 'GET' && method !== 'HEAD' && isObj(req.body) && req.body.disabled !== true) {
         const mode = req.body.mode;
         if (mode === 'raw' && typeof req.body.raw === 'string') {
@@ -472,7 +507,46 @@ export function parsePostmanImport(raw: string): ImportParseResult {
             params.append(entry.key, sanitizePairValue(entry.key, val, 'query', warnings));
           }
           body = { kind: 'raw', mime: contentType ?? 'application/x-www-form-urlencoded', text: params.toString().slice(0, BRIDGE_LIMITS.bodyChars) };
-        } else if (mode === 'formdata' || mode === 'file' || mode === 'graphql') {
+        } else if (mode === 'formdata' && Array.isArray(req.body.formdata)) {
+          const parts: Extract<ImportedBody, { kind: 'multipart' }>['parts'] = [];
+          let hasFile = false;
+          for (const entry of req.body.formdata) {
+            if (parts.length >= BRIDGE_LIMITS.rows) {
+              warnings.push(`Multipart body trimmed to ${BRIDGE_LIMITS.rows} parts.`);
+              break;
+            }
+            if (!isObj(entry) || typeof entry.key !== 'string') continue;
+            const key = cleanText(entry.key.replace(/[\r\n\0]/g, ''), BRIDGE_LIMITS.keyChars);
+            if (!key) continue;
+            const enabled = entry.disabled !== true;
+            const rawCt = typeof entry.contentType === 'string' ? cleanText(entry.contentType.split(/[,;]/)[0] ?? entry.contentType, BRIDGE_LIMITS.keyChars) : '';
+            const ct = rawCt && /^[\t\x20-\x7e\x80-\xff]+$/.test(rawCt) ? rawCt : undefined;
+            if (entry.type === 'file') {
+              hasFile = true;
+              parts.push({ kind: 'file', key, fileRef: basenameHint(entry.src, key), enabled, ...(ct ? { contentType: ct } : {}) });
+            } else {
+              const rawVal = typeof entry.value === 'string' ? entry.value : '';
+              const nestedClean = sanitizeRawBodyText(rawVal, ct ?? '', warnings);
+              const safeVal = sanitizePairValue(key, nestedClean, 'query', warnings).slice(0, BRIDGE_LIMITS.valueChars);
+              parts.push({ kind: 'text', key, value: safeVal, enabled, ...(ct ? { contentType: ct } : {}) });
+            }
+          }
+          body = { kind: 'multipart', parts };
+          if (hasFile) {
+            warnings.push('File parts need a file chosen before sending.');
+            severity = bumpSeverity(severity, 'warning');
+          } else if (parts.length === 0) {
+            warnings.push('Multipart body has no fields; add parts before sending.');
+            severity = bumpSeverity(severity, 'warning');
+          }
+        } else if (mode === 'file') {
+          const fileObj = isObj(req.body.file) ? req.body.file : undefined;
+          const fileRef = basenameHint(fileObj?.src, 'file');
+          const ct = contentType && /^[\t\x20-\x7e\x80-\xff]+$/.test(contentType) ? contentType.slice(0, BRIDGE_LIMITS.keyChars) : undefined;
+          body = { kind: 'binary', fileRef, ...(ct ? { contentType: ct } : {}) };
+          warnings.push('Binary body needs a file chosen before sending.');
+          severity = bumpSeverity(severity, 'warning');
+        } else if (mode === 'graphql') {
           warnings.push(`Body mode "${mode}" needs manual setup in the browser runner.`);
           severity = bumpSeverity(severity, 'manual');
         }
@@ -487,6 +561,8 @@ export function parsePostmanImport(raw: string): ImportParseResult {
         ...(auth.type === 'oauth2' ? [auth.values.tokenUrl, auth.values.authUrl, auth.values.clientId, auth.values.scopes] : []),
         body.kind === 'raw' ? body.mime : '',
         body.kind === 'raw' ? body.text : '',
+        ...(body.kind === 'multipart' ? body.parts.flatMap((p) => [p.key, p.kind === 'text' ? p.value : '', p.contentType ?? '']) : []),
+        ...(body.kind === 'binary' ? [body.contentType ?? ''] : []),
       ]);
       const varMap = new Map<string, string>();
       for (const [k, v] of pathVars.entries()) varMap.set(k, v);

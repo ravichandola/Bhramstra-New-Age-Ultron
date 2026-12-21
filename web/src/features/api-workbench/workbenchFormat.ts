@@ -1,4 +1,4 @@
-import { compileRequest } from '@bhramastra/api-core';
+import { compileRequest, isCredentialName } from '@bhramastra/api-core';
 import { draftRequest, type Draft } from './draftRequest';
 
 export type JsonTokenKind = 'key' | 'string' | 'number' | 'boolean' | 'null' | 'plain';
@@ -71,6 +71,7 @@ export function buildCurlCommand(draft: Draft, extraVars: Record<string, string>
       // HEAD needs -I: `-X HEAD` makes curl wait for a body that never comes.
       lines.push(method === 'HEAD' ? `curl -I ${shellQuote(url)}` : `curl -X ${method} ${shellQuote(url)}`);
       for (const [name, value] of headers) {
+        if (body?.kind === 'multipart' && name.toLowerCase() === 'content-type') continue;
         lines.push(`  -H ${shellQuote(`${singleLine(name)}: ${singleLine(value)}`)}`);
       }
       // The extension adds the credential when it sends, so the copied command shows where it goes, never the value.
@@ -82,6 +83,23 @@ export function buildCurlCommand(draft: Draft, extraVars: Record<string, string>
           lines.push(`  -H ${shellQuote(`Content-Type: ${singleLine(body.mime.trim())}`)}`);
         }
         lines.push(`  -d ${shellQuote(body.text)}`);
+      } else if (body?.kind === 'multipart' && method !== 'GET' && method !== 'HEAD') {
+        for (const part of body.parts) {
+          if (part.kind === 'file') {
+            const typeSuffix = part.contentType ? `;type=${singleLine(part.contentType)}` : '';
+            lines.push(`  -F ${shellQuote(`${singleLine(part.key)}=@${singleLine(part.fileRef)}${typeSuffix}`)}`);
+          } else {
+            const safeValue = isCredentialName(part.key.trim()) ? '<redacted>' : part.value;
+            // Use --form-string so values starting with @ or < never read local files when pasted.
+            lines.push(`  --form-string ${shellQuote(`${singleLine(part.key)}=${safeValue}`)}`);
+          }
+        }
+      } else if (body?.kind === 'binary' && method !== 'GET' && method !== 'HEAD') {
+        const mime = body.contentType?.trim() || 'application/octet-stream';
+        if (!headers.some(([name]) => name.toLowerCase() === 'content-type')) {
+          lines.push(`  -H ${shellQuote(`Content-Type: ${singleLine(mime)}`)}`);
+        }
+        lines.push(`  --data-binary ${shellQuote(`@${singleLine(body.fileRef)}`)}`);
       }
       return lines.join(' \\\n');
     }
@@ -92,6 +110,7 @@ export function buildCurlCommand(draft: Draft, extraVars: Record<string, string>
   const lines = [`curl -X ${method} ${shellQuote(url || 'https://example.com')}`];
   for (const row of draft.headers) {
     if (!row.enabled || !row.key.trim()) continue;
+    if (draft.bodyKind === 'multipart' && row.key.trim().toLowerCase() === 'content-type') continue;
     lines.push(`  -H ${shellQuote(`${singleLine(row.key.trim())}: ${singleLine(substituteVars(row.value, draft, extraVars))}`)}`);
   }
   if (draft.bodyKind === 'raw' && draft.text && method !== 'GET' && method !== 'HEAD') {
@@ -99,6 +118,25 @@ export function buildCurlCommand(draft: Draft, extraVars: Record<string, string>
       lines.push(`  -H ${shellQuote(`Content-Type: ${singleLine(draft.mime.trim())}`)}`);
     }
     lines.push(`  -d ${shellQuote(draft.text)}`);
+  } else if (draft.bodyKind === 'multipart' && method !== 'GET' && method !== 'HEAD') {
+    for (const part of draft.multipartParts) {
+      if (!part.enabled) continue;
+      if (part.kind === 'file') {
+        const ref = (part.file?.name || part.fileRef || 'file').trim();
+        const typeSuffix = part.contentType.trim() ? `;type=${singleLine(part.contentType.trim())}` : '';
+        lines.push(`  -F ${shellQuote(`${singleLine(part.key)}=@${singleLine(ref)}${typeSuffix}`)}`);
+      } else {
+        const safeValue = isCredentialName(part.key.trim()) ? '<redacted>' : substituteVars(part.value, draft, extraVars);
+        lines.push(`  --form-string ${shellQuote(`${singleLine(part.key)}=${safeValue}`)}`);
+      }
+    }
+  } else if (draft.bodyKind === 'binary' && method !== 'GET' && method !== 'HEAD') {
+    const ref = (draft.binaryFile?.name || draft.binaryFileRef || 'file').trim();
+    const mime = draft.binaryContentType.trim() || draft.binaryFile?.type || 'application/octet-stream';
+    if (!draft.headers.some((h) => h.enabled && h.key.trim().toLowerCase() === 'content-type')) {
+      lines.push(`  -H ${shellQuote(`Content-Type: ${singleLine(mime)}`)}`);
+    }
+    lines.push(`  --data-binary ${shellQuote(`@${singleLine(ref)}`)}`);
   }
   return lines.join(' \\\n');
 }
@@ -160,8 +198,9 @@ export function tokenizeJsonLines(text: string): JsonToken[][] {
   });
 }
 
-/** Formats byte length compactly for metric pills (`42 B` or `1.50 KB`). */
+/** Formats byte length compactly for metric pills (`42 B`, `1.50 KB`, or `2.4 MB`). */
 export function formatBytesCompact(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 2 : 1)} MB`;
   return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 2 : 1)} KB`;
 }

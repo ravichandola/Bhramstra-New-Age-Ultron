@@ -32,8 +32,25 @@ such as `token`: use Authentication and a secret for that.
 **Send** runs the draft in the extension's browser runner and shows the status, headers and a text preview of the
 body. The **Recent** list records the request snapshot that was sent (not whatever is open when the response arrives) and reopens all of its fields as an unsaved draft. The first send to a new address opens a window of the extension that asks the person to allow it; the choice is
 kept for that account until it is removed under **Approved API destinations** in the extension's account menu.
-Requests go without the browser's cookies, with text or form bodies only; redirects are not followed. Companion and
-cloud transports, and imports, are pending.
+Requests go without the browser's cookies, with text, form, multipart or binary bodies; redirects are not followed. Companion and
+cloud transports are pending.
+
+**Multipart and binary request bodies.** Under **Body**, choose **Multipart form** (ordered text and file parts, repeated names
+allowed) or **Binary file** (one file). Text parts accept `{{var}}` and follow the same credential-name rule as headers and
+query parameters. Picked files stay in the current browser tab only (up to 25 MB total) and are sent through the extension bridge
+without ever being saved to Supabase, history or logs; Fetch generates the multipart boundary on Send, and the response pane's
+**Request** tab shows part names, types and sizes without file bytes. Saved requests keep only part names, file name hints and
+content types, so a teammate who opens a request with file parts sees **Choose file…** and picks their own file before sending.
+Apply `20261230090000_api_saved_request_bodies.sql` before saving multipart or binary requests.
+
+**Redirects and cookie jar.** Under **Settings**, you can configure **Follow redirects**, **Max redirects** (0–20) and
+**Allow HTTPS → HTTP redirect downgrade**. The shared engine ([redirects.ts](../../packages/api-core/src/redirects.ts))
+applies RFC 9110 method transitions (301/302 POST → GET, 303 → GET, 307/308 preserved), drops `Authorization`, `Cookie`
+and credential-named headers on cross-origin hops, and checks destination approval on every hop. The **Redirects** tab
+in the response pane lists every hop and dropped header. The **Cookies** drawer manages session-only cookies per
+profile (masked until revealed, never saved to Supabase). Browser Fetch hides redirect and `Set-Cookie` headers and
+drops custom `Cookie` headers today, so live redirect following and cookie-jar support are deferred to the Companion
+and Cloud runners under [Spike S3](./spikes/s3-cookies.md) (Option B: no extra Chrome permission added).
 
 The response's **Timing** tab shows the browser runner's wait for visible headers and the Console's separate elapsed
 time. Phases the runner cannot measure, such as DNS, TCP, TLS, time to first byte and body transfer, show **Unavailable**.
@@ -71,8 +88,9 @@ become `{{baseUrl}}`. Relative servers resolve against the document URL for **Fe
 relative servers need an absolute `baseUrl` before sending. New OpenAPI requests use names like `POST /pet`; tags and
 Postman folders become folders (up to 5 nested levels under the target collection). Bearer, API key, and Basic schemes
 map to secret names only. OAuth 2.0 client credentials and authorization code schemes import as OAuth 2.0 with their token and sign-in URLs and the scopes the operation needs; fill in the `client_id` variable and set the client secret. Other OAuth 2.0 flows import as a Bearer slot with a warning to supply an access token from the provider. Client secret values in a Postman collection are never imported.
-Example tokens, passwords, and credential-named headers, query params, variables, and JSON body string fields are
-cleared before previewing. Nothing is saved until you confirm the preview; matching requests already in the target
+Example tokens, passwords, and credential-named headers, query params, variables, multipart text fields, and JSON body string fields are
+cleared before previewing. OpenAPI `multipart/form-data` / `application/octet-stream` and Postman `formdata` / `file` bodies
+import as multipart or binary requests with empty file slots (basename hint only, never local paths). Nothing is saved until you confirm the preview; matching requests already in the target
 collection default to skipped so re-importing does not overwrite edits. Fetching a spec URL uses the extension bridge
 when connected (after origin approval, avoiding CORS) or a bounded no-cookie browser fetch otherwise. Each Send forwards
 only the variables actually referenced by the request.

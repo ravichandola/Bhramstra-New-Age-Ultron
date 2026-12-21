@@ -1,10 +1,12 @@
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@bhramastra/ui';
-import { Check, History, Menu as MenuIcon, MoreVertical, Save, Search, Upload, Zap } from 'lucide-react';
+import { Check, Cookie, History, Menu as MenuIcon, MoreVertical, Save, Search, Upload, Zap } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ExtensionConnectionStatus } from '../../application/ports';
 import { useServices } from '../../application/services';
 import { folderOptions } from '../../domain/savedRequests';
 import { CommandPalette } from './CommandPalette';
+import { CookiesDrawer } from './CookiesDrawer';
+import { useCookieJar } from './cookieJarStorage';
 import { CONNECTION_MESSAGE } from './connectionMessages';
 import { cloneDraft, type Draft } from './draftRequest';
 import { ImportModal } from './ImportModal';
@@ -37,6 +39,7 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
   const [overflowOpen, setOverflowOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [profilesOpen, setProfilesOpen] = useState(false);
+  const [cookiesOpen, setCookiesOpen] = useState(false);
   const [sidebarHidden, setSidebarHidden] = useState(false);
   const [extStatus, setExtStatus] = useState<ExtensionConnectionStatus | 'checking' | null>(null);
   const [recentHistory, setRecentHistory] = useState<RecentRunItem[]>([]);
@@ -44,6 +47,7 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
   const pendingSentDraftRef = useRef<Draft | null>(null);
   const historySeqRef = useRef(0);
   const profileStore = useVariableProfiles(workspaceId);
+  const cookieJar = useCookieJar(userId, workspaceId, profileStore.activeProfile?.id ?? null);
   const actions = useSavedActions(workspaceId, doc);
   const { opened, dirty, saving, unreadable } = doc;
 
@@ -213,6 +217,15 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
           Import…
         </button>
 
+        <button
+          type="button"
+          onClick={() => setCookiesOpen(true)}
+          className="hidden items-center gap-1.5 rounded-lg border border-transparent bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-wb-muted transition hover:bg-wb-elevated hover:text-wb-text xl:inline-flex"
+        >
+          <Cookie size={13} aria-hidden="true" />
+          Cookies{cookieJar.cookies.length > 0 ? ` (${cookieJar.cookies.length})` : ''}
+        </button>
+
         {opened && (
           <button
             type="button"
@@ -251,6 +264,9 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
             {hasExtensionCheck && <MenuSeparator />}
             <MenuItem icon={Upload} onSelect={() => setImportOpen(true)}>
               Import…
+            </MenuItem>
+            <MenuItem icon={Cookie} onSelect={() => setCookiesOpen(true)}>
+              Cookies{cookieJar.cookies.length > 0 ? ` (${cookieJar.cookies.length})` : ''}
             </MenuItem>
             {opened && (
               <MenuItem icon={History} onSelect={() => setHistoryOpen(true)}>
@@ -336,6 +352,7 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
             onSendStarted={(sentDraft) => { pendingSentDraftRef.current = sentDraft; }}
             secrets={secrets}
             readOnly={unreadable}
+            requestKey={opened?.id ?? 'new'}
             activeProfile={profileStore.activeProfile}
             onUpdateProfileVariable={(name, value) => {
               if (profileStore.activeProfile) profileStore.upsertProfileVariable(profileStore.activeProfile.id, name, value);
@@ -382,6 +399,15 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
         onClose={() => setImportOpen(false)}
         onImported={() => doc.tree.reload()}
       />
+      {cookiesOpen && (
+        <CookiesDrawer
+          profileName={profileStore.activeProfile?.name ?? null}
+          cookies={cookieJar.cookies}
+          onDelete={cookieJar.deleteCookie}
+          onClearAll={cookieJar.clearAll}
+          onClose={() => setCookiesOpen(false)}
+        />
+      )}
       <ProfilesManagerModal
         open={profilesOpen}
         profiles={profileStore.profiles}

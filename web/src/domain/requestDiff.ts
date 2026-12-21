@@ -31,6 +31,18 @@ function diffRows(section: RequestChange['section'], before: readonly Row[], aft
   return out;
 }
 
+function sameSettings(
+  a: SavedRequestContent['definition']['settings'],
+  b: SavedRequestContent['definition']['settings'],
+): boolean {
+  return a.followRedirects === b.followRedirects
+    && a.maxRedirects === b.maxRedirects
+    && (a.allowDowngrade === true) === (b.allowDowngrade === true)
+    && a.timeouts.connectMs === b.timeouts.connectMs
+    && a.timeouts.headersMs === b.timeouts.headersMs
+    && a.timeouts.totalMs === b.timeouts.totalMs;
+}
+
 /** What differs between two saved versions, for the note shown when a save finds someone else's version. */
 export function diffContent(before: SavedRequestContent, after: SavedRequestContent): RequestChange[] {
   const x = before.definition;
@@ -42,7 +54,7 @@ export function diffContent(before: SavedRequestContent, after: SavedRequestCont
   changes.push(...diffRows('Headers', x.headers, y.headers));
   if (JSON.stringify(x.body) !== JSON.stringify(y.body)) changes.push({ section: 'Body', change: 'changed' });
   changes.push(...diffRows('Variables', before.variables, after.variables));
-  if (JSON.stringify(x.settings) !== JSON.stringify(y.settings)) changes.push({ section: 'Settings', change: 'changed' });
+  if (!sameSettings(x.settings, y.settings)) changes.push({ section: 'Settings', change: 'changed' });
   return changes;
 }
 

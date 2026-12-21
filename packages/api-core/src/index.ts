@@ -8,9 +8,17 @@ export type {
 } from './auth.ts';
 
 export { createRunner } from './runner.ts';
-export type { EventSink, ExecuteInput, RunnerOptions, Transport, TransportResult } from './runner.ts';
+export type { EventSink, ExecuteInput, RunnerOptions, Transport, TransportAttachment, TransportResult } from './runner.ts';
 
 export { isCredentialName } from './credentialNames.ts';
+
+export { DEFAULT_MAX_REDIRECTS, MAX_REDIRECT_LIMIT, headerValue, isRedirectStatus, resolveRedirectHop } from './redirects.ts';
+export type { RedirectStatus, RedirectStepResult } from './redirects.ts';
+
+export {
+  applySetCookies, deleteCookie, isSafeCookiePair, isSameSite, matchCookies, parseSetCookie, redactCookieHeader, serializeCookieHeader,
+} from './cookieJar.ts';
+export type { CookieJarSnapshot, CookieSameSite, MatchCookieOptions, StoredCookie } from './cookieJar.ts';
 
 export {
   OAUTH_TOKEN_LIMITS, base64Url, buildAuthorizeUrl, buildTokenRequest, createPkce, newState, oauthEndpointsOk,

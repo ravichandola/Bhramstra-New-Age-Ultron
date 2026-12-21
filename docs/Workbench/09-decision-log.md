@@ -6,7 +6,7 @@ Short architecture decision records. A decision changes only by a new record tha
 | --- | --- | --- |
 | 001 | One engine, many runners, ports and adapters | Accepted |
 | 002 | The console talks to the extension directly | Accepted, confirmed by spike S1 |
-| 003 | The browser runner is the default; the companion is for full fidelity | Accepted, confirmed by spikes S2 and S3 |
+| 003 | The browser runner is the default; the companion is for full fidelity | Accepted, confirmed by spikes S2 and S3 (Option B: redirects/cookies deferred to Companion/Cloud) |
 | 004 | PostgreSQL is the only queue until measured triggers | Accepted |
 | 005 | Managed containers before Kubernetes | Accepted |
 | 006 | The cloud runner uses a destination guard and an egress firewall | Accepted |
@@ -43,7 +43,10 @@ and the console's strict CSP both matter.
 **Context.** The extension can already call any host. The companion requires an install.
 **Decision.** The browser runner is the default. The companion runner is offered when a request needs what a browser
 cannot do.
-**Consequences.** Most users install nothing extra. The UI must explain the capability gaps before sending.
+**Consequences.** Most users install nothing extra. The UI must explain the capability gaps before sending. Per
+[Spike S3](./spikes/s3-cookies.md) (Option B), `wxt.config.ts` does not add `declarativeNetRequest`, so the browser
+runner keeps `redirectHops: false` and `cookieJar: false`; redirect following and cookie-jar traffic run in the
+Companion and Cloud runners.
 
 ## ADR-004: PostgreSQL queue
 
