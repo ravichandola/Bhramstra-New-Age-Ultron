@@ -35,6 +35,8 @@ export interface WorkspaceRepository {
   remove(workspaceId: string, confirmName: string): Promise<void>;
   settings(workspaceId: string): Promise<Settings>;
   saveSettings(workspaceId: string, patch: Partial<Settings>): Promise<Settings>;
+  apiWorkbenchEnabled(workspaceId: string): Promise<boolean>;
+  setApiWorkbenchEnabled(workspaceId: string, enabled: boolean): Promise<boolean>;
   activity(workspaceId: string, limit?: number): Promise<LogEntry[]>;
 }
 

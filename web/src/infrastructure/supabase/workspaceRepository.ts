@@ -36,6 +36,18 @@ export function supabaseWorkspaceRepository(db: ClientProvider): WorkspaceReposi
       ) as Settings;
     },
 
+    async apiWorkbenchEnabled(workspaceId) {
+      const row = check(await db().from('workspace_settings').select('api_workbench').eq('workspace_id', workspaceId).single());
+      return row?.api_workbench === true;
+    },
+
+    async setApiWorkbenchEnabled(workspaceId, enabled) {
+      const row = check(await db().from('workspace_settings').update({ api_workbench: enabled })
+        .eq('workspace_id', workspaceId).select('api_workbench').single());
+      if (!row) throw new Error('The workspace feature setting could not be saved.');
+      return row.api_workbench === true;
+    },
+
     async activity(workspaceId, limit = 200) {
       const rows = check(
         await db().from('activity_log').select('id, kind, message, actor_id, created_at')

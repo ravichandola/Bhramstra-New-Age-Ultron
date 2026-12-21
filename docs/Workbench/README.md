@@ -18,8 +18,13 @@ Basic credentials in runner memory. The [single-request runner](../../packages/a
 destination approval, cancellation, a total deadline and bounded, redacted response events. A
 [loopback fixture server](./06-test-strategy-stlc.md#3-fixtures) serves synthetic responses for runner tests.
 An extension-local [browser runner](../../src/apiWorkbench/browserRunner.ts) uses Fetch for a single request
-to an approved origin. The Console Send flow, extension bridge, companion and cloud transports, imports and
-technical spikes are pending.
+to an approved origin.
+
+Owners and admins can enable API Workbench in **Features → Workspace features**. Once enabled, workspace
+members can open **Testing → API Workbench** to validate a draft with a method, URL, ordered query and header
+rows, draft variables, and an optional raw text body. The preview shows the resolved origin and request summary.
+Drafts live in the page, and previews do not send requests. Console Send, the extension bridge, saved requests,
+companion and cloud transports, and imports are pending.
 
 ## The plan in one view
 

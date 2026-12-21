@@ -1,6 +1,17 @@
 import type { Me, Workspace } from '../domain/workspace';
 
-export type PageId = 'overview' | 'cases' | 'members' | 'suites' | 'runs' | 'reports' | 'scans' | 'metrics' | 'ci' | 'connectors' | 'rules' | 'data' | 'activity' | 'features' | 'functional';
+export type PageId = 'overview' | 'cases' | 'members' | 'suites' | 'runs' | 'reports' | 'scans' | 'metrics' | 'ci' | 'connectors' | 'rules' | 'data' | 'activity' | 'features' | 'functional' | 'workbench';
+
+export type WorkbenchAccess =
+  | { state: 'loading' }
+  | { state: 'error'; error: string }
+  | { state: 'ready'; enabled: boolean };
+
+export interface WorkbenchSettings {
+  access: WorkbenchAccess;
+  reload: () => void;
+  save: (enabled: boolean) => Promise<void>;
+}
 
 /** What every screen gets: the open workspace, your role in it, and a way to reload the workspace list. */
 export interface ScreenProps {
@@ -12,4 +23,5 @@ export interface ScreenProps {
   runId?: string;
   /** Features switched off for you here. */
   off?: readonly string[];
+  workbench?: WorkbenchSettings;
 }

@@ -46,6 +46,8 @@ const api = vi.hoisted(() => ({
   myFeatures: vi.fn(),
   featureAccess: vi.fn(),
   setFeature: vi.fn(),
+  apiWorkbenchEnabled: vi.fn(),
+  setApiWorkbenchEnabled: vi.fn(),
   cancelRun: vi.fn(),
 }));
 const session = { id: 'u1', email: 'ravi@acme.in', name: 'Ravi Chandola' };
@@ -64,6 +66,7 @@ const services = {
   workspaces: {
     mine: api.myWorkspaces, rename: api.renameWorkspace, remove: api.deleteWorkspace,
     settings: api.settings, saveSettings: api.saveSettings, activity: api.activity,
+    apiWorkbenchEnabled: api.apiWorkbenchEnabled, setApiWorkbenchEnabled: api.setApiWorkbenchEnabled,
   },
   members: {
     list: api.people, pendingInvites: api.pendingInvites, invite: api.invite, emailInvites: api.emailInvites,
@@ -123,6 +126,8 @@ beforeEach(() => {
   api.teamMetrics.mockResolvedValue([]);
   api.myFeatures.mockResolvedValue([]);
   api.featureAccess.mockResolvedValue({});
+  api.apiWorkbenchEnabled.mockResolvedValue(false);
+  api.setApiWorkbenchEnabled.mockResolvedValue(true);
   api.ciTokens.mockResolvedValue([]);
   api.workspaceTestCases.mockResolvedValue([]);
   api.workspaceBlocks.mockResolvedValue([]);
@@ -136,6 +141,77 @@ beforeEach(() => {
 });
 
 describe('Admin Console', () => {
+  it('blocks a direct Workbench link when the workspace flag is off', async () => {
+    window.location.hash = '/workbench';
+    api.myWorkspaces.mockResolvedValue([{ ...acme, role: 'tester' }]);
+    render(<App services={services} />);
+
+    expect(await screen.findByText(/API Workbench is off/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'API Workbench' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Request URL')).not.toBeInTheDocument();
+  });
+
+  it('checks Workbench access again after a failed load and allows enabled testers', async () => {
+    window.location.hash = '/workbench';
+    api.myWorkspaces.mockResolvedValue([{ ...acme, role: 'tester' }]);
+    api.apiWorkbenchEnabled.mockRejectedValueOnce(new Error('Network unavailable')).mockResolvedValue(true);
+    render(<App services={services} />);
+
+    expect(await screen.findByText('Network unavailable')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Request URL')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByLabelText('Request URL')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'API Workbench' })).toBeInTheDocument();
+  });
+
+  it('updates the workspace-wide Workbench switch and sidebar after an admin saves it', async () => {
+    window.location.hash = '/features';
+    render(<App services={services} />);
+
+    const toggle = await screen.findByRole('switch', { name: 'API Workbench' });
+    expect(toggle).not.toBeChecked();
+    await userEvent.click(toggle);
+    expect(api.setApiWorkbenchEnabled).toHaveBeenCalledWith(acme.id, true);
+    expect(await screen.findByRole('link', { name: 'API Workbench' })).toBeInTheDocument();
+    expect(toggle).toBeChecked();
+  });
+
+  it('keeps an unsaved Workbench draft in its original workspace', async () => {
+    window.location.hash = '/workbench';
+    api.myWorkspaces.mockResolvedValue([acme, { ...acme, id: 'w2', name: 'Another workspace' }]);
+    api.apiWorkbenchEnabled.mockImplementation(async (id: string) => id === acme.id);
+    const user = userEvent.setup();
+    render(<App services={services} />);
+
+    await user.type(await screen.findByLabelText('Request URL'), 'https://api.example.test/items');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Workspace' }), 'w2');
+    await user.click(await screen.findByRole('button', { name: 'Discard' }));
+    expect(await screen.findByText(/API Workbench is off/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Request URL')).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Workspace' }), acme.id);
+    expect(await screen.findByLabelText('Request URL')).toHaveValue('');
+  });
+
+  it('waits for a fresh Workbench flag when switching away and back before a check finishes', async () => {
+    window.location.hash = '/workbench';
+    api.myWorkspaces.mockResolvedValue([acme, { ...acme, id: 'w2', name: 'Another workspace' }]);
+    let confirmReturn!: (enabled: boolean) => void;
+    api.apiWorkbenchEnabled.mockResolvedValueOnce(true)
+      .mockImplementationOnce(() => new Promise<boolean>(() => {}))
+      .mockImplementationOnce(() => new Promise<boolean>((resolve) => { confirmReturn = resolve; }));
+    const user = userEvent.setup();
+    render(<App services={services} />);
+
+    expect(await screen.findByLabelText('Request URL')).toBeInTheDocument();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Workspace' }), 'w2');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Workspace' }), acme.id);
+    expect(screen.getByText('Checking workspace access…')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Request URL')).not.toBeInTheDocument();
+    await act(async () => confirmReturn(false));
+    expect(await screen.findByText(/API Workbench is off/)).toBeInTheDocument();
+  });
+
   it('asks to sign in when there is no session', async () => {
     auth.session = null;
     render(<App services={services} />);

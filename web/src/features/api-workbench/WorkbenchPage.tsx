@@ -1,0 +1,22 @@
+import { Note } from '@bhramastra/ui';
+import type { ScreenProps } from '../../application/screen';
+import { isAdmin } from '../../domain/workspace';
+import { LinkButton, LoadError, Loading, PageHead } from '../../shared/layout';
+import { RequestEditor } from './RequestEditor';
+
+export function WorkbenchPage({ workspace, workbench, go }: ScreenProps) {
+  const access = workbench?.access;
+  return (
+    <>
+      <PageHead title="API Workbench" lead="Draft an HTTP request and check what it resolves to before sending." />
+      {(!access || access.state === 'loading') && <Loading>Checking workspace access…</Loading>}
+      {access?.state === 'error' && workbench && <LoadError what="API Workbench access" error={access.error} onRetry={workbench.reload} />}
+      {access?.state === 'ready' && (access.enabled ? <RequestEditor /> : (
+        <Note>
+          API Workbench is off for this workspace.{' '}
+          {isAdmin(workspace.role) ? <LinkButton onClick={() => go('features')}>Open workspace features</LinkButton> : 'Ask a workspace admin to enable it.'}
+        </Note>
+      ))}
+    </>
+  );
+}
