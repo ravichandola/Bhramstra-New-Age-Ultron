@@ -8,7 +8,7 @@ bigger picture: [Workbench README](../../Workbench/README.md), [requirements](..
 **Status as of 21 December 2026.** Built: shared contracts, engine (compile, variables, auth, OAuth 2.0, runner,
 redaction), the extension browser runner and bridge, secrets and destination approval, the Console editor, Send,
 import (OpenAPI, Postman, cURL), saved requests with revisions and conflicts, variable profiles, timing tab.
-Everything below is **not** in the repo.
+Everything below is **not** in the repo, except what is noted under the table.
 
 ## The plans
 
@@ -31,6 +31,10 @@ Everything below is **not** in the repo.
 | 15 | [Shared history and kept response bodies](./15-history-and-kept-bodies.md) | WB-RES-02, 05, NFR-PRIV-01 | M | R1/R2 | 14 for storage |
 | 16 | [Evidence: browser step to API call](./16-evidence-browser-to-api.md) | WB-EVD-01 to 03, WB-EXT-10 | L | R3 | 11, Browser platform C2 |
 | 17 | [R4 parity: password grant, more auth, scripts, protocols](./17-r4-parity.md) | WB-EXE-05b, 06, WB-IMP-06 | XL | R2 to R4 | decision per item |
+
+**Plan 16 (partly built, `feature/workbench-evidence`):** migration, matcher, exchange source port with a fake, bridge
+message schemas, drafts from spec examples, Console Evidence panel and Coverage view. The extension side that reads real
+exchanges from Browser platform C2 is not built; see the end of [plan 16](./16-evidence-browser-to-api.md).
 
 Order that keeps people out of each other's way: **01 to 06 in parallel**, then 07 and 08, then 09, 10, 11, then
 12, 13, 14, 15, then 16, then 17. Plans with "none" can start today.

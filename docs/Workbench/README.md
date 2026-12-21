@@ -111,6 +111,14 @@ flowchart LR
   measured need.
 - Secrets are references. Imported scripts are kept but not run until a real sandbox exists.
 
+## API evidence (R3, in progress)
+
+For a recorded browser step the Console can suggest which API operations the browser called, say why, and let you
+confirm the match. Suggestions never use the values the browser sent (tokens, ids, cookies): a draft request is built
+from the spec's own examples, and nothing is saved until you save it. Only a link a person confirms counts toward the
+Coverage view. The suggestions need the extension to share the calls of a step; until browser capture exists the page
+says "Needs capture". See [plan 16](../plans/workbench/16-evidence-browser-to-api.md).
+
 ## Documents
 
 | #   | Document                                                       | Read it for                                                                |
