@@ -63,6 +63,7 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
     [sharedEnvs.activeEnv],
   );
   const canManageHosts = roleAllows(workspaceRole, 'environment.hosts');
+  const canManageAuthProfiles = roleAllows(workspaceRole, 'secret_ref.write');
   const cookieJar = useCookieJar(userId, workspaceId, profileStore.activeProfile?.id ?? null);
   const actions = useSavedActions(workspaceId, doc);
   const { opened, dirty, saving, unreadable } = doc;
@@ -560,6 +561,7 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
           list: sharedEnvs.list,
           activeId: sharedEnvs.activeId,
           canManageHosts,
+          canManageAuthProfiles,
           loading: sharedEnvs.loading,
           onSelect: sharedEnvs.select,
           onLoad: sharedEnvs.get,

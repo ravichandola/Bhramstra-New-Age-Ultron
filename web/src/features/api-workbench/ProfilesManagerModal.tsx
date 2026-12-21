@@ -10,6 +10,7 @@ export interface SharedEnvironmentsModalProps {
   list: EnvironmentSummary[];
   activeId: string | null;
   canManageHosts: boolean;
+  canManageAuthProfiles?: boolean;
   loading: boolean;
   onSelect: (id: string | null) => void;
   onLoad: (id: string) => Promise<OpenedEnvironment>;
@@ -204,6 +205,7 @@ export function ProfilesManagerModal({
             list={shared.list}
             activeId={shared.activeId}
             canManageHosts={shared.canManageHosts}
+            canManageAuthProfiles={shared.canManageAuthProfiles}
             loading={shared.loading}
             onSelect={shared.onSelect}
             onLoad={shared.onLoad}

@@ -119,6 +119,11 @@ destination approval (narrowing, never widening approval). Production environmen
 Choose **Share this profile** on a local profile to promote it into a shared environment (credential values are dropped).
 Apply `20261231100000_api_environments.sql` before using shared environments.
 
+To manage saved auth profiles, open **Environments & Profiles → Shared**, select an environment,
+and use **Auth profiles**. Owners and admins can add or remove profiles and save the environment. Enter the slot
+name from the local secret store to reference a credential. Apply `20261231110000_api_environment_auth_profiles.sql`
+before enabling profile editing.
+
 **Roles and activity log.** Apply `20261231090000_api_roles_and_activity.sql` to enforce the Workbench role matrix
 (`private.api_role_allows`, mirrored in `packages/api-contracts/src/workbenchRoles.ts`) and write structured
 `workbench.*` activity entries (IDs, names, revisions and changed field lists only — never URLs, headers, bodies or

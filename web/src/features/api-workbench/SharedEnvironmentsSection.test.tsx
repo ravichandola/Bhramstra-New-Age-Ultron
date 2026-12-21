@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { OpenedEnvironment } from '../../domain/environments';
+import type { EnvironmentSaveOutcome, OpenedEnvironment } from '../../domain/environments';
 import { SharedEnvironmentsSection } from './SharedEnvironmentsSection';
 
 const staging: OpenedEnvironment = {
@@ -41,7 +41,8 @@ describe('SharedEnvironmentsSection', () => {
     );
     expect(await screen.findByLabelText('Allowed hosts')).toBeDisabled();
     expect(screen.getByLabelText('Environment runner')).toBeDisabled();
-    expect(screen.getByText('Admin only')).toBeInTheDocument();
+    expect(screen.getAllByText('Admin only')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled();
   });
 
   it('requires auth profile permissions to delete an environment with saved profiles and no host rules', async () => {
@@ -95,5 +96,103 @@ describe('SharedEnvironmentsSection', () => {
 
     await user.click(screen.getByRole('button', { name: 'Load their version' }));
     await waitFor(() => expect(screen.getByLabelText('Allowed hosts')).toHaveValue('v2.staging.example.com'));
+  });
+
+  it('keeps auth profiles read-only for testers and only sends validated profile changes for admins', async () => {
+    const user = userEvent.setup();
+    const cleared = { ...staging, authProfiles: {} };
+    const onSave = vi.fn()
+      .mockResolvedValueOnce({ status: 'unchanged', environment: staging })
+      .mockResolvedValueOnce({ status: 'saved', environment: cleared })
+      .mockResolvedValueOnce({ status: 'saved', environment: staging });
+    const summary = {
+      id: staging.id, name: staging.name, runner: staging.runner, allowedHosts: staging.allowedHosts,
+      kind: staging.kind, disposable: staging.disposable, headRevision: 1, updatedAt: '', updatedByName: 'Ravi',
+    };
+    const props = {
+      list: [summary], activeId: staging.id, canManageHosts: false, loading: false,
+      onSelect: vi.fn(), onLoad: vi.fn(async () => staging), onSave, onDelete: vi.fn(),
+    };
+    const { rerender } = render(<SharedEnvironmentsSection {...props} canManageAuthProfiles={false} />);
+    expect(await screen.findByLabelText('Auth profile admin type')).toBeDisabled();
+    expect(screen.queryByLabelText('New auth profile name')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save environment' }));
+    expect(onSave.mock.calls[0]?.[0]).not.toHaveProperty('authProfiles');
+
+    rerender(<SharedEnvironmentsSection {...props} canManageAuthProfiles />);
+    await user.click(screen.getByRole('button', { name: 'Remove auth profile admin' }));
+    await user.click(screen.getByRole('button', { name: 'Save environment' }));
+    expect(onSave.mock.calls[1]?.[0]).toHaveProperty('authProfiles', {});
+    await user.type(screen.getByLabelText('New auth profile name'), 'user');
+    await user.click(screen.getByRole('button', { name: 'Add auth profile' }));
+
+    const slot = screen.getByLabelText('Auth profile user secret name');
+    expect(slot).toHaveValue('');
+    await user.type(slot, 'invalid.slot');
+    await user.click(screen.getByRole('button', { name: 'Save environment' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('valid secret slot names');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('invalid.slot');
+    expect(onSave).toHaveBeenCalledTimes(2);
+
+    await user.clear(slot);
+    await user.type(slot, 'test_token');
+    await user.click(screen.getByRole('button', { name: 'Save environment' }));
+    expect(onSave.mock.calls[2]?.[0]).toHaveProperty('authProfiles', {
+      user: { type: 'bearer', values: { token: { secret: 'test_token' } } },
+    });
+  });
+
+  it('preserves a newer profile revision when retrying a save that only edited environment settings', async () => {
+    const user = userEvent.setup();
+    const head = { ...staging, revision: 2, headRevision: 2, authProfiles: {} };
+    const onSave = vi.fn()
+      .mockResolvedValueOnce({ status: 'conflict', head })
+      .mockResolvedValueOnce({ status: 'saved', environment: { ...head, revision: 3, headRevision: 3 } });
+    render(
+      <SharedEnvironmentsSection
+        list={[{ ...staging, updatedAt: '', updatedByName: 'Ravi' }]}
+        activeId={staging.id}
+        canManageHosts
+        loading={false}
+        onSelect={vi.fn()}
+        onLoad={vi.fn(async () => staging)}
+        onSave={onSave}
+        onDelete={vi.fn()}
+      />,
+    );
+    const name = await screen.findByLabelText('Environment name');
+    await user.clear(name);
+    await user.type(name, 'Renamed staging');
+    await user.click(screen.getByRole('button', { name: 'Save environment' }));
+    expect(onSave.mock.calls[0]?.[0]).not.toHaveProperty('authProfiles');
+
+    await user.click(await screen.findByRole('button', { name: 'Save mine as next revision' }));
+    expect(onSave.mock.calls[1]?.[0]).toMatchObject({ name: 'Renamed staging', expectedRevision: 2 });
+    expect(onSave.mock.calls[1]?.[0]).not.toHaveProperty('authProfiles');
+  });
+
+  it('keeps profile controls disabled until the in-flight save finishes', async () => {
+    const user = userEvent.setup();
+    const save = Promise.withResolvers<EnvironmentSaveOutcome>();
+    render(
+      <SharedEnvironmentsSection
+        list={[{ ...staging, updatedAt: '', updatedByName: 'Ravi' }]}
+        activeId={staging.id}
+        canManageHosts
+        loading={false}
+        onSelect={vi.fn()}
+        onLoad={vi.fn(async () => staging)}
+        onSave={() => save.promise}
+        onDelete={vi.fn()}
+      />,
+    );
+    const slot = await screen.findByLabelText('Auth profile admin secret name');
+    await user.click(screen.getByRole('button', { name: 'Save environment' }));
+    expect(slot).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Add auth profile' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Remove auth profile admin' })).toBeDisabled();
+
+    save.resolve({ status: 'unchanged', environment: staging });
+    await waitFor(() => expect(slot).toBeEnabled());
   });
 });
