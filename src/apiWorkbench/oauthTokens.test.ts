@@ -18,11 +18,15 @@ describe('parseTokens', () => {
     }
   });
 
+  it('keeps a token of the password grant', () => {
+    expect(parseTokens({ v: 1, items: [{ ...token(), grant: 'password' }] }).items).toHaveLength(1);
+  });
+
   it('skips items that are not valid and keeps the rest', () => {
     const good = token();
     const store = parseTokens({ v: 1, items: [
       good, null, 'x', { ...good, userId: '' }, { ...good, workspaceId: 1 }, { ...good, origin: 'https://api.test/path' },
-      { ...good, tokenOrigin: 'ftp://x.test' }, { ...good, settingsKey: '' }, { ...good, grant: 'password' },
+      { ...good, tokenOrigin: 'ftp://x.test' }, { ...good, settingsKey: '' }, { ...good, grant: 'implicit' },
       { ...good, accessToken: '' }, { ...good, accessToken: 'x'.repeat(8193) }, { ...good, refreshToken: '' },
       { ...good, obtainedAt: '1' }, { ...good, obtainedAt: Number.NaN }, { ...good, usableUntil: undefined }, { ...good, usableUntil: '5' },
       { ...good, scope: 5 }, { ...good, settingsKey: 'key-b', refreshToken: 'r', scope: 'read', usableUntil: null },

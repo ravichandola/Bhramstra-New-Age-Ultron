@@ -117,12 +117,20 @@ export function createOAuthExternalListener(deps: OAuthBridgeDeps) {
           return reply('check_failed');
         }
 
+        const workspaceLabel = async () => (await access.workspaces().catch(() => [])).find((w) => w.id === workspaceId)?.name ?? workspaceId;
+        if (oauth.grant === 'password') {
+          // No sign-in page, state or verifier: the window asks for a user name and password, and sends them to the worker.
+          return reply(await deps.prompt.open({
+            userId, workspaceId, workspaceName: await workspaceLabel(), consoleOrigin, apiOrigin: origin, settings: oauth,
+            state: '', verifier: '', authorizeUrl: '', redirectUri: '',
+          }));
+        }
+
         const pkce = await createPkce();
         const state = newState();
         const redirectUri = deps.redirectUri();
-        const workspaceName = (await access.workspaces().catch(() => [])).find((w) => w.id === workspaceId)?.name;
         reply(await deps.prompt.open({
-          userId, workspaceId, workspaceName: workspaceName ?? workspaceId, consoleOrigin, apiOrigin: origin, settings: oauth,
+          userId, workspaceId, workspaceName: await workspaceLabel(), consoleOrigin, apiOrigin: origin, settings: oauth,
           state, verifier: pkce.verifier, redirectUri,
           authorizeUrl: buildAuthorizeUrl(oauth, { redirectUri, state, challenge: pkce.challenge }),
         }));
@@ -228,6 +236,61 @@ export function handleOAuthCallback(
       .exchangeCode(pending.settings, { code: callback.code, verifier: pending.verifier, redirectUri: pending.redirectUri }, new AbortController().signal);
     await deps.prompt.finish(id, false);
     if (result.ok) return done({ ok: true });
+    const error = result.error;
+    if (error.code === 'missing_secret') return done({ ok: false, code: 'missing_secret', name: error.name });
+    if (error.code === 'oauth_token_failed') return done({ ok: false, code: 'oauth_token_failed', name: error.name });
+    if (error.code === 'oauth_not_approved' || error.code === 'oauth_token_unreachable') return done({ ok: false, code: error.code });
+    return done({ ok: false, code: 'check_failed' });
+  })().catch(() => done({ ok: false, code: 'check_failed' }));
+  return true;
+}
+
+export const OAUTH_PASSWORD_TYPE = 'BHRAMASTRA_WORKBENCH_OAUTH_PASSWORD';
+const PASSWORD_LIMITS = { usernameChars: 256, passwordChars: 1024 } as const;
+
+/**
+ * The password grant's window sends the user name and password it just collected. Only the extension's own page may. The
+ * values go from here to the token address in one request body and nowhere else: not to storage, not to a log, not
+ * back in the reply. The account, settings and token address come from the extension's session and the pending entry.
+ * A refused password leaves the window open so the person can type it again.
+ */
+export function handleOAuthPassword(
+  message: unknown,
+  sender: PageSender,
+  runtimeId: string,
+  pageUrlPrefix: string,
+  deps: Omit<OAuthBridgeDeps, 'origin' | 'redirectUri'>,
+  done: (reply: OAuthCallbackReply) => void,
+): boolean {
+  if (typeof message !== 'object' || message === null) return false;
+  const { type, id, username, password } = message as Record<string, unknown>;
+  if (type !== OAUTH_PASSWORD_TYPE) return false;
+  if (!fromPage(sender, runtimeId, pageUrlPrefix) || typeof id !== 'string') return false;
+
+  void (async () => {
+    const pending = await deps.prompt.readPending(id);
+    if (!pending) return done({ ok: false, code: 'expired' });
+    if (pending.settings.grant !== 'password') return done({ ok: false, code: 'check_failed' });
+    if (
+      typeof username !== 'string' || username === '' || username.length > PASSWORD_LIMITS.usernameChars
+      || typeof password !== 'string' || password === '' || password.length > PASSWORD_LIMITS.passwordChars
+    ) return done({ ok: false, code: 'check_failed' });
+    const access = await verifyWorkbenchAccess(deps.access, pending.userId, pending.workspaceId);
+    if (access !== 'ready') {
+      await deps.prompt.finish(id, false);
+      return done({ ok: false, code: access === 'incompatible' ? 'check_failed' : access });
+    }
+    if (!oauthEndpointsOk(pending.settings).ok) {
+      await deps.prompt.finish(id, false);
+      return done({ ok: false, code: 'invalid_settings' });
+    }
+    await deps.approvals.approve(pending.userId, new URL(pending.settings.tokenUrl).origin);
+    const result = await clientFor(deps, { userId: pending.userId, workspaceId: pending.workspaceId, apiOrigin: pending.apiOrigin })
+      .exchangePassword(pending.settings, { username, password }, new AbortController().signal);
+    if (result.ok) {
+      await deps.prompt.finish(id, false);
+      return done({ ok: true });
+    }
     const error = result.error;
     if (error.code === 'missing_secret') return done({ ok: false, code: 'missing_secret', name: error.name });
     if (error.code === 'oauth_token_failed') return done({ ok: false, code: 'oauth_token_failed', name: error.name });

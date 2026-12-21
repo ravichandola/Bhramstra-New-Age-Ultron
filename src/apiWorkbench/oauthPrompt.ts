@@ -9,7 +9,8 @@ const settingsSchema = workbenchOAuthStartRequestSchema.shape.oauth;
 /**
  * What the OAuth sign-in window shows and what finishes the exchange. It lives in session storage, not in the worker's
  * memory, so a worker that restarts while the person signs in can still finish. `state` and `verifier` stay here, in
- * the extension, and are never sent to the Console.
+ * the extension, and are never sent to the Console. For the password grant they are empty, and the window holds the
+ * user name and password only in the page's memory while the person types: they are never in this entry.
  */
 export interface PendingOAuth {
   id: string;
@@ -47,8 +48,12 @@ interface Deps {
 export function readPendingOAuth(stored: unknown, now: number, id?: string): PendingOAuth | null {
   if (typeof stored !== 'object' || stored === null) return null;
   const p = stored as Partial<PendingOAuth>;
-  const strings = [p.id, p.userId, p.workspaceId, p.workspaceName, p.consoleOrigin, p.apiOrigin, p.state, p.verifier, p.authorizeUrl, p.redirectUri];
+  const strings = [p.id, p.userId, p.workspaceId, p.workspaceName, p.consoleOrigin, p.apiOrigin];
+  // The password grant has no sign-in page: its state, verifier and addresses are empty. Every other grant needs them.
+  const signIn = [p.state, p.verifier, p.authorizeUrl, p.redirectUri];
+  const needsSignIn = (p.settings as { grant?: unknown } | undefined)?.grant !== 'password';
   if (strings.some((s) => typeof s !== 'string' || s === '') || typeof p.expiresAt !== 'number') return null;
+  if (signIn.some((s) => typeof s !== 'string' || (needsSignIn && s === ''))) return null;
   if (id !== undefined && p.id !== id) return null;
   if (p.windowId !== undefined && typeof p.windowId !== 'number') return null;
   if (!settingsSchema.safeParse(p.settings).success) return null;
