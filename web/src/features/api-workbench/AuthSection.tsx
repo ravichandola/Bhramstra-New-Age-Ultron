@@ -1,14 +1,27 @@
 import { Field, Input, Select } from '@bhramastra/ui';
-import { Info, LockKeyhole } from 'lucide-react';
+import { Ban, Info, KeyRound, Lock, LockKeyhole, Tag, Users, type LucideIcon } from 'lucide-react';
 import { useId } from 'react';
 import { authForType, type DraftAuth } from './draftRequest';
 
 const LABELS: Record<DraftAuth['type'], string> = { none: 'None', bearer: 'Bearer token', api_key: 'API key', basic: 'Basic' };
+const ICONS: Record<DraftAuth['type'], LucideIcon> = { none: Ban, bearer: Lock, api_key: KeyRound, basic: Users };
 
 function explain(auth: DraftAuth): string {
   if (auth.type === 'none') return 'This request is sent without credentials.';
   if (auth.type === 'api_key') return `The key is added to the request automatically, as ${auth.location === 'query' ? 'a query parameter' : 'a header'}, when you send it.`;
   return 'The Authorization header is added automatically when you send the request.';
+}
+
+const CARD = 'flex max-w-[46rem] flex-col gap-5 rounded-2xl border border-wb-line bg-wb-panel p-5';
+
+/** The label of a field with a small info mark, so the line under the field reads as part of it. */
+function FieldLabel({ children }: { children: string }) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      {children}
+      <Info size={13} aria-hidden="true" className="text-wb-dim" />
+    </span>
+  );
 }
 
 /**
@@ -27,19 +40,27 @@ export function AuthSection({ auth, onChange, status }: {
   const secretExample = auth.type === 'api_key' ? 'api_key' : auth.type === 'basic' ? 'password' : 'token';
   const groupName = useId();
   const explainId = `${groupName}-explain`;
-  const hasDetails = auth.type !== 'none';
   return (
-    <fieldset className="m-0 flex min-w-0 max-w-[36rem] shrink-0 flex-col gap-4 border-0 p-0">
-      <legend className="mb-3 p-0 text-[13.5px] font-semibold text-wb-text">Authentication</legend>
+    <fieldset className="m-0 flex min-w-0 max-w-[64rem] shrink-0 flex-col gap-4 border-0 p-0">
+      <legend className="mb-4 flex items-center gap-3.5 p-0">
+        <span aria-hidden="true" className="flex size-11 flex-none items-center justify-center rounded-xl border border-wb-line-strong text-wb-text">
+          <LockKeyhole size={20} />
+        </span>
+        <span className="flex flex-col gap-0.5">
+          <span className="text-[16px] font-semibold text-wb-text">Authentication</span>
+          <span className="text-[13px] font-normal text-wb-muted">Configure credentials and secure tokens for this request</span>
+        </span>
+      </legend>
 
-      <div className="flex flex-col gap-2.5">
-        <div
-          role="radiogroup"
-          aria-label="Type"
-          aria-describedby={explainId}
-          className="inline-flex max-w-full flex-wrap gap-1 self-start rounded-xl border border-wb-line bg-wb-obsidian p-1"
-        >
-          {(Object.keys(LABELS) as DraftAuth['type'][]).map((type) => (
+      <div
+        role="radiogroup"
+        aria-label="Type"
+        aria-describedby={explainId}
+        className="grid grid-cols-2 gap-1.5 rounded-2xl border border-wb-line bg-wb-panel p-1.5 sm:grid-cols-4"
+      >
+        {(Object.keys(LABELS) as DraftAuth['type'][]).map((type) => {
+          const Icon = ICONS[type];
+          return (
             <label key={type} className="relative cursor-pointer">
               <input
                 type="radio"
@@ -49,57 +70,73 @@ export function AuthSection({ auth, onChange, status }: {
                 onChange={() => onChange(authForType(type))}
                 className="peer sr-only"
               />
-              <span className="block rounded-lg px-3.5 py-1.5 text-[12.5px] font-medium text-wb-muted transition hover:text-wb-text peer-checked:bg-wb-elevated peer-checked:text-wb-text peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-wb-accent/60">
+              <span className="flex items-center justify-center gap-2 rounded-xl border border-transparent px-3 py-2.5 text-[13px] font-medium text-wb-muted transition hover:bg-wb-hover hover:text-wb-text peer-checked:border-wb-accent/50 peer-checked:bg-wb-accent/15 peer-checked:text-wb-accent-soft peer-focus-visible:ring-2 peer-focus-visible:ring-wb-accent/60">
+                <Icon size={15} aria-hidden="true" />
                 {LABELS[type]}
               </span>
             </label>
-          ))}
-        </div>
-        <p id={explainId} className="m-0 flex items-start gap-1.5 text-[12.5px] leading-relaxed text-wb-muted">
-          <Info size={14} aria-hidden="true" className="mt-0.5 flex-none text-wb-dim" />
-          <span>{explain(auth)}</span>
-        </p>
+          );
+        })}
       </div>
 
-      {hasDetails && (
-        <div className="flex flex-col gap-5 rounded-2xl border border-wb-line bg-wb-panel p-5">
-          {auth.type === 'api_key' && (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_9rem]">
-              <Field label={auth.location === 'header' ? 'Header name' : 'Parameter name'}>
-                <Input value={auth.name} spellCheck={false} autoComplete="off" onChange={(event) => onChange({ ...auth, name: event.target.value })} />
+      <p id={explainId} className="m-0 flex items-center gap-3 rounded-xl border border-wb-line-strong bg-wb-elevated px-4 py-3 text-[13px] text-wb-text">
+        <Info size={16} aria-hidden="true" className="flex-none text-wb-accent-soft" />
+        <span>{explain(auth)}</span>
+      </p>
+
+      {auth.type !== 'none' && (
+        <>
+          <div className={CARD}>
+            {auth.type === 'api_key' && (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_9rem]">
+                <Field label={auth.location === 'header' ? 'Header name' : 'Parameter name'}>
+                  <Input value={auth.name} spellCheck={false} autoComplete="off" onChange={(event) => onChange({ ...auth, name: event.target.value })} />
+                </Field>
+                <Field label="Send in">
+                  <Select value={auth.location} onChange={(event) => onChange({ ...auth, location: event.target.value === 'query' ? 'query' : 'header' })}>
+                    <option value="header">Header</option>
+                    <option value="query">Query</option>
+                  </Select>
+                </Field>
+              </div>
+            )}
+            {auth.type === 'basic' && (
+              <Field label="User name">
+                <Input value={auth.username} spellCheck={false} autoComplete="off" onChange={(event) => onChange({ ...auth, username: event.target.value })} />
               </Field>
-              <Field label="Send in">
-                <Select value={auth.location} onChange={(event) => onChange({ ...auth, location: event.target.value === 'query' ? 'query' : 'header' })}>
-                  <option value="header">Header</option>
-                  <option value="query">Query</option>
-                </Select>
-              </Field>
-            </div>
-          )}
-          {auth.type === 'basic' && (
-            <Field label="User name">
-              <Input value={auth.username} spellCheck={false} autoComplete="off" onChange={(event) => onChange({ ...auth, username: event.target.value })} />
+            )}
+            <Field
+              label={<FieldLabel>{secretLabel}</FieldLabel>}
+              hint={`Only a label for your ${secretNoun}, such as "${secretExample}". Do not type the ${secretNoun} itself here.`}
+            >
+              <div className="relative">
+                <Input
+                  className="pr-10"
+                  value={auth.secret}
+                  spellCheck={false}
+                  autoComplete="off"
+                  maxLength={40}
+                  onChange={(event) => onChange({ ...auth, secret: event.target.value.trim() })}
+                />
+                <Tag size={15} aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-wb-dim" />
+              </div>
             </Field>
-          )}
+          </div>
 
-          <Field
-            label={secretLabel}
-            hint={`Only a label for your ${secretNoun}, such as "${secretExample}". Do not type the ${secretNoun} itself here.`}
-          >
-            <Input value={auth.secret} spellCheck={false} autoComplete="off" maxLength={40} onChange={(event) => onChange({ ...auth, secret: event.target.value.trim() })} />
-          </Field>
-
-          <div className="flex flex-col gap-3 border-t border-wb-line pt-5">
-            <div className="flex items-center gap-2 text-[12.5px] font-semibold text-wb-text">
-              <LockKeyhole size={14} aria-hidden="true" className="text-wb-accent-soft" />
+          <div className={CARD}>
+            <div className="flex items-center gap-2.5 text-[14px] font-semibold text-wb-text">
+              <LockKeyhole size={16} aria-hidden="true" className="text-wb-accent-soft" />
               <span>Secret value</span>
             </div>
-            {status}
-            <p className="m-0 text-[12px] leading-relaxed text-wb-muted">
-              The value is entered in the extension, never here. Each person sets their own value; the saved request keeps only the secret&apos;s name.
-            </p>
+            <div className="overflow-hidden rounded-xl border border-wb-line bg-wb-obsidian">
+              {status}
+              <p className={`m-0 flex items-start gap-3 ${status ? 'border-t border-wb-line ' : ''}px-4 py-3.5 text-[12.5px] leading-relaxed text-wb-muted`}>
+                <Lock size={14} aria-hidden="true" className="mt-0.5 flex-none text-wb-dim" />
+                <span>The value is entered in the extension, never here. Each person sets their own value; the saved request keeps only the secret&apos;s name.</span>
+              </p>
+            </div>
           </div>
-        </div>
+        </>
       )}
     </fieldset>
   );

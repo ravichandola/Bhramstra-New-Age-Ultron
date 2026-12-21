@@ -1,4 +1,5 @@
 import { Badge, Button, Note } from '@bhramastra/ui';
+import { Globe, KeyRound } from 'lucide-react';
 import { useState } from 'react';
 import { CONNECTION_MESSAGE } from './connectionMessages';
 import type { SecretCheck } from './useSecretCheck';
@@ -19,8 +20,8 @@ export function SecretStatus({ name, origin, check, secrets }: {
   secrets: WorkbenchSecrets | undefined;
 }) {
   const [message, setMessage] = useState<string | null>(null);
-  if (!secrets) return <p className="m-0 text-[12px] text-muted">Connect the Bhramastra extension to set this secret.</p>;
-  if (!origin) return <p className="m-0 text-[12px] text-muted">{SECRET_MESSAGE.needsUrl}</p>;
+  if (!secrets) return <p className="m-0 px-4 py-3.5 text-[12.5px] text-wb-muted">Connect the Bhramastra extension to set this secret.</p>;
+  if (!origin) return <p className="m-0 px-4 py-3.5 text-[12.5px] text-wb-muted">{SECRET_MESSAGE.needsUrl}</p>;
 
   const result = check && check.result !== 'checking' ? check.result : null;
   const isSet = result?.status === 'ready' && result.set.includes(name);
@@ -35,25 +36,33 @@ export function SecretStatus({ name, origin, check, secrets }: {
     else setMessage(CONNECTION_MESSAGE[outcome]);
   }
 
+  const badge = check?.result === 'checking' && !result
+    ? <Badge size="small">Checking…</Badge>
+    : result && result.status === 'ready'
+      ? (isSet ? <Badge tone="success" size="small">Set on this computer</Badge> : <Badge tone="warning" size="small">Not set</Badge>)
+      : null;
+
   return (
-    <div className="flex flex-col gap-2.5" aria-live="polite">
-      <div className="flex flex-col gap-3 rounded-xl border border-wb-line bg-wb-obsidian p-3.5">
-        <p className="m-0 flex min-w-0 items-baseline gap-2 text-[12.5px] text-wb-muted">
-          <span className="flex-none">For</span>
-          <span className="min-w-0 truncate font-mono text-wb-text" title={origin}>{origin}</span>
-        </p>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <span className="flex items-center gap-2">
-            {check?.result === 'checking' && !result && <Badge size="small">Checking…</Badge>}
-            {result && result.status === 'ready' && (isSet ? <Badge tone="success" size="small">Set on this computer</Badge> : <Badge tone="warning" size="small">Not set</Badge>)}
-          </span>
-          <Button size="small" block={false} variant={isSet ? 'ghost' : 'primary'} onClick={() => void setSecret()}>{isSet ? 'Change secret…' : 'Set secret…'}</Button>
-        </div>
+    <div className="divide-y divide-wb-line" aria-live="polite">
+      <p className="m-0 flex min-w-0 items-center gap-2.5 px-4 py-3.5 text-[13px] text-wb-muted">
+        <Globe size={15} aria-hidden="true" className="flex-none text-wb-dim" />
+        <span className="flex-none">For</span>
+        <span className="min-w-0 truncate font-mono text-wb-text" title={origin}>{origin}</span>
+      </p>
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+        <span className="flex items-center gap-2.5 text-[13px] text-wb-muted">
+          {badge && <span>Status:</span>}
+          {badge}
+        </span>
+        <Button size="small" block={false} variant={isSet ? 'ghost' : 'primary'} onClick={() => void setSecret()}>
+          {isSet ? 'Change secret…' : 'Set secret…'}
+          <KeyRound size={14} aria-hidden="true" />
+        </Button>
       </div>
       {result && result.status !== 'ready' && (
-        <Note tone="error" icon>{result.status === 'incompatible' ? SECRET_MESSAGE.incompatible : CONNECTION_MESSAGE[result.status]}</Note>
+        <Note tone="error" icon className="px-4 py-3">{result.status === 'incompatible' ? SECRET_MESSAGE.incompatible : CONNECTION_MESSAGE[result.status]}</Note>
       )}
-      {message && <Note icon tone={message === SECRET_MESSAGE.opened || message === SECRET_MESSAGE.busy ? 'info' : 'error'}>{message}</Note>}
+      {message && <Note icon tone={message === SECRET_MESSAGE.opened || message === SECRET_MESSAGE.busy ? 'info' : 'error'} className="px-4 py-3">{message}</Note>}
     </div>
   );
 }
