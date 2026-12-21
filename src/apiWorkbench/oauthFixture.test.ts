@@ -34,7 +34,7 @@ async function setup(clientSecret: string) {
   });
   const runner = createBrowserWorkbenchRunner({
     approvedOrigins: [fixture.origin],
-    secrets: createSecretResolver(await secretStorage.read(), scope),
+    secrets: createSecretResolver(secretStorage, scope),
     tokens: client.provider,
   });
   return { runner, tokens };

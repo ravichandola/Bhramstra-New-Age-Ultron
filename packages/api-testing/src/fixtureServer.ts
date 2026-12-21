@@ -60,7 +60,7 @@ async function respondOAuth(path: string, request: IncomingMessage, response: Se
   const body = await readBody(request);
   const form = new URLSearchParams(body?.toString() ?? '');
   const client = clientOf(request, form);
-  const json = (status: number, value: object) => response.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(value));
+  const json = (status: number, value: object): void => { response.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(value)); };
   if (request.method !== 'POST') return void response.writeHead(405).end();
   if (client.id !== FIXTURE_OAUTH.clientId || client.secret !== FIXTURE_OAUTH.clientSecret) return json(401, { error: 'invalid_client' });
   const grant = form.get('grant_type') ?? '';
