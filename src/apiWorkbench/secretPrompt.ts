@@ -1,0 +1,119 @@
+export const SECRET_PENDING_KEY = 'bhramastra:workbench:secret-pending';
+export const SECRET_PENDING_MS = 10 * 60_000;
+
+/**
+ * What the set-secret window shows. It lives in session storage, not in the worker's memory, so a worker that
+ * restarts while the window is open can still finish the save. The origin is an origin only, never a path.
+ */
+export interface PendingSecret {
+  id: string;
+  windowId?: number;
+  userId: string;
+  workspaceId: string;
+  workspaceName: string;
+  consoleOrigin: string;
+  origin: string;
+  name: string;
+  expiresAt: number;
+}
+
+export type SecretPromptRequest = Omit<PendingSecret, 'id' | 'windowId' | 'expiresAt'>;
+
+interface Deps {
+  session: Pick<chrome.storage.StorageArea, 'get' | 'set' | 'remove'>;
+  windows: {
+    create(options: { url: string; type: 'popup'; width: number; height: number }): Promise<{ id?: number } | undefined>;
+    get(windowId: number): Promise<unknown>;
+    remove(windowId: number): Promise<void>;
+  };
+  pageUrl(id: string): string;
+  newId(): string;
+  now(): number;
+}
+
+/** True when stored data is a complete, unexpired entry. Pure, so the window and the tests share it. */
+export function readPendingSecret(stored: unknown, now: number, id?: string): PendingSecret | null {
+  if (typeof stored !== 'object' || stored === null) return null;
+  const p = stored as Partial<PendingSecret>;
+  const strings = [p.id, p.userId, p.workspaceId, p.workspaceName, p.consoleOrigin, p.origin, p.name];
+  if (strings.some((s) => typeof s !== 'string' || s === '') || typeof p.expiresAt !== 'number') return null;
+  if (id !== undefined && p.id !== id) return null;
+  if (p.windowId !== undefined && typeof p.windowId !== 'number') return null;
+  return p.expiresAt > now ? (p as PendingSecret) : null;
+}
+
+/** One set-secret window at a time. */
+export function createSecretPrompt(deps: Deps) {
+  /** Claimed synchronously, so two requests in the same tick cannot both open a window. */
+  let claiming = false;
+
+  async function readPending(id?: string): Promise<PendingSecret | null> {
+    const items = await deps.session.get(SECRET_PENDING_KEY);
+    return readPendingSecret(items[SECRET_PENDING_KEY], deps.now(), id);
+  }
+
+  /** A window the person closed while the worker was stopped leaves its entry behind; it must not block for 10 minutes. */
+  async function isLive(pending: PendingSecret): Promise<boolean> {
+    if (pending.windowId === undefined) return true;
+    try {
+      await deps.windows.get(pending.windowId);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function open(info: SecretPromptRequest): Promise<'opened' | 'busy'> {
+    if (claiming) return 'busy';
+    claiming = true;
+    try {
+      const existing = await readPending();
+      if (existing && (await isLive(existing))) return 'busy';
+      const id = deps.newId();
+      const pending: PendingSecret = { ...info, id, expiresAt: deps.now() + SECRET_PENDING_MS };
+      await deps.session.set({ [SECRET_PENDING_KEY]: pending });
+      const win = await deps.windows.create({ url: deps.pageUrl(id), type: 'popup', width: 480, height: 520 });
+      if (win?.id === undefined) {
+        await deps.session.remove(SECRET_PENDING_KEY);
+        return 'busy';
+      }
+      await deps.session.set({ [SECRET_PENDING_KEY]: { ...pending, windowId: win.id } });
+      return 'opened';
+    } catch {
+      await deps.session.remove(SECRET_PENDING_KEY).catch(() => {});
+      return 'busy';
+    } finally {
+      claiming = false;
+    }
+  }
+
+  /** Ends the pending entry, and closes its window unless the person already did. */
+  async function finish(id: string, closeWindow = true): Promise<void> {
+    const pending = await readPending(id);
+    await deps.session.remove(SECRET_PENDING_KEY).catch(() => {});
+    if (pending?.windowId !== undefined && closeWindow) await deps.windows.remove(pending.windowId).catch(() => {});
+  }
+
+  /** Called when any window closes: the entry of that window is over. */
+  async function windowClosed(windowId: number): Promise<void> {
+    const items = await deps.session.get(SECRET_PENDING_KEY);
+    const stored = items[SECRET_PENDING_KEY] as { windowId?: unknown } | undefined;
+    if (stored && stored.windowId === windowId) await deps.session.remove(SECRET_PENDING_KEY).catch(() => {});
+  }
+
+  return { open, readPending, finish, windowClosed };
+}
+
+export type SecretPrompt = ReturnType<typeof createSecretPrompt>;
+
+export function createChromeSecretPrompt(): SecretPrompt {
+  const prompt = createSecretPrompt({
+    session: chrome.storage.session,
+    windows: chrome.windows,
+    pageUrl: (id) => chrome.runtime.getURL(`/workbench-approval.html#secret:${id}`),
+    newId: () => crypto.randomUUID(),
+    now: () => Date.now(),
+  });
+  chrome.windows.onRemoved.addListener((windowId) => { void prompt.windowClosed(windowId); });
+  return prompt;
+}
