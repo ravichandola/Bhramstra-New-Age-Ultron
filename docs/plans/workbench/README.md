@@ -21,7 +21,7 @@ import (OpenAPI, Postman, cURL), saved requests with revisions and conflicts, va
 | 06 | Workbench role checks and structured activity | See [roles and activity log](./06-roles-and-activity-log.md) for acceptance checks |
 | 07 | Manual auth-profile settings and saved secret references | Request integration and execution extensions |
 | 08–09 | Browser execution remains available | Companion and Cloud Workbench runners |
-| 10 | Manual status, header presence, elapsed time, and body text checks on a displayed response | Saved checks, JSON assertions, extraction, and suggestions |
+| 10 | Engine and contracts: typed assertions (status, header, JSON path, JSON Schema subset, response time, body contains), a registry other packages can extend, extraction into variables, `not_checked` instead of a false pass. Manual checks on a displayed response in the Console | Saving checks with a request (contract field and migration), the Tests editor, running checks in Send, extracted variables in later requests, suggestions |
 | 11–13 | Saved requests and shared environments | Suites, approvals, scheduling, and CI packaging |
 | 14 | Existing local secret storage | Hosted secrets, metering, and retention |
 | 15 | Download a complete displayed text response | Binary downloads, local body retention, and shared history |

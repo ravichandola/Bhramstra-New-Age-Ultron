@@ -46,3 +46,27 @@ export type {
   PostmanRequestItem,
   PostmanUrl,
 } from './export/toPostmanCollection.ts';
+
+export {
+  createAssertionContext,
+  createAssertionRegistry,
+  createDefaultAssertionRegistry,
+  evaluateAssertions,
+  extractValues,
+  parseJsonPath,
+  queryJsonPath,
+  safeRegex,
+  validateJsonSchema,
+} from './assertions/index.ts';
+export type {
+  AssertionContext,
+  AssertionOutcome,
+  AssertionRegistry,
+  AssertionResponse,
+  AssertionResult,
+  AssertionSummary,
+  AssertionType,
+  ExtractionResult,
+  ParseResult,
+  SchemaOutcome,
+} from './assertions/index.ts';

@@ -101,3 +101,19 @@ export type {
 
 export { SAVED_REQUEST_LIMITS, savedContentBytes, savedRequestAuthSchema, savedRequestContentSchema, savedRequestNameSchema } from './savedRequest.ts';
 export type { SavedRequestAuth, SavedRequestContent } from './savedRequest.ts';
+
+export {
+  ASSERTION_LIMITS,
+  assertionSpecSchema,
+  assertionsSchema,
+  bodyContainsAssertionSchema,
+  extractionSpecSchema,
+  extractionsSchema,
+  headerAssertionSchema,
+  jsonPathAssertionSchema,
+  jsonSchemaAssertionSchema,
+  responseTimeAssertionSchema,
+  statusAssertionSchema,
+  variableNameSchema,
+} from './assertions.ts';
+export type { AssertionSpec, AssertionVerdict, ExtractionSpec } from './assertions.ts';
