@@ -68,10 +68,13 @@ export function createBrowserTransport({ isApproved, fetchRequest }: Options): T
       const expiresAt = performance.now() + headerBudget;
       const alarm = setTimeout(() => headerTimeout.abort(), headerBudget);
       let response: Response;
+      let headerWaitMs: number;
       try {
         // Fetch cannot tell us exactly when the first byte leaves this process.
         onSent();
+        const fetchStartedAt = performance.now();
         response = await sendFetch(outgoing);
+        headerWaitMs = performance.now() - fetchStartedAt;
       } catch {
         if (!signal.aborted && (headerTimeout.signal.aborted || performance.now() >= expiresAt)) {
           return { outcome: 'timeout', deadline: 'headers' };
@@ -99,6 +102,7 @@ export function createBrowserTransport({ isApproved, fetchRequest }: Options): T
         status: response.status,
         headers: Array.from(response.headers.entries()),
         body: response.body ?? undefined,
+        headerWaitMs,
       };
     },
   };

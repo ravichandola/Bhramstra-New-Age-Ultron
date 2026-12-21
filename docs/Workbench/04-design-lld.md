@@ -160,8 +160,8 @@ The [browser runner](../../src/apiWorkbench/browserRunner.ts) snapshots the appr
 Its [Fetch adapter](../../src/apiWorkbench/browserTransport.ts) checks that same approval before giving a request
 to Fetch. It omits ambient browser credentials and uses the Workbench's configured auth. It supports empty, raw
 and URL-encoded bodies up to 2 MiB. Multipart and file bodies are pending. A header deadline covers the time from
-Fetch handoff to response headers. The browser exposes no separate connect deadline or phase timings in this
-adapter. Cancellation remains active during the body read.
+Fetch handoff to response headers. The adapter also measures this header wait. The browser exposes no separate
+connect deadline or detailed network phase timings here. Cancellation remains active during the body read.
 
 Browser redirects stay manual and are never followed. When Fetch hides the status and headers, the result is
 `response_unavailable` with reason `opaque_redirect`. The sent indicator records handoff to Fetch because
@@ -208,8 +208,9 @@ outcome is `response` and every assertion passed.
 
 The companion and cloud runners measure through a custom undici `connect` (DNS lookup and socket timing) and
 `diagnostics_channel` (`undici:client:connected`, `undici:request:headers`). A phase on a reused connection is
-reported as `reused`. The browser runner reports `wait`, `ttfb` and `transfer` from its own timestamps, and marks the
-rest `unavailable`.
+reported as `reused`. The browser runner reports `wait` from Fetch handoff to visible response headers. It does not
+measure DNS, TCP, TLS, time to first byte, or body transfer separately. The Console shows unreported phases as
+unavailable and displays its own elapsed time separately, restarting that clock when destination approval is given.
 
 ### Default limits
 

@@ -48,8 +48,19 @@ describe('send state', () => {
     expect(nextSendState(CONNECTING, update).phase).toBe(phase);
   });
 
+  it('keeps each reported timing phase and does not change the send phase', () => {
+    const wait = nextSendState(CONNECTING, ev('timing', { phase: 'wait', state: 'measured', ms: 12.5 }));
+    const both = nextSendState(wait, ev('timing', { phase: 'tcp', state: 'reused' }));
+    expect(both.phase).toBe('connecting');
+    expect(both.timings).toEqual({
+      wait: { phase: 'wait', state: 'measured', ms: 12.5 },
+      tcp: { phase: 'tcp', state: 'reused' },
+    });
+    expect(CONNECTING.timings).toEqual({});
+  });
+
   it('ignores events it does not show', () => {
-    expect(nextSendState(CONNECTING, ev('timing', { phase: 'wait', state: 'unavailable' }))).toBe(CONNECTING);
+    expect(nextSendState(CONNECTING, ev('redirect', { status: 302, url: 'https://api.test', hop: 1 }))).toBe(CONNECTING);
   });
 
   it('reports busy only while a send is running', () => {

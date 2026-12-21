@@ -13,7 +13,11 @@ import { createResponseRedactor } from './responseRedaction.ts';
 import type { CompileOptions } from './variables.ts';
 
 export type TransportResult =
-  | { outcome: 'response'; status: number; headers: [string, string][]; body?: ReadableStream<Uint8Array> }
+  | {
+    outcome: 'response'; status: number; headers: [string, string][]; body?: ReadableStream<Uint8Array>;
+    /** Elapsed time from handing the request to the transport to visible response headers. */
+    headerWaitMs?: number;
+  }
   | Extract<ExecutionResult, { outcome: 'config_error' | 'response_unavailable' | 'transport_error' | 'timeout' | 'outcome_unknown' }>;
 
 export interface Transport {
@@ -227,6 +231,10 @@ export function createRunner(options: RunnerOptions) {
           return cancelled(sent);
         }
         emit({ type: 'headers', data: { status, headers } });
+        const { headerWaitMs } = response;
+        if (headerWaitMs !== undefined && Number.isFinite(headerWaitMs) && headerWaitMs >= 0 && !hasStopped()) {
+          emit({ type: 'timing', data: { phase: 'wait', state: 'measured', ms: headerWaitMs } });
+        }
       } catch (error) {
         discardBody(response.body);
         throw error;

@@ -1,5 +1,8 @@
-import type { ExecutionResult } from '@bhramastra/api-contracts';
+import type { ExecutionEvent, ExecutionResult } from '@bhramastra/api-contracts';
 import type { WorkbenchRefusal, WorkbenchSendUpdate } from '../../application/ports';
+
+export type ResponseTiming = Extract<ExecutionEvent, { type: 'timing' }>['data'];
+export type ResponseTimings = Partial<Record<ResponseTiming['phase'], ResponseTiming>>;
 
 export interface SendState {
   phase: 'idle' | 'connecting' | 'approval' | 'sending' | 'done' | 'refused' | 'interrupted' | 'unavailable' | 'incompatible' | 'invalid';
@@ -10,10 +13,11 @@ export interface SendState {
   status?: number;
   headers: [string, string][];
   body: string;
+  timings: ResponseTimings;
   result?: ExecutionResult;
 }
 
-export const IDLE: SendState = { phase: 'idle', warnings: [], headers: [], body: '' };
+export const IDLE: SendState = { phase: 'idle', warnings: [], headers: [], body: '', timings: {} };
 export const CONNECTING: SendState = { ...IDLE, phase: 'connecting' };
 
 /** Folds one update from the extension into what the screen shows. */
@@ -34,6 +38,7 @@ export function nextSendState(state: SendState, update: WorkbenchSendUpdate): Se
         case 'warning': return { ...state, warnings: [...state.warnings, event.data.name] };
         case 'headers': return { ...state, status: event.data.status, headers: event.data.headers };
         case 'preview_chunk': return { ...state, body: state.body + event.data.text };
+        case 'timing': return { ...state, timings: { ...state.timings, [event.data.phase]: event.data } };
         case 'completed':
         case 'error':
           return { ...state, phase: 'done', result: event.data };

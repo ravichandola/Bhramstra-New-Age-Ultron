@@ -121,6 +121,30 @@ describe('Workbench single-request runner', () => {
     expect(request.headers).toEqual([]);
   });
 
+  it.each([0, 25.5])('emits measured header wait of %s ms after headers', async (headerWaitMs) => {
+    const { execute, events } = harness({
+      send: async (_request, { onSent }) => {
+        onSent();
+        return { outcome: 'response', status: 200, headers: [], body: readable('ok'), headerWaitMs };
+      },
+    });
+
+    await expect(execute()).resolves.toEqual({ outcome: 'response', status: 200, truncated: false });
+    expect(events.map(({ type }) => type)).toEqual(['accepted', 'headers', 'timing', 'preview_chunk', 'completed']);
+    expect(events[2]).toEqual({
+      type: 'timing', executionId: 'run-example', seq: 3, data: { phase: 'wait', state: 'measured', ms: headerWaitMs },
+    });
+  });
+
+  it.each([-1, Number.NaN, Number.POSITIVE_INFINITY])('ignores invalid header wait metadata (%s)', async (headerWaitMs) => {
+    const { execute, events } = harness({
+      send: async () => ({ outcome: 'response', status: 200, headers: [], headerWaitMs }),
+    });
+
+    await expect(execute()).resolves.toEqual({ outcome: 'response', status: 200, truncated: false });
+    expect(events.map(({ type }) => type)).toEqual(['accepted', 'headers', 'completed']);
+  });
+
   it('refuses an invalid request before asking the destination guard', async () => {
     const { execute, checkDestination, resolve, send } = harness();
     await expect(execute(definition({ url: '/catalog' }))).resolves.toMatchObject({ outcome: 'config_error' });
