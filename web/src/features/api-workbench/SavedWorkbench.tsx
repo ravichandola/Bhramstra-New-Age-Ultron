@@ -49,6 +49,10 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
 
   const save = () => (opened ? void doc.save() : setSaveAsOpen(true));
 
+  useEffect(() => {
+    if (!opened && historyOpen) setHistoryOpen(false);
+  }, [opened, historyOpen]);
+
   // Record finished sends in the sidebar Recent list using the captured request snapshot.
   useEffect(() => {
     const { phase, result } = send.state;
@@ -331,6 +335,7 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
             send={send}
             onSendStarted={(sentDraft) => { pendingSentDraftRef.current = sentDraft; }}
             secrets={secrets}
+            readOnly={unreadable}
             activeProfile={profileStore.activeProfile}
             onUpdateProfileVariable={(name, value) => {
               if (profileStore.activeProfile) profileStore.upsertProfileVariable(profileStore.activeProfile.id, name, value);

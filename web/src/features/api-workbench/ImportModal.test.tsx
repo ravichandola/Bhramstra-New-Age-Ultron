@@ -65,6 +65,29 @@ describe('ImportModal', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('switches to Postman v2.1 tab, previews folders, and imports requests', async () => {
+    const user = userEvent.setup();
+    const repo = fakeRepository(sampleTree);
+    repo.createFolder.mockResolvedValueOnce({ id: 'pm-col', parentId: null, name: 'PM Demo' })
+      .mockResolvedValueOnce({ id: 'pm-sub', parentId: 'pm-col', name: 'Users' });
+    renderWithServices(
+      <ImportModal open workspaceId="w1" tree={sampleTree} onClose={vi.fn()} onImported={vi.fn()} />,
+      repo,
+    );
+
+    await user.click(screen.getByRole('tab', { name: 'Postman v2.1' }));
+    const textarea = screen.getByLabelText(/Or paste Postman/);
+    await user.click(textarea);
+    await user.paste(JSON.stringify({
+      info: { name: 'PM Demo', schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json' },
+      item: [{ name: 'Users', item: [{ name: 'Get user', request: { method: 'GET', url: 'https://api.test/users' } }] }],
+    }));
+    await user.click(screen.getByRole('button', { name: 'Preview import' }));
+    expect(await screen.findByText('Postman v2.1')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Import 1 request' }));
+    await waitFor(() => expect(repo.create).toHaveBeenCalledWith('w1', 'pm-sub', 'Get user', expect.objectContaining({ format: 1 })));
+  });
+
   it('switches to cURL tab via keyboard, previews, and imports into the chosen collection', async () => {
     const user = userEvent.setup();
     const repo = fakeRepository(sampleTree);
@@ -75,7 +98,7 @@ describe('ImportModal', () => {
 
     const oaTab = screen.getByRole('tab', { name: 'OpenAPI / Swagger' });
     oaTab.focus();
-    await user.keyboard('{ArrowRight}');
+    await user.keyboard('{ArrowRight}{ArrowRight}');
     const curlTab = screen.getByRole('tab', { name: 'cURL' });
     expect(curlTab).toHaveAttribute('aria-selected', 'true');
     expect(curlTab).toHaveAttribute('aria-controls', screen.getByRole('tabpanel').id);

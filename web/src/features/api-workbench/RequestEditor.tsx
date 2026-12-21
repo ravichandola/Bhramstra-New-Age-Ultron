@@ -72,7 +72,7 @@ async function copyTextSafe(text: string): Promise<boolean> {
 }
 
 /** Split-pane Obsidian IDE matching the mockup: Floating Request Bar + Single-tab Builder | Full-height Response Viewer. */
-export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, toolbar, activeProfile, onUpdateProfileVariable, onOpenProfiles }: {
+export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, toolbar, readOnly = false, activeProfile, onUpdateProfileVariable, onOpenProfiles }: {
   draft: Draft;
   onChange: (draft: Draft) => void;
   send?: WorkbenchSend;
@@ -81,6 +81,8 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
   /** Asks the extension which secrets are set. Without it, authentication can be edited but not sent. */
   secrets?: WorkbenchSecrets;
   toolbar?: ReactNode;
+  /** True when the opened request cannot be read by this Console and must stay read-only. */
+  readOnly?: boolean;
   activeProfile?: VariableProfile | null;
   onUpdateProfileVariable?: (name: string, nextValue: string) => void;
   onOpenProfiles?: () => void;
@@ -143,6 +145,7 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (readOnly) return;
     setPreview(previewDraft(draft, profileVars));
     setActiveTab('preview');
   };
@@ -152,6 +155,7 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
   draftRef.current = draft;
 
   const sendDraft = async () => {
+    if (readOnly) return;
     setBlocked(null);
     const started = draft;
     const checked = previewDraft(draft, profileVars);
@@ -178,7 +182,7 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
   };
 
   const onEditorKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && send?.available && !send.busy) {
+    if (!readOnly && (event.metaKey || event.ctrlKey) && event.key === 'Enter' && send?.available && !send.busy) {
       event.preventDefault();
       void sendDraft();
     }
@@ -246,6 +250,7 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
 
           {/* Unified Floating Request Bar */}
           <form onSubmit={submit} className="flex-none p-3.5 sm:p-4">
+            <fieldset disabled={readOnly} className="m-0 min-w-0 border-0 p-0">
             <div className="wb-glass-bar flex flex-col items-stretch gap-2 rounded-2xl border border-wb-line bg-wb-panel p-1.5 transition focus-within:border-wb-accent/45 focus-within:ring-1 focus-within:ring-wb-accent/20 sm:flex-row sm:items-center">
               <div className="flex min-w-0 flex-1 items-center">
                 <div className="relative flex-none">
@@ -342,6 +347,7 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
 
             {blocked && <p role="alert" className="m-0 mt-2 rounded-lg border border-wb-method-delete/30 bg-wb-method-delete/10 px-3 py-1.5 text-[12px] text-wb-method-delete">{blocked}</p>}
             {send && <div className="mt-2 px-1"><SendProgress send={send} /></div>}
+            </fieldset>
           </form>
 
           {/* Horizontal Request Tabs */}
@@ -401,6 +407,7 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
             tabIndex={0}
             className="wb-scroll flex min-h-0 flex-1 flex-col overflow-y-auto p-4 pb-5"
           >
+            <fieldset disabled={readOnly} className="m-0 flex min-w-0 flex-1 flex-col border-0 p-0">
             {activeTab === 'params' && (
               <RequestRows title="Query parameters" item="Parameter" rows={draft.query} onChange={(query) => change({ query })} onAdd={() => add('query')} />
             )}
@@ -559,6 +566,7 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
                 )}
               </div>
             )}
+            </fieldset>
           </div>
         </section>
 
@@ -575,7 +583,7 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
               embedded
               layout={responseLayout}
               onToggleLayout={toggleResponseLayout}
-              onQuickSend={() => void sendDraft()}
+              onQuickSend={readOnly ? undefined : () => void sendDraft()}
             />
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center bg-wb-panel/40 p-6 text-center text-[12px] text-wb-dim">

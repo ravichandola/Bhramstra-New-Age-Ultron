@@ -36,9 +36,9 @@ function stripUnsafeKeys(value: unknown, depth = 0, seen = new WeakSet<object>()
 }
 
 /** Parses JSON or YAML strictly in the browser with size, nesting, cycle, and alias limits. */
-export function parseSpecDocument(raw: string): ParsedDocumentResult {
+export function parseSpecDocument(raw: string, expectedLabel = 'Swagger/OpenAPI JSON or YAML document'): ParsedDocumentResult {
   const trimmed = raw.trim();
-  if (!trimmed) return { ok: false, error: 'Paste or upload a Swagger/OpenAPI JSON or YAML document first.' };
+  if (!trimmed) return { ok: false, error: `Paste or upload a ${expectedLabel} first.` };
   if (utf8Bytes(raw) > IMPORT_LIMITS.maxBytes) {
     return { ok: false, error: `File is too large. The maximum supported size is ${Math.round(IMPORT_LIMITS.maxBytes / (1024 * 1024))} MB.` };
   }
@@ -69,7 +69,7 @@ export function parseSpecDocument(raw: string): ParsedDocumentResult {
   }
 
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { ok: false, error: 'Expected a JSON or YAML object representing a Swagger/OpenAPI document.' };
+    return { ok: false, error: `Expected a JSON or YAML object representing a ${expectedLabel}.` };
   }
 
   try {

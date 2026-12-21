@@ -15,6 +15,11 @@ export interface SaveTarget {
   collectionName?: string;
 }
 
+const isMissingRequestError = (error: unknown): boolean => {
+  if (error && typeof error === 'object' && 'code' in error && (error as { code?: unknown }).code === 'P0002') return true;
+  return /saved request no longer exists/i.test(message(error));
+};
+
 /** The request being edited: the draft on the page, the saved request it came from, and everything that changes them. */
 export function useRequestDocument(workspaceId: string) {
   const { savedRequests } = useServices();
@@ -70,14 +75,18 @@ export function useRequestDocument(workspaceId: string) {
   }
 
   /** Runs one save at a time; a second click while one is running does nothing. */
-  async function guarded(work: () => Promise<void>) {
+  async function guarded(work: () => Promise<void>, onMissing?: () => void) {
     if (working.current) return;
     working.current = true;
     setSaving(true);
     try {
       await work();
     } catch (error) {
-      toast(message(error), 'error');
+      if (onMissing && isMissingRequestError(error)) {
+        onMissing();
+      } else {
+        toast(message(error), 'error');
+      }
       void tree.reload();
     } finally {
       working.current = false;
@@ -112,6 +121,10 @@ export function useRequestDocument(workspaceId: string) {
       setConflict(null);
       toast(outcome.status === 'unchanged' ? 'No changes to save' : 'Saved');
       void tree.reload();
+    }, () => {
+      if (generation.current !== at) return;
+      detach();
+      toast('This request was deleted by someone else. Your draft is still open, unsaved — save it to keep a copy.', 'error');
     });
   }
 
@@ -135,6 +148,10 @@ export function useRequestDocument(workspaceId: string) {
       setConflict(null);
       toast('Saved over their version. Theirs stays in the history.');
       void tree.reload();
+    }, () => {
+      if (generation.current !== at) return;
+      detach();
+      toast('This request was deleted by someone else. Your draft is still open, unsaved — save it to keep a copy.', 'error');
     });
   }
 
@@ -163,7 +180,12 @@ export function useRequestDocument(workspaceId: string) {
    * Resolves true when it was loaded.
    */
   async function restore(revision: number): Promise<boolean> {
-    if (!opened || !(await discardOk())) return false;
+    if (!opened) return false;
+    if (unreadable) {
+      toast('This request was saved by a newer Console and cannot be edited here.', 'error');
+      return false;
+    }
+    if (!(await discardOk())) return false;
     const at = generation.current;
     try {
       const old = await savedRequests.open(workspaceId, opened.id, revision);
@@ -177,6 +199,7 @@ export function useRequestDocument(workspaceId: string) {
       toast(`Revision ${revision} loaded. Save to make it the newest.`);
       return true;
     } catch (error) {
+      if (generation.current !== at) return false;
       toast(message(error), 'error');
       return false;
     }
@@ -184,6 +207,7 @@ export function useRequestDocument(workspaceId: string) {
 
   /** Forget the open request after it was deleted elsewhere: the draft stays, unsaved. */
   const detach = useCallback(() => {
+    generation.current += 1;
     setOpened(null);
     setConflict(null);
   }, []);
