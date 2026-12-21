@@ -21,6 +21,7 @@ interface EditorState {
   runner: EnvironmentRunner;
   allowedHostsText: string;
   values: EnvironmentValue[];
+  hasSavedAuthProfiles: boolean;
 }
 
 const fromOpened = (env: OpenedEnvironment): EditorState => ({
@@ -32,6 +33,7 @@ const fromOpened = (env: OpenedEnvironment): EditorState => ({
   runner: env.runner,
   allowedHostsText: env.allowedHosts.join('\n'),
   values: env.values.map((v) => ({ ...v, value: typeof v.value === 'string' ? v.value : { ...v.value } })),
+  hasSavedAuthProfiles: Object.keys(env.authProfiles ?? {}).length > 0,
 });
 
 const emptyEditor = (): EditorState => ({
@@ -43,6 +45,7 @@ const emptyEditor = (): EditorState => ({
   runner: 'browser',
   allowedHostsText: '',
   values: [{ key: 'baseUrl', value: '', enabled: true }],
+  hasSavedAuthProfiles: false,
 });
 
 /** Admin-aware editor for shared workspace environments and allowed hosts (WB-ENV-01, WB-ADM-01). */
@@ -50,6 +53,7 @@ export function SharedEnvironmentsSection({
   list,
   activeId,
   canManageHosts,
+  canManageAuthProfiles = canManageHosts,
   loading,
   onSelect,
   onLoad,
@@ -59,6 +63,7 @@ export function SharedEnvironmentsSection({
   list: EnvironmentSummary[];
   activeId: string | null;
   canManageHosts: boolean;
+  canManageAuthProfiles?: boolean;
   loading: boolean;
   onSelect: (id: string | null) => void;
   onLoad: (id: string) => Promise<OpenedEnvironment>;
@@ -125,8 +130,12 @@ export function SharedEnvironmentsSection({
     }
   };
 
+  const hostRestricted = editor !== null && (editor.runner !== 'browser' || editor.allowedHostsText.trim().length > 0);
+  const profilesRestricted = !canManageAuthProfiles && editor?.hasSavedAuthProfiles;
+  const canDeleteCurrent = (canManageHosts || !hostRestricted) && !profilesRestricted;
+
   const handleDelete = async () => {
-    if (!editor?.id) return;
+    if (!editor?.id || !canDeleteCurrent) return;
     setBusy(true);
     setError(null);
     try {
@@ -141,9 +150,6 @@ export function SharedEnvironmentsSection({
       setBusy(false);
     }
   };
-
-  const hostRestricted = editor !== null && (editor.runner !== 'browser' || editor.allowedHostsText.trim().length > 0);
-  const canDeleteCurrent = canManageHosts || !hostRestricted;
 
   return (
     <div className="grid min-h-[24rem] grid-cols-1 sm:grid-cols-[13.5rem_minmax(0,1fr)]">
@@ -366,7 +372,7 @@ export function SharedEnvironmentsSection({
                     size="small"
                     variant="ghost"
                     disabled={busy || !canDeleteCurrent}
-                    title={!canDeleteCurrent ? 'Only workspace owners and admins can delete an environment with host or runner rules.' : undefined}
+                    title={!canDeleteCurrent ? 'Only workspace owners and admins can delete an environment with host rules, runner rules, or saved auth profiles.' : undefined}
                     onClick={() => void handleDelete()}
                   >
                     Delete

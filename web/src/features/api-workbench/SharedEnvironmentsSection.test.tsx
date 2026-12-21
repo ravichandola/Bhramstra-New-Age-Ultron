@@ -17,6 +17,9 @@ const staging: OpenedEnvironment = {
   createdAt: '',
   createdByName: 'Ravi',
   values: [{ key: 'baseUrl', value: 'https://api.staging.example.com', enabled: true }],
+  authProfiles: {
+    admin: { type: 'bearer', values: { token: { secret: 'admin_token' } } },
+  },
 };
 
 describe('SharedEnvironmentsSection', () => {
@@ -39,6 +42,31 @@ describe('SharedEnvironmentsSection', () => {
     expect(await screen.findByLabelText('Allowed hosts')).toBeDisabled();
     expect(screen.getByLabelText('Environment runner')).toBeDisabled();
     expect(screen.getByText('Admin only')).toBeInTheDocument();
+  });
+
+  it('requires auth profile permissions to delete an environment with saved profiles and no host rules', async () => {
+    const user = userEvent.setup();
+    const environment: OpenedEnvironment = { ...staging, allowedHosts: [] };
+    const props = {
+      list: [{ ...environment, updatedAt: '', updatedByName: 'Ravi' }],
+      activeId: environment.id,
+      canManageHosts: false,
+      loading: false,
+      onSelect: vi.fn(),
+      onLoad: vi.fn(async () => environment),
+      onSave: vi.fn(),
+      onDelete: vi.fn().mockResolvedValue(undefined),
+    };
+    const { rerender } = render(<SharedEnvironmentsSection {...props} canManageAuthProfiles={false} />);
+    const deleteButton = await screen.findByRole('button', { name: 'Delete' });
+    expect(deleteButton).toBeDisabled();
+    await user.click(deleteButton);
+    expect(props.onDelete).not.toHaveBeenCalled();
+
+    rerender(<SharedEnvironmentsSection {...props} canManageAuthProfiles />);
+    expect(deleteButton).toBeEnabled();
+    await user.click(deleteButton);
+    expect(props.onDelete).toHaveBeenCalledWith(environment.id);
   });
 
   it('shows conflict banner on stale save and lets admin load their version', async () => {

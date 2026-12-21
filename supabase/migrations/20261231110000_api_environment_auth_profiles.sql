@@ -3,12 +3,24 @@
 alter table private.api_environment_revisions
   add column auth_profiles jsonb not null default '{}'::jsonb;
 
+-- Match JavaScript trim whitespace and count supplementary characters as two UTF-16 code units.
+create or replace function private.api_profile_text_fits(p_value text, p_min int, p_max int, p_trim boolean) returns boolean
+language sql immutable set search_path = '' as $$
+  select char_length(value)
+         + char_length(regexp_replace(value collate "C", U&'[^\+010000-\+10FFFF]', '', 'g'))
+         between p_min and p_max
+  from (select case when p_trim then
+    btrim(p_value, U&'\0009\000A\000B\000C\000D\0020\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF')
+  else p_value end as value) fields;
+$$;
+
 -- Mirrors packages/api-contracts/src/environment.ts authProfilesSchema (max 20 profiles, 32 KiB, no cycles, secret slots only).
 create or replace function private.api_checked_auth_profiles(p_profiles jsonb) returns void
 language plpgsql immutable set search_path = '' as $$
 declare
   v_key text;
   v_val jsonb;
+  v_values jsonb;
   v_count integer := 0;
 begin
   if jsonb_typeof(p_profiles) is distinct from 'object' then
@@ -27,6 +39,19 @@ begin
     end if;
     if not coalesce(private.api_auth_ok(v_val), false) then
       raise exception 'Auth profiles must only name secrets (none, bearer, api_key, basic or oauth2). Values are never saved.' using errcode = '22023';
+    end if;
+    -- Opening a revision must accept every profile that this RPC can save.
+    v_values := v_val -> 'values';
+    if ((v_val ->> 'type') = 'api_key' and not private.api_profile_text_fits(v_values ->> 'name', 1, 256, true))
+       or ((v_val ->> 'type') = 'basic' and not private.api_profile_text_fits(v_values ->> 'username', 0, 256, false))
+       or ((v_val ->> 'type') = 'oauth2' and (
+         not private.api_profile_text_fits(v_values ->> 'tokenUrl', 1, 2048, true)
+         or not private.api_profile_text_fits(v_values ->> 'authUrl',
+           case when v_values ->> 'grant' = 'authorization_code' then 1 else 0 end, 2048, true)
+         or not private.api_profile_text_fits(v_values ->> 'clientId', 1, 256, true)
+         or not private.api_profile_text_fits(v_values ->> 'audience', 0, 256, true)
+       )) then
+      raise exception 'Invalid auth profile fields.' using errcode = '22023';
     end if;
   end loop;
   if octet_length(p_profiles::text) > 32 * 1024 then
@@ -216,7 +241,8 @@ begin
   );
 end $$;
 
-revoke all on function private.api_checked_auth_profiles(jsonb),
+revoke all on function private.api_profile_text_fits(text, int, int, boolean),
+  private.api_checked_auth_profiles(jsonb),
   private.api_env_opened(uuid, uuid, integer)
   from public, anon, authenticated;
 

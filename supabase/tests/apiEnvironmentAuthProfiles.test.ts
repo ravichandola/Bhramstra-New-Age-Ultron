@@ -139,6 +139,20 @@ describe('shared environment auth profile storage', () => {
     expect(cleared).toMatchObject({ status: 'saved', environment: { headRevision: 3, authProfiles: {} } });
   });
 
+  it('rejects profile text that the Console cannot read before creating a revision', async () => {
+    const saved = await saveEnv(t.ravi);
+    const id = saved.environment!.id;
+    const name = '\t\u00a0';
+    const values = { location: 'header', name, value: { secret: 'api_key' } };
+    await expect(saveEnv(t.ravi, { id, expected: 1, authProfiles: {
+      staging: { type: 'api_key', values },
+    } })).rejects.toThrow(/invalid auth profile fields/i);
+    await expect(saveEnv(t.ravi, { id, expected: 1, authProfiles: {
+      staging: { type: 'basic', values: { username: '😀'.repeat(129), password: { secret: 'password' } } },
+    } })).rejects.toThrow(/invalid auth profile fields/i);
+    expect(await call(t.ravi, 'api_environment_get', t.ws, id)).toMatchObject({ headRevision: 1, authProfiles: {} });
+  });
+
   it('keeps an unchanged pre-profile environment at its original revision', async () => {
     const legacyContent = {
       name: 'Staging', runner: 'browser', allowedHosts: [], kind: 'staging', disposable: false,

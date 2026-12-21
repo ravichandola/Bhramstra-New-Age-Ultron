@@ -32,6 +32,7 @@ export function supabaseEnvironmentRepository(db: ClientProvider): EnvironmentRe
           p_disposable: input.disposable,
           p_values: input.values,
           p_expected_revision: input.expectedRevision ?? null,
+          ...(input.authProfiles === undefined ? {} : { p_auth_profiles: input.authProfiles }),
         },
       );
       if (result.status === 'conflict' && result.head) {

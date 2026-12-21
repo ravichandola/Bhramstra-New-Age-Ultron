@@ -1,7 +1,9 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import {
+  ENVIRONMENT_AUTH_PROFILES_LIMIT,
   allowedHostPatternSchema,
+  authProfilesSchema,
   environmentInputSchema,
   isUrlAllowedByHosts,
   isValidAllowedHostPattern,
@@ -42,6 +44,7 @@ describe('environment contracts & allowed hosts (WB-ENV-01, WB-ADM-01)', () => {
       ],
     });
     expect(parsed.values).toHaveLength(2);
+    expect(parsed).not.toHaveProperty('authProfiles');
     expect(environmentInputSchema.safeParse({
       name: 'Bad',
       runner: 'browser',
@@ -61,5 +64,25 @@ describe('environment contracts & allowed hosts (WB-ENV-01, WB-ADM-01)', () => {
       disposable: false,
       values: [{ key: '$guid', value: '1', enabled: true }],
     }).success).toBe(false);
+  });
+
+  it('validates named auth profiles as secret references', () => {
+    const valid = authProfilesSchema.parse({
+      admin: { type: 'bearer', values: { token: { secret: 'admin_token' } } },
+      user: { type: 'api_key', values: { location: 'header', name: 'X-Api-Key', value: { secret: 'user_key' } } },
+    });
+    expect(Object.keys(valid)).toEqual(['admin', 'user']);
+
+    expect(authProfilesSchema.safeParse({
+      admin: { type: 'profile', values: { name: 'user' } },
+    }).success).toBe(false);
+    expect(authProfilesSchema.safeParse({
+      admin: { type: 'bearer', values: { token: 'literal-secret' } },
+    }).success).toBe(false);
+    expect(authProfilesSchema.safeParse({
+      BadName: { type: 'none' },
+    }).success).toBe(false);
+    const tooMany = Object.fromEntries(Array.from({ length: ENVIRONMENT_AUTH_PROFILES_LIMIT + 1 }, (_, i) => [`p${i}`, { type: 'none' }]));
+    expect(authProfilesSchema.safeParse(tooMany).success).toBe(false);
   });
 });

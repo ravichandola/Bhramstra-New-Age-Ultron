@@ -2,7 +2,11 @@ export { OAUTH_LIMITS, oauth2ValuesSchema, oauthClientAuthSchema, oauthGrantSche
 export type { OAuthClientAuth, OAuthGrant } from './oauth2.ts';
 
 export {
+  ENVIRONMENT_AUTH_PROFILES_LIMIT,
+  ENVIRONMENT_AUTH_PROFILES_MAX_BYTES,
   allowedHostPatternSchema,
+  authProfileSchema,
+  authProfilesSchema,
   environmentInputSchema,
   environmentKindSchema,
   environmentRunnerSchema,
@@ -15,6 +19,8 @@ export {
   openedEnvironmentSchema,
 } from './environment.ts';
 export type {
+  AuthProfile,
+  AuthProfiles,
   EnvironmentInput,
   EnvironmentKind,
   EnvironmentRunner,
@@ -26,6 +32,7 @@ export type {
 export { WORKBENCH_ACTIONS, WORKBENCH_ROLES, WORKBENCH_ROLE_MATRIX, roleAllows } from './workbenchRoles.ts';
 export type { WorkbenchAction, WorkbenchRole } from './workbenchRoles.ts';
 
+export { AUTH_PROFILE_NAME_PATTERN, authProfileNameSchema } from './authProfileName.ts';
 export { requestDefinitionSchema, secretRefSchema, timeoutsSchema } from './request.ts';
 export type { RequestDefinition, SecretRef, Timeouts } from './request.ts';
 

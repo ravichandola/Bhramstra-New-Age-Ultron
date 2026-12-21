@@ -1,8 +1,26 @@
 import { z } from 'zod';
 import { allowedHostPatternSchema, hostMatchesPattern, isUrlAllowedByHosts, isValidAllowedHostPattern } from './allowedHosts.ts';
-import { secretNameSchema } from './workbenchBridge.ts';
+import { authProfileNameSchema } from './authProfileName.ts';
+import { bridgeAuthSchema, secretNameSchema } from './workbenchBridge.ts';
 
 export { allowedHostPatternSchema, hostMatchesPattern, isUrlAllowedByHosts, isValidAllowedHostPattern };
+
+export const ENVIRONMENT_AUTH_PROFILES_LIMIT = 20;
+export const ENVIRONMENT_AUTH_PROFILES_MAX_BYTES = 32 * 1024;
+
+/** Auth profile stored inside an environment revision: secret slots only, never nested `{ type: 'profile' }`. */
+export const authProfileSchema = bridgeAuthSchema;
+export type AuthProfile = z.infer<typeof authProfileSchema>;
+
+export const authProfilesSchema = z.record(authProfileNameSchema, authProfileSchema).superRefine((profiles, ctx) => {
+  if (Object.keys(profiles).length > ENVIRONMENT_AUTH_PROFILES_LIMIT) {
+    ctx.addIssue({ code: 'custom', message: `An environment can define up to ${ENVIRONMENT_AUTH_PROFILES_LIMIT} auth profiles.` });
+  }
+  if (new TextEncoder().encode(JSON.stringify(profiles)).byteLength > ENVIRONMENT_AUTH_PROFILES_MAX_BYTES) {
+    ctx.addIssue({ code: 'custom', message: 'Auth profiles are too large.' });
+  }
+});
+export type AuthProfiles = z.infer<typeof authProfilesSchema>;
 
 export const environmentKindSchema = z.enum(['local', 'development', 'test', 'staging', 'production']);
 export type EnvironmentKind = z.infer<typeof environmentKindSchema>;
@@ -38,6 +56,7 @@ export const environmentInputSchema = z.strictObject({
   kind: environmentKindSchema,
   disposable: z.boolean(),
   values: environmentValuesSchema,
+  authProfiles: authProfilesSchema.optional(),
 });
 export type EnvironmentInput = z.infer<typeof environmentInputSchema>;
 
@@ -67,5 +86,6 @@ export const openedEnvironmentSchema = z.strictObject({
   createdAt: z.string(),
   createdByName: z.string().nullable(),
   values: environmentValuesSchema,
+  authProfiles: authProfilesSchema.default({}),
 });
 export type OpenedEnvironment = z.infer<typeof openedEnvironmentSchema>;

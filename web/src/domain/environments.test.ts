@@ -21,6 +21,7 @@ const env: OpenedEnvironment = {
     { key: 'token', value: 'must-never-leak', enabled: true },
     { key: 'secretSlot', value: { secret: 'staging_token' }, enabled: true },
   ],
+  authProfiles: {},
 };
 
 describe('environments domain helpers (WB-ENV-01)', () => {
