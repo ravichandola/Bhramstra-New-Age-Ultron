@@ -12,7 +12,7 @@ export function RetentionPanel({ workspaceId }: { workspaceId: string }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ text: string; error?: boolean }>({ text: '' });
   useEffect(() => {
-    if (current.data !== undefined) setDays(String(current.data));
+    if (current.data != null) setDays(String(current.data));
   }, [current.data]);
 
   const save = async (e: FormEvent) => {
@@ -36,8 +36,8 @@ export function RetentionPanel({ workspaceId }: { workspaceId: string }) {
       <h2 id="hosted-retention-title" className={H2}>Kept response bodies</h2>
       <Note>By default no response body is kept. Choose 1 to {RETENTION_MAX_DAYS} days to keep bodies of cloud and scheduled runs for that long; older ones are deleted. Changing this is written to the activity log.</Note>
       {current.error && <LoadError what="the retention setting" error={current.error} stale={current.stale} onRetry={() => void current.reload()} />}
-      {current.data === undefined && !current.error && <Loading>Loading…</Loading>}
-      {current.data !== undefined && (
+      {current.data == null && !current.error && <Loading>Loading…</Loading>}
+      {current.data != null && (
         <form className={ROW} onSubmit={(e) => void save(e)} aria-label="Retention">
           <Field label={`Days to keep bodies (0 to ${RETENTION_MAX_DAYS})`} id="hosted-retention">
             <Input inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} className="w-32" />
@@ -45,7 +45,7 @@ export function RetentionPanel({ workspaceId }: { workspaceId: string }) {
           <Button type="submit" variant="primary" disabled={busy || !isValidRetention(days) || Number(days) === current.data}>Save</Button>
         </form>
       )}
-      {current.data !== undefined && <small className="text-[12.5px] text-muted">{retentionSummary(current.data)}</small>}
+      {current.data != null && <small className="text-[12.5px] text-muted">{retentionSummary(current.data)}</small>}
       {note.text && <Note tone={note.error ? 'error' : 'info'} live="polite" data-testid="retention-note">{note.text}</Note>}
     </Card>
   );

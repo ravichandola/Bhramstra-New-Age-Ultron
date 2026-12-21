@@ -68,7 +68,7 @@ export function SecretsPanel({ workspaceId }: { workspaceId: string }) {
   if (envs.error) return <LoadError what="the environments" error={envs.error} stale={envs.stale} onRetry={() => void envs.reload()} />;
   if (!envs.data) return <Loading>Loading environments…</Loading>;
   if (envs.data.length === 0) {
-    return <EmptyState icon={KeyRound} title="No environments yet" hint="Create an environment in the API Workbench first, then add its secrets here." />;
+    return <EmptyState testId="hosted-no-environments" icon={KeyRound} title="No environments yet" hint="Create an environment in the API Workbench first, then add its secrets here." />;
   }
 
   return (
