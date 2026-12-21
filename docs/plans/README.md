@@ -9,3 +9,8 @@ and shipped in the same pull request as the code.
   the newer brief rather than rewriting history.
 
 Larger programmes with several documents get their own folder, as the [API Workbench](../Workbench/README.md) does.
+
+Feature plans for work that is not built yet, written so any AI or person can pick one up:
+
+- [API Workbench plans](./workbench/README.md)
+- [Browser platform plans](./browser-platform/README.md)

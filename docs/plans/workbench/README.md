@@ -1,0 +1,84 @@
+# API Workbench: plans for what is not built yet
+
+One plan per feature. Each plan can be given to any AI (or a person) on its own: it says what exists, what to build,
+which files to touch, the tests, and when it is done. The programme documents stay the source of truth for the
+bigger picture: [Workbench README](../../Workbench/README.md), [requirements](../../Workbench/02-requirements.md),
+[LLD](../../Workbench/04-design-lld.md), [agent work plan](../../Workbench/07-agent-work-plan.md).
+
+**Status as of 21 December 2026.** Built: shared contracts, engine (compile, variables, auth, OAuth 2.0, runner,
+redaction), the extension browser runner and bridge, secrets and destination approval, the Console editor, Send,
+import (OpenAPI, Postman, cURL), saved requests with revisions and conflicts, variable profiles, timing tab.
+Everything below is **not** in the repo.
+
+## The plans
+
+| # | Plan | Requirements | Size | Release | Needs first |
+| --- | --- | --- | --- | --- | --- |
+| 01 | [Request bodies: multipart and binary](./01-request-bodies.md) | WB-REQ-02 | M | R1 | none |
+| 02 | [Redirects and cookie jar](./02-redirects-and-cookies.md) | WB-EXE-03, 04 | M | R1 | none |
+| 03 | [Export: copy as cURL and Postman v2.1](./03-export-curl-postman.md) | WB-REQ-06, WB-IMP-05 | S | R1 | none |
+| 04 | [Tabs and drafts that survive a reload](./04-tabs-and-drafts.md) | WB-REQ-05 | M | R1 | none |
+| 05 | [Environments and allowed hosts](./05-environments-and-hosts.md) | WB-ENV-01, WB-ADM-01 | L | R1 | none |
+| 06 | [Roles and the activity log](./06-roles-and-activity-log.md) | WB-ACC-02, 03 | M | R1 | none |
+| 07 | [Auth profiles and run overrides](./07-auth-profiles-and-overrides.md) | WB-EXT-01, 02, 03, 07, 09 | L | R1 | 05 |
+| 08 | [Companion runner](./08-companion-runner.md) | WB-EXE-01, 03, 04, 06 (Digest, mTLS later) | L | R1 | 02 |
+| 09 | [Cloud gateway and destination guard](./09-cloud-gateway.md) | WB-EXE-08, WB-ADM-04 | L | R1 | 08 |
+| 10 | [Assertions and extraction](./10-assertions-and-extraction.md) | WB-AST-01 to 04 | L | R2 | none |
+| 11 | [Suites, data rows and approval](./11-suites-and-approval.md) | WB-RUN-01, 02 | L | R2 | 10, 05 |
+| 12 | [Runs, worker queue and schedules](./12-runs-worker-and-schedules.md) | WB-RUN-03 to 06, NFR-REL-02 | L | R2 | 11, 09 |
+| 13 | [CLI, Git pack and CI templates](./13-cli-git-pack-ci.md) | WB-CI-01 to 03, WB-IMP-05 | L | R2 | 11 |
+| 14 | [Hosted secrets, usage and retention](./14-hosted-secrets-usage-retention.md) | WB-ENV-03, WB-ADM-02, 03 | M | R2 | 09 |
+| 15 | [Shared history and kept response bodies](./15-history-and-kept-bodies.md) | WB-RES-02, 05, NFR-PRIV-01 | M | R1/R2 | 14 for storage |
+| 16 | [Evidence: browser step to API call](./16-evidence-browser-to-api.md) | WB-EVD-01 to 03, WB-EXT-10 | L | R3 | 11, Browser platform C2 |
+| 17 | [R4 parity: password grant, more auth, scripts, protocols](./17-r4-parity.md) | WB-EXE-05b, 06, WB-IMP-06 | XL | R2 to R4 | decision per item |
+
+Order that keeps people out of each other's way: **01 to 06 in parallel**, then 07 and 08, then 09, 10, 11, then
+12, 13, 14, 15, then 16, then 17. Plans with "none" can start today.
+
+## How to hand a plan to an AI
+
+Paste this, with the plan file named:
+
+```
+Work in the Bhramastra repo (read CLAUDE.md and AGENTS.md first).
+Build the feature in docs/plans/workbench/<file>. Follow the repo's feature workflow
+(.claude/skills/feature-workflow/SKILL.md): confirm the "What exists" section against the code, then build the
+slices in order, test first, one commit per slice.
+Branch from a fresh main: feature/workbench-<slug>.
+Do not apply migrations to hosted Supabase, never read .env files, never merge the pull request.
+Finish with `pnpm verify --full`, the docs update named in the plan, and a pull request using the handoff note below.
+```
+
+Before starting, the AI must check that the plan's "What exists" is still true (code moves fast), and write down
+any difference in the pull request.
+
+## Rules that apply to every plan
+
+1. **Contracts first.** A new type, event, RPC or bridge message lands in `packages/api-contracts` (or a migration)
+   before code uses it. Keep the bridge `protocol` version; add a new message, do not change an old one.
+2. **The engine stays pure.** `packages/api-core` imports no browser, Node-only, Supabase or React API
+   (NFR-MAINT-01; `packages/api-contracts/src/architecture.test.ts` and `web/src/__tests__/architecture.test.ts`
+   fail on a bad import).
+3. **Secrets are names, never values** in saved requests, history, runs, logs, exports and error text. Add a canary
+   test: put a known secret in the input and assert it appears nowhere in the output.
+4. **Migrations**: new file in `supabase/migrations/` with a timestamp after the newest one, row-level security,
+   tests in `supabase/tests/` (PGlite), every RPC begins with `private.require_api_workbench(...)`, and the PR says
+   "apply before merging". An agent never applies it.
+5. **UI** uses `@bhramastra/ui` and colour tokens only, copy follows [UX rules](../../ux-rules.md), keyboard
+   reachable, tested with Testing Library; extension windows follow the existing prompts in `src/apiWorkbench/`.
+6. **Docs**: update [docs/Workbench/README.md](../../Workbench/README.md) (a short paragraph for the user) and add an
+   ADR to [the decision log](../../Workbench/09-decision-log.md) if a decision changes.
+7. Everything ships behind the workspace setting `api_workbench`.
+
+## Handoff note (put in every pull request)
+
+```
+Plan: docs/plans/workbench/<file>
+Requirement IDs covered:
+What changed (paths):
+Contracts or migrations added (migration must be applied before merge: yes/no):
+Tests added (level, file):
+Differences from the plan, and why:
+Not done or not verified, and why:
+Follow-ups for other plans:
+```
