@@ -91,7 +91,7 @@ describe('not checked, never passed (WB-AST-03)', () => {
       [{ type: 'status', op: 'eq', value: 200 }, { type: 'jsonPath', path: '$.id', op: 'exists' }],
       json({ id: 1 }, { truncated: true }),
     );
-    expect(summary).toEqual({ passed: 1, failed: 0, notChecked: 1, verdict: 'needs_attention' });
+    expect(summary).toEqual({ passed: 1, failed: 0, notChecked: 1, total: 2, verdict: 'needs_attention' });
   });
   it('failed beats needs attention; all passed is passed', () => {
     expect(evaluateAssertions([{ type: 'status', op: 'eq', value: 404 }, { type: 'nope' }], json({})).summary.verdict).toBe('failed');
