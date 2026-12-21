@@ -1,0 +1,13 @@
+{
+  "name": "@bhramastra/api-contracts",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Shared schemas for the Bhramastra API Workbench.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}
