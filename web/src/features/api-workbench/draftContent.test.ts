@@ -224,7 +224,7 @@ describe('authentication', () => {
     expect(error(draft({ auth: bearer, headers: [row(0, 'Authorization', '{{t}}', false)] }))).toBeNull();
     expect(error(draft({ auth: { type: 'api_key', location: 'header', name: 'X-Api-Key', secret: 'k' }, headers: [row(0, 'x-api-key', 'z')] }))).toMatch(/Remove the X-Api-Key header/);
     expect(error(draft({ auth: { type: 'api_key', location: 'query', name: 'key', secret: 'k' }, query: [row(0, 'KEY', 'z')] }))).toMatch(/Remove the key parameter/);
-    expect(error(draft({ auth: { type: 'api_key', location: 'query', name: 'key', secret: 'k' }, headers: [row(0, 'key', 'z')] }))).toBeNull();
+    expect(error(draft({ auth: { type: 'api_key', location: 'query', name: 'client', secret: 'k' }, headers: [row(0, 'client', 'z')] }))).toBeNull();
   });
 
   it('counts a changed secret name or type as an unsaved change', () => {
