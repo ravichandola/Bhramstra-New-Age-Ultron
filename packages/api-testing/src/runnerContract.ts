@@ -312,7 +312,9 @@ export function runRunnerContract(name: string, makeRunner: RunnerFactory, fixtu
           headers: [{ key: 'Cookie', value: 'manual=1', enabled: true }],
         }), { runner });
         if (runner.capabilities().forbiddenHeaders) {
-          expect(headerValues(echoOf(events), 'cookie')).toEqual(['manual=1']);
+          // The server received it; the echo shows it masked, as every cookie value is.
+          expect(headerValues(echoOf(events), 'cookie')).toEqual(['[redacted]']);
+          expect(JSON.stringify(events)).not.toContain('manual=1');
         } else {
           expect(result).toEqual({ outcome: 'config_error', code: 'unsupported_header' });
         }
@@ -335,7 +337,9 @@ export function runRunnerContract(name: string, makeRunner: RunnerFactory, fixtu
         if (!runner.capabilities().cookieJar) return;
         await run(define(`${fixtureOrigin()}/cookies`), { runner });
         const { events } = await run(define(`${fixtureOrigin()}/echo`), { runner });
-        expect(headerValues(echoOf(events), 'cookie')[0]).toContain('sample=1');
+        // Sent from the jar (the server echoes the header, masked), and the cookie value never appears in events.
+        expect(headerValues(echoOf(events), 'cookie')).toEqual(['[redacted]']);
+        expect(JSON.stringify(events)).not.toContain('sample=1');
       });
     });
   });
