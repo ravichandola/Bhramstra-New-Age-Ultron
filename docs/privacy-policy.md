@@ -42,6 +42,7 @@ The "experienced" tester sends what it sees on the tested page, and your instruc
 - Signing in opens your chosen provider (Google, Microsoft, GitHub).
 - Installing the companion downloads files from GitHub.
 - Scans and test runs connect to the sites you test.
+- API Workbench sends the requests you write in the Admin Console from your browser, only to addresses you approve in the extension. The request and the response stay between your browser and that address. The list of approved addresses stays in the extension on your computer.
 
 ## What we do not do
 

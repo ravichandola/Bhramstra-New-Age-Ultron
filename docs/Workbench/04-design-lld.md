@@ -292,6 +292,25 @@ when the extension answers a `hello` with a matching user and protocol version. 
 in `connect-src` and `frame-src 'self' blob:` for the sandboxed HTML preview. The Workbench is a separate route chunk,
 and CodeMirror loads with the editor.
 
+The implemented connection check uses one `runtime.sendMessage` call with a five-second Console timeout. The
+manifest enables web messaging for the configured Console host and port when the build opts in. The worker checks the sender's exact
+origin and top frame before accepting a versioned hello. It checks the extension's current account with Supabase,
+then checks workspace membership, sign-in eligibility, and the Workbench switch. The response contains a status.
+
+This result is a readiness diagnostic. Console-supplied account and workspace IDs are claims to compare with the
+extension session.
+
+Sending uses a second bridge: one `runtime.connect` port per execution, named `bhramastra-workbench-execute`
+([src/apiWorkbench/executeBridge.ts](../../src/apiWorkbench/executeBridge.ts)). The Console sends `EXECUTE` (a
+definition limited to `auth: none` and none, raw or urlencoded bodies, plus draft variables), then `PING` and
+`CANCEL`. The extension answers with `STATE`, `EVENT` (the runner's redacted events) and `REFUSED`. The schemas are in
+[workbenchBridge.ts](../../packages/api-contracts/src/workbenchBridge.ts). At dispatch the extension checks the
+sender, the version, the account, the workspace and the Workbench switch, and checks again after any approval wait.
+A destination the person has not approved opens an extension popup
+([approvalPrompt.ts](../../src/apiWorkbench/approvalPrompt.ts)); approvals are stored per account and origin
+([destinationApprovals.ts](../../src/apiWorkbench/destinationApprovals.ts)). No secret or credential crosses this
+boundary. An execution lives in the worker's memory and ends with its port.
+
 ## 11. Database
 
 Additive migrations, all tables in `private` and reached through `security definer` RPCs, like the existing

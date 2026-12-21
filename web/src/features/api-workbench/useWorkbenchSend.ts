@@ -1,0 +1,58 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { WorkbenchSendInput } from '../../application/ports';
+import { useServices } from '../../application/services';
+import { CONNECTING, IDLE, isBusy, nextSendState, type SendState } from './sendState';
+
+export interface WorkbenchSend {
+  available: boolean;
+  state: SendState;
+  elapsedMs: number | null;
+  busy: boolean;
+  send(request: Pick<WorkbenchSendInput, 'definition' | 'variables'>): void;
+  cancel(): void;
+  reset(): void;
+}
+
+/** One send at a time for the signed-in person and the selected workspace. Leaving the page cancels it. */
+export function useWorkbenchSend(userId: string, workspaceId: string): WorkbenchSend {
+  const { workbenchConnection } = useServices();
+  const [state, setState] = useState<SendState>(IDLE);
+  const [elapsedMs, setElapsedMs] = useState<number | null>(null);
+  const running = useRef<{ cancel(): void } | null>(null);
+  const generation = useRef(0);
+
+  const stop = useCallback(() => {
+    generation.current++;
+    running.current?.cancel();
+    running.current = null;
+  }, []);
+  useEffect(() => stop, [stop]);
+
+  const send = useCallback((request: Pick<WorkbenchSendInput, 'definition' | 'variables'>) => {
+    if (!workbenchConnection || running.current) return;
+    const mine = ++generation.current;
+    // The clock restarts when the person approves, so waiting for the approval window is not counted.
+    let startedAt = Date.now();
+    setElapsedMs(null);
+    setState(CONNECTING);
+    running.current = workbenchConnection.send({ userId, workspaceId, ...request }, (update) => {
+      if (generation.current !== mine) return;
+      if (update.kind === 'approved') startedAt = Date.now();
+      setState((current) => nextSendState(current, update));
+      if (update.kind !== 'approval_required' && update.kind !== 'approved' && !(update.kind === 'event' && !update.final)) {
+        running.current = null;
+        setElapsedMs(Date.now() - startedAt);
+      }
+    });
+  }, [workbenchConnection, userId, workspaceId]);
+
+  return {
+    available: workbenchConnection !== undefined,
+    state,
+    elapsedMs,
+    busy: isBusy(state),
+    send,
+    cancel: () => running.current?.cancel(),
+    reset: () => { stop(); setState(IDLE); setElapsedMs(null); },
+  };
+}

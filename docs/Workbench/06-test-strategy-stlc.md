@@ -133,3 +133,17 @@ results, and the trace ID. It never includes secrets or customer data.
 - Real customer OAuth providers and corporate networks (checked by hand in the pilot, with the customer).
 - Visual review of new screens: screenshots in each pull request.
 - Exploratory sessions before each release: 1 hour per persona, notes attached to the release report.
+
+## Manual checks for Console Send
+
+Run these in Chrome with an unpacked build made with `WXT_WORKBENCH_BRIDGE=1` and `WXT_ADMIN_URL` set, because the
+extension window and the worker lifetime cannot be tested in Vitest.
+
+- The approval window opens on the first send to a new address, and closing it counts as a denial.
+- **Allow** is remembered after restarting Chrome; **Remove** under Approved API destinations asks again.
+- Stop the worker in `chrome://serviceworker-internals` during the approval and during a slow response: the Console
+  shows that the extension stopped, and nothing is resent.
+- A 90-second response completes.
+- Targets on `localhost` and on a LAN address work, or show Chrome's local network prompt.
+- Reloading the Console during a send cancels the request.
+- The approval page cannot be opened inside a frame on another site.

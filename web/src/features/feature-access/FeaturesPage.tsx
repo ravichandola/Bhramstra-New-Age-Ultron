@@ -6,9 +6,10 @@ import { ROLE_LABEL } from '../../domain/workspace';
 import { CARD, CARDS, LoadError, Loading, PageHead } from '../../shared/layout';
 import { message, useLoad } from '../../shared/useLoad';
 import { FEATURES, type FeatureId } from '../../shared-kernel/features';
+import { WorkbenchSetting } from '../api-workbench/WorkbenchSetting';
 
 /** Switches every Bhramastra feature on or off for one person at a time. */
-export function FeaturesPage({ workspace, me }: ScreenProps) {
+export function FeaturesPage({ workspace, me, workbench }: ScreenProps) {
   const { features, members } = useServices();
   const people = useLoad(() => members.list(workspace.id), [workspace.id]);
   const access = useLoad(() => features.access(workspace.id), [workspace.id]);
@@ -39,6 +40,7 @@ export function FeaturesPage({ workspace, me }: ScreenProps) {
   return (
     <>
       <PageHead title="Features" lead="Choose what each person can use. A change reaches their extension when they next open or return to it." />
+      {workbench && <WorkbenchSetting settings={workbench} />}
       {loadError && <LoadError what="who can use what" error={loadError} stale={people.stale || access.stale} onRetry={retry} />}
       {problem && <Note tone="error" live="assertive">{problem}</Note>}
       {!loadError && (!people.data || !access.data) && <Loading>Loading…</Loading>}

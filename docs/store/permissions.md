@@ -16,6 +16,13 @@ For the Web Store dashboard's privacy tab. Update this when `wxt.config.ts` chan
 | `debugger` | Used only when the person starts a Deep scan or the AI Tester, to read console errors, network failures and performance, and to simulate slow or failing connections. Chrome shows its debugging bar while attached. |
 | Host access (`http://*/*`, `https://*/*`) | Testers test their own applications on any address, including internal and staging hosts that cannot be listed in advance. |
 
+Builds that opt into the Workbench connection check declare `externally_connectable` for the configured Admin
+Console host and port. The extension checks the exact origin and accepts only a top-level readiness message with
+the account and workspace IDs, and, for Console Send, a request the person wrote in the Console. A request is sent only
+to a destination the person approved in a window the extension opens itself, and without the browser's cookies. The
+approval list (origins only) stays in the extension's local storage. This manifest restriction adds no Chrome
+permission grants.
+
 **Remote code:** No. All code is in the package.
 
 **Data usage** (declare in the dashboard, matching the [privacy policy](../privacy-policy.md)): personally identifiable information (account email and name, only with sign-in), authentication information (sign-in session; an AI provider key if the person adds one), web history and user activity (pages and actions recorded during a session), website content (text and screenshots in test results). Not sold, not used for advertising or credit decisions.

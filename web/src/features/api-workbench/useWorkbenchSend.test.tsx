@@ -1,0 +1,89 @@
+import { act, renderHook } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import type { Services, WorkbenchSendUpdate } from '../../application/ports';
+import { ServicesProvider } from '../../application/services';
+import { useWorkbenchSend } from './useWorkbenchSend';
+
+const request = { definition: {} as never, variables: {} };
+
+function setup(connected = true) {
+  let report: (update: WorkbenchSendUpdate) => void = () => {};
+  const cancel = vi.fn();
+  const sendMock = vi.fn((_input, onUpdate) => { report = onUpdate; return { cancel }; });
+  const services = { workbenchConnection: connected ? { check: vi.fn(), send: sendMock } : undefined } as unknown as Services;
+  const wrapper = ({ children }: { children: ReactNode }) => <ServicesProvider services={services}>{children}</ServicesProvider>;
+  const hook = renderHook(() => useWorkbenchSend('u1', 'w1'), { wrapper });
+  return { ...hook, sendMock, cancel, report: (u: WorkbenchSendUpdate) => act(() => report(u)) };
+}
+
+describe('useWorkbenchSend', () => {
+  it('is unavailable without a configured extension and does nothing on send', () => {
+    const { result, sendMock } = setup(false);
+    expect(result.current.available).toBe(false);
+    act(() => result.current.send(request));
+    expect(sendMock).not.toHaveBeenCalled();
+    expect(result.current.state.phase).toBe('idle');
+  });
+
+  it('sends for the person and workspace, shows progress, and records the time at the end', () => {
+    vi.useFakeTimers();
+    try {
+      const { result, sendMock, report } = setup();
+      act(() => result.current.send(request));
+      expect(sendMock).toHaveBeenCalledWith({ userId: 'u1', workspaceId: 'w1', ...request }, expect.any(Function));
+      expect(result.current.state.phase).toBe('connecting');
+      expect(result.current.busy).toBe(true);
+      act(() => result.current.send(request));
+      expect(sendMock).toHaveBeenCalledOnce();
+
+      report({ kind: 'approval_required', origin: 'https://api.test' });
+      expect(result.current.state.phase).toBe('approval');
+      expect(result.current.elapsedMs).toBeNull();
+      vi.advanceTimersByTime(250);
+      report({ kind: 'event', final: true, event: { executionId: 'e', seq: 1, type: 'completed', data: { outcome: 'response', status: 204, truncated: false } } });
+      expect(result.current.state.phase).toBe('done');
+      expect(result.current.busy).toBe(false);
+      expect(result.current.elapsedMs).toBe(250);
+
+      act(() => result.current.send(request));
+      expect(sendMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not count the wait for approval in the response time', () => {
+    vi.useFakeTimers();
+    try {
+      const { result, report } = setup();
+      act(() => result.current.send(request));
+      report({ kind: 'approval_required', origin: 'https://api.test' });
+      vi.advanceTimersByTime(8_000);
+      report({ kind: 'approved' });
+      vi.advanceTimersByTime(40);
+      report({ kind: 'event', final: true, event: { executionId: 'e', seq: 1, type: 'completed', data: { outcome: 'response', status: 200, truncated: false } } });
+      expect(result.current.elapsedMs).toBe(40);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('cancels the running send, and again on leaving the page', () => {
+    const { result, cancel, unmount, report } = setup();
+    act(() => result.current.send(request));
+    act(() => result.current.cancel());
+    expect(cancel).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(cancel).toHaveBeenCalledTimes(2);
+    report({ kind: 'interrupted' });
+  });
+
+  it('ignores updates from a send that was reset', () => {
+    const { result, report } = setup();
+    act(() => result.current.send(request));
+    act(() => result.current.reset());
+    report({ kind: 'approved' });
+    expect(result.current.state.phase).toBe('idle');
+  });
+});

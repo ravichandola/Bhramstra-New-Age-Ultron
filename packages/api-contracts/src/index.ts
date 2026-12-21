@@ -6,3 +6,27 @@ export type { CompiledRequest } from './compiledRequest.ts';
 
 export { capabilitiesSchema, executionEventSchema, executionResultSchema } from './execution.ts';
 export type { Capabilities, ExecutionEvent, ExecutionResult } from './execution.ts';
+
+export {
+  BRIDGE_LIMITS,
+  WORKBENCH_BRIDGE_VERSION,
+  bridgeDefinitionSchema,
+  workbenchCancelSchema,
+  workbenchEventSchema,
+  workbenchExecuteSchema,
+  workbenchHelloRequestSchema,
+  workbenchHelloResponseSchema,
+  workbenchPingSchema,
+  workbenchPortReplySchema,
+  workbenchPortRequestSchema,
+  workbenchRefusedSchema,
+  workbenchStateSchema,
+} from './workbenchBridge.ts';
+export type {
+  BridgeDefinition,
+  WorkbenchExecute,
+  WorkbenchHelloRequest,
+  WorkbenchHelloResponse,
+  WorkbenchPortReply,
+  WorkbenchPortRequest,
+} from './workbenchBridge.ts';

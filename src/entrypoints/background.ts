@@ -4,6 +4,8 @@ import { createLostEvents } from '../shared/lostEvents';
 import { createPendingQueue } from '../shared/pendingQueue';
 import type { LocatorPlan } from '../locators/types';
 import { defineBackground } from 'wxt/utils/define-background';
+import { registerWorkbenchHello } from '../apiWorkbench/extensionHello';
+import { isWorkbenchPageMessage, registerWorkbenchExecute } from '../apiWorkbench/registerExecute';
 import { handleScanRuntimeMessage } from '../scan/extensionWorker';
 import {
   formatNavigationRoute,
@@ -189,6 +191,8 @@ async function ensureContentScriptAndState(
 }
 
 export default defineBackground(() => {
+  registerWorkbenchHello();
+  registerWorkbenchExecute();
   void chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }).catch(() => {});
   if (typeof chrome !== 'undefined' && chrome.sidePanel?.setPanelBehavior) {
     chrome.sidePanel
@@ -203,6 +207,8 @@ export default defineBackground(() => {
   });
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    // The Workbench listener answers these, and a reply from here would be delivered first.
+    if (isWorkbenchPageMessage(message)) return false;
     if (handleScanRuntimeMessage(message, sender, sendResponse)) {
       return true;
     }

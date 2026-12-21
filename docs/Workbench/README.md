@@ -18,8 +18,23 @@ Basic credentials in runner memory. The [single-request runner](../../packages/a
 destination approval, cancellation, a total deadline and bounded, redacted response events. A
 [loopback fixture server](./06-test-strategy-stlc.md#3-fixtures) serves synthetic responses for runner tests.
 An extension-local [browser runner](../../src/apiWorkbench/browserRunner.ts) uses Fetch for a single request
-to an approved origin. The Console Send flow, extension bridge, companion and cloud transports, imports and
-technical spikes are pending.
+to an approved origin.
+
+Owners and admins can enable API Workbench in **Features → Workspace features**. Once enabled, workspace
+members can open **Testing → API Workbench** to validate a draft with a method, URL, ordered query and header
+rows, draft variables, and an optional raw text body. The preview shows the resolved origin and request summary.
+Drafts live in the page. **Check extension connection** verifies that a configured extension is reachable, uses the
+same account, and can access Workbench in the selected workspace; it carries only the account and workspace IDs.
+**Send** runs the draft in the extension's browser runner and shows the status, headers and a text preview of the
+body. The first send to a new address opens a window of the extension that asks the person to allow it; the choice is
+kept for that account until it is removed under **Approved API destinations** in the extension's account menu.
+Requests go without the browser's cookies, with no authentication and with text or form bodies only; redirects are
+not followed. Saved requests, secrets, companion and cloud transports, and imports are pending.
+See the [Console Send design](../plans/2026-12-21-workbench-console-send.md).
+
+Build the extension with `WXT_WORKBENCH_BRIDGE=1` and `WXT_ADMIN_URL` set to the exact Console origin. For the Console, use its configured
+Chrome Web Store `WXT_EXTENSION_URL` or set `WXT_WORKBENCH_EXTENSION_ID` to the ID of the unpacked build under
+`chrome://extensions`. The local Console and extension need to use the same Supabase project and account.
 
 ## The plan in one view
 

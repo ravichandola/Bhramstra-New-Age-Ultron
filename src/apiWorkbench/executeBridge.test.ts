@@ -1,0 +1,386 @@
+// @vitest-environment node
+import { WORKBENCH_BRIDGE_VERSION, type ExecutionEvent } from '@bhramastra/api-contracts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createBrowserExecuteDeps, createExecuteBridge, FIRST_MESSAGE_TIMEOUT_MS, MAX_EXECUTIONS, PORT_NAME } from './executeBridge';
+import { withApproval, type ApprovalStore } from './destinationApprovals';
+import type { ApprovalOutcome } from './approvalPrompt';
+
+const origin = 'http://localhost:5174';
+const userId = '01c46c0c-20f5-40b9-a7a9-ac121130ef71';
+const otherId = '2c2c2080-e38b-4e58-a38e-b131dc1d7d6d';
+const workspaceId = '0bc18ecb-f7a1-4011-8b22-cf93cc54fdd6';
+const executionId = '9d7f4b1e-6a2c-4c7e-8f1d-3b5a7c9e1f20';
+const sender = { origin, frameId: 0 };
+
+const definition = {
+  id: 'draft', revision: 1, method: 'GET', url: 'https://api.test/items',
+  query: [], headers: [], auth: { type: 'none' }, body: { kind: 'none' },
+  settings: { followRedirects: false, maxRedirects: 0, timeouts: { connectMs: 1_000, headersMs: 2_000, totalMs: 3_000 } },
+};
+const execute = (over: object = {}) => ({
+  type: 'BHRAMASTRA_WORKBENCH_EXECUTE', version: WORKBENCH_BRIDGE_VERSION, executionId,
+  userId, workspaceId, definition, variables: {}, ...over,
+});
+
+function fakePort(over: { name?: string; sender?: object } = {}) {
+  let onMessage: (m: unknown) => void = () => {};
+  let onDisconnect: () => void = () => {};
+  const posted: any[] = [];
+  const port = {
+    name: over.name ?? PORT_NAME,
+    sender: ('sender' in over ? over.sender : sender) as never,
+    postMessage: vi.fn((m: unknown) => { posted.push(m); }),
+    disconnect: vi.fn(() => onDisconnect()),
+    onMessage: { addListener: (l: (m: unknown) => void) => { onMessage = l; } },
+    onDisconnect: { addListener: (l: () => void) => { onDisconnect = l; } },
+  };
+  return { port: port as never, raw: port, posted, send: (m: unknown) => onMessage(m), drop: () => onDisconnect() };
+}
+
+function setup(opts: { store?: ApprovalStore; outcome?: ApprovalOutcome | (() => Promise<ApprovalOutcome>) } = {}) {
+  let store: ApprovalStore = opts.store ?? { v: 1, items: [] };
+  const access = {
+    currentUserId: vi.fn<() => Promise<string | null>>().mockResolvedValue(userId),
+    workspaces: vi.fn(async () => [{ id: workspaceId, name: 'Acme', signInAllowed: true }]),
+    workspaceEnabled: vi.fn<(id: string) => Promise<boolean>>().mockResolvedValue(true),
+  };
+  const approvals = {
+    read: vi.fn(async () => store),
+    approve: vi.fn(async (u: string, o: string) => { store = withApproval(store, u, o, 1); }),
+  };
+  const prompt = {
+    request: vi.fn(async () => (typeof opts.outcome === 'function' ? opts.outcome() : opts.outcome ?? 'approved')),
+    cancel: vi.fn(),
+  };
+  const runnerExecute = vi.fn(async (input: { executionId: string }, sink: { emit(e: ExecutionEvent): void }, _signal?: AbortSignal) => {
+    sink.emit({ executionId: input.executionId, seq: 1, type: 'accepted', data: {} });
+    sink.emit({ executionId: input.executionId, seq: 2, type: 'completed', data: { outcome: 'response', status: 200, truncated: false } });
+    return { outcome: 'response', status: 200, truncated: false } as const;
+  });
+  const createRunner = vi.fn((_origins: string[]) => ({ execute: runnerExecute as never }));
+  const onConnect = createExecuteBridge({ origin, access, approvals, prompt, createRunner });
+  return { onConnect, access, approvals, prompt, createRunner, runnerExecute };
+}
+
+const refused = (reason: string) => ({ type: 'BHRAMASTRA_WORKBENCH_REFUSED', version: 1, executionId, reason });
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+describe('execute bridge: who may connect', () => {
+  it.each([
+    { sender: { origin: 'http://localhost:5175', frameId: 0 } },
+    { sender: { origin, frameId: 1 } },
+    { sender: { origin, frameId: 0, id: 'other-extension' } },
+    { sender: undefined },
+    { name: 'something-else' },
+  ])('disconnects silently (%j)', async (over) => {
+    const { onConnect, access } = setup();
+    const p = fakePort(over as never);
+    onConnect(p.port);
+    expect(p.raw.disconnect).toHaveBeenCalled();
+    expect(p.posted).toEqual([]);
+    expect(access.currentUserId).not.toHaveBeenCalled();
+  });
+
+  it('disconnects when the first message is garbage or too late', async () => {
+    const { onConnect } = setup();
+    const bad = fakePort();
+    onConnect(bad.port);
+    bad.send({ type: 'BHRAMASTRA_WORKBENCH_EXECUTE', extra: 1 });
+    expect(bad.raw.disconnect).toHaveBeenCalled();
+
+    const slow = fakePort();
+    onConnect(slow.port);
+    await vi.advanceTimersByTimeAsync(FIRST_MESSAGE_TIMEOUT_MS);
+    expect(slow.raw.disconnect).toHaveBeenCalled();
+    expect(slow.posted).toEqual([]);
+  });
+
+  it('refuses a version it does not speak, without checking the account', async () => {
+    const { onConnect, access } = setup();
+    const p = fakePort();
+    onConnect(p.port);
+    p.send(execute({ version: WORKBENCH_BRIDGE_VERSION + 1 }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(p.posted).toEqual([refused('incompatible')]);
+    expect(access.currentUserId).not.toHaveBeenCalled();
+  });
+});
+
+describe('execute bridge: access', () => {
+  it.each([
+    ['sign_in_required', (a: ReturnType<typeof setup>['access']) => a.currentUserId.mockResolvedValue(null)],
+    ['account_mismatch', (a: ReturnType<typeof setup>['access']) => a.currentUserId.mockResolvedValue(otherId)],
+    ['workspace_unavailable', (a: ReturnType<typeof setup>['access']) => a.workspaceEnabled.mockResolvedValue(false)],
+    ['check_failed', (a: ReturnType<typeof setup>['access']) => a.workspaces.mockRejectedValue(new Error('boom'))],
+  ])('refuses with %s and never runs', async (status, arrange) => {
+    const ctx = setup();
+    arrange(ctx.access);
+    const p = fakePort();
+    ctx.onConnect(p.port);
+    p.send(execute());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(p.posted).toEqual([refused(status)]);
+    expect(ctx.createRunner).not.toHaveBeenCalled();
+    expect(ctx.prompt.request).not.toHaveBeenCalled();
+  });
+});
+
+describe('execute bridge: approval', () => {
+  it('runs an approved destination without asking and closes the port after the last event', async () => {
+    const ctx = setup({ store: withApproval({ v: 1, items: [] }, userId, 'https://api.test', 1) });
+    const p = fakePort();
+    ctx.onConnect(p.port);
+    p.send(execute());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ctx.prompt.request).not.toHaveBeenCalled();
+    expect(ctx.createRunner).toHaveBeenCalledWith(['https://api.test']);
+    expect(p.posted.map((m) => m.type)).toEqual(['BHRAMASTRA_WORKBENCH_EVENT', 'BHRAMASTRA_WORKBENCH_EVENT']);
+    expect(p.raw.disconnect).toHaveBeenCalled();
+  });
+
+  it("does not reuse another account's approval", async () => {
+    const ctx = setup({ store: withApproval({ v: 1, items: [] }, otherId, 'https://api.test', 1), outcome: 'denied' });
+    const p = fakePort();
+    ctx.onConnect(p.port);
+    p.send(execute());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ctx.prompt.request).toHaveBeenCalled();
+  });
+
+  it('asks, stores the approval, verifies again, then runs', async () => {
+    const ctx = setup();
+    const p = fakePort();
+    ctx.onConnect(p.port);
+    p.send(execute({ definition: { ...definition, method: 'post' } }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ctx.prompt.request).toHaveBeenCalledWith({
+      userId, workspaceName: 'Acme', consoleOrigin: origin, origin: 'https://api.test', method: 'POST',
+    });
+    expect(ctx.approvals.approve).toHaveBeenCalledWith(userId, 'https://api.test');
+    expect(ctx.access.currentUserId.mock.calls.length).toBeGreaterThanOrEqual(4);
+    expect(p.posted.slice(0, 2).map((m) => m.state)).toEqual(['approval_required', 'approved']);
+    expect(ctx.runnerExecute).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['denied', 'approval_denied'], ['timeout', 'approval_timeout'], ['busy', 'approval_busy'],
+  ] as const)('does not run after %s', async (outcome, reason) => {
+    const ctx = setup({ outcome });
+    const p = fakePort();
+    ctx.onConnect(p.port);
+    p.send(execute());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(p.posted[1]).toEqual(refused(reason));
+    expect(ctx.runnerExecute).not.toHaveBeenCalled();
+    expect(ctx.approvals.approve).not.toHaveBeenCalled();
+  });
+
+  it('refuses when the account changed while the window was open', async () => {
+    const ctx = setup({ outcome: async () => {
+      ctx.access.currentUserId.mockResolvedValue(otherId);
+      return 'approved';
+    } });
+    const p = fakePort();
+    ctx.onConnect(p.port);
+    p.send(execute());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(p.posted.at(-1)).toEqual(refused('account_mismatch'));
+    expect(ctx.runnerExecute).not.toHaveBeenCalled();
+  });
+
+  it('cancels the open prompt when the Console disconnects', async () => {
+    let release: (o: ApprovalOutcome) => void = () => {};
+    const ctx = setup({ outcome: () => new Promise((resolve) => { release = resolve; }) });
+    const p = fakePort();
+    ctx.onConnect(p.port);
+    p.send(execute());
+    await vi.advanceTimersByTimeAsync(0);
+    p.drop();
+    expect(ctx.prompt.cancel).toHaveBeenCalled();
+    release('denied');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ctx.runnerExecute).not.toHaveBeenCalled();
+  });
+
+  it('closes the prompt when the Console cancels while it is open', async () => {
+    const ctx = setup({ outcome: () => new Promise(() => {}) });
+    const p = fakePort();
+    ctx.onConnect(p.port);
+    p.send(execute());
+    await vi.advanceTimersByTimeAsync(0);
+    p.send({ type: 'BHRAMASTRA_WORKBENCH_CANCEL', version: 1, executionId });
+    expect(ctx.prompt.cancel).toHaveBeenCalledOnce();
+  });
+
+  it('tells the Console it was cancelled before anything was sent, and then closes', async () => {
+    let release: (o: ApprovalOutcome) => void = () => {};
+    const ctx = setup({ outcome: () => new Promise((resolve) => { release = resolve; }) });
+    ctx.prompt.cancel.mockImplementation(() => release('denied'));
+    const p = fakePort();
+    ctx.onConnect(p.port);
+    p.send(execute());
+    await vi.advanceTimersByTimeAsync(0);
+    p.send({ type: 'BHRAMASTRA_WORKBENCH_CANCEL', version: 1, executionId });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(p.posted.at(-1)).toEqual({
+      type: 'BHRAMASTRA_WORKBENCH_EVENT', version: 1,
+      event: { executionId, seq: 1, type: 'error', data: { outcome: 'cancelled', sent: false } },
+    });
+    expect(p.raw.disconnect).toHaveBeenCalled();
+  });
+
+  it('stores an approval only after the account is checked again', async () => {
+    const ctx = setup({ outcome: async () => {
+      ctx.access.currentUserId.mockResolvedValue(otherId);
+      return 'approved';
+    } });
+    const p = fakePort();
+    ctx.onConnect(p.port);
+    p.send(execute());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ctx.approvals.approve).not.toHaveBeenCalled();
+  });
+
+  it('refuses with check_failed when storage fails, before anything runs', async () => {
+    const ctx = setup();
+    ctx.approvals.read.mockRejectedValue(new Error('quota'));
+    const p = fakePort();
+    ctx.onConnect(p.port);
+    p.send(execute());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(p.posted).toEqual([refused('check_failed')]);
+    expect(ctx.runnerExecute).not.toHaveBeenCalled();
+
+    const failing = setup();
+    failing.approvals.approve.mockRejectedValue(new Error('quota'));
+    const q = fakePort();
+    failing.onConnect(q.port);
+    q.send(execute());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(q.posted.at(-1)).toEqual(refused('check_failed'));
+  });
+
+  it('sends a request that does not compile to the runner with no approved origin and no prompt', async () => {
+    const ctx = setup();
+    const p = fakePort();
+    ctx.onConnect(p.port);
+    p.send(execute({ definition: { ...definition, url: 'not a url' } }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ctx.prompt.request).not.toHaveBeenCalled();
+    expect(ctx.createRunner).toHaveBeenCalledWith([]);
+  });
+
+  it('builds variables itself with the native profile', async () => {
+    const ctx = setup({ store: withApproval({ v: 1, items: [] }, userId, 'https://api.test', 1) });
+    const p = fakePort();
+    ctx.onConnect(p.port);
+    p.send(execute({ variables: { host: 'x' } }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ctx.runnerExecute.mock.calls[0]![0]).toMatchObject({
+      compileOptions: { profile: 'native', scopes: { local: { host: 'x' } } },
+    });
+  });
+});
+
+describe('execute bridge: running', () => {
+  it('aborts the runner on cancel and on disconnect, and ignores other ids', async () => {
+    for (const how of ['cancel', 'drop'] as const) {
+      const ctx = setup({ store: withApproval({ v: 1, items: [] }, userId, 'https://api.test', 1) });
+      let signal: AbortSignal | undefined;
+      ctx.runnerExecute.mockImplementation(async (_input: unknown, _sink: unknown, s?: AbortSignal) => { signal = s; await new Promise(() => {}); return undefined as never; });
+      const p = fakePort();
+      ctx.onConnect(p.port);
+      p.send(execute());
+      await vi.advanceTimersByTimeAsync(0);
+      p.send({ type: 'BHRAMASTRA_WORKBENCH_CANCEL', version: 1, executionId: otherId });
+      p.send({ type: 'BHRAMASTRA_WORKBENCH_PING', version: 1, executionId });
+      expect(signal?.aborted).toBe(false);
+      if (how === 'cancel') p.send({ type: 'BHRAMASTRA_WORKBENCH_CANCEL', version: 1, executionId });
+      else p.drop();
+      expect(signal?.aborted).toBe(true);
+    }
+  });
+
+  it('ignores a second EXECUTE on the same port', async () => {
+    const ctx = setup({ store: withApproval({ v: 1, items: [] }, userId, 'https://api.test', 1) });
+    const p = fakePort();
+    ctx.onConnect(p.port);
+    p.send(execute());
+    p.send(execute());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ctx.runnerExecute).toHaveBeenCalledOnce();
+  });
+
+  it('refuses a fifth parallel execution', async () => {
+    const ctx = setup({ store: withApproval({ v: 1, items: [] }, userId, 'https://api.test', 1) });
+    ctx.runnerExecute.mockImplementation(() => new Promise(() => {}));
+    const ids = Array.from({ length: MAX_EXECUTIONS + 1 }, (_, i) => `9d7f4b1e-6a2c-4c7e-8f1d-3b5a7c9e1f2${i}`);
+    const ports = ids.map((id) => {
+      const p = fakePort();
+      ctx.onConnect(p.port);
+      p.send(execute({ executionId: id }));
+      return p;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ports.at(-1)!.posted).toEqual([{ ...refused('busy'), executionId: ids.at(-1) }]);
+    expect(ctx.runnerExecute).toHaveBeenCalledTimes(MAX_EXECUTIONS);
+  });
+
+  it('counts every running port, even ones that reuse an execution id', async () => {
+    const ctx = setup({ store: withApproval({ v: 1, items: [] }, userId, 'https://api.test', 1) });
+    ctx.runnerExecute.mockImplementation(() => new Promise(() => {}));
+    const ports = Array.from({ length: MAX_EXECUTIONS + 1 }, () => {
+      const p = fakePort();
+      ctx.onConnect(p.port);
+      p.send(execute());
+      return p;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ports.at(-1)!.posted).toEqual([refused('busy')]);
+    expect(ctx.runnerExecute).toHaveBeenCalledTimes(MAX_EXECUTIONS);
+  });
+
+  it('keeps working when the Console port is already gone', async () => {
+    const ctx = setup({ store: withApproval({ v: 1, items: [] }, userId, 'https://api.test', 1) });
+    const p = fakePort();
+    p.raw.postMessage.mockImplementation(() => { throw new Error('disconnected'); });
+    ctx.onConnect(p.port);
+    p.send(execute());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ctx.runnerExecute).toHaveBeenCalled();
+  });
+});
+
+describe('execute bridge with the real browser runner', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('never lets an echoed credential, or an unapproved destination, reach the Console', async () => {
+    vi.useRealTimers();
+    const secret = 'canary-token-9f3a';
+    const fetchMock = vi.fn(async (request: Request) => new Response(
+      JSON.stringify({ echoed: request.headers.get('authorization') }),
+      { status: 200, headers: { 'content-type': 'application/json', 'x-echo-authorization': request.headers.get('authorization') ?? '' } },
+    ));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const base = setup({ store: withApproval({ v: 1, items: [] }, userId, 'https://api.test', 1), outcome: 'denied' });
+    const onConnect = createExecuteBridge(createBrowserExecuteDeps({ origin, access: base.access, approvals: base.approvals, prompt: base.prompt }));
+    const p = fakePort();
+    onConnect(p.port);
+    p.send(execute({ definition: { ...definition, headers: [{ key: 'Authorization', value: `Bearer ${secret}`, enabled: true }] } }));
+    await vi.waitFor(() => expect(p.raw.disconnect).toHaveBeenCalled());
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(JSON.stringify(p.posted)).not.toContain(secret);
+    expect(p.posted.some((m) => m.event?.type === 'completed')).toBe(true);
+
+    const blocked = fakePort();
+    onConnect(blocked.port);
+    blocked.send(execute({ definition: { ...definition, url: 'https://evil.test/' } }));
+    await vi.waitFor(() => expect(blocked.raw.disconnect).toHaveBeenCalled());
+    expect(blocked.posted.at(-1)).toMatchObject({ reason: 'approval_denied' });
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+});

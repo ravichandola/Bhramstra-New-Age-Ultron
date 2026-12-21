@@ -17,6 +17,7 @@ Short architecture decision records. A decision changes only by a new record tha
 | 011 | Fetch with NDJSON for every stream | Accepted |
 | 012 | The Workbench is enabled per workspace, checked on the server | Accepted |
 | 013 | Extension points for security testing (WB-EXT-01 to 10) | Accepted |
+| 014 | Console Send: a port per execution, destination approval in an extension window | Accepted |
 
 ## ADR-001: One engine, many runners
 
@@ -114,3 +115,16 @@ overrides, full exchange for trusted callers, open assertions, auth profile per 
 capabilities, environment kind, runtime redaction values, and readable operations.
 **Consequences.** A little more design work in R1 and R2. The security module plugs in without a rewrite. Any later
 change to `ExecuteInput`, the assertion registry or the job table needs a security review.
+
+## ADR-014: Console Send over a port, with approval in the extension
+
+**Context.** Console Send must show progress, wait for a person's approval, cancel, and survive an MV3 worker that
+can stop. A Console that could approve its own destinations would let a script injected into the Console send
+anywhere. Full design: [Console Send](../plans/2026-12-21-workbench-console-send.md).
+**Decision.** One `runtime.connect` port per execution. The extension re-checks the sender, the account, the
+workspace and the Workbench switch, then asks in its own popup before the first send to a destination. The approval
+is kept per account and origin until removed. Approval happens before the request deadline starts. Only a definition
+without secrets, files or credentials crosses the bridge, within fixed size limits.
+**Consequences.** A Console script can send to destinations already approved, with any method and body. The strict
+CSP, per-origin approval and requests without cookies reduce this risk. Executions do not survive a worker restart;
+the Console shows them as interrupted and never resends.

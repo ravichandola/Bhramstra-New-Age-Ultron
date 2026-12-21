@@ -15,6 +15,7 @@ import { Sidebar } from './Sidebar';
 import { useRoute } from './useRoute';
 import { useSession } from './useSession';
 import { useWorkspaces } from './useWorkspaces';
+import { useWorkbenchSettings } from './useWorkbenchSettings';
 
 const WS_KEY = 'bhramastra-admin:workspace';
 
@@ -40,6 +41,7 @@ function Console() {
   /** The switched-off features of the shown workspace, so one workspace's answer is never used for another. */
   const [access, setAccess] = useState<{ workspaceId: string; off: string[] } | null>(null);
   const [shownId, setShownId] = useState<string | undefined>(undefined);
+  const workbench = useWorkbenchSettings(shownId, me?.id, page === 'workbench');
   useEffect(() => {
     if (!shownId) return;
     let stale = false;
@@ -95,9 +97,13 @@ function Console() {
   };
   const off = access?.workspaceId === workspace.id ? access.off : [];
   const allowed = (feature?: string) => !feature || !off.includes(feature);
-  const visiblePages = PAGES.filter((p) => (!p.adminOnly || isAdmin(workspace.role)) && allowed(p.feature) && present(p));
+  const workbenchMatchesWorkspace = shownId === workspace.id;
+  const activeWorkbench = workbenchMatchesWorkspace ? workbench : undefined;
+  const workbenchEnabled = activeWorkbench?.access.state === 'ready' && activeWorkbench.access.enabled;
+  const visiblePages = PAGES.filter((p) => (!p.adminOnly || isAdmin(workspace.role)) && allowed(p.feature) && present(p)
+    && (p.id !== 'workbench' || workbenchEnabled));
   const blocked = !allowed(openCase ? 'review' : current.feature);
-  const props: ScreenProps = { workspace, me, reloadWorkspaces: reload, go, off, ...(openRun ? { runId: openRun } : {}) };
+  const props: ScreenProps = { workspace, me, reloadWorkspaces: reload, go, off, workbench: activeWorkbench, ...(openRun ? { runId: openRun } : {}) };
 
   return (
     <div className="flex min-h-screen max-[860px]:flex-col">
@@ -116,7 +122,7 @@ function Console() {
         ) : current.adminOnly && !isAdmin(workspace.role) ? (
           <Note tone="error" live="assertive">This page is only for workspace owners and admins.</Note>
         ) : (
-          <current.Screen {...props} />
+          <current.Screen key={current.id === 'workbench' ? me.id : undefined} {...props} />
         )}
         </div>
         </PageSection.Provider>
