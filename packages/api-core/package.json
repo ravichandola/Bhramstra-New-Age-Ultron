@@ -9,5 +9,8 @@
   },
   "dependencies": {
     "@bhramastra/api-contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "@bhramastra/api-testing": "workspace:*"
   }
 }

@@ -76,9 +76,10 @@ interface ExecutionEvent {
 ```ts
 interface Transport {
   capabilities(): Capabilities;
-  send(req: CompiledRequest, opts: { signal: AbortSignal; deadlines: Timeouts; onEvent(e: TransportEvent): void }): Promise<RawResponse>;
+  send(req: TransportRequest, opts: { signal: AbortSignal; deadlines: Timeouts; onEvent(e: TransportEvent): void }): Promise<RawResponse>;
 }
-interface SecretResolver { resolve(ref: SecretRef): Promise<string | undefined> }
+type TransportRequest = Omit<CompiledRequest, 'auth'>;
+interface SecretResolver { resolve(ref: Readonly<SecretRef>, signal: AbortSignal): Promise<string | undefined> }
 interface CookieStore { forUrl(url: string): Promise<string | undefined>; store(url: string, setCookies: string[]): Promise<void> }
 interface DestinationGuard { check(url: string): Promise<{ ok: true; pinned?: string } | { ok: false; reason: string }> }
 interface EventSink { emit(e: ExecutionEvent): void }
@@ -130,6 +131,13 @@ credentials in the URL and unresolved host templates, strips the fragment, prese
 and appends enabled query rows in order. Templates in the URL field substitute as URL text. To percent-encode an
 individual query parameter, put its template in a query row. The runner resolves auth secrets and file references
 before transport.
+
+`materializeAuth` prepares API-key, Bearer and Basic credentials after destination approval. A runner injects its
+secret resolver and cancellation signal. Materialization rejects an occupied credential slot before lookup. It
+compares header names case-insensitively and checks the decoded query key. API-key headers cannot occupy routing,
+framing or proxy control fields. A missing secret names its reference. Resolver errors omit the provider's message
+and credential values. Keep the credential-bearing transport request in runner memory and apply redaction before
+publishing any preview, event or log.
 
 ### Execution states
 

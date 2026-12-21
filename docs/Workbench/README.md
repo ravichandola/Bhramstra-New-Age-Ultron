@@ -12,8 +12,9 @@ call `private.require_api_workbench` with the roles allowed by the operation.
 
 The schemas cover saved HTTP requests, API key, bearer and Basic auth with secret references, runner capabilities,
 stream events and execution outcomes. The [request compiler](../../packages/api-core/src/compile.ts) resolves
-variables, validates the resolved HTTP URL and headers, and preserves duplicate query and header order. Auth and
-file references stay in the compiled description for the runner to resolve. A
+variables, validates the resolved HTTP URL and headers, and preserves duplicate query and header order. The
+[runtime auth helper](../../packages/api-core/src/auth.ts) uses an injected resolver to prepare API-key, Bearer and
+Basic credentials in runner memory. A
 [loopback fixture server](./06-test-strategy-stlc.md#3-fixtures) serves synthetic responses for runner tests.
 The console, runners, import and bridge contracts, and technical spikes are pending.
 

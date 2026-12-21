@@ -147,6 +147,10 @@ importers:
       '@bhramastra/api-contracts':
         specifier: workspace:*
         version: link:../api-contracts
+    devDependencies:
+      '@bhramastra/api-testing':
+        specifier: workspace:*
+        version: link:../api-testing
 
   packages/api-testing: {}
 
