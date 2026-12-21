@@ -53,6 +53,7 @@ describe('approval prompt', () => {
     await vi.advanceTimersByTimeAsync(0);
     first.decide(false);
     expect(await denied).toBe('denied');
+    expect(first.windows.remove).not.toHaveBeenCalled();
 
     const second = setup();
     const closed = second.prompt.request(info);
@@ -105,12 +106,13 @@ describe('approval prompt', () => {
     expect(await result).toBe('denied');
   });
 
-  it('cancel ends a waiting prompt, and a late decision does nothing', async () => {
-    const { prompt, decide } = setup();
+  it('cancel ends a waiting prompt, closes its window, and a late decision does nothing', async () => {
+    const { prompt, decide, windows } = setup();
     const result = prompt.request(info);
     await vi.advanceTimersByTimeAsync(0);
     prompt.cancel();
     expect(await result).toBe('denied');
+    expect(windows.remove).toHaveBeenCalledWith(7);
     expect(decide(true)).toBe(false);
   });
 

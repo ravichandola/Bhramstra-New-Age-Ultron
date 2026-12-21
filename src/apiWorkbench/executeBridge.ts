@@ -42,7 +42,7 @@ export function createExecuteBridge(deps: ExecuteBridgeDeps) {
   const { origin: consoleOrigin, access, approvals, prompt } = deps;
   const setTimer = deps.setTimeout ?? setTimeout;
   const clearTimer = deps.clearTimeout ?? clearTimeout;
-  const active = new Set<string>();
+  let running = 0;
 
   return function onConnect(port: PortLike): void {
     if (port.name !== PORT_NAME || !isConsoleSender(consoleOrigin, port.sender)) {
@@ -54,11 +54,14 @@ export function createExecuteBridge(deps: ExecuteBridgeDeps) {
     let started = false;
     let executionId: string | undefined;
     let waitingForApproval = false;
+    /** True once the Console has been told how this execution ended (a refusal, or the runner's own last event). */
+    let settled = false;
 
     function post(reply: WorkbenchPortReply) {
       try { port.postMessage(reply); } catch { /* the Console is gone */ }
     }
     const refuse = (id: string, reason: Refusal) => {
+      settled = true;
       post({ type: 'BHRAMASTRA_WORKBENCH_REFUSED', version: WORKBENCH_BRIDGE_VERSION, executionId: id, reason });
       port.disconnect();
     };
@@ -72,7 +75,6 @@ export function createExecuteBridge(deps: ExecuteBridgeDeps) {
       clearTimer(firstTimer);
       controller.abort();
       if (waitingForApproval) prompt.cancel();
-      if (executionId) active.delete(executionId);
     });
 
     port.onMessage.addListener((message: unknown) => {
@@ -100,8 +102,8 @@ export function createExecuteBridge(deps: ExecuteBridgeDeps) {
     async function execute(request: WorkbenchExecute) {
       const id = request.executionId;
       if (request.version !== WORKBENCH_BRIDGE_VERSION) return refuse(id, 'incompatible');
-      if (active.size >= MAX_EXECUTIONS) return refuse(id, 'busy');
-      active.add(id);
+      if (running >= MAX_EXECUTIONS) return refuse(id, 'busy');
+      running++;
 
       try {
         const status = await verifyWorkbenchAccess(access, request.userId, request.workspaceId);
@@ -118,17 +120,28 @@ export function createExecuteBridge(deps: ExecuteBridgeDeps) {
           if (!destination) return refuse(id, 'invalid_request');
           if (!isApproved(await approvals.read(), request.userId, destination)) {
             const refusal = await askForApproval(request, destination);
-            if (refusal) return refusal === 'aborted' ? undefined : refuse(id, refusal);
+            if (refusal && refusal !== 'aborted') return refuse(id, refusal);
           }
           if (controller.signal.aborted) return;
           approvedOrigins = [destination];
         }
         // A request that does not compile still goes through the runner, so its config_error looks like any other.
+        settled = true;
         await deps.createRunner(approvedOrigins).execute(
           { executionId: id, definition: request.definition, compileOptions }, sink, controller.signal,
         );
+      } catch {
+        // A storage or runner fault ends closed. If the runner had not started, tell the Console plainly.
+        if (!settled) refuse(id, 'check_failed');
       } finally {
-        active.delete(id);
+        running--;
+        // Cancelled or disconnected before anything was sent: say so, instead of leaving the Console guessing.
+        if (!settled) {
+          post({
+            type: 'BHRAMASTRA_WORKBENCH_EVENT', version: WORKBENCH_BRIDGE_VERSION,
+            event: { executionId: id, seq: 1, type: 'error', data: { outcome: 'cancelled', sent: false } },
+          });
+        }
         port.disconnect();
       }
     }
@@ -156,11 +169,12 @@ export function createExecuteBridge(deps: ExecuteBridgeDeps) {
       }
       if (controller.signal.aborted) return 'aborted';
       if (outcome !== 'approved') return APPROVAL_REFUSAL[outcome];
-      await approvals.approve(request.userId, destination);
       // Time has passed: the account or the workspace switch may have changed while the window was open.
+      // Only after this check is the approval stored, and only for the account the session still has.
       const status = await verifyWorkbenchAccess(access, request.userId, request.workspaceId);
       if (controller.signal.aborted) return 'aborted';
       if (status !== 'ready') return status;
+      await approvals.approve(request.userId, destination);
       post({
         type: 'BHRAMASTRA_WORKBENCH_STATE', version: WORKBENCH_BRIDGE_VERSION,
         executionId: request.executionId, state: 'approved', origin: destination,

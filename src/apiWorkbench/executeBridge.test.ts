@@ -214,6 +214,54 @@ describe('execute bridge: approval', () => {
     expect(ctx.prompt.cancel).toHaveBeenCalledOnce();
   });
 
+  it('tells the Console it was cancelled before anything was sent, and then closes', async () => {
+    let release: (o: ApprovalOutcome) => void = () => {};
+    const ctx = setup({ outcome: () => new Promise((resolve) => { release = resolve; }) });
+    ctx.prompt.cancel.mockImplementation(() => release('denied'));
+    const p = fakePort();
+    ctx.onConnect(p.port);
+    p.send(execute());
+    await vi.advanceTimersByTimeAsync(0);
+    p.send({ type: 'BHRAMASTRA_WORKBENCH_CANCEL', version: 1, executionId });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(p.posted.at(-1)).toEqual({
+      type: 'BHRAMASTRA_WORKBENCH_EVENT', version: 1,
+      event: { executionId, seq: 1, type: 'error', data: { outcome: 'cancelled', sent: false } },
+    });
+    expect(p.raw.disconnect).toHaveBeenCalled();
+  });
+
+  it('stores an approval only after the account is checked again', async () => {
+    const ctx = setup({ outcome: async () => {
+      ctx.access.currentUserId.mockResolvedValue(otherId);
+      return 'approved';
+    } });
+    const p = fakePort();
+    ctx.onConnect(p.port);
+    p.send(execute());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ctx.approvals.approve).not.toHaveBeenCalled();
+  });
+
+  it('refuses with check_failed when storage fails, before anything runs', async () => {
+    const ctx = setup();
+    ctx.approvals.read.mockRejectedValue(new Error('quota'));
+    const p = fakePort();
+    ctx.onConnect(p.port);
+    p.send(execute());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(p.posted).toEqual([refused('check_failed')]);
+    expect(ctx.runnerExecute).not.toHaveBeenCalled();
+
+    const failing = setup();
+    failing.approvals.approve.mockRejectedValue(new Error('quota'));
+    const q = fakePort();
+    failing.onConnect(q.port);
+    q.send(execute());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(q.posted.at(-1)).toEqual(refused('check_failed'));
+  });
+
   it('sends a request that does not compile to the runner with no approved origin and no prompt', async () => {
     const ctx = setup();
     const p = fakePort();
@@ -277,6 +325,20 @@ describe('execute bridge: running', () => {
     });
     await vi.advanceTimersByTimeAsync(0);
     expect(ports.at(-1)!.posted).toEqual([{ ...refused('busy'), executionId: ids.at(-1) }]);
+    expect(ctx.runnerExecute).toHaveBeenCalledTimes(MAX_EXECUTIONS);
+  });
+
+  it('counts every running port, even ones that reuse an execution id', async () => {
+    const ctx = setup({ store: withApproval({ v: 1, items: [] }, userId, 'https://api.test', 1) });
+    ctx.runnerExecute.mockImplementation(() => new Promise(() => {}));
+    const ports = Array.from({ length: MAX_EXECUTIONS + 1 }, () => {
+      const p = fakePort();
+      ctx.onConnect(p.port);
+      p.send(execute());
+      return p;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ports.at(-1)!.posted).toEqual([refused('busy')]);
     expect(ctx.runnerExecute).toHaveBeenCalledTimes(MAX_EXECUTIONS);
   });
 

@@ -31,11 +31,13 @@ export function useWorkbenchSend(userId: string, workspaceId: string): Workbench
   const send = useCallback((request: Pick<WorkbenchSendInput, 'definition' | 'variables'>) => {
     if (!workbenchConnection || running.current) return;
     const mine = ++generation.current;
-    const startedAt = Date.now();
+    // The clock restarts when the person approves, so waiting for the approval window is not counted.
+    let startedAt = Date.now();
     setElapsedMs(null);
     setState(CONNECTING);
     running.current = workbenchConnection.send({ userId, workspaceId, ...request }, (update) => {
       if (generation.current !== mine) return;
+      if (update.kind === 'approved') startedAt = Date.now();
       setState((current) => nextSendState(current, update));
       if (update.kind !== 'approval_required' && update.kind !== 'approved' && !(update.kind === 'event' && !update.final)) {
         running.current = null;

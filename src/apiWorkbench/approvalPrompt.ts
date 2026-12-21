@@ -37,7 +37,7 @@ interface Deps {
  * and a decision made later is simply ignored (the person sends again).
  */
 export function createApprovalPrompt(deps: Deps) {
-  let waiter: { id: string; windowId?: number; finish(outcome: ApprovalOutcome): void } | null = null;
+  let waiter: { id: string; windowId?: number; finish(outcome: ApprovalOutcome, closeWindow?: boolean): void } | null = null;
 
   deps.onWindowRemoved((windowId) => {
     if (waiter?.windowId === windowId) waiter.finish('denied');
@@ -46,19 +46,20 @@ export function createApprovalPrompt(deps: Deps) {
   async function request(info: ApprovalRequest): Promise<ApprovalOutcome> {
     if (waiter) return 'busy';
     const id = deps.newId();
-    const slot = { id, windowId: undefined as number | undefined, finish: (_: ApprovalOutcome) => {} };
+    const slot = { id, windowId: undefined as number | undefined, finish: (_outcome: ApprovalOutcome, _closeWindow?: boolean) => {} };
     waiter = slot;
 
     return new Promise<ApprovalOutcome>((resolve) => {
       let done = false;
       const timer = deps.setTimeout(() => slot.finish('timeout'), APPROVAL_TIMEOUT_MS);
-      slot.finish = (outcome) => {
+      // A window the person closed or answered is already gone; any other ending closes it.
+      slot.finish = (outcome, closeWindow = outcome !== 'denied') => {
         if (done) return;
         done = true;
         deps.clearTimeout(timer);
         if (waiter === slot) waiter = null;
         void deps.session.remove(PENDING_KEY).catch(() => {});
-        if (slot.windowId !== undefined && outcome !== 'denied') void deps.windows.remove(slot.windowId).catch(() => {});
+        if (slot.windowId !== undefined && closeWindow) void deps.windows.remove(slot.windowId).catch(() => {});
         resolve(outcome);
       };
 
@@ -76,7 +77,7 @@ export function createApprovalPrompt(deps: Deps) {
 
   /** Cancels a waiting request, for example when the Console tab closed. */
   function cancel(): void {
-    waiter?.finish('denied');
+    waiter?.finish('denied', true);
   }
 
   /**

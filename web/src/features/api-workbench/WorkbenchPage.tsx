@@ -16,7 +16,7 @@ export function WorkbenchPage({ workspace, workbench, me, go }: ScreenProps) {
       {access?.state === 'error' && workbench && <LoadError what="API Workbench access" error={access.error} onRetry={workbench.reload} />}
       {access?.state === 'ready' && (access.enabled ? (
         <>
-          <ExtensionConnectionCard userId={me.id} workspaceId={workspace.id} />
+          <ExtensionConnectionCard key={workspace.id} userId={me.id} workspaceId={workspace.id} />
           <RequestEditor send={send} />
         </>
       ) : (

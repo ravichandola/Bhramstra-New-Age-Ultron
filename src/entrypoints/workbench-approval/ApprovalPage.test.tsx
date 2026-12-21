@@ -1,8 +1,9 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DECISION_TYPE, PENDING_KEY } from '../../apiWorkbench/approvalPrompt';
-import { ApprovalPage, readPending } from './ApprovalPage';
+import { ARM_DELAY_MS, ApprovalPage, readPending } from './ApprovalPage';
 
 const pending = {
   id: 'id1', userId: 'u', workspaceName: 'Acme', consoleOrigin: 'http://localhost:5174',
@@ -20,8 +21,14 @@ describe('readPending', () => {
 });
 
 describe('ApprovalPage', () => {
+  afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
+  const armed = (ms = ARM_DELAY_MS) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+
   const sendMessage = vi.fn();
+  let focused = true;
   beforeEach(() => {
+    focused = true;
+    vi.spyOn(document, 'hasFocus').mockImplementation(() => focused);
     sendMessage.mockReset().mockResolvedValue(undefined);
     vi.stubGlobal('close', vi.fn());
     vi.stubGlobal('chrome', {
@@ -35,6 +42,7 @@ describe('ApprovalPage', () => {
     render(<ApprovalPage id="id1" />);
     expect(await screen.findByText('https://api.test')).toBeInTheDocument();
     expect(screen.getByText('Acme')).toBeInTheDocument();
+    await armed();
     await user.click(screen.getByRole('button', { name: 'Allow this destination' }));
     expect(sendMessage).toHaveBeenCalledWith({ type: DECISION_TYPE, id: 'id1', allow: true });
     await waitFor(() => expect(window.close).toHaveBeenCalled());
@@ -51,5 +59,28 @@ describe('ApprovalPage', () => {
     render(<ApprovalPage id="stale" />);
     expect(await screen.findByText(/has ended/)).toBeInTheDocument();
     expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('keeps Allow off until the window has had focus for a moment, and again after losing it', async () => {
+    render(<ApprovalPage id="id1" />);
+    const allow = await screen.findByRole('button', { name: 'Allow this destination' });
+    expect(allow).toBeDisabled();
+    await armed();
+    expect(allow).toBeEnabled();
+    act(() => { window.dispatchEvent(new Event('blur')); });
+    expect(allow).toBeDisabled();
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    expect(allow).toBeDisabled();
+    await armed();
+    expect(allow).toBeEnabled();
+  });
+
+  it('never arms in a window without focus, and Deny is always available', async () => {
+    focused = false;
+    render(<ApprovalPage id="id1" />);
+    const allow = await screen.findByRole('button', { name: 'Allow this destination' });
+    await armed(ARM_DELAY_MS * 2);
+    expect(allow).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Deny' })).toBeEnabled();
   });
 });

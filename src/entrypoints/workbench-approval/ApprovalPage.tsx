@@ -1,5 +1,8 @@
 import { Button, Card } from '@bhramastra/ui';
 import { useEffect, useState } from 'react';
+
+/** Allow stays off for this long after the window gets focus, so a click meant for the Console cannot land on it. */
+export const ARM_DELAY_MS = 1_000;
 import { DECISION_TYPE, PENDING_KEY, type PendingApproval } from '../../apiWorkbench/approvalPrompt';
 
 type View = { state: 'loading' } | { state: 'gone' } | { state: 'ready'; pending: PendingApproval };
@@ -15,6 +18,25 @@ export function readPending(stored: unknown, id: string, now: number): PendingAp
 
 export function ApprovalPage({ id }: { id: string }) {
   const [view, setView] = useState<View>({ state: 'loading' });
+  const [armed, setArmed] = useState(false);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const arm = () => {
+      clearTimeout(timer);
+      setArmed(false);
+      if (document.hasFocus() && document.visibilityState === 'visible') timer = setTimeout(() => setArmed(true), ARM_DELAY_MS);
+    };
+    const disarm = () => { clearTimeout(timer); setArmed(false); };
+    arm();
+    window.addEventListener('focus', arm);
+    window.addEventListener('blur', disarm);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('focus', arm);
+      window.removeEventListener('blur', disarm);
+    };
+  }, []);
 
   useEffect(() => {
     void chrome.storage.session.get(PENDING_KEY).then((items) => {
@@ -24,7 +46,7 @@ export function ApprovalPage({ id }: { id: string }) {
   }, [id]);
 
   function decide(allow: boolean) {
-    void chrome.runtime.sendMessage({ type: DECISION_TYPE, id, allow }).finally(() => window.close());
+    void chrome.runtime.sendMessage({ type: DECISION_TYPE, id, allow }).catch(() => undefined).finally(() => window.close());
   }
 
   if (view.state === 'loading') return null;
@@ -53,7 +75,7 @@ export function ApprovalPage({ id }: { id: string }) {
         destination later in the extension.
       </p>
       <div className="flex gap-2">
-        <Button variant="primary" onClick={() => decide(true)}>Allow this destination</Button>
+        <Button variant="primary" disabled={!armed} onClick={() => decide(true)}>Allow this destination</Button>
         <Button onClick={() => decide(false)}>Deny</Button>
       </div>
     </main>

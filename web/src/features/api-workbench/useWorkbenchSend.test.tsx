@@ -53,6 +53,22 @@ describe('useWorkbenchSend', () => {
     }
   });
 
+  it('does not count the wait for approval in the response time', () => {
+    vi.useFakeTimers();
+    try {
+      const { result, report } = setup();
+      act(() => result.current.send(request));
+      report({ kind: 'approval_required', origin: 'https://api.test' });
+      vi.advanceTimersByTime(8_000);
+      report({ kind: 'approved' });
+      vi.advanceTimersByTime(40);
+      report({ kind: 'event', final: true, event: { executionId: 'e', seq: 1, type: 'completed', data: { outcome: 'response', status: 200, truncated: false } } });
+      expect(result.current.elapsedMs).toBe(40);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('cancels the running send, and again on leaving the page', () => {
     const { result, cancel, unmount, report } = setup();
     act(() => result.current.send(request));
