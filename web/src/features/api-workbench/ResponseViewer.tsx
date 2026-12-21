@@ -1,4 +1,5 @@
 import type { ExecutionResult } from '@bhramastra/api-contracts';
+import type { CheckReport } from '@bhramastra/api-core';
 import { Check, Columns2, Copy, Download, Rows2, Zap } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SentBodySummary } from './draftRequest';
@@ -6,6 +7,7 @@ import type { RedirectHop } from './sendState';
 import type { WorkbenchSend } from './useWorkbenchSend';
 import { ResponseChecksPanel } from './ResponseChecksPanel';
 import { ResponseTimingPanel } from './ResponseTimingPanel';
+import { TestResultsPanel } from './TestResultsPanel';
 import { downloadResponseText, isTextResponse } from './responseTextDownload';
 import { formatBytesCompact, tokenizeJsonLines, type JsonTokenKind } from './workbenchFormat';
 
@@ -160,7 +162,7 @@ type ViewMode = 'pretty' | 'raw' | 'headers' | 'redirects' | 'timing' | 'tests' 
  * single 46px header with response views and status, elapsed-time, and size pills.
  * When `embedded` is false (standalone unit tests), returns null until a send completes.
  */
-export function ResponseViewer({ send, curl, sentBody, embedded = false, onQuickSend, layout = 'bottom', onToggleLayout }: {
+export function ResponseViewer({ send, curl, sentBody, embedded = false, onQuickSend, layout = 'bottom', onToggleLayout, checks = null }: {
   send: WorkbenchSend;
   curl?: string;
   /** Metadata-only summary of the multipart/binary body last sent (never holds bytes). */
@@ -169,6 +171,8 @@ export function ResponseViewer({ send, curl, sentBody, embedded = false, onQuick
   onQuickSend?: () => void;
   layout?: 'bottom' | 'right';
   onToggleLayout?: () => void;
+  /** What the request's saved checks found in this response. */
+  checks?: CheckReport | null;
 }) {
   const { state, elapsedMs } = send;
   const result = state.result;
@@ -439,7 +443,10 @@ export function ResponseViewer({ send, curl, sentBody, embedded = false, onQuick
             {effectiveMode === 'timing' ? (
               <ResponseTimingPanel timings={state.timings} elapsedMs={elapsedMs} />
             ) : effectiveMode === 'tests' ? (
+              <>
+              <TestResultsPanel report={checks} />
               <ResponseChecksPanel response={result} body={state.body} headerNames={state.headers.map(([name]) => name)} elapsedMs={elapsedMs} />
+              </>
             ) : effectiveMode === 'headers' ? (
               <div role="region" aria-label="Response headers" className="wb-scroll min-h-0 flex-1 overflow-auto rounded-xl border border-wb-line bg-wb-obsidian p-3">
                 {state.headers.length === 0 ? (

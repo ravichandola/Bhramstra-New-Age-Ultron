@@ -215,3 +215,24 @@ unredacted exchanges inside trusted runners, and mask secrets obtained mid-run. 
 **Consequences.** Existing extension builds continue to parse v1 bridge messages without breaking changes. Migration
 `20261231110000_api_environment_auth_profiles.sql` must be applied before saving environment auth profiles or
 profile-backed requests.
+
+## ADR-019: Single-send checks run in the Console; suites run them in the runner
+
+**Context.** Plan 10 adds checks and extractions to a request. Running them in the extension would need a new bridge
+message, an extension release and run variables kept in an MV3 service worker that can stop. See
+[plan 10](../plans/workbench/10-assertions-and-extraction.md).
+**Decision.**
+- Checks and extractions are saved beside `definition` (`assertions`, `extractions`), not in it, so an older extension that
+  checks the definition strictly can still send. They are left out when empty, so an old revision keeps its content hash.
+- For a single Send they run in the Console through one pure function, `checkResponse` in `packages/api-core`
+  (extract, mask, then evaluate; output never carries a secret). The suite runner (plan 12) calls the same function in
+  process.
+- Values taken from responses are kept in page memory only and fill `{{name}}` at Send below typed values. Credential-named
+  values are masked in the page, and the runner masks them if a later response echoes them.
+- A check that cannot run is `not_checked`, and a summary with any `not_checked` is `needs_attention`, never `passed`.
+  An empty list reports `total: 0`.
+- Header checks on credential headers allow only `exists`; a literal that looks like a credential is refused in header
+  values, JSON values and body text. The regex guard is deliberately strict: a pattern it cannot prove cheap is not run.
+**Consequences.** Streamed preview chunks can show a fresh token before the response completes; runner-side extraction
+removes that gap later. Registered extra check types are runtime-only and cannot be saved. Migration
+`20261231120000_api_saved_request_assertions.sql` must be applied before saving requests with checks.

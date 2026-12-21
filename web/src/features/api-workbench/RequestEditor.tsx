@@ -1,10 +1,13 @@
 import type { AuthProfile, EnvironmentKind } from '@bhramastra/api-contracts';
 import { isUrlAllowedByHosts } from '@bhramastra/api-contracts';
-import { compileRequest, isCredentialName } from '@bhramastra/api-core';
+import { checkResponse, compileRequest, isCredentialName, type CheckReport } from '@bhramastra/api-core';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@bhramastra/ui';
 import { ArrowRight, Check, ChevronDown, Copy, Loader2, MoreVertical, Paperclip, Terminal, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { rowsToSpecs, testErrors } from '../../domain/requestTests';
+import { displayValue, type RunVariables } from '../../domain/runVariables';
 import { nextRowId } from './draftContent';
+import { RequestTestsEditor } from './RequestTestsEditor';
 import {
   buildSentBodySummary,
   cloneDraft,
@@ -38,7 +41,7 @@ import type { WorkbenchSend } from './useWorkbenchSend';
 import { profileVariableMap, type VariableProfile } from './variableProfiles';
 import { buildCurlCommand, formatBytesCompact, methodTextClass, prettyJson, resolveInlineUrl, type CurlShell } from './workbenchFormat';
 
-type RequestTab = 'params' | 'auth' | 'headers' | 'body' | 'variables' | 'settings' | 'preview';
+type RequestTab = 'params' | 'auth' | 'headers' | 'body' | 'variables' | 'tests' | 'settings' | 'preview';
 type ResponseLayout = 'bottom' | 'right';
 
 const LAYOUT_KEY = 'bhramastra:wb:response-layout';
@@ -65,6 +68,7 @@ const TABS: Array<{ id: RequestTab; label: string }> = [
   { id: 'headers', label: 'Headers' },
   { id: 'body', label: 'Body' },
   { id: 'variables', label: 'Variables' },
+  { id: 'tests', label: 'Tests' },
   { id: 'settings', label: 'Settings' },
   { id: 'preview', label: 'Preview' },
 ];
@@ -95,7 +99,7 @@ async function copyTextSafe(text: string): Promise<boolean> {
 }
 
 /** Split-pane Obsidian IDE matching the mockup: Floating Request Bar + Single-tab Builder | Full-height Response Viewer. */
-export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl, secrets, toolbar, readOnly = false, requestKey, activeProfile, sharedEnvVars, authProfiles, allowedHosts, environmentKind, environmentName, onUpdateProfileVariable, onOpenProfiles }: {
+export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl, secrets, toolbar, readOnly = false, requestKey, activeProfile, sharedEnvVars, authProfiles, allowedHosts, environmentKind, environmentName, onUpdateProfileVariable, onOpenProfiles, runVariables, onChecked, onClearRunVariables }: {
   draft: Draft;
   onChange: (draft: Draft) => void;
   send?: WorkbenchSend;
@@ -121,6 +125,11 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
   environmentName?: string;
   onUpdateProfileVariable?: (name: string, nextValue: string) => void;
   onOpenProfiles?: () => void;
+  /** Values taken from earlier responses (memory only). They fill `{{name}}` at Send, below what the person typed. */
+  runVariables?: RunVariables;
+  /** Called once per finished Send with what its extractions found. */
+  onChecked?: (result: { variables: Record<string, string>; secretNames: ReadonlySet<string>; from: string }) => void;
+  onClearRunVariables?: () => void;
 }) {
   const tabsId = useId();
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -129,6 +138,10 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
   const [responseLayout, setResponseLayout] = useState<ResponseLayout>(readLayout);
   const [bodyFormatError, setBodyFormatError] = useState<string | null>(null);
   const [copiedCurl, setCopiedCurl] = useState(false);
+  const [checks, setChecks] = useState<CheckReport | null>(null);
+  // The checks of the draft Send started with, so editing while it runs does not change what is checked.
+  const sentChecksRef = useRef<{ tests: ReturnType<typeof rowsToSpecs>; from: string } | null>(null);
+  const checkedStateRef = useRef<unknown>(null);
 
   const toggleResponseLayout = () => {
     setResponseLayout((current) => {
@@ -206,6 +219,12 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
     }
     return merged;
   }, [sharedEnvVars, activeProfile]);
+  // What Send fills `{{name}}` with: profile values, then values kept from earlier responses. Never shown in a preview.
+  const sendVars = useMemo(() => {
+    const merged = { ...profileVars };
+    for (const variable of Object.values(runVariables ?? {})) merged[variable.name] = variable.value;
+    return merged;
+  }, [profileVars, runVariables]);
   const origin = draftOrigin(draft, profileVars);
   const oauthTarget = useMemo(() => resolveOAuth(draft, profileVars, authProfiles), [draft, profileVars, authProfiles]);
   // The client secret belongs to the token address, not the API's.
@@ -228,10 +247,16 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
     if (readOnly) return;
     setBlocked(null);
     const started = draft;
-    const checked = previewDraft(draft, profileVars, authProfiles);
+    const checked = previewDraft(draft, sendVars, authProfiles);
     setPreview(checked);
     if ('error' in checked) {
       setActiveTab('preview');
+      return;
+    }
+    const problems = testErrors(draft.tests, draft.extractions);
+    if (problems.size > 0) {
+      setBlocked(`Fix the checks before sending: ${[...problems.values()][0]}`);
+      setActiveTab('tests');
       return;
     }
     // A secret that is not set stops the send here, naming it, before anything is opened or sent.
@@ -262,7 +287,7 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
       if (found.status === 'incompatible') return stop(OAUTH_MESSAGE.incompatible);
       if (found.status === 'ready' && found.token === 'none') return stop('Get a token under Authentication before sending.');
     }
-    const built = draftRequest(draft, profileVars, authProfiles);
+    const built = draftRequest(draft, sendVars, authProfiles);
     if (!('error' in built) && send?.available && !send.busy) {
       if (allowedHosts && allowedHosts.length > 0) {
         const compiled = compileRequest(built.definition, { profile: 'native', scopes: { local: built.variables } });
@@ -279,11 +304,35 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
       };
       // Call send first and snapshot only when the send actually starts (handles rapid back-to-back calls).
       if (send.send(payload) !== false) {
+        sentChecksRef.current = { tests: rowsToSpecs(started.tests, started.extractions), from: `${started.method} ${checked.origin}` };
+        setChecks(null);
         setSentBody(buildSentBodySummary(started, profileVars));
         onSendStarted?.(cloneDraft(started));
       }
     }
   };
+
+  // After a Send finishes with a response, run the checks it started with and keep what the extractions found.
+  useEffect(() => {
+    const state = send?.state;
+    if (!state || state.phase !== 'done' || state.result?.outcome !== 'response') return;
+    if (checkedStateRef.current === state) return;
+    checkedStateRef.current = state;
+    const sent = sentChecksRef.current;
+    if (!sent || (sent.tests.assertions.length === 0 && sent.tests.extractions.length === 0)) { setChecks(null); return; }
+    const sentVars = sendVars;
+    const report = checkResponse({
+      assertions: sent.tests.assertions,
+      extractions: sent.tests.extractions,
+      response: { status: state.result.status, headers: state.headers, body: state.body, truncated: state.result.truncated, elapsedMs: send.elapsedMs },
+      resolve: (name) => sentVars[name],
+    });
+    setChecks(report);
+    if (Object.keys(report.variables).length > 0) {
+      onChecked?.({ variables: report.variables, secretNames: new Set(report.extractions.filter((e) => e.secret).map((e) => e.name)), from: sent.from });
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- run once per finished send
+  }, [send?.state, send?.elapsedMs]);
 
   const onEditorKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!readOnly && (event.metaKey || event.ctrlKey) && event.key === 'Enter' && send?.available && !send.busy) {
@@ -300,6 +349,7 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
     params: draft.query.filter((r) => r.enabled && r.key.trim()).length,
     headers: draft.headers.filter((r) => r.enabled && r.key.trim()).length,
     variables: draft.variables.filter((r) => r.key.trim()).length,
+    tests: draft.tests.length + draft.extractions.length,
   };
 
   const handleCopyCurl = async (shell: CurlShell = 'posix') => {
@@ -705,6 +755,24 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
                   Use <code className="rounded bg-wb-elevated px-1 py-0.5 font-mono text-wb-accent-soft">{'{{name}}'}</code> anywhere. Request draft variables override active Profile values.
                 </p>
                 <RequestRows title="Draft variables" item="Variable" rows={draft.variables} toggleRows={false} onChange={(variables) => change({ variables })} onAdd={() => add('variables')} />
+                {runVariables && Object.keys(runVariables).length > 0 && (
+                  <div className="rounded-xl border border-wb-line bg-wb-panel/65 p-3">
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-wb-dim">From earlier responses (this page only)</span>
+                      {onClearRunVariables && (
+                        <button type="button" onClick={onClearRunVariables} className="border-0 bg-transparent p-0 text-[11.5px] font-medium text-wb-accent-soft hover:underline">Clear</button>
+                      )}
+                    </div>
+                    <div className="flex flex-col gap-1 font-mono text-[11.5px]">
+                      {Object.values(runVariables).map((variable) => (
+                        <div key={variable.name} className="flex items-center justify-between gap-3 rounded-lg bg-wb-obsidian/70 px-2.5 py-1.5">
+                          <span className="text-syntax-key">{`{{${variable.name}}}`}</span>
+                          <span className="min-w-0 truncate text-wb-muted">{displayValue(variable)} <span className="text-wb-dim">from {variable.from}</span></span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 {activeProfile && (
                   <div className="rounded-xl border border-wb-line bg-wb-panel/65 p-3">
                     <div className="mb-2 flex items-center justify-between gap-2">
@@ -733,6 +801,15 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
                   </div>
                 )}
               </div>
+            )}
+
+            {activeTab === 'tests' && (
+              <RequestTestsEditor
+                tests={draft.tests}
+                extractions={draft.extractions}
+                readOnly={readOnly}
+                onChange={(next) => change(next)}
+              />
             )}
 
             {activeTab === 'settings' && (
@@ -844,6 +921,7 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
               layout={responseLayout}
               onToggleLayout={toggleResponseLayout}
               onQuickSend={readOnly ? undefined : () => void sendDraft()}
+              checks={checks}
             />
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center bg-wb-panel/40 p-6 text-center text-[12px] text-wb-dim">

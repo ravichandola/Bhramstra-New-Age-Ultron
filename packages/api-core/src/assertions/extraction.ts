@@ -67,7 +67,10 @@ export function extractValues(specs: readonly unknown[], response: AssertionResp
       if (!match) return { notFound: 'The pattern matches nothing.' };
       return { value: match[1] ?? match[0] };
     })();
-    if ('value' in outcome && outcome.value !== undefined) {
+    if ('value' in outcome && outcome.value === '[redacted]') {
+      // The runner already hid it (a credential header). Keeping the mask as a variable would send a wrong value.
+      results.push({ ...base, status: 'not_checked', reason: 'The runner hides this value. Take it from the response body instead.' });
+    } else if ('value' in outcome && outcome.value !== undefined) {
       if (outcome.value.length > MAX_VALUE) {
         results.push({ ...base, status: 'not_checked', reason: 'The value is larger than 8 KB.' });
       } else {

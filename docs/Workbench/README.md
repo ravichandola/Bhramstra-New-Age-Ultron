@@ -67,6 +67,18 @@ only: they are never written to disk and are gone when you close the browser, so
 extension lists them without values, with Remove. The password grant is not supported yet. Token addresses must be
 `https:`. Apply `20261229090000_api_saved_request_oauth.sql` before saving OAuth 2.0 requests.
 
+**Tests and kept values.** Under **Tests** a request can hold checks on the response (status, header, JSON value, JSON
+Schema, response time, body text) and values to keep for later requests (for example a token from a login). They are saved
+with the request. After **Send**, the response's **Tests** tab shows each check as Passed, Failed or **Not checked**; a check
+that cannot run (the body was cut off, it is not JSON, a variable is not set, the pattern could be slow) is never counted as
+passed, and the summary then says some checks could not run. Kept values are used as `{{name}}` in the next Send, below what
+you typed. They live in the page's memory only: they are gone when you reload, sign out or switch workspace, and a credential
+(a name or source such as `token`, `Set-Cookie`) is shown masked and masked if the API echoes it. The extension hides
+credential headers, so take a token from the body, not from a header. A check cannot hold a pasted credential or compare a
+credential header's value; use a `{{variable}}`. JSON Schema supports the common keywords, not `$ref`. Apply
+`20261231120000_api_saved_request_assertions.sql` before saving a request with checks. See the
+[plan](../plans/workbench/10-assertions-and-extraction.md).
+
 **Authentication and secrets.** A request can use Bearer, API key (header or query) or Basic authentication. Under
 **Authentication** you choose the type and the *name* of the secret (for example `token`); the value is never typed in
 the Console. **Set secret…** opens a window of the extension where you type the value once. It is kept in the extension

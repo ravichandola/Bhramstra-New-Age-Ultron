@@ -61,3 +61,12 @@ describe('extraction and summary', () => {
     expect(evaluateAssertions([{ type: 'status', op: 'eq', value: 200 }], res({})).summary).toMatchObject({ total: 1 });
   });
 });
+
+describe('extraction of a value the runner already hid', () => {
+  it('is not kept as a variable', () => {
+    const hidden: AssertionResponse = { ...res({}), headers: [['x-auth-token', '[redacted]']] };
+    const { results, variables } = extractValues([{ name: 'tok', from: 'header', expr: 'x-auth-token' }], hidden);
+    expect(results[0]).toMatchObject({ status: 'not_checked' });
+    expect(variables).toEqual({});
+  });
+});

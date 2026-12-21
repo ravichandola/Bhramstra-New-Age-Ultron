@@ -27,6 +27,7 @@ import type { WorkbenchSend } from './useWorkbenchSend';
 import type { WorkbenchSecrets } from './useWorkbenchSecrets';
 import { useWorkbenchTabs } from './useWorkbenchTabs';
 import { useVariableProfiles, type VariableProfile } from './variableProfiles';
+import { useRunVariables } from './useRunVariables';
 import { buildCurlCommand, type CurlShell } from './workbenchFormat';
 import { WorkbenchTabBar } from './WorkbenchTabBar';
 
@@ -57,6 +58,7 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
   const pendingSentTabIdRef = useRef<string | null>(null);
   const historySeqRef = useRef(0);
   const profileStore = useVariableProfiles(workspaceId);
+  const runVars = useRunVariables(userId, workspaceId);
   const sharedEnvs = useSharedEnvironments(workspaceId);
   const sharedEnvVars = useMemo(
     () => environmentPlainVariables(sharedEnvs.activeEnv, isCredentialName),
@@ -494,6 +496,9 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
               if (profileStore.activeProfile) profileStore.upsertProfileVariable(profileStore.activeProfile.id, name, value);
             }}
             onOpenProfiles={() => setProfilesOpen(true)}
+            runVariables={runVars.variables}
+            onChecked={runVars.record}
+            onClearRunVariables={runVars.clear}
           />
         </div>
       </div>
