@@ -85,4 +85,21 @@ describe('saved requests panel', () => {
     expect(screen.queryByRole('menuitem', { name: 'New folder inside' })).not.toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Rename' })).toBeInTheDocument();
   });
+
+  it('filters endpoints live by name or method and clears the filter', async () => {
+    const user = userEvent.setup();
+    render(<SavedRequestsPanel state={state()} openId={null} onOpen={vi.fn()} onNew={vi.fn()} onAction={vi.fn()} />);
+
+    const input = screen.getByLabelText('Filter endpoints');
+    await user.type(input, 'POST');
+    expect(screen.getByRole('button', { name: 'POST Create order' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'GET List items' })).not.toBeInTheDocument();
+
+    await user.clear(input);
+    await user.type(input, 'zzzzz');
+    expect(screen.getByText('No matching endpoints.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Clear filter' }));
+    expect(screen.getByRole('button', { name: 'GET List items' })).toBeInTheDocument();
+  });
 });

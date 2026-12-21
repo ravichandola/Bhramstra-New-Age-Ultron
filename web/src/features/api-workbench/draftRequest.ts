@@ -42,7 +42,10 @@ export type Preview = { error: string } | {
 const enabledPairs = (rows: RequestRow[]) => rows.filter((row) => row.enabled).map(({ key, value, enabled }) => ({ key, value, enabled }));
 
 /** The definition and variables for a draft, or what is wrong with it. Shared by Validate and Send. */
-export function draftRequest(draft: Draft): { error: string } | { definition: BridgeDefinition; variables: Record<string, string> } {
+export function draftRequest(
+  draft: Draft,
+  extraVars: Record<string, string> = {},
+): { error: string } | { definition: BridgeDefinition; variables: Record<string, string> } {
   const variables = draft.variables.map(({ key, value }) => [key.trim(), value] as const);
   const names = variables.map(([key]) => key);
   if (names.some((key) => !key || key.startsWith('$')) || new Set(names).size !== names.length) {
@@ -61,12 +64,13 @@ export function draftRequest(draft: Draft): { error: string } | { definition: Br
       body: draft.bodyKind === 'raw' ? { kind: 'raw', mime: draft.mime, text: draft.text } : { kind: 'none' },
       settings: { followRedirects: false, maxRedirects: 0, timeouts: { connectMs: 5_000, headersMs: 15_000, totalMs: 30_000 } },
     },
-    variables: Object.fromEntries(variables),
+    // Request-level draft variables take precedence over active Profile variables.
+    variables: { ...extraVars, ...Object.fromEntries(variables) },
   };
 }
 
-export function previewDraft(draft: Draft): Preview {
-  const built = draftRequest(draft);
+export function previewDraft(draft: Draft, extraVars: Record<string, string> = {}): Preview {
+  const built = draftRequest(draft, extraVars);
   if ('error' in built) return built;
   const result = compileRequest(built.definition, { profile: 'native', scopes: { local: built.variables } });
   if (!result.ok) return { error: DIAGNOSTICS[result.error.code] };

@@ -1,7 +1,8 @@
 import type { ExecutionResult } from '@bhramastra/api-contracts';
-import { Badge, Card, Note, Table, TableWrap, TBody, Td, Th, THead, Tr, type BadgeTone } from '@bhramastra/ui';
-import { H2 } from '../../shared/layout';
+import { Check, Columns2, Copy, Rows2, Zap } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { WorkbenchSend } from './useWorkbenchSend';
+import { formatBytesCompact, tokenizeJsonLines, type JsonTokenKind } from './workbenchFormat';
 
 const CONFIG_ERROR: Record<string, string> = {
   destination_denied: 'This destination is not approved in the extension, so nothing was sent.',
@@ -27,18 +28,20 @@ const FAILURE: Record<Exclude<ExecutionResult['outcome'], 'response' | 'config_e
   tool_error: (r: Extract<ExecutionResult, { outcome: 'tool_error' }>) => `The extension hit an unexpected error (reference ${r.traceId}).`,
 };
 
+const TOKEN_CLASS: Record<JsonTokenKind, string> = {
+  key: 'text-syntax-key',
+  string: 'text-syntax-string',
+  number: 'text-syntax-number',
+  boolean: 'text-syntax-bool',
+  null: 'text-syntax-bool italic',
+  plain: 'text-wb-text',
+};
+
 export function resultMessage(result: Exclude<ExecutionResult, { outcome: 'response' }>): string {
   if (result.outcome === 'config_error') {
     return CONFIG_ERROR[result.code] ?? 'The request could not be prepared. Check its settings.';
   }
   return FAILURE[result.outcome](result as never);
-}
-
-function statusTone(status: number): BadgeTone {
-  if (status < 300) return 'success';
-  if (status < 400) return 'accent';
-  if (status < 500) return 'warning';
-  return 'danger';
 }
 
 /** Pretty JSON when the whole body parses. Always text: a response is never rendered as HTML. */
@@ -51,51 +54,303 @@ export function formatBody(body: string, truncated: boolean): string {
   }
 }
 
+function isCompleteJson(body: string, truncated: boolean): boolean {
+  if (truncated || !body) return false;
+  try {
+    JSON.parse(body);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const byteLength = (text: string) => new TextEncoder().encode(text).byteLength;
 
-export function ResponseViewer({ send }: { send: WorkbenchSend }) {
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fall through to legacy selection copy.
+  }
+  try {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand('copy');
+    area.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+type ViewMode = 'pretty' | 'raw' | 'headers' | 'curl';
+
+/**
+ * Right-pane Obsidian response viewer matching the mockup:
+ * single 46px header (`Pretty | Raw | Headers | cURL` + status/ms/size pills), full-height code pane.
+ * When `embedded` is false (standalone unit tests), returns null until a send completes.
+ */
+export function ResponseViewer({ send, curl, embedded = false, onQuickSend, layout = 'bottom', onToggleLayout }: {
+  send: WorkbenchSend;
+  curl?: string;
+  embedded?: boolean;
+  onQuickSend?: () => void;
+  layout?: 'bottom' | 'right';
+  onToggleLayout?: () => void;
+}) {
   const { state, elapsedMs } = send;
   const result = state.result;
-  if (state.phase !== 'done' || !result) return null;
+  const [mode, setMode] = useState<ViewMode>('pretty');
+  const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+  }, []);
+
+  const hasResponse = state.phase === 'done' && Boolean(result);
+  const truncated = result?.outcome === 'response' ? result.truncated : false;
+  const formatted = useMemo(() => formatBody(state.body, truncated), [state.body, truncated]);
+  const jsonHighlight = useMemo(() => isCompleteJson(state.body, truncated), [state.body, truncated]);
+  const jsonLines = useMemo(() => (jsonHighlight ? tokenizeJsonLines(formatted) : []), [jsonHighlight, formatted]);
+  const lineCount = jsonHighlight ? jsonLines.length : Math.max(1, state.body.split('\n').length);
+
+  if (!embedded && !hasResponse) return null;
+
+  const isOk = result?.outcome === 'response' && result.status >= 200 && result.status < 300;
+  const copyPayload = mode === 'curl' && curl ? curl : mode === 'raw' ? state.body : formatted;
+
+  const onCopy = async () => {
+    if (!copyPayload) return;
+    if (await copyText(copyPayload)) {
+      setCopied(true);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopied(false), 1800);
+    }
+  };
 
   return (
-    <Card as="section" aria-labelledby="workbench-response-title" className="!gap-4">
-      <h2 id="workbench-response-title" className={H2}>Response</h2>
-      {result.outcome !== 'response' ? (
-        <Note tone="error" live="assertive">{resultMessage(result)}</Note>
-      ) : (
-        <>
-          <div className="flex flex-wrap items-center gap-3 text-[13px]">
-            <Badge tone={statusTone(result.status)} mono>Status {result.status}</Badge>
-            {elapsedMs !== null && <span className="text-muted">{elapsedMs} ms</span>}
-            <span className="text-muted">{byteLength(state.body)} bytes shown</span>
+    <section
+      aria-labelledby="workbench-response-title"
+      className="flex h-full min-h-0 flex-1 flex-col bg-wb-panel/40"
+    >
+      <h2 id="workbench-response-title" className="sr-only">Response</h2>
+
+      {/* Sleek 44px Postman-style Response Header */}
+      <div className="flex min-h-[44px] flex-none flex-wrap items-center justify-between gap-2 border-b border-wb-line bg-wb-panel/70 px-4 py-1.5">
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-wb-dim">Response</span>
+          <span className="h-3.5 w-px bg-wb-line-strong" aria-hidden="true" />
+          <div className="flex items-center gap-1">
+            {(['pretty', 'raw', 'headers', 'curl'] as ViewMode[]).map((tab) => {
+              if (tab === 'curl' && !curl) return null;
+              const active = mode === tab;
+              const label = tab === 'curl' ? 'cURL' : tab.charAt(0).toUpperCase() + tab.slice(1);
+              return (
+                <button
+                  key={tab}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setMode(tab)}
+                  className="rounded-md border-0 bg-transparent px-2.5 py-1 text-[12px] font-medium text-wb-muted transition hover:text-wb-text aria-[pressed=true]:bg-wb-elevated aria-[pressed=true]:text-wb-text"
+                >
+                  {label}
+                </button>
+              );
+            })}
           </div>
-          {result.truncated && <Note>The body is cut off. Only the first part is shown.</Note>}
-          {state.warnings.length > 0 && (
-            <Note>Variables without a value were sent as written: {state.warnings.join(', ')}.</Note>
+        </div>
+
+        <div className="flex flex-none items-center gap-2 font-mono text-[11px]">
+          {hasResponse && result?.outcome === 'response' && (
+            <>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-semibold ${
+                  isOk
+                    ? 'border-wb-method-get/25 bg-wb-method-get/12 text-wb-method-get'
+                    : 'border-wb-method-delete/25 bg-wb-method-delete/12 text-wb-method-delete'
+                }`}
+              >
+                <span
+                  className={`size-1.5 rounded-full ${isOk ? 'wb-dot-glow bg-wb-method-get' : 'bg-wb-method-delete'}`}
+                  aria-hidden="true"
+                />
+                Status {result.status}
+              </span>
+              {elapsedMs !== null && (
+                <span className="hidden rounded-full border border-wb-line bg-wb-elevated px-2 py-0.5 text-wb-muted sm:inline">
+                  {elapsedMs} ms
+                </span>
+              )}
+              <span className="hidden rounded-full border border-wb-line bg-wb-elevated px-2 py-0.5 text-wb-muted sm:inline">
+                {formatBytesCompact(byteLength(state.body))}
+              </span>
+              <button
+                type="button"
+                aria-label={copied ? 'Copied' : 'Copy response'}
+                title={copied ? 'Copied' : 'Copy response'}
+                onClick={() => void onCopy()}
+                className="flex size-7 items-center justify-center rounded-md border-0 bg-transparent text-wb-muted transition hover:bg-wb-hover hover:text-wb-text"
+              >
+                {copied ? <Check size={14} className="text-wb-method-get" aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+              </button>
+            </>
           )}
-          {state.headers.length > 0 && (
-            <TableWrap label="Response headers">
-              <Table>
-                <THead><Tr><Th>Header</Th><Th>Value</Th></Tr></THead>
-                <TBody>
-                  {state.headers.map(([name, value], index) => (
-                    <Tr key={`${name}-${index}`}>
-                      <Td className="font-mono">{name}</Td>
-                      <Td className="break-all font-mono">{value}</Td>
-                    </Tr>
-                  ))}
-                </TBody>
-              </Table>
-            </TableWrap>
+
+          {onToggleLayout && (
+            <button
+              type="button"
+              onClick={onToggleLayout}
+              aria-label={layout === 'bottom' ? 'Move response to right pane' : 'Move response below request'}
+              title={layout === 'bottom' ? 'Dock response to right' : 'Dock response below request'}
+              className="hidden items-center gap-1.5 rounded-md border border-wb-line bg-wb-elevated px-2 py-1 font-sans text-[11px] font-medium text-wb-muted transition hover:border-wb-line-strong hover:text-wb-text lg:inline-flex"
+            >
+              {layout === 'bottom' ? <Columns2 size={13} aria-hidden="true" /> : <Rows2 size={13} aria-hidden="true" />}
+              <span>{layout === 'bottom' ? 'Right' : 'Bottom'}</span>
+            </button>
           )}
-          {state.body ? (
-            <pre aria-label="Response body" tabIndex={0} className="m-0 max-h-[24rem] overflow-auto whitespace-pre-wrap break-all rounded-[var(--radius-card)] border border-line bg-bg p-3 font-mono text-[12.5px] text-text">
-              {formatBody(state.body, result.truncated)}
+        </div>
+      </div>
+
+      {/* Main Content Area */}
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-4">
+        {mode === 'curl' && curl ? (
+          <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-wb-dim">Generated cURL</span>
+              <button
+                type="button"
+                onClick={() => void onCopy()}
+                className="rounded-md border border-wb-line bg-wb-elevated px-2.5 py-1 text-[11px] font-medium text-wb-text transition hover:bg-wb-hover"
+              >
+                {copied ? 'Copied cURL' : 'Copy cURL'}
+              </button>
+            </div>
+            <pre
+              aria-label="Generated cURL"
+              tabIndex={0}
+              className="wb-scroll m-0 min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-all rounded-xl border border-wb-line bg-wb-obsidian p-4 font-mono text-[12px] leading-6 text-wb-accent-soft"
+            >
+              {curl}
             </pre>
-          ) : <Note>The response has no body.</Note>}
-        </>
-      )}
-    </Card>
+          </div>
+        ) : !hasResponse ? (
+          <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-wb-line bg-wb-obsidian/45 p-6 text-center">
+            <div className="wb-glass-bar mb-4 flex size-12 items-center justify-center rounded-2xl border border-wb-line bg-wb-elevated">
+              <Zap size={20} className="text-wb-accent-end" aria-hidden="true" />
+            </div>
+            <p className="m-0 text-[14px] font-semibold text-wb-text">No response yet</p>
+            <p className="m-0 mt-1 text-[12px] text-wb-dim">
+              Hit <strong className="text-wb-muted">Send</strong> or press{' '}
+              <kbd className="rounded border border-wb-line bg-wb-elevated px-1.5 py-0.5 font-mono text-[10px] text-wb-muted">⌘ + Enter</kbd>
+            </p>
+            {onQuickSend && send.available && (
+              <button
+                type="button"
+                onClick={onQuickSend}
+                className="mt-5 rounded-full border border-wb-line bg-wb-elevated px-4 py-1.5 text-[11.5px] font-medium text-wb-text transition hover:bg-wb-hover"
+              >
+                Send current request
+              </button>
+            )}
+          </div>
+        ) : result?.outcome !== 'response' ? (
+          <div role="alert" className="rounded-xl border border-wb-method-delete/30 bg-wb-method-delete/10 px-4 py-3 text-[12.5px] text-wb-method-delete">
+            {resultMessage(result!)}
+          </div>
+        ) : (
+          <>
+            {result.truncated && (
+              <div className="rounded-lg border border-wb-method-post/25 bg-wb-method-post/10 px-3 py-1.5 text-[11.5px] text-wb-method-post">
+                The body is cut off. Only the first part is shown.
+              </div>
+            )}
+            {state.warnings.length > 0 && (
+              <div className="rounded-lg border border-wb-method-post/25 bg-wb-method-post/10 px-3 py-1.5 text-[11.5px] text-wb-method-post">
+                Variables without a value were sent as written: {state.warnings.join(', ')}.
+              </div>
+            )}
+
+            {mode === 'headers' ? (
+              <div role="region" aria-label="Response headers" className="wb-scroll min-h-0 flex-1 overflow-auto rounded-xl border border-wb-line bg-wb-obsidian p-3">
+                {state.headers.length === 0 ? (
+                  <p className="m-0 py-6 text-center text-[12px] text-wb-dim">No headers returned.</p>
+                ) : (
+                  <table className="w-full border-collapse font-mono text-[12px]">
+                    <tbody className="divide-y divide-wb-line/60">
+                      {state.headers.map(([name, value], index) => (
+                        <tr key={`${name}-${index}`}>
+                          <td className="py-2 pr-4 align-top whitespace-nowrap text-syntax-key">{name}</td>
+                          <td className="break-all py-2 text-wb-muted">{value}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            ) : mode === 'raw' ? (
+              state.body ? (
+                <pre
+                  aria-label="Response body"
+                  tabIndex={0}
+                  className="wb-scroll m-0 min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-all rounded-xl border border-wb-line bg-wb-obsidian p-4 font-mono text-[12px] leading-6 text-wb-muted"
+                >
+                  {state.body}
+                </pre>
+              ) : (
+                <p className="m-0 py-8 text-center text-[12px] text-wb-dim">The response has no body.</p>
+              )
+            ) : state.body ? (
+              jsonHighlight ? (
+                <div className="wb-scroll flex min-h-0 flex-1 overflow-auto rounded-xl border border-wb-line bg-wb-obsidian py-3 font-mono text-[12px] leading-6">
+                  <div
+                    aria-hidden="true"
+                    className="w-11 flex-none select-none pr-3 text-right text-wb-dim/55"
+                  >
+                    {Array.from({ length: lineCount }, (_, i) => (
+                      <div key={i + 1}>{i + 1}</div>
+                    ))}
+                  </div>
+                  <pre
+                    aria-label="Response body"
+                    tabIndex={0}
+                    className="m-0 min-w-0 flex-1 whitespace-pre pr-4 text-wb-text outline-none"
+                  >
+                    {jsonLines.map((tokens, lineIdx) => (
+                      <span key={lineIdx}>
+                        {tokens.map((token, tokIdx) => (
+                          <span key={tokIdx} className={TOKEN_CLASS[token.kind]}>
+                            {token.text}
+                          </span>
+                        ))}
+                        {lineIdx < jsonLines.length - 1 ? '\n' : ''}
+                      </span>
+                    ))}
+                  </pre>
+                </div>
+              ) : (
+                <pre
+                  aria-label="Response body"
+                  tabIndex={0}
+                  className="wb-scroll m-0 min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-all rounded-xl border border-wb-line bg-wb-obsidian p-4 font-mono text-[12px] leading-6 text-wb-text"
+                >
+                  {formatted}
+                </pre>
+              )
+            ) : (
+              <p className="m-0 py-8 text-center text-[12px] text-wb-dim">The response has no body.</p>
+            )}
+          </>
+        )}
+      </div>
+    </section>
   );
 }

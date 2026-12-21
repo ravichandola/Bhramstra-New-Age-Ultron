@@ -1,3 +1,4 @@
+import userEvent from '@testing-library/user-event';
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { ExecutionResult } from '@bhramastra/api-contracts';
@@ -19,17 +20,20 @@ describe('response viewer', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('shows status, time, ordered headers with repeats, warnings and the body', () => {
+  it('shows status, time, ordered headers with repeats, warnings and the body', async () => {
+    const user = userEvent.setup();
     viewer(done({ outcome: 'response', status: 404, truncated: false }, {
       status: 404, headers: [['set-cookie', 'a=1'], ['set-cookie', 'b=2']], body: '{"a":1}', warnings: ['token'],
     }));
     expect(screen.getByText('Status 404')).toBeInTheDocument();
     expect(screen.getByText('120 ms')).toBeInTheDocument();
-    expect(screen.getByText('7 bytes shown')).toBeInTheDocument();
-    const rows = within(screen.getByRole('region', { name: 'Response headers' })).getAllByRole('row').slice(1);
-    expect(rows.map((r) => r.textContent)).toEqual(['set-cookie' + 'a=1', 'set-cookie' + 'b=2']);
+    expect(screen.getByText('7 B')).toBeInTheDocument();
     expect(screen.getByText(/Variables without a value.*token/)).toBeInTheDocument();
     expect(screen.getByLabelText('Response body').textContent).toBe('{\n  "a": 1\n}');
+
+    await user.click(screen.getByRole('button', { name: 'Headers' }));
+    const rows = within(screen.getByRole('region', { name: 'Response headers' })).getAllByRole('row');
+    expect(rows.map((r) => r.textContent)).toEqual(['set-cookie' + 'a=1', 'set-cookie' + 'b=2']);
   });
 
   it('shows an HTML body as text, never as markup', () => {

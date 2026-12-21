@@ -400,7 +400,8 @@ describe('saved workbench: answers that arrive late', () => {
     show(fakeRepository(emptyTree));
     await screen.findByText(/Nothing saved yet/);
     await setUrl(user, 'https://api.test/items');
-    await user.click(screen.getByRole('button', { name: 'Add variable' }));
+    await user.click(screen.getByRole('tab', { name: /Variables/ }));
+    await user.click(screen.getByRole('button', { name: /\+ Add Row \(Variable\)/ }));
     await user.type(screen.getByLabelText('Variable 1 name'), 'token');
     await user.type(screen.getByLabelText('Variable 1 value'), 'eyJsecret');
     await user.click(screen.getByRole('button', { name: 'Save' }));
