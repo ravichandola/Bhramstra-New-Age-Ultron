@@ -60,3 +60,9 @@ export type {
 
 export { SAVED_REQUEST_LIMITS, savedContentBytes, savedRequestContentSchema, savedRequestNameSchema } from './savedRequest.ts';
 export type { SavedRequestContent } from './savedRequest.ts';
+
+export {
+  EVIDENCE_LIMITS, MASKED_QUERY_VALUE, evidenceCandidatesRequestSchema, evidenceCandidatesResponseSchema,
+  redactedExchangeSchema, specOperationSchema,
+} from './evidence.ts';
+export type { EvidenceCandidatesRequest, EvidenceCandidatesResponse, RedactedExchange, SpecOperation } from './evidence.ts';
