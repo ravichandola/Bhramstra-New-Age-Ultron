@@ -2,6 +2,7 @@ import type { ExecutionResult } from '@bhramastra/api-contracts';
 import { Check, Columns2, Copy, Rows2, Zap } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { WorkbenchSend } from './useWorkbenchSend';
+import { ResponseTimingPanel } from './ResponseTimingPanel';
 import { formatBytesCompact, tokenizeJsonLines, type JsonTokenKind } from './workbenchFormat';
 
 const CONFIG_ERROR: Record<string, string> = {
@@ -98,11 +99,11 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-type ViewMode = 'pretty' | 'raw' | 'headers' | 'curl';
+type ViewMode = 'pretty' | 'raw' | 'headers' | 'timing' | 'curl';
 
 /**
  * Right-pane Obsidian response viewer matching the mockup:
- * single 46px header (`Pretty | Raw | Headers | cURL` + status/ms/size pills), full-height code pane.
+ * single 46px header with response views and status, elapsed-time, and size pills.
  * When `embedded` is false (standalone unit tests), returns null until a send completes.
  */
 export function ResponseViewer({ send, curl, embedded = false, onQuickSend, layout = 'bottom', onToggleLayout }: {
@@ -153,11 +154,11 @@ export function ResponseViewer({ send, curl, embedded = false, onQuickSend, layo
 
       {/* Sleek 44px Postman-style Response Header */}
       <div className="flex min-h-[44px] flex-none flex-wrap items-center justify-between gap-2 border-b border-wb-line bg-wb-panel/70 px-4 py-1.5">
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-wb-dim">Response</span>
           <span className="h-3.5 w-px bg-wb-line-strong" aria-hidden="true" />
-          <div className="flex items-center gap-1">
-            {(['pretty', 'raw', 'headers', 'curl'] as ViewMode[]).map((tab) => {
+          <div className="flex flex-wrap items-center gap-1">
+            {(['pretty', 'raw', 'headers', 'timing', 'curl'] as ViewMode[]).map((tab) => {
               if (tab === 'curl' && !curl) return null;
               const active = mode === tab;
               const label = tab === 'curl' ? 'cURL' : tab.charAt(0).toUpperCase() + tab.slice(1);
@@ -193,14 +194,14 @@ export function ResponseViewer({ send, curl, embedded = false, onQuickSend, layo
                 Status {result.status}
               </span>
               {elapsedMs !== null && (
-                <span className="hidden rounded-full border border-wb-line bg-wb-elevated px-2 py-0.5 text-wb-muted sm:inline">
+                <span title="Console elapsed time" className="hidden rounded-full border border-wb-line bg-wb-elevated px-2 py-0.5 text-wb-muted sm:inline">
                   {elapsedMs} ms
                 </span>
               )}
               <span className="hidden rounded-full border border-wb-line bg-wb-elevated px-2 py-0.5 text-wb-muted sm:inline">
                 {formatBytesCompact(byteLength(state.body))}
               </span>
-              <button
+              {mode !== 'timing' && <button
                 type="button"
                 aria-label={copied ? 'Copied' : 'Copy response'}
                 title={copied ? 'Copied' : 'Copy response'}
@@ -208,7 +209,7 @@ export function ResponseViewer({ send, curl, embedded = false, onQuickSend, layo
                 className="flex size-7 items-center justify-center rounded-md border-0 bg-transparent text-wb-muted transition hover:bg-wb-hover hover:text-wb-text"
               >
                 {copied ? <Check size={14} className="text-wb-method-get" aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-              </button>
+              </button>}
             </>
           )}
 
@@ -270,9 +271,12 @@ export function ResponseViewer({ send, curl, embedded = false, onQuickSend, layo
             )}
           </div>
         ) : result?.outcome !== 'response' ? (
-          <div role="alert" className="rounded-xl border border-wb-method-delete/30 bg-wb-method-delete/10 px-4 py-3 text-[12.5px] text-wb-method-delete">
-            {resultMessage(result!)}
-          </div>
+          <>
+            <div role="alert" className="rounded-xl border border-wb-method-delete/30 bg-wb-method-delete/10 px-4 py-3 text-[12.5px] text-wb-method-delete">
+              {resultMessage(result!)}
+            </div>
+            {mode === 'timing' && <ResponseTimingPanel timings={state.timings} elapsedMs={elapsedMs} />}
+          </>
         ) : (
           <>
             {result.truncated && (
@@ -286,7 +290,9 @@ export function ResponseViewer({ send, curl, embedded = false, onQuickSend, layo
               </div>
             )}
 
-            {mode === 'headers' ? (
+            {mode === 'timing' ? (
+              <ResponseTimingPanel timings={state.timings} elapsedMs={elapsedMs} />
+            ) : mode === 'headers' ? (
               <div role="region" aria-label="Response headers" className="wb-scroll min-h-0 flex-1 overflow-auto rounded-xl border border-wb-line bg-wb-obsidian p-3">
                 {state.headers.length === 0 ? (
                   <p className="m-0 py-6 text-center text-[12px] text-wb-dim">No headers returned.</p>

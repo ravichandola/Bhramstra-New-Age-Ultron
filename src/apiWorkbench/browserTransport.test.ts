@@ -41,6 +41,24 @@ describe('Workbench browser Fetch transport', () => {
     expect(await outgoing.text()).toBe('{"name":"Paper"}');
   });
 
+  it('measures from Fetch handoff through visible headers', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    try {
+      const fetchRequest = vi.fn<typeof fetch>(() => new Promise((resolve) => {
+        setTimeout(() => resolve(new Response('fixture', { status: 200 })), 40);
+      }));
+      const { send, onSent } = setup(fetchRequest);
+      onSent.mockImplementation(() => vi.advanceTimersByTime(60));
+
+      const response = send();
+      await vi.advanceTimersByTimeAsync(40);
+
+      await expect(response).resolves.toMatchObject({ outcome: 'response', status: 200, headerWaitMs: 40 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('sends encoded form text and respects an explicit content type', async () => {
     const { send, fetchRequest } = setup();
     const form: TransportRequest = { ...request, headers: [], body: { kind: 'urlencoded', text: 'tag=a+%26+b' } };

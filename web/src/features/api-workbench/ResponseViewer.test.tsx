@@ -43,6 +43,31 @@ describe('response viewer', () => {
     expect(body.querySelector('img, b')).toBeNull();
   });
 
+  it('shows runner timing separately from Console elapsed and labels missing phases', async () => {
+    const user = userEvent.setup();
+    viewer(done({ outcome: 'response', status: 200, truncated: false }, {
+      timings: { wait: { phase: 'wait', state: 'measured', ms: 35 }, tcp: { phase: 'tcp', state: 'reused' } },
+    }));
+    await user.click(screen.getByRole('button', { name: 'Timing' }));
+    const region = screen.getByRole('region', { name: 'Response timing' });
+    await user.tab();
+    expect(region).toHaveFocus();
+    const timing = within(region);
+    expect(timing.getByText('Wait for response headers').parentElement).toHaveTextContent('35 ms · Measured');
+    expect(timing.getByText('TCP connection').parentElement).toHaveTextContent('Reused');
+    expect(timing.getByText('DNS lookup').parentElement).toHaveTextContent('Unavailable');
+    expect(timing.getByText('Time to first byte').parentElement).toHaveTextContent('Unavailable');
+    expect(timing.getByText('Console elapsed').parentElement).toHaveTextContent('120 ms');
+    expect(screen.queryByRole('button', { name: 'Copy response' })).not.toBeInTheDocument();
+  });
+
+  it('does not substitute Console elapsed for unreported phases on older extensions', async () => {
+    const user = userEvent.setup();
+    viewer(done({ outcome: 'response', status: 200, truncated: false }));
+    await user.click(screen.getByRole('button', { name: 'Timing' }));
+    expect(within(screen.getByRole('region', { name: 'Response timing' })).getAllByText('Unavailable')).toHaveLength(6);
+  });
+
   it('says when the body is cut off or empty', () => {
     const { unmount } = viewer(done({ outcome: 'response', status: 200, truncated: true }, { body: '{"a":' }));
     expect(screen.getByText(/The body is cut off/)).toBeInTheDocument();

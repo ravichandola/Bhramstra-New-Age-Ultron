@@ -32,16 +32,16 @@ export function useWorkbenchSend(userId: string, workspaceId: string): Workbench
     if (!workbenchConnection || running.current) return false;
     const mine = ++generation.current;
     // The clock restarts when the person approves, so waiting for the approval window is not counted.
-    let startedAt = Date.now();
+    let startedAt = performance.now();
     setElapsedMs(null);
     setState(CONNECTING);
     running.current = workbenchConnection.send({ userId, workspaceId, ...request }, (update) => {
       if (generation.current !== mine) return;
-      if (update.kind === 'approved') startedAt = Date.now();
+      if (update.kind === 'approved') startedAt = performance.now();
       setState((current) => nextSendState(current, update));
       if (update.kind !== 'approval_required' && update.kind !== 'approved' && !(update.kind === 'event' && !update.final)) {
         running.current = null;
-        setElapsedMs(Date.now() - startedAt);
+        setElapsedMs(Math.round(performance.now() - startedAt));
       }
     });
     return true;

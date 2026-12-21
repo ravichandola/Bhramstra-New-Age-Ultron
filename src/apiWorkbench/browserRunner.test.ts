@@ -64,6 +64,9 @@ describe('Workbench browser runner', () => {
 
       await expect(execute(runner, request, events)).resolves.toEqual({ outcome: 'response', status: 200, truncated: false });
       expect(resolve).toHaveBeenCalledTimes(1);
+      expect(events.find((event) => event.type === 'timing')).toMatchObject({
+        data: { phase: 'wait', state: 'measured', ms: expect.any(Number) },
+      });
       const preview = events.find((event) => event.type === 'preview_chunk');
       const echo = JSON.parse(preview?.data.text ?? 'null') as { rawHeaders: string[]; bodyBase64: string };
       expect(echo.bodyBase64).toBe(Buffer.from('test payload').toString('base64'));

@@ -35,6 +35,9 @@ kept for that account until it is removed under **Approved API destinations** in
 Requests go without the browser's cookies, with text or form bodies only; redirects are not followed. Companion and
 cloud transports, and imports, are pending.
 
+The response's **Timing** tab shows the browser runner's wait for visible headers and the Console's separate elapsed
+time. Phases the runner cannot measure, such as DNS, TCP, TLS, time to first byte and body transfer, show **Unavailable**.
+
 **Authentication and secrets.** A request can use Bearer, API key (header or query) or Basic authentication. Under
 **Authentication** you choose the type and the *name* of the secret (for example `token`); the value is never typed in
 the Console. **Set secret…** opens a window of the extension where you type the value once. It is kept in the extension
