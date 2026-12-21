@@ -1,4 +1,5 @@
-import { ArrowRight, Check, ChevronDown, Copy, Loader2, Paperclip, X } from 'lucide-react';
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '@bhramastra/ui';
+import { ArrowRight, Check, ChevronDown, Copy, Loader2, MoreVertical, Paperclip, Terminal, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { nextRowId } from './draftContent';
 import {
@@ -31,7 +32,7 @@ import { isBusy } from './sendState';
 import { SendProgress } from './SendProgress';
 import type { WorkbenchSend } from './useWorkbenchSend';
 import { profileVariableMap, type VariableProfile } from './variableProfiles';
-import { buildCurlCommand, formatBytesCompact, methodTextClass, prettyJson, resolveInlineUrl } from './workbenchFormat';
+import { buildCurlCommand, formatBytesCompact, methodTextClass, prettyJson, resolveInlineUrl, type CurlShell } from './workbenchFormat';
 
 type RequestTab = 'params' | 'auth' | 'headers' | 'body' | 'variables' | 'settings' | 'preview';
 type ResponseLayout = 'bottom' | 'right';
@@ -90,12 +91,14 @@ async function copyTextSafe(text: string): Promise<boolean> {
 }
 
 /** Split-pane Obsidian IDE matching the mockup: Floating Request Bar + Single-tab Builder | Full-height Response Viewer. */
-export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, toolbar, readOnly = false, requestKey, activeProfile, onUpdateProfileVariable, onOpenProfiles }: {
+export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl, secrets, toolbar, readOnly = false, requestKey, activeProfile, onUpdateProfileVariable, onOpenProfiles }: {
   draft: Draft;
   onChange: (draft: Draft) => void;
   send?: WorkbenchSend;
   /** Called with an isolated snapshot of the draft right before a send starts. */
   onSendStarted?: (sentDraft: Draft) => void;
+  /** Optional notification hook called after copying cURL from the editor. */
+  onCopyCurl?: (shell: CurlShell, ok: boolean) => void;
   /** Asks the extension which secrets are set. Without it, authentication can be edited but not sent. */
   secrets?: WorkbenchSecrets;
   toolbar?: ReactNode;
@@ -262,12 +265,15 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
     variables: draft.variables.filter((r) => r.key.trim()).length,
   };
 
-  const handleCopyCurl = async () => {
-    if (await copyTextSafe(curlCommand)) {
+  const handleCopyCurl = async (shell: CurlShell = 'posix') => {
+    const command = shell === 'posix' ? curlCommand : buildCurlCommand(draft, profileVars, shell);
+    const ok = await copyTextSafe(command);
+    if (ok) {
       setCopiedCurl(true);
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
       copyTimerRef.current = window.setTimeout(() => setCopiedCurl(false), 1800);
     }
+    onCopyCurl?.(shell, ok);
   };
 
   const handlePrettifyBody = () => {
@@ -354,11 +360,28 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
                   type="button"
                   aria-label={copiedCurl ? 'Copied cURL' : 'Copy cURL'}
                   title={copiedCurl ? 'Copied cURL' : 'Copy cURL command'}
-                  onClick={() => void handleCopyCurl()}
+                  onClick={() => void handleCopyCurl('posix')}
                   className="flex size-9 items-center justify-center rounded-xl border border-transparent bg-transparent text-wb-muted transition hover:border-wb-line-strong hover:bg-wb-hover hover:text-wb-text"
                 >
                   {copiedCurl ? <Check size={15} className="text-wb-method-get" aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
                 </button>
+                <Menu>
+                  <MenuTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label="Request options"
+                      title="Request options"
+                      className="flex size-9 items-center justify-center rounded-xl border border-transparent bg-transparent text-wb-muted transition hover:border-wb-line-strong hover:bg-wb-hover hover:text-wb-text"
+                    >
+                      <MoreVertical size={15} aria-hidden="true" />
+                    </button>
+                  </MenuTrigger>
+                  <MenuContent>
+                    <MenuItem icon={Terminal} onSelect={() => void handleCopyCurl('posix')}>Copy as cURL (POSIX / Bash)</MenuItem>
+                    <MenuItem icon={Terminal} onSelect={() => void handleCopyCurl('powershell')}>Copy as cURL (PowerShell)</MenuItem>
+                    <MenuItem icon={Terminal} onSelect={() => void handleCopyCurl('cmd')}>Copy as cURL (cmd.exe)</MenuItem>
+                  </MenuContent>
+                </Menu>
 
                 {send?.busy ? (
                   <button

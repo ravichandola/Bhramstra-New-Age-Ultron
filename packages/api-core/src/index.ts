@@ -27,3 +27,17 @@ export {
 export type {
   CallbackResult, EndpointCheck, OAuthSettings, TokenRequest, TokenRequestInput, TokenResponseResult, TokenSet,
 } from './oauth.ts';
+
+export { secretEnvName, shellQuote, shellQuoteFor, toCurl } from './export/toCurl.ts';
+export type { CurlShell, ToCurlOptions } from './export/toCurl.ts';
+export { POSTMAN_V2_1_SCHEMA, toPostmanCollection } from './export/toPostmanCollection.ts';
+export type {
+  PostmanCollectionV21,
+  PostmanExportFolder,
+  PostmanExportInput,
+  PostmanExportRequest,
+  PostmanFolderItem,
+  PostmanKv,
+  PostmanRequestItem,
+  PostmanUrl,
+} from './export/toPostmanCollection.ts';

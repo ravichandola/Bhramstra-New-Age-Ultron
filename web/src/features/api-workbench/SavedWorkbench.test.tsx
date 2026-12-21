@@ -100,17 +100,24 @@ describe('saved workbench: opening and saving again', () => {
     expect(await screen.findByText('No changes to save')).toBeInTheDocument();
   });
 
-  it('asks before discarding edits when opening another request or starting a new one', async () => {
+  it('keeps unsaved edits in their tab when opening a new tab, and asks before closing a dirty tab', async () => {
     const user = userEvent.setup();
     const repo = show();
     await user.click(await screen.findByRole('button', { name: 'GET List items' }));
     await setUrl(user, 'https://api.test/edited');
 
     await user.click(screen.getByRole('button', { name: 'New request' }));
+    expect(screen.getByLabelText('Request URL')).toHaveValue('');
+    expect(screen.getByRole('heading', { name: 'New request' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: /List items/ }));
+    expect(screen.getByLabelText('Request URL')).toHaveValue('https://api.test/edited');
+
+    await user.click(screen.getByRole('button', { name: 'Close List items' }));
     await user.click(await screen.findByRole('button', { name: 'Cancel' }));
     expect(screen.getByLabelText('Request URL')).toHaveValue('https://api.test/edited');
 
-    await user.click(screen.getByRole('button', { name: 'New request' }));
+    await user.click(screen.getByRole('button', { name: 'Close List items' }));
     await user.click(await screen.findByRole('button', { name: 'Discard' }));
     await waitFor(() => expect(screen.getByLabelText('Request URL')).toHaveValue(''));
     expect(screen.getByRole('heading', { name: 'New request' })).toBeInTheDocument();
@@ -569,7 +576,6 @@ describe('saved workbench: overflow menu and recent history', () => {
       </ServicesProvider>,
     );
     await user.click(await screen.findByRole('button', { name: 'GET List items' }));
-    await user.click(await screen.findByRole('button', { name: 'Discard' }));
     await waitFor(() => expect(screen.getByLabelText('Request URL')).toHaveValue('https://api.test/items'));
     expect(screen.getByRole('heading', { name: 'List items' })).toBeInTheDocument();
 
@@ -586,7 +592,7 @@ describe('saved workbench: overflow menu and recent history', () => {
     const recentBtn = await screen.findByRole('button', { name: /POST.*api\.test\/orders/ });
     expect(screen.queryByRole('button', { name: /GET.*api\.test\/items/ })).not.toBeInTheDocument();
 
-    // Clicking Recent restores every field and detaches the previously opened saved request.
+    // Clicking Recent opens the snapshot in a tab (keeping unsaved tabs intact).
     await user.click(recentBtn);
     await waitFor(() => expect(screen.getByLabelText('Request URL')).toHaveValue('https://api.test/orders'));
     expect(screen.getByLabelText('Method')).toHaveValue('POST');
@@ -606,14 +612,84 @@ describe('saved workbench: overflow menu and recent history', () => {
 
     await user.click(screen.getByRole('tab', { name: /Body/ }));
     expect(screen.getByLabelText('Body text')).toHaveValue('{"a":1}');
+  });
 
-    // Cancelling the discard prompt keeps the current dirty draft.
-    await user.clear(screen.getByLabelText('Request URL'));
-    await user.click(screen.getByLabelText('Request URL'));
-    await user.paste('https://api.test/unsaved');
-    await user.click(recentBtn);
-    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
-    expect(screen.getByLabelText('Request URL')).toHaveValue('https://api.test/unsaved');
+  it('restores multiple tabs on mount, marks deleted/changed requests, and never writes token secrets to localStorage', async () => {
+    const key = 'bhramastra:workbench:tabs:u-restore:w-restore';
+    const canary = 'super-secret-token-canary-42';
+    window.localStorage.setItem(key, JSON.stringify({
+      version: 1,
+      activeId: 'tab-b',
+      tabs: [
+        {
+          id: 'tab-a',
+          requestId: 'r-gone',
+          baseRevision: 1,
+          title: 'Deleted API',
+          dirty: true,
+          draft: {
+            method: 'GET', url: 'https://api.test/a', query: [], headers: [],
+            variables: [{ id: 1, key: 'token', value: canary, enabled: true }],
+            auth: { type: 'none' }, bodyKind: 'none', mime: 'application/json', text: '',
+            multipartParts: [], binaryFileRef: '', binaryContentType: '',
+            followRedirects: false, maxRedirects: 0, allowDowngrade: false,
+          },
+        },
+        {
+          id: 'tab-b',
+          requestId: 'r1',
+          baseRevision: 1,
+          title: 'List items',
+          dirty: true,
+          draft: {
+            method: 'GET', url: 'https://api.test/b', query: [], headers: [], variables: [],
+            auth: { type: 'none' }, bodyKind: 'none', mime: 'application/json', text: '',
+            multipartParts: [], binaryFileRef: '', binaryContentType: '',
+            followRedirects: false, maxRedirects: 0, allowDowngrade: false,
+          },
+        },
+      ],
+    }));
+    const repo = fakeRepository({
+      folders: sampleTree.folders,
+      requests: [{ ...sampleTree.requests[0]!, revision: 2 }],
+    });
+    const user = userEvent.setup();
+    renderWithServices(<SavedWorkbench workspaceId="w-restore" userId="u-restore" send={send} />, repo);
+    expect(await screen.findByText(/Restored your unsaved work/)).toBeInTheDocument();
+    expect(screen.getByText(/Deleted API was deleted by someone else/)).toBeInTheDocument();
+    expect(screen.getByText(/List items changed by someone else/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Request URL')).toHaveValue('https://api.test/b');
+
+    await user.click(screen.getByRole('tab', { name: /Deleted API/ }));
+    expect(screen.getByLabelText('Request URL')).toHaveValue('https://api.test/a');
+    await user.click(screen.getByRole('tab', { name: /Variables/ }));
+    expect(screen.getByLabelText('Variable 1 value')).toHaveValue('');
+    await waitFor(() => {
+      expect(window.localStorage.getItem(key) ?? '').not.toContain(canary);
+    }, { timeout: 1500 });
+    window.localStorage.removeItem(key);
+  });
+
+  it('exports a collection as Postman v2.1 JSON from the folder menu', async () => {
+    const user = userEvent.setup();
+    const repo = show();
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:mock');
+    const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    try {
+      await user.click(await screen.findByRole('button', { name: 'Actions for Shop' }));
+      await user.click(screen.getByRole('menuitem', { name: 'Export…' }));
+      await user.click(await screen.findByRole('button', { name: 'Export JSON' }));
+      await waitFor(() => expect(createObjectURL).toHaveBeenCalledOnce());
+      expect(click).toHaveBeenCalledOnce();
+      expect(repo.open).toHaveBeenCalledWith('w1', 'r1');
+      expect(await screen.findByText(/Exported 1 request as Postman v2\.1 JSON/)).toBeInTheDocument();
+    } finally {
+      createObjectURL.mockRestore();
+      revokeObjectURL.mockRestore();
+      click.mockRestore();
+    }
   });
 });
 

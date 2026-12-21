@@ -95,6 +95,20 @@ collection default to skipped so re-importing does not overwrite edits. Fetching
 when connected (after origin approval, avoiding CORS) or a bounded no-cookie browser fetch otherwise. Each Send forwards
 only the variables actually referenced by the request.
 
+**Exporting requests.** From the request bar's **Copy cURL** button, **Request options** menu, or Command Palette, copy
+the open request as a cURL command for **POSIX / Bash**, **PowerShell**, or **cmd.exe**. Secret references become
+environment variable placeholders (`$TOKEN`, `$env:TOKEN`, `%TOKEN%`) with a leading comment listing what to set; secret
+values are never emitted. From any collection or folder menu, choose **Export…** to download a **Postman Collection v2.1**
+JSON file with nested folders, repeated headers, query params, bodies, and empty `{{variable}}` placeholders for secrets.
+
+**Tabs and drafts.** Open up to 20 requests in tabs. Opening a saved request focuses its tab instead of replacing your
+edits, and closing a dirty tab asks before discarding. Unsaved tabs, active selection, and response status summaries
+are saved in this browser per user and workspace (debounced in `localStorage`, overflowing to `indexedDB` above 256 KiB);
+secret values, file bytes, and response bodies are never stored. Reloading brings them back with a dismissible notice,
+detaches any request deleted elsewhere as an unsaved copy, and flags any request with a newer revision so saving opens
+the conflict view without auto-merging. Shortcuts: `⌘/Ctrl+T` new tab, `⌘/Ctrl+W` close tab, `Ctrl+Tab` /
+`Ctrl+Shift+Tab` switch tabs, and arrow keys inside the tab list.
+
 **Saved requests.** The panel beside the editor lists collections, folders and requests. Save (Cmd or Ctrl+S) makes the
 next revision; **Save as…** makes a new request; **History** lists every revision and restores one into the editor as
 unsaved changes. Each row has a menu to rename, duplicate, move and delete. Everyone in the workspace sees the same

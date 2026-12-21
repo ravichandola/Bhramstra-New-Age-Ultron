@@ -88,16 +88,21 @@ describe('workbench formatting helpers', () => {
     expect(formatBytesCompact(12 * 1024 * 1024)).toBe('12.0 MB');
   });
 
-  it('copies a cURL command that shows where the credential goes and never its value', () => {
+  it('copies a cURL command that uses shell env placeholders for secrets and never leaks values', () => {
     const base = { url: 'https://api.test/items' };
     const bearer = buildCurlCommand(draft({ ...base, auth: { type: 'bearer', secret: 'token' } }));
-    expect(bearer).toContain(`-H 'Authorization: Bearer <secret "token" is set in the extension>'`);
+    expect(bearer).toContain('# Set environment variables before running: $TOKEN');
+    expect(bearer).toContain('-H "Authorization: Bearer $TOKEN"');
     const basic = buildCurlCommand(draft({ ...base, auth: { type: 'basic', username: 'ravi', secret: 'password' } }));
-    expect(basic).toContain(`-u 'ravi:<secret "password" is set in the extension>'`);
+    expect(basic).toContain('-u "ravi:$PASSWORD"');
     const header = buildCurlCommand(draft({ ...base, auth: { type: 'api_key', location: 'header', name: 'X-Api-Key', secret: 'k' } }));
-    expect(header).toContain(`-H 'X-Api-Key: <secret "k" is set in the extension>'`);
+    expect(header).toContain('-H "X-Api-Key: $K"');
     const query = buildCurlCommand(draft({ ...base, auth: { type: 'api_key', location: 'query', name: 'key', secret: 'k' } }));
-    expect(query).toContain('items?key=<secret "k" is set in the extension>');
+    expect(query).toContain('items?key=$K');
+    const ps = buildCurlCommand(draft({ ...base, auth: { type: 'bearer', secret: 'token' } }), {}, 'powershell');
+    expect(ps).toContain('-H "Authorization: Bearer $env:TOKEN"');
+    const cmd = buildCurlCommand(draft({ ...base, auth: { type: 'bearer', secret: 'token' } }), {}, 'cmd');
+    expect(cmd).toContain('-H "Authorization: Bearer %TOKEN%"');
   });
 
   it('adds the Content-Type of a body, and uses -I for HEAD', () => {
@@ -121,7 +126,7 @@ describe('workbench formatting helpers', () => {
     }));
     expect(curl).not.toContain('leaked-curl-secret');
     expect(curl).not.toContain('Content-Type:');
-    expect(curl).toContain("--form-string ' api_key =<redacted>'");
+    expect(curl).toContain('--form-string " api_key =$API_KEY"');
     expect(curl).toContain("--form-string 'note=@/etc/passwd'");
     expect(curl).toContain("-F 'doc=@report.pdf;type=application/pdf'");
   });
