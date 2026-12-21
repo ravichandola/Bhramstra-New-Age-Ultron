@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { request } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { startWorkbenchFixtureServer, type WorkbenchFixtureServer } from './fixtureServer.ts';
+import { FIXTURE_OAUTH, startWorkbenchFixtureServer, type WorkbenchFixtureServer } from './fixtureServer.ts';
 
 let fixture: WorkbenchFixtureServer;
 
@@ -106,5 +106,30 @@ describe('Workbench HTTP fixture', () => {
     } finally {
       await active.close();
     }
+  });
+
+  describe('OAuth 2.0 routes', () => {
+    const form = (extra: Record<string, string> = {}) => new URLSearchParams({ grant_type: 'client_credentials', ...extra });
+    const basic = `Basic ${Buffer.from(`${FIXTURE_OAUTH.clientId}:${FIXTURE_OAUTH.clientSecret}`).toString('base64')}`;
+    const token = (init: RequestInit) => fetch(`${fixture.origin}/oauth/token`, { method: 'POST', ...init });
+
+    it('issues a token to the fixture client by Basic header or in the body, and accepts it on the protected route', async () => {
+      const first = await token({ headers: { Authorization: basic }, body: form({ scope: 'read' }) });
+      const { access_token, scope } = await first.json() as { access_token: string; scope: string };
+      expect(scope).toBe('read');
+      const body = form({ client_id: FIXTURE_OAUTH.clientId, client_secret: FIXTURE_OAUTH.clientSecret });
+      expect((await (await token({ body })).json() as { access_token: string }).access_token).not.toBe(access_token);
+      expect((await fetch(`${fixture.origin}/oauth/protected`, { headers: { Authorization: `Bearer ${access_token}` } })).status).toBe(200);
+    });
+
+    it('refuses a wrong client, another grant, and a missing or revoked token', async () => {
+      expect((await token({ headers: { Authorization: 'Basic ' + Buffer.from('x:y').toString('base64') }, body: form() })).status).toBe(401);
+      expect((await token({ headers: { Authorization: basic }, body: new URLSearchParams({ grant_type: 'password' }) })).status).toBe(400);
+      expect((await fetch(`${fixture.origin}/oauth/protected`)).status).toBe(401);
+      const { access_token } = await (await token({ headers: { Authorization: basic }, body: form() })).json() as { access_token: string };
+      fixture.revokeTokens();
+      expect((await fetch(`${fixture.origin}/oauth/protected`, { headers: { Authorization: `Bearer ${access_token}` } })).status).toBe(401);
+      expect(fixture.issued.length).toBeGreaterThan(0);
+    });
   });
 });
