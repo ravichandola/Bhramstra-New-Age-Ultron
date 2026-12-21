@@ -2,10 +2,14 @@ import { OAUTH_TOKEN_LIMITS } from '@bhramastra/api-core';
 import { parseHttpUrl, type OAuthGrant } from '@bhramastra/api-contracts';
 
 /**
- * OAuth 2.0 tokens for API Workbench, kept in the extension on this computer, like secrets (secretStore.ts).
+ * OAuth 2.0 tokens for API Workbench, kept in the extension on this computer.
+ *
+ * They live in `chrome.storage.session`: memory only, never written to the Chrome profile on disk, and gone when the
+ * browser closes. A token file left on disk could be read by malware or another person on the same computer account.
+ * The price is a new sign-in (authorization code) or a new token request (client credentials) after a browser restart.
  *
  * A token is kept per account, workspace, API origin and the settings it was obtained with, and is only ever attached
- * to a request to that origin. Content scripts cannot read it (background.ts makes `chrome.storage.local` trusted-only).
+ * to a request to that origin. Content scripts cannot read it (`chrome.storage.session` is trusted-only by default).
  * Nothing here logs, returns or posts a token except `tokenFor` for the provider, and `listTokens` never carries one.
  */
 export const OAUTH_TOKENS_KEY = 'bhramastra:workbench:oauth-tokens';
@@ -127,7 +131,7 @@ export function listTokens(store: TokenStore, userId: string): TokenListing[] {
 }
 
 /** Storage adapter. Writes go one at a time, so two quick saves cannot overwrite each other. */
-export function createTokenStorage(area: Pick<chrome.storage.StorageArea, 'get' | 'set'> = chrome.storage.local) {
+export function createTokenStorage(area: Pick<chrome.storage.StorageArea, 'get' | 'set'> = chrome.storage.session) {
   let writes: Promise<unknown> = Promise.resolve();
 
   async function read(): Promise<TokenStore> {

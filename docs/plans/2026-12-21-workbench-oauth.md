@@ -56,7 +56,7 @@ and repeat that when it expires.
      with an `oauth2` branch: exact key set, allowed grants, lengths, `authUrl` required for authorization code,
      `clientSecret` required for client credentials, and a backstop refusing `client_secret=`, `password=`,
      `access_token=` or `refresh_token=` in the URLs. No table or row-level-security change.
-4. **Tokens live in the extension** (`chrome.storage.local`, key `bhramastra:workbench:oauth-tokens`, at most 200,
+4. **Tokens live in the extension** (`chrome.storage.session` (memory only, never on disk; a token is gone when the browser closes), key `bhramastra:workbench:oauth-tokens`, at most 200,
    written one at a time). A record is keyed by user, workspace, API origin and the compiled settings, so a token only
    goes to the origin it was obtained for.
    - A token is used until `expiresAt - min(60 s, 10% of its lifetime)`. Without `expires_in` it is used until a 401.
@@ -173,5 +173,5 @@ restore the previous `api_auth_ok` after checking no row uses `oauth2`.
 2. Plain `http:` token endpoints on non-loopback hosts: refuse.
 3. Each customer adds `https://<extension-id>.chromiumapp.org/workbench-oauth` to their OAuth client; the UI shows it
    with Copy.
-4. Tokens kept in `chrome.storage.local`, with Clear in the Console and in the extension.
+4. Tokens kept in `chrome.storage.session` (changed after review: nothing on disk), with Clear in the Console and in the extension.
 5. Only `audience` as an extra token parameter in R1.

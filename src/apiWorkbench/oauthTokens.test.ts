@@ -127,3 +127,20 @@ describe('createTokenStorage', () => {
     expect((await storage.read()).items.map((i) => i.settingsKey)).toEqual(['next']);
   });
 });
+
+describe('where tokens are kept', () => {
+  it('uses memory-only session storage by default, never the profile on disk', async () => {
+    const session = { get: vi.fn(async () => ({})), set: vi.fn(async () => {}) };
+    const local = { get: vi.fn(async () => ({})), set: vi.fn(async () => {}) };
+    vi.stubGlobal('chrome', { storage: { session, local } });
+    try {
+      const storage = createTokenStorage();
+      await storage.save(token());
+      expect(session.set).toHaveBeenCalled();
+      expect(local.get).not.toHaveBeenCalled();
+      expect(local.set).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
