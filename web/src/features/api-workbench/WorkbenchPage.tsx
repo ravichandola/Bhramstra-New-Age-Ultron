@@ -2,7 +2,7 @@ import { Note } from '@bhramastra/ui';
 import type { ScreenProps } from '../../application/screen';
 import { isAdmin } from '../../domain/workspace';
 import { LinkButton, LoadError, Loading, PageHead } from '../../shared/layout';
-import { RequestEditor } from './RequestEditor';
+import { SavedWorkbench } from './SavedWorkbench';
 import { useWorkbenchSend } from './useWorkbenchSend';
 import { ExtensionConnectionCard } from './ExtensionConnectionCard';
 
@@ -17,7 +17,7 @@ export function WorkbenchPage({ workspace, workbench, me, go }: ScreenProps) {
       {access?.state === 'ready' && (access.enabled ? (
         <>
           <ExtensionConnectionCard key={workspace.id} userId={me.id} workspaceId={workspace.id} />
-          <RequestEditor send={send} />
+          <SavedWorkbench key={workspace.id} workspaceId={workspace.id} send={send} />
         </>
       ) : (
         <Note>

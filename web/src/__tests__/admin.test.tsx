@@ -58,6 +58,7 @@ const auth = vi.hoisted(() => ({ session: null as unknown, signOut: vi.fn() }));
 const services = {
   features: { mine: api.myFeatures, access: api.featureAccess, set: api.setFeature },
   workbenchConnection: { check: api.checkWorkbenchConnection },
+  savedRequests: { tree: vi.fn(async () => ({ folders: [], requests: [] })) },
   config: {
     configured: true,
     region: 'ap-northeast-1',

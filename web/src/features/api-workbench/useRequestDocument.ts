@@ -1,0 +1,121 @@
+import type { SavedRequestContent } from '@bhramastra/api-contracts';
+import { useCallback, useRef, useState } from 'react';
+import { useServices } from '../../application/services';
+import type { OpenedRequest } from '../../domain/savedRequests';
+import { DISCARD, useLeaveGuard } from '../../shared/leaveGuard';
+import { useFeedback } from '../../shared/feedback';
+import { message, useLoad } from '../../shared/useLoad';
+import { contentToDraft, draftToContent, isDirty } from './draftContent';
+import { EMPTY_DRAFT, type Draft } from './draftRequest';
+
+export interface SaveTarget {
+  name: string;
+  /** An existing folder, or null to make a collection called `collectionName` first. */
+  folderId: string | null;
+  collectionName?: string;
+}
+
+/** The request being edited: the draft on the page, the saved request it came from, and everything that changes them. */
+export function useRequestDocument(workspaceId: string) {
+  const { savedRequests } = useServices();
+  const { confirm, toast } = useFeedback();
+  const tree = useLoad(() => savedRequests.tree(workspaceId), [savedRequests, workspaceId]);
+  const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
+  const [opened, setOpened] = useState<OpenedRequest | null>(null);
+  const [saving, setSaving] = useState(false);
+  /** The version someone else saved first, when a save found one. */
+  const [conflict, setConflict] = useState<OpenedRequest | null>(null);
+  const working = useRef(false);
+
+  // A request this Console cannot read opens empty and read-only, so nothing is saved over it by mistake.
+  const unreadable = opened !== null && opened.content === null;
+  const dirty = !unreadable && isDirty(draft, opened?.content ?? null);
+  useLeaveGuard(dirty);
+
+  const load = useCallback((request: OpenedRequest | null) => {
+    setOpened(request);
+    setDraft(request?.content ? contentToDraft(request.content) : EMPTY_DRAFT);
+    setConflict(null);
+  }, []);
+
+  const discardOk = useCallback(async () => !dirty || confirm(DISCARD), [dirty, confirm]);
+
+  async function openRequest(id: string, revision?: number) {
+    if (!(await discardOk())) return;
+    try {
+      load(await savedRequests.open(workspaceId, id, revision));
+    } catch (error) {
+      toast(message(error), 'error');
+      void tree.reload();
+    }
+  }
+
+  async function newRequest() {
+    if (await discardOk()) load(null);
+  }
+
+  /** Runs one save at a time; a second click while one is running does nothing. */
+  async function guarded(work: () => Promise<void>) {
+    if (working.current) return;
+    working.current = true;
+    setSaving(true);
+    try {
+      await work();
+    } catch (error) {
+      toast(message(error), 'error');
+      void tree.reload();
+    } finally {
+      working.current = false;
+      setSaving(false);
+    }
+  }
+
+  const contentOrToast = (): SavedRequestContent | null => {
+    const result = draftToContent(draft);
+    if ('error' in result) {
+      toast(result.error, 'error');
+      return null;
+    }
+    return result.content;
+  };
+
+  /** Saves the open request as its next revision. */
+  async function save() {
+    if (!opened || unreadable) return;
+    const content = contentOrToast();
+    if (!content) return;
+    await guarded(async () => {
+      const outcome = await savedRequests.save(workspaceId, opened.id, content, opened.headRevision);
+      if (outcome.status === 'conflict') return setConflict(outcome.head);
+      setOpened(outcome.request);
+      setConflict(null);
+      toast(outcome.status === 'unchanged' ? 'No changes to save' : 'Saved');
+      void tree.reload();
+    });
+  }
+
+  /** Saves the draft as a new request: the first save, or Save as. Resolves true when it was saved. */
+  async function saveAs(target: SaveTarget): Promise<boolean> {
+    const content = contentOrToast();
+    if (!content) return false;
+    let saved = false;
+    await guarded(async () => {
+      const folderId = target.folderId ?? (await savedRequests.createFolder(workspaceId, null, target.collectionName ?? 'My requests')).id;
+      load(await savedRequests.create(workspaceId, folderId, target.name, content));
+      toast('Saved');
+      saved = true;
+      void tree.reload();
+    });
+    return saved;
+  }
+
+  /** Forget the open request after it was deleted elsewhere: the draft stays, unsaved. */
+  const detach = useCallback(() => {
+    setOpened(null);
+    setConflict(null);
+  }, []);
+
+  return { tree, draft, setDraft, opened, unreadable, dirty, saving, conflict, openRequest, newRequest, save, saveAs, detach };
+}
+
+export type RequestDocument = ReturnType<typeof useRequestDocument>;
