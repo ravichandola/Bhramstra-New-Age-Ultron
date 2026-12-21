@@ -99,7 +99,11 @@ describe('OAuth 2.0 password grant against the loopback fixture', () => {
       auth: { type: 'oauth2', values: { ...(base.auth as { values: Record<string, unknown> }).values, grant: 'password' } },
     } as RequestDefinition;
   };
-  const values = () => (passwordRequest().auth as { values: never }).values;
+  const values = () => {
+    const { auth } = passwordRequest();
+    if (auth.type !== 'oauth2') throw new Error('not oauth2');
+    return auth.values;
+  };
 
   async function passwordSetup() {
     const stores: Record<string, unknown> = {};
@@ -174,7 +178,7 @@ describe('OAuth 2.0 password grant against the loopback fixture', () => {
 
   it('refuses to use the password call for another grant', async () => {
     const { client } = await passwordSetup();
-    const other = { ...values(), grant: 'client_credentials' };
+    const other = { ...values(), grant: 'client_credentials' as const };
     expect(await client.exchangePassword(other, USER, new AbortController().signal)).toEqual({ ok: false, error: { code: 'invalid_auth' } });
   });
 });
