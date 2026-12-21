@@ -1,10 +1,12 @@
-import { Check, History, Menu as MenuIcon, Save, Search, Zap } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@bhramastra/ui';
+import { Check, History, Menu as MenuIcon, MoreVertical, Save, Search, Zap } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import type { ExtensionConnectionStatus } from '../../application/ports';
 import { useServices } from '../../application/services';
 import { folderOptions } from '../../domain/savedRequests';
 import { CommandPalette } from './CommandPalette';
 import { CONNECTION_MESSAGE } from './connectionMessages';
+import { cloneDraft, type Draft } from './draftRequest';
 import { ProfilesManagerModal } from './ProfilesManagerModal';
 import { ProfileSwitcher } from './ProfileSwitcher';
 import { RequestEditor } from './RequestEditor';
@@ -30,24 +32,38 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
   const doc = useRequestDocument(workspaceId);
   const [saveAsOpen, setSaveAsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [overflowOpen, setOverflowOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [profilesOpen, setProfilesOpen] = useState(false);
   const [sidebarHidden, setSidebarHidden] = useState(false);
   const [extStatus, setExtStatus] = useState<ExtensionConnectionStatus | 'checking' | null>(null);
   const [recentHistory, setRecentHistory] = useState<RecentRunItem[]>([]);
+  // Snapshot of the draft actually passed to send.send(), so edits or switching requests mid-flight never corrupt Recent.
+  const pendingSentDraftRef = useRef<Draft | null>(null);
+  const historySeqRef = useRef(0);
   const profileStore = useVariableProfiles(workspaceId);
   const actions = useSavedActions(workspaceId, doc);
   const { opened, dirty, saving, unreadable } = doc;
 
   const save = () => (opened ? void doc.save() : setSaveAsOpen(true));
 
-  // Record finished sends in the sidebar History list.
+  // Record finished sends in the sidebar Recent list using the captured request snapshot.
   useEffect(() => {
-    if (send.state.phase !== 'done' || send.state.result?.outcome !== 'response') return;
-    const status = send.state.result.status;
-    const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    setRecentHistory((prev) => [{ method: doc.draft.method, url: doc.draft.url || '—', status, time }, ...prev].slice(0, 20));
-  }, [send.state.phase, send.state.result]); // eslint-disable-line react-hooks/exhaustive-deps
+    const { phase, result } = send.state;
+    if (phase === 'done') {
+      const sent = pendingSentDraftRef.current;
+      pendingSentDraftRef.current = null;
+      if (!sent || result?.outcome !== 'response') return;
+      const status = result.status;
+      const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const id = `recent-${++historySeqRef.current}`;
+      setRecentHistory((prev) => [{ id, method: sent.method, url: sent.url || '—', status, time, draft: sent }, ...prev].slice(0, 20));
+      return;
+    }
+    if (phase === 'idle' || phase === 'refused' || phase === 'interrupted' || phase === 'unavailable' || phase === 'incompatible' || phase === 'invalid') {
+      pendingSentDraftRef.current = null;
+    }
+  }, [send.state.phase, send.state.result]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -91,6 +107,18 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
         ? 'Extension issue'
         : 'Check extension';
 
+  const hasExtensionCheck = Boolean(workbenchConnection && userId);
+  const hasOverflowActions = hasExtensionCheck || Boolean(opened);
+
+  useEffect(() => {
+    if (!overflowOpen || typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia('(min-width: 1280px)');
+    const closeIfWide = () => { if (query.matches) setOverflowOpen(false); };
+    closeIfWide();
+    query.addEventListener?.('change', closeIfWide);
+    return () => query.removeEventListener?.('change', closeIfWide);
+  }, [overflowOpen]);
+
   const topHeader = (
     <header className="relative z-40 flex h-[52px] flex-none items-center justify-between gap-3 border-b border-wb-line bg-wb-panel/80 px-3 backdrop-blur-xl sm:px-4">
       {/* Left: Toggle + Brand + Open Request */}
@@ -106,11 +134,11 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
           <MenuIcon size={16} aria-hidden="true" />
         </button>
 
-        <div className="flex flex-none items-center gap-2">
-          <span className="wb-btn-send flex size-6 items-center justify-center rounded-md">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="wb-btn-send flex size-6 flex-none items-center justify-center rounded-md">
             <Zap size={13} aria-hidden="true" />
           </span>
-          <span className="text-[13.5px] font-semibold tracking-tight text-wb-text">API Workbench</span>
+          <span className="min-w-0 truncate text-[13.5px] font-semibold tracking-tight text-wb-text">API Workbench</span>
           <span className="hidden rounded-full border border-wb-accent/25 bg-wb-accent/15 px-1.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-wider text-wb-accent-end sm:inline-block">
             BETA
           </span>
@@ -145,9 +173,9 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
         <kbd className="rounded border border-wb-line bg-wb-elevated px-1.5 py-0.5 font-mono text-[10px] text-wb-muted">⌘K</kbd>
       </button>
 
-      {/* Right: Extension status pill + Save / History / Save as */}
+      {/* Right: Extension status pill + History / Save as (collapsed into overflow menu below 1280px) + Profile + Save */}
       <div className="flex flex-none items-center gap-1.5">
-        {workbenchConnection && userId && (
+        {hasExtensionCheck && (
           <button
             type="button"
             disabled={extStatus === 'checking'}
@@ -164,7 +192,7 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
           <button
             type="button"
             onClick={() => setHistoryOpen(true)}
-            className="hidden items-center gap-1.5 rounded-lg border border-transparent bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-wb-muted transition hover:bg-wb-elevated hover:text-wb-text sm:inline-flex"
+            className="hidden items-center gap-1.5 rounded-lg border border-transparent bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-wb-muted transition hover:bg-wb-elevated hover:text-wb-text xl:inline-flex"
           >
             <History size={13} aria-hidden="true" />
             History
@@ -176,10 +204,50 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
             type="button"
             disabled={saving || unreadable}
             onClick={() => setSaveAsOpen(true)}
-            className="hidden rounded-lg border border-transparent bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-wb-muted transition hover:bg-wb-elevated hover:text-wb-text md:inline-flex"
+            className="hidden rounded-lg border border-transparent bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-wb-muted transition hover:bg-wb-elevated hover:text-wb-text xl:inline-flex"
           >
             Save as…
           </button>
+        )}
+
+        {hasOverflowActions && (
+          <Menu open={overflowOpen} onOpenChange={setOverflowOpen}>
+            <MenuTrigger asChild>
+              <button
+                type="button"
+                aria-label="More actions"
+                title="More actions"
+                className="flex size-8 flex-none items-center justify-center rounded-lg border border-wb-line bg-wb-elevated text-wb-muted transition hover:border-wb-line-strong hover:bg-wb-hover hover:text-wb-text xl:hidden"
+              >
+                <MoreVertical size={15} aria-hidden="true" />
+              </button>
+            </MenuTrigger>
+            <MenuContent>
+              {hasExtensionCheck && (
+                <MenuItem
+                  disabled={extStatus === 'checking'}
+                  title={extStatus && extStatus !== 'checking' ? CONNECTION_MESSAGE[extStatus] : 'Check browser extension connection'}
+                  onSelect={() => void checkExtension()}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className={`size-2 flex-none rounded-full ${extDotClass}`} aria-hidden="true" />
+                    <span className="min-w-0 truncate">{extLabel}</span>
+                  </span>
+                </MenuItem>
+              )}
+              {hasExtensionCheck && opened && <MenuSeparator />}
+              {opened && (
+                <MenuItem icon={History} onSelect={() => setHistoryOpen(true)}>
+                  History
+                </MenuItem>
+              )}
+              {opened && (
+                <MenuItem disabled={saving || unreadable} onSelect={() => setSaveAsOpen(true)}>
+                  Save as…
+                </MenuItem>
+              )}
+            </MenuContent>
+          </Menu>
         )}
 
         <ProfileSwitcher
@@ -241,7 +309,7 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
             onAction={actions.run}
             onOpenPalette={() => setPaletteOpen(true)}
             history={recentHistory}
-            onSelectHistory={(item) => doc.setDraft({ ...doc.draft, method: item.method, url: item.url })}
+            onSelectHistory={(item) => void doc.openDraft(cloneDraft(item.draft))}
           />
         )}
 
@@ -250,6 +318,7 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
             draft={doc.draft}
             onChange={doc.setDraft}
             send={send}
+            onSendStarted={(sentDraft) => { pendingSentDraftRef.current = sentDraft; }}
             secrets={secrets}
             activeProfile={profileStore.activeProfile}
             onUpdateProfileVariable={(name, value) => {

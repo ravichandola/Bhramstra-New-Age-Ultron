@@ -21,8 +21,11 @@ export function CommandPalette({ open, tree, onClose, onOpenRequest, onNewReques
   onSave: () => void;
 }) {
   const titleId = useId();
+  const listboxId = useId();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const optionRefs = useRef<Array<HTMLLIElement | null>>([]);
   const pressedOutsideRef = useRef(false);
+  const inputSourceRef = useRef<'keyboard' | 'pointer'>('keyboard');
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
 
@@ -66,9 +69,17 @@ export function CommandPalette({ open, tree, onClose, onOpenRequest, onNewReques
     );
   }, [query, tree, folderNames, onNewRequest, onSave, onOpenRequest]);
 
+  const safeIndex = items.length > 0 ? Math.min(activeIndex, items.length - 1) : -1;
+  const activeOptionId = safeIndex >= 0 ? `${listboxId}-opt-${safeIndex}` : undefined;
+
   useEffect(() => {
     setActiveIndex(0);
   }, [query]);
+
+  useEffect(() => {
+    if (!open || safeIndex < 0 || inputSourceRef.current !== 'keyboard') return;
+    optionRefs.current[safeIndex]?.scrollIntoView?.({ block: 'nearest' });
+  }, [open, safeIndex, items.length]);
 
   const runItem = (item: PaletteItem | undefined) => {
     if (!item) return;
@@ -79,13 +90,15 @@ export function CommandPalette({ open, tree, onClose, onOpenRequest, onNewReques
   const onInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'ArrowDown') {
       event.preventDefault();
+      inputSourceRef.current = 'keyboard';
       setActiveIndex((idx) => (items.length ? (idx + 1) % items.length : 0));
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
+      inputSourceRef.current = 'keyboard';
       setActiveIndex((idx) => (items.length ? (idx - 1 + items.length) % items.length : 0));
     } else if (event.key === 'Enter' && items.length > 0) {
       event.preventDefault();
-      runItem(items[activeIndex] ?? items[0]);
+      runItem(items[safeIndex] ?? items[0]);
     }
   };
 
@@ -119,6 +132,11 @@ export function CommandPalette({ open, tree, onClose, onOpenRequest, onNewReques
         <input
           type="search"
           autoFocus
+          role="combobox"
+          aria-expanded="true"
+          aria-controls={listboxId}
+          aria-autocomplete="list"
+          aria-activedescendant={activeOptionId}
           aria-label="Search requests or commands"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
@@ -128,36 +146,39 @@ export function CommandPalette({ open, tree, onClose, onOpenRequest, onNewReques
         />
         <kbd className="flex-none rounded border border-wb-line bg-wb-elevated px-1.5 py-0.5 font-mono text-[10px] text-wb-muted">ESC</kbd>
       </div>
-      <ul role="listbox" aria-label="Matching requests and commands" className="wb-scroll m-0 max-h-72 list-none overflow-y-auto p-2">
+      <ul id={listboxId} role="listbox" aria-label="Matching requests and commands" className="wb-scroll m-0 max-h-72 list-none overflow-y-auto p-2">
         {items.length === 0 ? (
-          <li className="px-3 py-6 text-center text-[12px] text-wb-dim">No matching requests or commands.</li>
+          <li role="presentation" className="px-3 py-6 text-center text-[12px] text-wb-dim">No matching requests or commands.</li>
         ) : (
           items.map((item, index) => {
-            const active = index === activeIndex;
+            const active = index === safeIndex;
             return (
-              <li key={item.id}>
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={active}
-                  onMouseEnter={() => setActiveIndex(index)}
-                  onClick={() => runItem(item)}
-                  className="flex w-full items-center justify-between gap-3 rounded-xl border-0 bg-transparent px-3 py-2.5 text-left transition hover:bg-wb-elevated aria-[selected=true]:bg-wb-elevated"
-                >
-                  <span className="flex min-w-0 items-center gap-2.5">
-                    {item.method ? (
-                      <span className={`inline-flex w-12 flex-none items-center justify-center rounded px-1.5 py-0.5 font-mono text-[9.5px] font-semibold leading-tight ${methodBadgeClass(item.method)}`}>
-                        {item.method}
-                      </span>
-                    ) : item.id === 'action:save' ? (
-                      <Save size={14} className="flex-none text-wb-accent-soft" aria-hidden="true" />
-                    ) : (
-                      <Plus size={14} className="flex-none text-wb-accent-soft" aria-hidden="true" />
-                    )}
-                    <span className="min-w-0 truncate text-[12.5px] font-medium text-wb-text">{item.label}</span>
-                  </span>
-                  <span className="flex-none text-[10.5px] text-wb-dim">{item.detail}</span>
-                </button>
+              <li
+                key={item.id}
+                ref={(el) => { optionRefs.current[index] = el; }}
+                id={`${listboxId}-opt-${index}`}
+                role="option"
+                aria-selected={active}
+                onMouseEnter={() => {
+                  inputSourceRef.current = 'pointer';
+                  setActiveIndex(index);
+                }}
+                onClick={() => runItem(item)}
+                className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition hover:bg-wb-elevated aria-[selected=true]:bg-wb-elevated"
+              >
+                <span className="flex min-w-0 items-center gap-2.5">
+                  {item.method ? (
+                    <span className={`inline-flex w-12 flex-none items-center justify-center rounded px-1.5 py-0.5 font-mono text-[9.5px] font-semibold leading-tight ${methodBadgeClass(item.method)}`}>
+                      {item.method}
+                    </span>
+                  ) : item.id === 'action:save' ? (
+                    <Save size={14} className="flex-none text-wb-accent-soft" aria-hidden="true" />
+                  ) : (
+                    <Plus size={14} className="flex-none text-wb-accent-soft" aria-hidden="true" />
+                  )}
+                  <span className="min-w-0 truncate text-[12.5px] font-medium text-wb-text">{item.label}</span>
+                </span>
+                <span className="flex-none text-[10.5px] text-wb-dim">{item.detail}</span>
               </li>
             );
           })

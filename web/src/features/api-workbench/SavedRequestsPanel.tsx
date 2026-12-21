@@ -14,6 +14,7 @@ import {
 import { useMemo, useState } from 'react';
 import { buildTree, type FolderNode, type SavedRequestSummary, type SavedTree } from '../../domain/savedRequests';
 import { LoadError, Loading } from '../../shared/layout';
+import type { Draft } from './draftRequest';
 import { methodBadgeClass } from './workbenchFormat';
 
 /** What a row's menu asks for. The page decides how each one is done. */
@@ -28,10 +29,12 @@ export type PanelAction =
   | { kind: 'delete-request'; request: SavedRequestSummary };
 
 export interface RecentRunItem {
+  id: string;
   method: string;
   url: string;
   status?: number;
   time: string;
+  draft: Draft;
 }
 
 const MENU_BUTTON =
@@ -277,9 +280,9 @@ export function SavedRequestsPanel({ state, openId, onOpen, onNew, onAction, onO
               {' '}to send.
             </p>
           ) : (
-            history.map((item, idx) => (
+            history.map((item) => (
               <button
-                key={`${item.method}-${item.url}-${idx}`}
+                key={item.id}
                 type="button"
                 onClick={() => onSelectHistory?.(item)}
                 className="flex w-full items-center gap-2 rounded-lg border-0 bg-transparent px-2 py-2 text-left text-[12px] transition hover:bg-wb-elevated"

@@ -47,7 +47,7 @@ export function loadProfiles(workspaceId: string): VariableProfile[] {
       typeof (entry as VariableProfile).name === 'string' &&
       Array.isArray((entry as VariableProfile).variables) &&
       (entry as VariableProfile).variables.every((row) => typeof row === 'object' && row !== null && typeof row.key === 'string' && typeof row.value === 'string'),
-  ));
+  ).map((entry) => (entry.name.trim() ? entry : { ...entry, name: 'Untitled profile' })));
 }
 
 export function saveProfiles(workspaceId: string, profiles: VariableProfile[]): void {
@@ -145,6 +145,7 @@ export function useVariableProfiles(workspaceId: string) {
 
   const renameProfile = useCallback(
     (id: string, name: string) => {
+      if (!name.trim()) return;
       updateProfiles((current) => current.map((p) => (p.id === id ? { ...p, name } : p)));
     },
     [updateProfiles],

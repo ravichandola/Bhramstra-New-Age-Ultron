@@ -60,6 +60,15 @@ export function useRequestDocument(workspaceId: string) {
     if (await discardOk()) load(null);
   }
 
+  /** Opens an in-memory draft (such as a recent run snapshot), detaching any saved request. */
+  async function openDraft(next: Draft) {
+    if (!(await discardOk())) return;
+    generation.current += 1;
+    setOpened(null);
+    setDraft(next);
+    setConflict(null);
+  }
+
   /** Runs one save at a time; a second click while one is running does nothing. */
   async function guarded(work: () => Promise<void>) {
     if (working.current) return;
@@ -184,7 +193,7 @@ export function useRequestDocument(workspaceId: string) {
     setOpened((current) => (current ? { ...current, ...patch } : current));
   }, []);
 
-  return { tree, draft, setDraft, opened, unreadable, dirty, saving, conflict, openRequest, newRequest, save, saveAs, restore, loadTheirs, keepMine, detach, patchOpened };
+  return { tree, draft, setDraft, opened, unreadable, dirty, saving, conflict, openRequest, openDraft, newRequest, save, saveAs, restore, loadTheirs, keepMine, detach, patchOpened };
 }
 
 export type RequestDocument = ReturnType<typeof useRequestDocument>;

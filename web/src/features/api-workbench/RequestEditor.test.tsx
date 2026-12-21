@@ -78,7 +78,7 @@ describe('Workbench request editor', () => {
     render(<Harness />);
     await user.type(screen.getByLabelText('Request URL'), 'https://api.example.test/items');
     await user.click(screen.getByRole('tab', { name: /Body/ }));
-    await user.selectOptions(screen.getByLabelText('Body'), 'raw');
+    await user.selectOptions(screen.getByLabelText('Body format'), 'raw');
     await user.type(screen.getByLabelText('Body text'), 'café');
     await user.click(screen.getByRole('button', { name: 'Validate request' }));
     expect(screen.getByText('Choose No body for GET and HEAD requests.')).toBeInTheDocument();
@@ -132,6 +132,41 @@ describe('Workbench request editor', () => {
     expect(screen.getByText(/It may have reached the API/)).toBeInTheDocument();
   });
 
+  it('connects tabs to their tabpanel with aria-controls and aria-labelledby', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    const paramsTab = screen.getByRole('tab', { name: /Params/ });
+    const authTab = screen.getByRole('tab', { name: /Auth/ });
+    const paramsPanel = screen.getByRole('tabpanel');
+    expect(paramsTab).toHaveAttribute('aria-controls', paramsPanel.id);
+    expect(paramsPanel).toHaveAttribute('aria-labelledby', paramsTab.id);
+    expect(authTab).not.toHaveAttribute('aria-controls');
+
+    await user.click(authTab);
+    const authPanel = screen.getByRole('tabpanel');
+    expect(authTab).toHaveAttribute('aria-controls', authPanel.id);
+    expect(authPanel).toHaveAttribute('aria-labelledby', authTab.id);
+    expect(paramsTab).not.toHaveAttribute('aria-controls');
+  });
+
+  it('passes an isolated snapshot of the draft to onSendStarted', async () => {
+    const user = userEvent.setup();
+    const send = fakeSend();
+    const onSendStarted = vi.fn();
+    const initial = { ...EMPTY_DRAFT, method: 'POST', url: 'https://api.example.test/items', headers: [{ id: 1, key: 'X-Test', value: '1', enabled: true }] };
+    function SendHarness() {
+      const [draft, setDraft] = useState(initial);
+      return <RequestEditor draft={draft} onChange={setDraft} send={send} onSendStarted={onSendStarted} />;
+    }
+    render(<SendHarness />);
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(onSendStarted).toHaveBeenCalledOnce();
+    const snapshot = onSendStarted.mock.calls[0]![0];
+    expect(snapshot).toEqual(initial);
+    expect(snapshot).not.toBe(initial);
+    expect(snapshot.headers[0]).not.toBe(initial.headers[0]);
+  });
+
   it('switches section tabs, prettifies JSON body, toggles response layout, and shows the cURL preview', async () => {
     const user = userEvent.setup();
     render(<Harness send={fakeSend()} />);
@@ -140,7 +175,7 @@ describe('Workbench request editor', () => {
 
     await user.click(screen.getByRole('tab', { name: /Body/ }));
     expect(screen.queryByRole('group', { name: 'Query parameters' })).not.toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText('Body'), 'raw');
+    await user.selectOptions(screen.getByLabelText('Body format'), 'raw');
     await user.selectOptions(screen.getByLabelText('Method'), 'POST');
     await user.click(screen.getByLabelText('Body text'));
     await user.paste('{"a":1}');

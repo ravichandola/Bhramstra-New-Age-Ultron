@@ -1,10 +1,14 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Services, WorkbenchConnection } from '../../application/ports';
+import { ServicesProvider } from '../../application/services';
+import { FeedbackProvider } from '../../shared/feedback';
 import { clearDirty } from '../../shared/leaveGuard';
 import { SavedWorkbench } from './SavedWorkbench';
 import { content, emptyTree, fakeRepository, opened, renderWithServices, sampleTree } from './savedTestKit';
-import { IDLE } from './sendState';
+import { IDLE, type SendState } from './sendState';
 import type { WorkbenchSend } from './useWorkbenchSend';
 
 const send: WorkbenchSend = {
@@ -411,4 +415,174 @@ describe('saved workbench: answers that arrive late', () => {
     expect(screen.getByLabelText('Variable 1 value')).toHaveValue('eyJsecret');
   });
 });
+
+describe('saved workbench: overflow menu and recent history', () => {
+  it('exposes extension check, History and Save as inside the overflow menu', async () => {
+    const user = userEvent.setup();
+    const repo = fakeRepository(sampleTree);
+    const check = vi.fn(async () => 'ready' as const);
+    const services = {
+      savedRequests: repo,
+      workbenchConnection: {
+        check,
+        send: vi.fn(),
+        secretStatus: vi.fn(),
+        openSecretSetup: vi.fn(),
+      } satisfies WorkbenchConnection,
+    } as unknown as Services;
+    renderWithServicesAndExtra(<SavedWorkbench workspaceId="w1" userId="u1" send={send} />, services);
+
+    await user.click(await screen.findByRole('button', { name: 'GET List items' }));
+    await screen.findByRole('heading', { name: 'List items' });
+
+    await user.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(screen.getByRole('menuitem', { name: 'Check extension' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'History' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Save as…' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('menuitem', { name: 'Check extension' }));
+    await waitFor(() => expect(check).toHaveBeenCalledWith('u1', 'w1'));
+
+    await user.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(await screen.findByRole('menuitem', { name: 'Extension ready' })).toBeInTheDocument();
+    await user.click(screen.getByRole('menuitem', { name: 'Save as…' }));
+    expect(await screen.findByRole('dialog', { name: 'Save request' })).toBeInTheDocument();
+  });
+
+  it('hides the overflow trigger when there are no overflow actions and opens History from the menu when available', async () => {
+    const user = userEvent.setup();
+    const repo = fakeRepository(sampleTree);
+    repo.revisions.mockResolvedValue([{ revision: 1, contentHash: 'h1', bytes: 100, createdAt: '2026-12-21T09:00:00Z', createdByName: 'Asha Rao' }]);
+    show(repo);
+    await screen.findByRole('button', { name: 'GET List items' });
+    expect(screen.queryByRole('button', { name: 'More actions' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'GET List items' }));
+    await user.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(screen.queryByRole('menuitem', { name: 'Check extension' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('menuitem', { name: 'History' }));
+    expect(await screen.findByRole('list', { name: 'Revisions' })).toBeInTheDocument();
+  });
+
+  it('does not overwrite the captured Recent snapshot if send.send() declines a duplicate call', async () => {
+    const user = userEvent.setup();
+    const sendFn = vi.fn().mockReturnValueOnce(true).mockReturnValueOnce(false);
+    const makeSend = (state: SendState): WorkbenchSend => ({
+      available: true, state, elapsedMs: null, busy: false, send: sendFn, cancel: vi.fn(), reset: vi.fn(),
+    });
+    const services = { savedRequests: fakeRepository(sampleTree) } as unknown as Services;
+    const { rerender } = renderWithServicesAndExtra(<SavedWorkbench workspaceId="w1" send={makeSend(IDLE)} />, services);
+    await setUrl(user, 'https://api.test/first');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await setUrl(user, 'https://api.test/second');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(sendFn).toHaveBeenCalledTimes(2);
+
+    rerender(
+      <ServicesProvider services={services}>
+        <FeedbackProvider>
+          <SavedWorkbench workspaceId="w1" send={makeSend({ ...IDLE, phase: 'done', result: { outcome: 'response', status: 200, truncated: false } })} />
+        </FeedbackProvider>
+      </ServicesProvider>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Recent' }));
+    expect(await screen.findByRole('button', { name: /GET.*api\.test\/first/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /GET.*api\.test\/second/ })).not.toBeInTheDocument();
+  });
+
+  it('records the draft that was actually sent and restores all its fields from Recent', async () => {
+    const user = userEvent.setup();
+    const repo = fakeRepository(sampleTree);
+    const sendFn = vi.fn();
+    const makeSend = (state: SendState, busy = false): WorkbenchSend => ({
+      available: true, state, elapsedMs: null, busy, send: sendFn, cancel: vi.fn(), reset: vi.fn(),
+    });
+    const services = { savedRequests: repo } as unknown as Services;
+    const { rerender } = renderWithServicesAndExtra(
+      <SavedWorkbench workspaceId="w1" send={makeSend(IDLE)} />,
+      services,
+    );
+
+    // Draft Request A with method, query, header, variable and raw JSON body.
+    await user.selectOptions(screen.getByLabelText('Method'), 'POST');
+    await setUrl(user, 'https://api.test/orders');
+    await user.click(screen.getByRole('button', { name: /\+ Add Row \(Parameter\)/ }));
+    await user.type(screen.getByLabelText('Parameter 1 name'), 'mode');
+    await user.type(screen.getByLabelText('Parameter 1 value'), 'fast');
+    await user.click(screen.getByRole('tab', { name: /Headers/ }));
+    await user.click(screen.getByRole('button', { name: /\+ Add Row \(Header\)/ }));
+    await user.type(screen.getByLabelText('Header 1 name'), 'X-Order');
+    await user.type(screen.getByLabelText('Header 1 value'), '42');
+    await user.click(screen.getByRole('tab', { name: /Variables/ }));
+    await user.click(screen.getByRole('button', { name: /\+ Add Row \(Variable\)/ }));
+    await user.type(screen.getByLabelText('Variable 1 name'), 'env');
+    await user.type(screen.getByLabelText('Variable 1 value'), 'qa');
+    await user.click(screen.getByRole('tab', { name: /Body/ }));
+    await user.selectOptions(screen.getByLabelText('Body format'), 'raw');
+    await user.click(screen.getByLabelText('Body text'));
+    await user.paste('{"a":1}');
+
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(sendFn).toHaveBeenCalledOnce();
+
+    // While Request A is in flight, switch the editor to a different saved request (Request B).
+    rerender(
+      <ServicesProvider services={services}>
+        <FeedbackProvider>
+          <SavedWorkbench workspaceId="w1" send={makeSend({ ...IDLE, phase: 'sending' }, true)} />
+        </FeedbackProvider>
+      </ServicesProvider>,
+    );
+    await user.click(await screen.findByRole('button', { name: 'GET List items' }));
+    await user.click(await screen.findByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(screen.getByLabelText('Request URL')).toHaveValue('https://api.test/items'));
+    expect(screen.getByRole('heading', { name: 'List items' })).toBeInTheDocument();
+
+    // Now Request A finishes: Recent must record POST /orders, not GET /items.
+    rerender(
+      <ServicesProvider services={services}>
+        <FeedbackProvider>
+          <SavedWorkbench workspaceId="w1" send={makeSend({ ...IDLE, phase: 'done', result: { outcome: 'response', status: 201, truncated: false } })} />
+        </FeedbackProvider>
+      </ServicesProvider>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Recent' }));
+    const recentBtn = await screen.findByRole('button', { name: /POST.*api\.test\/orders/ });
+    expect(screen.queryByRole('button', { name: /GET.*api\.test\/items/ })).not.toBeInTheDocument();
+
+    // Clicking Recent restores every field and detaches the previously opened saved request.
+    await user.click(recentBtn);
+    await waitFor(() => expect(screen.getByLabelText('Request URL')).toHaveValue('https://api.test/orders'));
+    expect(screen.getByLabelText('Method')).toHaveValue('POST');
+    expect(screen.getByRole('heading', { name: 'New request' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: /Params/ }));
+    expect(screen.getByLabelText('Parameter 1 name')).toHaveValue('mode');
+    expect(screen.getByLabelText('Parameter 1 value')).toHaveValue('fast');
+
+    await user.click(screen.getByRole('tab', { name: /Headers/ }));
+    expect(screen.getByLabelText('Header 1 name')).toHaveValue('X-Order');
+    expect(screen.getByLabelText('Header 1 value')).toHaveValue('42');
+
+    await user.click(screen.getByRole('tab', { name: /Variables/ }));
+    expect(screen.getByLabelText('Variable 1 name')).toHaveValue('env');
+    expect(screen.getByLabelText('Variable 1 value')).toHaveValue('qa');
+
+    await user.click(screen.getByRole('tab', { name: /Body/ }));
+    expect(screen.getByLabelText('Body text')).toHaveValue('{"a":1}');
+
+    // Cancelling the discard prompt keeps the current dirty draft.
+    await user.clear(screen.getByLabelText('Request URL'));
+    await user.click(screen.getByLabelText('Request URL'));
+    await user.paste('https://api.test/unsaved');
+    await user.click(recentBtn);
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(screen.getByLabelText('Request URL')).toHaveValue('https://api.test/unsaved');
+  });
+});
+
+function renderWithServicesAndExtra(ui: ReactNode, services: Services) {
+  return render(<ServicesProvider services={services}><FeedbackProvider>{ui}</FeedbackProvider></ServicesProvider>);
+}
 

@@ -23,14 +23,14 @@ to an approved origin.
 Owners and admins can enable API Workbench in **Features → Workspace features**. Once enabled, workspace
 members can open **Testing → API Workbench** to validate a draft with a method, URL, ordered query and header
 rows, draft variables, and an optional raw text body. The preview shows the resolved origin and request summary.
-Drafts live in the page. The **Extension** pill in the header checks that a configured extension is reachable, uses the
+Drafts live in the page. The **Extension** pill in the header (or the **More actions** menu below 1280 px, along with **History** and **Save as…**) checks that a configured extension is reachable, uses the
 same account, and can access Workbench in the selected workspace; it carries only the account and workspace IDs.
 **Profiles** are named sets of variables (for example Development and Staging) kept in this browser for the workspace,
-not saved with a request. A draft variable with a value wins over the profile's; an empty one (a saved request keeps
+not saved with a request. Profile names cannot be blank, and deleting a profile asks for confirmation. A draft variable with a value wins over the profile's; an empty one (a saved request keeps
 credential-named variables empty) lets the profile fill it. A profile never keeps a value for a credential-named variable
 such as `token`: use Authentication and a secret for that.
 **Send** runs the draft in the extension's browser runner and shows the status, headers and a text preview of the
-body. The first send to a new address opens a window of the extension that asks the person to allow it; the choice is
+body. The **Recent** list records the request snapshot that was sent (not whatever is open when the response arrives) and reopens all of its fields as an unsaved draft. The first send to a new address opens a window of the extension that asks the person to allow it; the choice is
 kept for that account until it is removed under **Approved API destinations** in the extension's account menu.
 Requests go without the browser's cookies, with text or form bodies only; redirects are not followed. Companion and
 cloud transports, and imports, are pending.

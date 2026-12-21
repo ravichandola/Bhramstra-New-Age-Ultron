@@ -49,6 +49,44 @@ describe('CommandPalette', () => {
     expect(onOpenRequest).toHaveBeenCalledWith('r2');
   });
 
+  it('wires aria-activedescendant across arrow navigation and clears it when empty', async () => {
+    const user = userEvent.setup();
+    const onOpenRequest = vi.fn();
+    render(
+      <CommandPalette
+        open
+        tree={sampleTree}
+        onClose={vi.fn()}
+        onOpenRequest={onOpenRequest}
+        onNewRequest={vi.fn()}
+        onSave={vi.fn()}
+      />
+    );
+
+    const input = screen.getByRole('combobox', { name: 'Search requests or commands' });
+    const listbox = screen.getByRole('listbox', { name: 'Matching requests and commands' });
+    expect(input).toHaveAttribute('aria-expanded', 'true');
+    expect(input).toHaveAttribute('aria-autocomplete', 'list');
+    expect(input).toHaveAttribute('aria-controls', listbox.id);
+
+    const options = screen.getAllByRole('option');
+    expect(input.getAttribute('aria-activedescendant')).toBe(options[0]!.id);
+    expect(options[0]).toHaveAttribute('aria-selected', 'true');
+
+    await user.keyboard('{ArrowDown}');
+    expect(input.getAttribute('aria-activedescendant')).toBe(options[1]!.id);
+    expect(options[1]).toHaveAttribute('aria-selected', 'true');
+
+    await user.keyboard('{ArrowUp}');
+    expect(input.getAttribute('aria-activedescendant')).toBe(options[0]!.id);
+
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(onOpenRequest).toHaveBeenCalledWith('r2');
+
+    await user.type(input, 'zzzzzz');
+    expect(input).not.toHaveAttribute('aria-activedescendant');
+  });
+
   it('triggers quick actions like New request and handles empty search results', async () => {
     const user = userEvent.setup();
     const onNewRequest = vi.fn();
