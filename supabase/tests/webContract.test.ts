@@ -46,6 +46,8 @@ function webClient(user: TestUser): SupabaseClient {
     }
   };
   const ONE_ROW = new Set(['save_test_case_draft', 'edit_approved_test_case', 'submit_web_test_case', 'review_test_case']);
+  // These return one jsonb (or nothing): supabase-js gives the value itself, not a row.
+  const SCALAR = (fn: string) => fn.startsWith('api_');
 
   function from(table: string) {
     const where: string[] = [];
@@ -77,7 +79,12 @@ function webClient(user: TestUser): SupabaseClient {
       answer(async () => {
         const names = Object.keys(args);
         const sql = `select * from public.${fn}(${names.map((n, i) => `${n} => $${i + 1}`).join(', ')})`;
-        const rows = (await t.db.as(user, sql, names.map((n) => args[n]))).map(plain);
+        const params = names.map((n) => {
+          const value = args[n];
+          return value !== null && typeof value === 'object' && !Array.isArray(value) ? JSON.stringify(value) : value;
+        });
+        const rows = (await t.db.as(user, sql, params)).map(plain);
+        if (SCALAR(fn)) return rows[0]?.[fn] ?? null;
         return ONE_ROW.has(fn) ? rows[0] : rows;
       }),
     storage: {
@@ -221,5 +228,61 @@ describe('what else the extension shares', () => {
     expect(await owner.reports.fileText(shared!.htmlPath!)).toContain('<html');
     expect((await owner.workspaces.activity(t.ws)).length).toBeGreaterThan(0);
     expect(await owner.workspaces.settings(t.ws)).toMatchObject({ approvals_required: 1 });
+  });
+});
+
+describe('saved API requests, from the web app', () => {
+  it('saves, reopens, conflicts and lists through the real repository and migration', async () => {
+    await t.db.as(t.ravi, 'update public.workspace_settings set api_workbench = true where workspace_id = $1', [t.ws]);
+    const asha = web(t.asha).savedRequests;
+    const kiran = web(t.kiran).savedRequests;
+    const content = (url: string) => ({
+      format: 1 as const,
+      definition: {
+        method: 'GET', url, query: [], headers: [], auth: { type: 'none' as const }, body: { kind: 'none' as const },
+        settings: { followRedirects: false, maxRedirects: 0, timeouts: { connectMs: 5_000, headersMs: 15_000, totalMs: 30_000 } },
+      },
+      variables: [{ key: 'host', value: 'api.test' }],
+    });
+
+    const shop = await asha.createFolder(t.ws, null, 'Shop');
+    const created = await asha.create(t.ws, shop.id, 'List items', content('https://api.test/items'));
+    expect(created).toMatchObject({ revision: 1, headRevision: 1, createdByName: 'Asha Rao', content: { format: 1 } });
+
+    expect(await kiran.tree(t.ws)).toMatchObject({
+      folders: [{ id: shop.id, parentId: null, name: 'Shop' }],
+      requests: [{ id: created.id, folderId: shop.id, name: 'List items', method: 'GET', revision: 1 }],
+    });
+
+    const saved = await asha.save(t.ws, created.id, content('https://api.test/v2'), 1);
+    expect(saved).toMatchObject({ status: 'saved', request: { revision: 2 } });
+    expect(await asha.save(t.ws, created.id, content('https://api.test/v2'), 2)).toMatchObject({ status: 'unchanged' });
+
+    const lost = await kiran.save(t.ws, created.id, content('https://api.test/kiran'), 1);
+    expect(lost).toMatchObject({ status: 'conflict', head: { headRevision: 2, createdByName: 'Asha Rao' } });
+
+    expect((await kiran.open(t.ws, created.id, 1)).content?.definition.url).toBe('https://api.test/items');
+    expect((await kiran.revisions(t.ws, created.id)).map((r) => r.revision)).toEqual([2, 1]);
+
+    await kiran.rename(t.ws, created.id, 'Get items');
+    const copy = await kiran.duplicate(t.ws, created.id, 'Get items copy');
+    await kiran.move(t.ws, copy.id, shop.id);
+    await kiran.remove(t.ws, copy.id);
+    expect(await kiran.deleteFolder(t.ws, shop.id)).toBe(1);
+    expect((await asha.tree(t.ws)).requests).toEqual([]);
+  });
+
+  it('reads content it does not understand as null, and words server errors for people', async () => {
+    await t.db.as(t.ravi, 'update public.workspace_settings set api_workbench = true where workspace_id = $1', [t.ws]);
+    const asha = web(t.asha).savedRequests;
+    const shop = await asha.createFolder(t.ws, null, 'Shop');
+    const request = await asha.create(t.ws, shop.id, 'R', {
+      format: 1, definition: { method: 'GET', url: 'https://a.test', query: [], headers: [], auth: { type: 'none' }, body: { kind: 'none' },
+        settings: { followRedirects: false, maxRedirects: 0, timeouts: { connectMs: 1, headersMs: 1, totalMs: 1 } } }, variables: [],
+    });
+    await t.db.pg.query(`alter table private.api_request_revisions disable trigger api_request_revisions_immutable`);
+    await t.db.pg.query(`update private.api_request_revisions set content = '{"format": 99}'`);
+    expect((await asha.open(t.ws, request.id)).content).toBeNull();
+    await expect(web(t.sam).savedRequests.tree(t.ws)).rejects.toThrow(/not a member/);
   });
 });

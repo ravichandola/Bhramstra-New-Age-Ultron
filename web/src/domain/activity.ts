@@ -1,6 +1,6 @@
 export interface LogEntry {
   id: number;
-  kind: 'members' | 'test_cases' | 'rules' | 'sign_in' | 'workspace' | 'suites' | 'runs' | 'retention' | 'scans' | 'settings' | 'ci';
+  kind: 'members' | 'test_cases' | 'rules' | 'sign_in' | 'workspace' | 'suites' | 'runs' | 'retention' | 'scans' | 'settings' | 'ci' | 'connectors' | 'workbench';
   message: string;
   actorId: string | null;
   createdAt: string;

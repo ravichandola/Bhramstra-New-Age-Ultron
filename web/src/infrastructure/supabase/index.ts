@@ -8,6 +8,7 @@ import { supabaseFeatureRepository } from './featureRepository';
 import { browserClient, type ClientProvider } from './client';
 import { supabaseMemberRepository } from './memberRepository';
 import { supabaseReportRepository } from './reportRepository';
+import { supabaseSavedRequestRepository } from './savedRequestRepository';
 import { supabaseRunRequestRepository } from './runRequestRepository';
 import { supabaseSuiteRepository } from './suiteRepository';
 import { supabaseTestCaseRepository } from './testCaseRepository';
@@ -26,6 +27,7 @@ export function createSupabaseServices(db: ClientProvider = browserClient, confi
     ciTokens: supabaseCiTokenRepository(db),
     connectors: supabaseConnectorRepository(db),
     features: supabaseFeatureRepository(db),
+    savedRequests: supabaseSavedRequestRepository(db),
     issues: createIssueTracker((body) => db().functions.invoke('jira', { body })),
   };
 }
