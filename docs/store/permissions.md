@@ -18,7 +18,10 @@ For the Web Store dashboard's privacy tab. Update this when `wxt.config.ts` chan
 
 Builds that opt into the Workbench connection check declare `externally_connectable` for the configured Admin
 Console host and port. The extension checks the exact origin and accepts only a top-level readiness message with
-the account and workspace IDs. Its reply is a status. This manifest restriction adds no Chrome permission grants.
+the account and workspace IDs, and, for Console Send, a request the person wrote in the Console. A request is sent only
+to a destination the person approved in a window the extension opens itself, and without the browser's cookies. The
+approval list (origins only) stays in the extension's local storage. This manifest restriction adds no Chrome
+permission grants.
 
 **Remote code:** No. All code is in the package.
 

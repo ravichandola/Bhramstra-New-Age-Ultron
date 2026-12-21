@@ -5,6 +5,7 @@ import { createPendingQueue } from '../shared/pendingQueue';
 import type { LocatorPlan } from '../locators/types';
 import { defineBackground } from 'wxt/utils/define-background';
 import { registerWorkbenchHello } from '../apiWorkbench/extensionHello';
+import { registerWorkbenchExecute } from '../apiWorkbench/registerExecute';
 import { handleScanRuntimeMessage } from '../scan/extensionWorker';
 import {
   formatNavigationRoute,
@@ -191,6 +192,7 @@ async function ensureContentScriptAndState(
 
 export default defineBackground(() => {
   registerWorkbenchHello();
+  registerWorkbenchExecute();
   void chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }).catch(() => {});
   if (typeof chrome !== 'undefined' && chrome.sidePanel?.setPanelBehavior) {
     chrome.sidePanel

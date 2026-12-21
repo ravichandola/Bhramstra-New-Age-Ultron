@@ -4,7 +4,7 @@ import { listWorkspaces } from '../backend/workspaces';
 
 export interface WorkbenchAccess {
   currentUserId(): Promise<string | null>;
-  workspaces(): Promise<readonly { id: string; signInAllowed: boolean }[]>;
+  workspaces(): Promise<readonly { id: string; name?: string; signInAllowed: boolean }[]>;
   workspaceEnabled(workspaceId: string): Promise<boolean>;
 }
 
