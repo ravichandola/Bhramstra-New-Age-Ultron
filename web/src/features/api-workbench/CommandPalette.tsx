@@ -1,0 +1,168 @@
+import { Plus, Save, Search } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import type { SavedTree } from '../../domain/savedRequests';
+import { methodBadgeClass } from './workbenchFormat';
+
+interface PaletteItem {
+  id: string;
+  label: string;
+  detail: string;
+  method?: string;
+  run: () => void;
+}
+
+/** Keyboard-first Obsidian command palette (Cmd/Ctrl+K) built on the native modal `<dialog>`. */
+export function CommandPalette({ open, tree, onClose, onOpenRequest, onNewRequest, onSave }: {
+  open: boolean;
+  tree: SavedTree | null;
+  onClose: () => void;
+  onOpenRequest: (id: string) => void;
+  onNewRequest: () => void;
+  onSave: () => void;
+}) {
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const pressedOutsideRef = useRef(false);
+  const [query, setQuery] = useState('');
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open) {
+      setQuery('');
+      setActiveIndex(0);
+      if (!dialog.open) dialog.showModal();
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [open]);
+
+  const folderNames = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const folder of tree?.folders ?? []) map.set(folder.id, folder.name);
+    return map;
+  }, [tree]);
+
+  const items = useMemo<PaletteItem[]>(() => {
+    const q = query.trim().toLowerCase();
+    const actions: PaletteItem[] = [
+      { id: 'action:new', label: 'New request', detail: 'Start a fresh draft', run: onNewRequest },
+      { id: 'action:save', label: 'Save request', detail: 'Save current draft (⌘S)', run: onSave },
+    ];
+    const requests: PaletteItem[] = (tree?.requests ?? []).map((request) => ({
+      id: `req:${request.id}`,
+      label: request.name,
+      detail: folderNames.get(request.folderId) ?? 'Saved request',
+      method: request.method,
+      run: () => onOpenRequest(request.id),
+    }));
+    const all = [...requests, ...actions];
+    if (!q) return all;
+    return all.filter((item) =>
+      item.label.toLowerCase().includes(q) ||
+      item.detail.toLowerCase().includes(q) ||
+      (item.method?.toLowerCase().includes(q) ?? false)
+    );
+  }, [query, tree, folderNames, onNewRequest, onSave, onOpenRequest]);
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [query]);
+
+  const runItem = (item: PaletteItem | undefined) => {
+    if (!item) return;
+    onClose();
+    item.run();
+  };
+
+  const onInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setActiveIndex((idx) => (items.length ? (idx + 1) % items.length : 0));
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setActiveIndex((idx) => (items.length ? (idx - 1 + items.length) % items.length : 0));
+    } else if (event.key === 'Enter' && items.length > 0) {
+      event.preventDefault();
+      runItem(items[activeIndex] ?? items[0]);
+    }
+  };
+
+  const isOutside = (event: React.PointerEvent<HTMLDialogElement>) => {
+    const dialog = dialogRef.current;
+    if (!dialog) return false;
+    const rect = dialog.getBoundingClientRect();
+    return event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom;
+  };
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={titleId}
+      {...({ closedby: 'any' } as Record<string, string>)}
+      onClose={(event) => {
+        event.currentTarget.returnValue = '';
+        onClose();
+      }}
+      onPointerDown={(event) => {
+        pressedOutsideRef.current = isOutside(event);
+      }}
+      onPointerUp={(event) => {
+        if (pressedOutsideRef.current && isOutside(event)) event.currentTarget.close();
+      }}
+      className="wb-glass-bar m-auto mt-[14vh] w-[min(92vw,32rem)] overflow-hidden rounded-2xl border border-wb-line bg-wb-panel p-0 text-wb-text backdrop:bg-scrim backdrop:backdrop-blur-xs"
+    >
+      <h1 id={titleId} className="sr-only">Search requests and commands</h1>
+      <div className="flex items-center gap-2.5 border-b border-wb-line px-4 py-3">
+        <Search size={16} className="flex-none text-wb-muted" aria-hidden="true" />
+        <input
+          type="search"
+          autoFocus
+          aria-label="Search requests or commands"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={onInputKeyDown}
+          placeholder="Jump to request or run command..."
+          className="min-w-0 flex-1 border-0 bg-transparent text-[13.5px] text-wb-text outline-none placeholder:text-wb-dim"
+        />
+        <kbd className="flex-none rounded border border-wb-line bg-wb-elevated px-1.5 py-0.5 font-mono text-[10px] text-wb-muted">ESC</kbd>
+      </div>
+      <ul role="listbox" aria-label="Matching requests and commands" className="wb-scroll m-0 max-h-72 list-none overflow-y-auto p-2">
+        {items.length === 0 ? (
+          <li className="px-3 py-6 text-center text-[12px] text-wb-dim">No matching requests or commands.</li>
+        ) : (
+          items.map((item, index) => {
+            const active = index === activeIndex;
+            return (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  onMouseEnter={() => setActiveIndex(index)}
+                  onClick={() => runItem(item)}
+                  className="flex w-full items-center justify-between gap-3 rounded-xl border-0 bg-transparent px-3 py-2.5 text-left transition hover:bg-wb-elevated aria-[selected=true]:bg-wb-elevated"
+                >
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    {item.method ? (
+                      <span className={`inline-flex w-12 flex-none items-center justify-center rounded px-1.5 py-0.5 font-mono text-[9.5px] font-semibold leading-tight ${methodBadgeClass(item.method)}`}>
+                        {item.method}
+                      </span>
+                    ) : item.id === 'action:save' ? (
+                      <Save size={14} className="flex-none text-wb-accent-soft" aria-hidden="true" />
+                    ) : (
+                      <Plus size={14} className="flex-none text-wb-accent-soft" aria-hidden="true" />
+                    )}
+                    <span className="min-w-0 truncate text-[12.5px] font-medium text-wb-text">{item.label}</span>
+                  </span>
+                  <span className="flex-none text-[10.5px] text-wb-dim">{item.detail}</span>
+                </button>
+              </li>
+            );
+          })
+        )}
+      </ul>
+    </dialog>
+  );
+}

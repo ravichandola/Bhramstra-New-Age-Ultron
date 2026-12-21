@@ -105,8 +105,19 @@ export type Preview = { error: string } | {
 // Disabled rows can stay incomplete while the person is editing their draft.
 const enabledPairs = (rows: RequestRow[]) => rows.filter((row) => row.enabled).map(({ key, value, enabled }) => ({ key, value, enabled }));
 
+/**
+ * The draft's own variables. An empty one does not hide a profile value: a saved request keeps credential-named variables
+ * with an empty value, so the profile (or the person) still has to be able to fill it in.
+ */
+export function draftOverrides(variables: ReadonlyArray<readonly [string, string]>, profileVars: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(variables.filter(([key, value]) => value !== '' || !Object.hasOwn(profileVars, key)));
+}
+
 /** The definition and variables for a draft, or what is wrong with it. Shared by Validate and Send. */
-export function draftRequest(draft: Draft): { error: string } | { definition: BridgeDefinition; variables: Record<string, string> } {
+export function draftRequest(
+  draft: Draft,
+  extraVars: Record<string, string> = {},
+): { error: string } | { definition: BridgeDefinition; variables: Record<string, string> } {
   const variables = draft.variables.map(({ key, value }) => [key.trim(), value] as const);
   const names = variables.map(([key]) => key);
   if (names.some((key) => !key || key.startsWith('$')) || new Set(names).size !== names.length) {
@@ -129,12 +140,13 @@ export function draftRequest(draft: Draft): { error: string } | { definition: Br
       body: draft.bodyKind === 'raw' ? { kind: 'raw', mime: draft.mime, text: draft.text } : { kind: 'none' },
       settings: { followRedirects: false, maxRedirects: 0, timeouts: { connectMs: 5_000, headersMs: 15_000, totalMs: 30_000 } },
     },
-    variables: Object.fromEntries(variables),
+    // Request-level draft variables take precedence over active Profile variables.
+    variables: { ...extraVars, ...draftOverrides(variables, extraVars) },
   };
 }
 
-export function previewDraft(draft: Draft): Preview {
-  const built = draftRequest(draft);
+export function previewDraft(draft: Draft, extraVars: Record<string, string> = {}): Preview {
+  const built = draftRequest(draft, extraVars);
   if ('error' in built) return built;
   const result = compileRequest(built.definition, { profile: 'native', scopes: { local: built.variables } });
   if (!result.ok) return { error: DIAGNOSTICS[result.error.code] };
@@ -151,7 +163,7 @@ export function previewDraft(draft: Draft): Preview {
 }
 
 /** The address a draft would be sent to, from the URL and variables alone, so an error elsewhere does not hide it. */
-export function draftOrigin(draft: Draft): string | null {
+export function draftOrigin(draft: Draft, extraVars: Record<string, string> = {}): string | null {
   const names = draft.variables.map(({ key }) => key.trim());
   if (names.some((key) => !key || key.startsWith('$')) || new Set(names).size !== names.length) return null;
   const result = compileRequest(
@@ -160,7 +172,7 @@ export function draftOrigin(draft: Draft): string | null {
       query: [], headers: [], auth: { type: 'none' }, body: { kind: 'none' },
       settings: { followRedirects: false, maxRedirects: 0, timeouts: { connectMs: 5_000, headersMs: 15_000, totalMs: 30_000 } },
     },
-    { profile: 'native', scopes: { local: Object.fromEntries(draft.variables.map(({ key, value }) => [key.trim(), value])) } },
+    { profile: 'native', scopes: { local: { ...extraVars, ...draftOverrides(draft.variables.map(({ key, value }) => [key.trim(), value] as const), extraVars) } } },
   );
   return result.ok ? new URL(result.request.url).origin : null;
 }

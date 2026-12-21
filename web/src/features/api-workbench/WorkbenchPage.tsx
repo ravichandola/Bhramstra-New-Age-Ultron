@@ -5,28 +5,29 @@ import { LinkButton, LoadError, Loading, PageHead } from '../../shared/layout';
 import { SavedWorkbench } from './SavedWorkbench';
 import { useWorkbenchSecrets } from './useWorkbenchSecrets';
 import { useWorkbenchSend } from './useWorkbenchSend';
-import { ExtensionConnectionCard } from './ExtensionConnectionCard';
 
 export function WorkbenchPage({ workspace, workbench, me, go }: ScreenProps) {
   const send = useWorkbenchSend(me.id, workspace.id);
   const secrets = useWorkbenchSecrets(me.id, workspace.id);
   const access = workbench?.access;
+  if (access?.state === 'ready' && access.enabled) {
+    return (
+      <div className="flex h-screen min-h-[600px] w-full flex-col overflow-hidden">
+        <SavedWorkbench key={workspace.id} workspaceId={workspace.id} userId={me.id} send={send} secrets={secrets} />
+      </div>
+    );
+  }
   return (
-    <>
+    <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-5 px-8 pt-8 pb-12 max-[860px]:px-4 max-[860px]:pt-5">
       <PageHead title="API Workbench" lead="Draft an HTTP request and check what it resolves to before sending." />
       {(!access || access.state === 'loading') && <Loading>Checking workspace access…</Loading>}
       {access?.state === 'error' && workbench && <LoadError what="API Workbench access" error={access.error} onRetry={workbench.reload} />}
-      {access?.state === 'ready' && (access.enabled ? (
-        <>
-          <ExtensionConnectionCard key={workspace.id} userId={me.id} workspaceId={workspace.id} />
-          <SavedWorkbench key={workspace.id} workspaceId={workspace.id} send={send} secrets={secrets} />
-        </>
-      ) : (
+      {access?.state === 'ready' && !access.enabled && (
         <Note>
           API Workbench is off for this workspace.{' '}
           {isAdmin(workspace.role) ? <LinkButton onClick={() => go('features')}>Open workspace features</LinkButton> : 'Ask a workspace admin to enable it.'}
         </Note>
-      ))}
-    </>
+      )}
+    </div>
   );
 }

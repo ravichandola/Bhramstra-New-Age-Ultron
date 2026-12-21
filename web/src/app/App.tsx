@@ -110,7 +110,7 @@ function Console() {
       <Sidebar workspace={workspace} workspaces={eligible} onPick={(id) => void pick(id)} pages={visiblePages} current={openCase ? null : current.id} me={me} />
       <main className="min-w-0 flex-1" key={workspace.id}>
         <PageSection.Provider value={openCase ? 'Testing' : current.group ?? 'Workspace'}>
-        <div className="stagger mx-auto flex max-w-[1180px] flex-col gap-5 px-8 pt-8 pb-12 max-[860px]:px-4 max-[860px]:pt-5">
+        <div className={current.id === 'workbench' && !openCase ? 'flex min-h-screen w-full flex-col' : 'stagger mx-auto flex max-w-[1180px] flex-col gap-5 px-8 pt-8 pb-12 max-[860px]:px-4 max-[860px]:pt-5'}>
         {blocked ? (
           <Note tone="error" live="assertive">A workspace admin has switched this feature off for you.</Note>
         ) : openCase ? (

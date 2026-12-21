@@ -1,17 +1,18 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { useState } from 'react';
+import { useState, type ReactElement } from 'react';
 import { EMPTY_DRAFT } from './draftRequest';
 import { RequestEditor } from './RequestEditor';
 import type { WorkbenchSecrets } from './useWorkbenchSecrets';
 import { IDLE, type SendState } from './sendState';
 import type { WorkbenchSend } from './useWorkbenchSend';
+import type { VariableProfile } from './variableProfiles';
 
 /** The editor is controlled, so a test holds the draft the way the page does. */
-function Harness({ send, secrets, initial = EMPTY_DRAFT }: { send?: WorkbenchSend; secrets?: WorkbenchSecrets; initial?: typeof EMPTY_DRAFT }) {
+function Harness({ send, secrets, initial = EMPTY_DRAFT, activeProfile }: { send?: WorkbenchSend; secrets?: WorkbenchSecrets; initial?: typeof EMPTY_DRAFT; activeProfile?: VariableProfile }) {
   const [draft, setDraft] = useState(initial);
-  return <RequestEditor draft={draft} onChange={setDraft} send={send} secrets={secrets} />;
+  return <RequestEditor draft={draft} onChange={setDraft} send={send} secrets={secrets} activeProfile={activeProfile} />;
 }
 
 function fakeSecrets(set: string[] = [], status: 'ready' | 'incompatible' | 'account_mismatch' = 'ready'): WorkbenchSecrets & { status: ReturnType<typeof vi.fn>; setup: ReturnType<typeof vi.fn> } {
@@ -31,6 +32,14 @@ function fakeSend(state: Partial<SendState> = {}, over: Partial<WorkbenchSend> =
   };
 }
 
+/** Authentication lives on its own tab. */
+const openAuth = () => fireEvent.click(screen.getByRole('tab', { name: /Auth/ }));
+function renderAuth(ui: ReactElement) {
+  const result = render(ui);
+  openAuth();
+  return result;
+}
+
 describe('Workbench request editor', () => {
   it('resolves variables, counts repeated queries and skips disabled headers', async () => {
     const user = userEvent.setup();
@@ -41,13 +50,16 @@ describe('Workbench request editor', () => {
     await user.click(screen.getByRole('button', { name: 'Validate request' }));
     expect(screen.getByText('Add values for the variables used in this request.')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Add variable' }));
+    await user.click(screen.getByRole('tab', { name: /Variables/ }));
+    await user.click(screen.getByRole('button', { name: /\+ Add Row \(Variable\)/ }));
     await user.type(screen.getByLabelText('Variable 1 name'), 'host');
     await user.type(screen.getByLabelText('Variable 1 value'), 'api.example.test');
-    await user.click(screen.getByRole('button', { name: 'Add parameter' }));
+    await user.click(screen.getByRole('tab', { name: /Params/ }));
+    await user.click(screen.getByRole('button', { name: /\+ Add Row \(Parameter\)/ }));
     await user.type(screen.getByLabelText('Parameter 1 name'), 'tag');
     await user.type(screen.getByLabelText('Parameter 1 value'), 'another tag');
-    await user.click(screen.getByRole('button', { name: 'Add header' }));
+    await user.click(screen.getByRole('tab', { name: /Headers/ }));
+    await user.click(screen.getByRole('button', { name: /\+ Add Row \(Header\)/ }));
     await user.click(screen.getByRole('switch', { name: 'Enable Header 1' }));
     await user.click(screen.getByRole('button', { name: 'Validate request' }));
 
@@ -65,16 +77,19 @@ describe('Workbench request editor', () => {
     const user = userEvent.setup();
     render(<Harness />);
     await user.type(screen.getByLabelText('Request URL'), 'https://api.example.test/items');
+    await user.click(screen.getByRole('tab', { name: /Body/ }));
     await user.selectOptions(screen.getByLabelText('Body'), 'raw');
     await user.type(screen.getByLabelText('Body text'), 'café');
     await user.click(screen.getByRole('button', { name: 'Validate request' }));
     expect(screen.getByText('Choose No body for GET and HEAD requests.')).toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText('Method'), 'POST');
+    await user.click(screen.getByRole('tab', { name: /Body/ }));
     await user.clear(screen.getByLabelText('Content type'));
     await user.click(screen.getByRole('button', { name: 'Validate request' }));
     expect(screen.getByText('Enter a valid content type for the request body.')).toBeInTheDocument();
 
+    await user.click(screen.getByRole('tab', { name: /Body/ }));
     await user.type(screen.getByLabelText('Content type'), 'text/plain');
     await user.click(screen.getByRole('button', { name: 'Validate request' }));
     const preview = within(screen.getByRole('region', { name: 'Request preview' }));
@@ -117,19 +132,75 @@ describe('Workbench request editor', () => {
     expect(screen.getByText(/It may have reached the API/)).toBeInTheDocument();
   });
 
+  it('switches section tabs, prettifies JSON body, toggles response layout, and shows the cURL preview', async () => {
+    const user = userEvent.setup();
+    render(<Harness send={fakeSend()} />);
+    await user.click(screen.getByLabelText('Request URL'));
+    await user.paste('https://api.example.test/orders');
+
+    await user.click(screen.getByRole('tab', { name: /Body/ }));
+    expect(screen.queryByRole('group', { name: 'Query parameters' })).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Body'), 'raw');
+    await user.selectOptions(screen.getByLabelText('Method'), 'POST');
+    await user.click(screen.getByLabelText('Body text'));
+    await user.paste('{"a":1}');
+    await user.click(screen.getByRole('button', { name: 'Prettify JSON' }));
+    expect(screen.getByLabelText('Body text')).toHaveValue('{\n  "a": 1\n}');
+
+    await user.click(screen.getByRole('button', { name: 'cURL' }));
+    expect(screen.getByLabelText('Generated cURL')).toHaveTextContent("curl -X POST 'https://api.example.test/orders'");
+
+    const moveRight = screen.getByRole('button', { name: 'Move response to right pane' });
+    await user.click(moveRight);
+    expect(screen.getByRole('button', { name: 'Move response below request' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: /Params/ }));
+    expect(screen.getByRole('group', { name: 'Query parameters' })).toBeInTheDocument();
+  });
+
+  describe('variable profiles', () => {
+    const profile: VariableProfile = { id: 'dev', name: 'Development', variables: [{ id: 1, key: 'baseUrl', value: 'https://dev.api.test', enabled: true }] };
+    const templated = { ...EMPTY_DRAFT, url: '{{baseUrl}}/items' };
+
+    it('sends with the active profile values, and draft variables with a value win', async () => {
+      const user = userEvent.setup();
+      const send = fakeSend();
+      render(<Harness send={send} activeProfile={profile} initial={templated} />);
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      await waitFor(() => expect(send.send).toHaveBeenCalledOnce());
+      expect((send.send as ReturnType<typeof vi.fn>).mock.calls[0]![0].variables).toEqual({ baseUrl: 'https://dev.api.test' });
+    });
+
+    it('lets the profile fill a variable that the draft keeps empty', async () => {
+      const user = userEvent.setup();
+      const send = fakeSend();
+      const empty = { ...templated, variables: [{ id: 1, key: 'baseUrl', value: '', enabled: true }] };
+      render(<Harness send={send} activeProfile={profile} initial={empty} />);
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      await waitFor(() => expect(send.send).toHaveBeenCalledOnce());
+      expect((send.send as ReturnType<typeof vi.fn>).mock.calls[0]![0].variables.baseUrl).toBe('https://dev.api.test');
+    });
+
+    it('asks the extension about the secret for the profile address', async () => {
+      const secrets = fakeSecrets();
+      renderAuth(<Harness secrets={secrets} activeProfile={profile} initial={{ ...templated, auth: { type: 'bearer', secret: 'token' } }} />);
+      await waitFor(() => expect(secrets.status).toHaveBeenCalledWith('https://dev.api.test', ['token']));
+    });
+  });
+
   describe('authentication', () => {
     const pickType = async (user: ReturnType<typeof userEvent.setup>, label: string) =>
       user.selectOptions(screen.getByLabelText('Type'), label);
 
     it('starts with none and shows no secret field', () => {
-      render(<Harness />);
+      renderAuth(<Harness />);
       expect(screen.getByLabelText('Type')).toHaveValue('none');
       expect(screen.queryByLabelText(/secret name/)).not.toBeInTheDocument();
     });
 
     it('asks only for a secret name for Bearer, says the value is entered in the extension, and shows it in the preview', async () => {
       const user = userEvent.setup();
-      render(<Harness />);
+      renderAuth(<Harness />);
       await user.type(screen.getByLabelText('Request URL'), 'https://api.test/items');
       await pickType(user, 'Bearer token');
       expect(screen.getByLabelText('Token secret name')).toHaveValue('token');
@@ -142,7 +213,7 @@ describe('Workbench request editor', () => {
 
     it('shows the header or query choice and name for an API key, and the user name for Basic', async () => {
       const user = userEvent.setup();
-      render(<Harness />);
+      renderAuth(<Harness />);
       await pickType(user, 'API key');
       expect(screen.getByLabelText('Header name')).toHaveValue('X-Api-Key');
       await user.selectOptions(screen.getByLabelText('Send in'), 'Query');
@@ -154,7 +225,7 @@ describe('Workbench request editor', () => {
 
     it('explains a secret name that is not a name, and an Authorization header next to Bearer', async () => {
       const user = userEvent.setup();
-      render(<Harness />);
+      renderAuth(<Harness />);
       await user.type(screen.getByLabelText('Request URL'), 'https://api.test/items');
       await pickType(user, 'Bearer token');
       const name = screen.getByLabelText('Token secret name');
@@ -163,9 +234,13 @@ describe('Workbench request editor', () => {
       await user.click(screen.getByRole('button', { name: 'Validate request' }));
       expect(screen.getByText(/Name the secret with lower-case letters/)).toBeInTheDocument();
 
-      await user.clear(name);
-      await user.type(name, 'token');
-      await user.click(screen.getByRole('button', { name: 'Add header' }));
+      // Validate shows the preview, so go back to Authentication to fix the name.
+      openAuth();
+      const fixed = screen.getByLabelText('Token secret name');
+      await user.clear(fixed);
+      await user.type(fixed, 'token');
+      await user.click(screen.getByRole('tab', { name: /Headers/ }));
+      await user.click(screen.getByRole('button', { name: /\+ Add Row \(Header\)/ }));
       await user.type(screen.getByLabelText('Header 1 name'), 'Authorization');
       await user.click(screen.getByRole('button', { name: 'Validate request' }));
       expect(screen.getByText('Remove the Authorization header or set Authentication to None.')).toBeInTheDocument();
@@ -175,7 +250,7 @@ describe('Workbench request editor', () => {
   describe('authentication secrets', () => {
     it('shows Not set for the destination, then Set on this computer once the extension has it', async () => {
       const secrets = fakeSecrets();
-      const { rerender } = render(<Harness secrets={secrets} initial={withBearer} />);
+      const { rerender } = renderAuth(<Harness secrets={secrets} initial={withBearer} />);
       expect(await screen.findByText('Not set')).toBeInTheDocument();
       expect(screen.getByText('https://api.test')).toBeInTheDocument();
       expect(secrets.status).toHaveBeenCalledWith('https://api.test', ['token']);
@@ -183,13 +258,14 @@ describe('Workbench request editor', () => {
 
       const done = fakeSecrets(['token']);
       rerender(<Harness key="again" secrets={done} initial={withBearer} />);
+      openAuth();
       expect(await screen.findByText('Set on this computer')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Change secret…' })).toBeInTheDocument();
     });
 
     it('asks again when the window gets focus, because the person may have just set it', async () => {
       const secrets = fakeSecrets();
-      render(<Harness secrets={secrets} initial={withBearer} />);
+      renderAuth(<Harness secrets={secrets} initial={withBearer} />);
       await screen.findByText('Not set');
       secrets.status.mockImplementation(async (_o: string, names: string[]) => ({ status: 'ready', set: names }));
       window.dispatchEvent(new Event('focus'));
@@ -199,7 +275,7 @@ describe('Workbench request editor', () => {
     it('opens the extension window from Set secret and says what happens next', async () => {
       const user = userEvent.setup();
       const secrets = fakeSecrets();
-      render(<Harness secrets={secrets} initial={withBearer} />);
+      renderAuth(<Harness secrets={secrets} initial={withBearer} />);
       await user.click(await screen.findByRole('button', { name: 'Set secret…' }));
       expect(secrets.setup).toHaveBeenCalledWith('https://api.test', 'token');
       expect(await screen.findByText('Type the value in the extension window that opened.')).toBeInTheDocument();
@@ -215,15 +291,16 @@ describe('Workbench request editor', () => {
     });
 
     it('explains an extension that is too old, or an account that does not match, instead of Not set', async () => {
-      render(<Harness secrets={fakeSecrets([], 'incompatible')} initial={withBearer} />);
+      renderAuth(<Harness secrets={fakeSecrets([], 'incompatible')} initial={withBearer} />);
       expect(await screen.findByText('Update the Bhramastra extension to send requests with authentication.')).toBeInTheDocument();
       expect(screen.queryByText('Not set')).not.toBeInTheDocument();
     });
 
     it('asks for a valid address first, and says so without an extension', async () => {
-      const { rerender } = render(<Harness secrets={fakeSecrets()} initial={{ ...withBearer, url: '' }} />);
+      const { rerender } = renderAuth(<Harness secrets={fakeSecrets()} initial={{ ...withBearer, url: '' }} />);
       expect(await screen.findByText('Enter a valid request URL to set the secret for its address.')).toBeInTheDocument();
       rerender(<Harness key="none" initial={withBearer} />);
+      openAuth();
       expect(await screen.findByText('Connect the Bhramastra extension to set this secret.')).toBeInTheDocument();
     });
 
@@ -233,7 +310,7 @@ describe('Workbench request editor', () => {
       const secrets = fakeSecrets();
       secrets.status.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
       secrets.status.mockImplementation(async () => ({ status: 'ready', set: [] }));
-      render(<Harness secrets={secrets} initial={withBearer} />);
+      renderAuth(<Harness secrets={secrets} initial={withBearer} />);
       await waitFor(() => expect(secrets.status).toHaveBeenCalledOnce());
       const url = screen.getByLabelText('Request URL');
       await user.clear(url);
@@ -246,7 +323,7 @@ describe('Workbench request editor', () => {
     });
 
     it('still shows the address to set a secret for when another part of the request is wrong', async () => {
-      render(<Harness secrets={fakeSecrets()} initial={{ ...withBearer, auth: { type: 'bearer', secret: 'my-token' } }} />);
+      renderAuth(<Harness secrets={fakeSecrets()} initial={{ ...withBearer, auth: { type: 'bearer', secret: 'my-token' } }} />);
       expect(screen.queryByText('Enter a valid request URL to set the secret for its address.')).not.toBeInTheDocument();
     });
 
@@ -254,7 +331,7 @@ describe('Workbench request editor', () => {
       const user = userEvent.setup();
       const send = fakeSend();
       const secrets = fakeSecrets();
-      render(<Harness send={send} secrets={secrets} initial={withBearer} />);
+      renderAuth(<Harness send={send} secrets={secrets} initial={withBearer} />);
       await user.click(screen.getByRole('button', { name: 'Send' }));
       await screen.findByText(/before sending/);
       secrets.status.mockImplementation(async (_o: string, names: string[]) => ({ status: 'ready', set: names }));
