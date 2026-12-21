@@ -82,3 +82,23 @@ describe('Open Admin Console in the account menu', () => {
     expect(adminConsoleUrl()).toBeNull();
   });
 });
+
+describe('Approved API destinations in the account menu', () => {
+  it('opens the extension page only in a build that has the Workbench bridge', async () => {
+    vi.stubEnv('WXT_ADMIN_URL', 'http://localhost:5174');
+    vi.stubEnv('WXT_WORKBENCH_BRIDGE', '1');
+    const create = vi.fn(async () => ({}));
+    vi.stubGlobal('chrome', { tabs: { create }, runtime: { getURL: (path: string) => `chrome-extension://abc${path}` } });
+    const user = await openMenuWith([acme]);
+    await user.click(await screen.findByRole('menuitem', { name: 'Approved API destinations' }));
+    expect(create).toHaveBeenCalledWith({ url: 'chrome-extension://abc/workbench-approval.html' });
+  });
+
+  it('is hidden without the bridge', async () => {
+    vi.stubEnv('WXT_ADMIN_URL', 'http://localhost:5174');
+    vi.stubEnv('WXT_WORKBENCH_BRIDGE', '');
+    await openMenuWith([acme]);
+    expect(await screen.findAllByTestId('workspace-item')).toHaveLength(1);
+    expect(screen.queryByTestId('open-approved-destinations')).not.toBeInTheDocument();
+  });
+});

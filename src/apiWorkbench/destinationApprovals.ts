@@ -76,3 +76,31 @@ export function createApprovalStorage(area: Pick<chrome.storage.StorageArea, 'ge
     remove: (userId: string, origin: string) => update((s) => withoutApproval(s, userId, origin)),
   };
 }
+
+export const REMOVE_TYPE = 'BHRAMASTRA_WORKBENCH_REMOVE_DESTINATION';
+
+/**
+ * Removes one approved destination for the signed-in account. Only the extension's own approval page may ask, and
+ * the account comes from the extension's session, never from the message. Returns whether the message was handled.
+ */
+export function handleRemoveMessage(
+  message: unknown,
+  sender: Pick<chrome.runtime.MessageSender, 'id' | 'url'>,
+  runtimeId: string,
+  pageUrlPrefix: string,
+  deps: { currentUserId(): Promise<string | null>; remove(userId: string, origin: string): Promise<unknown> },
+  done: (ok: boolean) => void,
+): boolean {
+  if (typeof message !== 'object' || message === null) return false;
+  const { type, origin } = message as Record<string, unknown>;
+  if (type !== REMOVE_TYPE) return false;
+  if (sender.id !== runtimeId || !sender.url?.startsWith(pageUrlPrefix) || typeof origin !== 'string') return false;
+  void deps.currentUserId()
+    .then(async (userId) => {
+      if (!userId) return done(false);
+      await deps.remove(userId, origin);
+      done(true);
+    })
+    .catch(() => done(false));
+  return true;
+}

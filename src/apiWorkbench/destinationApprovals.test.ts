@@ -1,7 +1,7 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
-  APPROVALS_KEY, MAX_APPROVALS, approvedOriginsFor, createApprovalStorage, isApproved, parseApprovals,
+  APPROVALS_KEY, MAX_APPROVALS, REMOVE_TYPE, approvedOriginsFor, createApprovalStorage, handleRemoveMessage, isApproved, parseApprovals,
   withApproval, withoutApproval, type ApprovalStore,
 } from './destinationApprovals';
 
@@ -92,5 +92,48 @@ describe('approval storage', () => {
     const storage = createApprovalStorage(area as never);
     await expect(storage.approve('u', 'https://x.test/path', 1)).rejects.toThrow();
     expect((await storage.approve('u', 'https://a.test', 2)).items).toHaveLength(1);
+  });
+});
+
+describe('removing a destination from the approval page', () => {
+  const prefix = 'chrome-extension://abc/workbench-approval.html';
+  const page = { id: 'abc', url: `${prefix}#` };
+  const message = { type: REMOVE_TYPE, origin: 'https://api.test' };
+  const run = (msg: unknown, sender: { id?: string; url?: string }, userId: string | null = 'u1') => {
+    const remove = vi.fn(async () => {});
+    const done = vi.fn();
+    const handled = handleRemoveMessage(msg, sender, 'abc', prefix, { currentUserId: async () => userId, remove }, done);
+    return { handled, remove, done };
+  };
+
+  it('removes for the extension account, taken from the session', async () => {
+    const { handled, remove, done } = run(message, page);
+    expect(handled).toBe(true);
+    await vi.waitFor(() => expect(done).toHaveBeenCalledWith(true));
+    expect(remove).toHaveBeenCalledWith('u1', 'https://api.test');
+  });
+
+  it('ignores other senders and other messages', () => {
+    for (const [msg, sender] of [
+      [message, { id: 'abc', url: 'https://evil.test/' }],
+      [message, { id: 'other', url: prefix }],
+      [{ type: 'OTHER' }, page],
+      [{ type: REMOVE_TYPE, origin: 5 }, page],
+      [null, page],
+    ] as const) {
+      const { handled, remove } = run(msg, sender);
+      expect(handled).toBe(false);
+      expect(remove).not.toHaveBeenCalled();
+    }
+  });
+
+  it('reports failure when signed out or when removal fails', async () => {
+    const signedOut = run(message, page, null);
+    await vi.waitFor(() => expect(signedOut.done).toHaveBeenCalledWith(false));
+    expect(signedOut.remove).not.toHaveBeenCalled();
+
+    const done = vi.fn();
+    handleRemoveMessage(message, page, 'abc', prefix, { currentUserId: async () => 'u1', remove: async () => { throw new Error('x'); } }, done);
+    await vi.waitFor(() => expect(done).toHaveBeenCalledWith(false));
   });
 });

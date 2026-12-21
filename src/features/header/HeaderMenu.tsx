@@ -12,7 +12,7 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from '@bhramastra/ui';
-import { Copy, ExternalLink, LogIn, LogOut, MailPlus, MoreVertical, Plus, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
+import { Copy, ExternalLink, LogIn, LogOut, MailPlus, MoreVertical, Plus, RotateCcw, ShieldCheck, Sparkles, Trash2, X } from 'lucide-react';
 import { METHOD_LABEL } from '../../auth/providers';
 import { signInEnabled, useAuthStore } from '../../store/useAuthStore';
 import { useState } from 'react';
@@ -21,6 +21,7 @@ import { useSessionStore } from '../../store/useSessionStore';
 import { useWorkspaceStore } from '../../store/useWorkspaceStore';
 import { ROLE_LABEL } from '../../backend/workspaces';
 import { adminConsoleUrl, openAdminConsole } from '../../backend/adminConsole';
+import { consoleBridgeOrigin } from '../../apiWorkbench/consoleBridgeOrigin';
 
 export function HeaderMenu() {
   const session = useSessionStore((state) => state.session);
@@ -48,6 +49,7 @@ export function HeaderMenu() {
     session?.status === 'recording' || session?.status === 'paused';
   const signedIn = signInEnabled() && authStatus === 'signedIn';
   const adminUrl = adminConsoleUrl();
+  const workbenchBridge = consoleBridgeOrigin(import.meta.env.WXT_ADMIN_URL, import.meta.env.WXT_WORKBENCH_BRIDGE) !== undefined;
   const managesAWorkspace = workspaces.some((ws) => ws.role === 'owner' || ws.role === 'admin');
 
   /**
@@ -148,6 +150,15 @@ export function HeaderMenu() {
             {adminUrl && managesAWorkspace && (
               <MenuItem data-testid="open-admin-console" icon={ExternalLink} onSelect={() => openAdminConsole(adminUrl)}>
                 Open Admin Console
+              </MenuItem>
+            )}
+            {workbenchBridge && signedIn && (
+              <MenuItem
+                data-testid="open-approved-destinations"
+                icon={ShieldCheck}
+                onSelect={() => void chrome.tabs.create({ url: chrome.runtime.getURL('/workbench-approval.html') })}
+              >
+                Approved API destinations
               </MenuItem>
             )}
             {workspaceError && (
