@@ -25,9 +25,9 @@ function explain(auth: DraftAuth): string {
   if (auth.type === 'none') return 'This request is sent without credentials.';
   if (auth.type === 'profile') return 'Reuse a named auth profile from the active shared environment. Runs can swap the profile without editing this request.';
   if (auth.type === 'oauth2') {
-    return auth.grant === 'client_credentials'
-      ? 'The extension gets an access token with the client ID and secret, and adds it as a Bearer token when you send.'
-      : 'You sign in once in a window the extension opens. The token is kept in memory and added as a Bearer token.';
+    if (auth.grant === 'client_credentials') return 'The extension gets an access token with the client ID and secret, and adds it as a Bearer token when you send.';
+    if (auth.grant === 'password') return 'You type your user name and password once in a window the extension opens. Only the token is kept, in memory, and added as a Bearer token.';
+    return 'You sign in once in a window the extension opens. The token is kept in memory and added as a Bearer token.';
   }
   if (auth.type === 'api_key') return `The key is added to the request automatically, as ${auth.location === 'query' ? 'a query parameter' : 'a header'}, when you send it.`;
   return 'The Authorization header is added automatically when you send the request.';
@@ -46,6 +46,7 @@ function FieldLabel({ children }: { children: string }) {
 }
 
 type OAuthAuth = Extract<DraftAuth, { type: 'oauth2' }>;
+const GRANTS: OAuthAuth['grant'][] = ['client_credentials', 'authorization_code', 'password'];
 
 /** The OAuth 2.0 fields: which flow, where the provider is, who the client is, and what access it asks for. */
 function OAuthFields({ auth, onChange }: { auth: OAuthAuth; onChange: (auth: DraftAuth) => void }) {
@@ -56,11 +57,21 @@ function OAuthFields({ auth, onChange }: { auth: OAuthAuth; onChange: (auth: Dra
   return (
     <>
       <Field label="Grant type">
-        <Select value={auth.grant} onChange={(event) => set({ grant: event.target.value === 'authorization_code' ? 'authorization_code' : 'client_credentials' })}>
+        <Select value={auth.grant} onChange={(event) => set({ grant: GRANTS.find((grant) => grant === event.target.value) ?? 'client_credentials' })}>
           <option value="client_credentials">Client credentials</option>
           <option value="authorization_code">Authorization code (with PKCE)</option>
+          <option value="password">Password (discouraged)</option>
         </Select>
       </Field>
+      {auth.grant === 'password' && (
+        <p role="note" className="m-0 flex items-start gap-3 rounded-xl border border-wb-line-strong bg-wb-elevated px-4 py-3 text-[13px] text-wb-text">
+          <Info size={16} aria-hidden="true" className="mt-0.5 flex-none text-wb-accent-soft" />
+          <span>
+            RFC 9700 discourages the password grant, because the app handles the person&apos;s password. Use it only when the provider
+            offers nothing else. The user name and password are asked for in the extension each time, and are never saved here.
+          </span>
+        </p>
+      )}
       {auth.grant === 'authorization_code' && (
         <Field label="Authorization URL" hint="Where the person signs in, for example https://login.example.com/authorize."><Input {...text('authUrl')} /></Field>
       )}
@@ -229,7 +240,7 @@ export function AuthSection({ auth, onChange, authProfiles, status, token }: {
             {auth.type === 'oauth2' && <OAuthFields auth={auth} onChange={onChange} />}
             <Field
               label={<FieldLabel>{secretLabel}</FieldLabel>}
-              hint={`Only a label for your ${secretNoun}, such as "${secretExample}". Do not type the ${secretNoun} itself here.${auth.type === 'oauth2' && auth.grant === 'authorization_code' ? ' Leave it empty for a public client.' : ''}`}
+              hint={`Only a label for your ${secretNoun}, such as "${secretExample}". Do not type the ${secretNoun} itself here.${auth.type === 'oauth2' && auth.grant !== 'client_credentials' ? ' Leave it empty for a public client.' : ''}`}
             >
               <div className="relative">
                 <Input

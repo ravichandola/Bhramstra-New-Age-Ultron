@@ -280,8 +280,8 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
       if (found.status !== 'ready') return stop(CONNECTION_MESSAGE[found.status]);
       if (!found.set.includes(secretName)) return stop(`Set the secret "${secretName}" for ${secretAddress} before sending.`);
     }
-    // Authorization code needs a person to sign in once: say so here rather than send without a token.
-    if (target?.oauth.grant === 'authorization_code' && secrets) {
+    // Authorization code and password need a person to sign in once: say so here rather than send without a token.
+    if ((target?.oauth.grant === 'authorization_code' || target?.oauth.grant === 'password') && secrets) {
       const found = await secrets.oauthStatus(target);
       if (draftRef.current !== started) return;
       if (found.status === 'incompatible') return stop(OAUTH_MESSAGE.incompatible);
