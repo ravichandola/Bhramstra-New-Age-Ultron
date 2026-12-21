@@ -275,11 +275,11 @@ describe('Workbench request editor', () => {
 
   describe('authentication', () => {
     const pickType = async (user: ReturnType<typeof userEvent.setup>, label: string) =>
-      user.selectOptions(screen.getByLabelText('Type'), label);
+      user.click(within(screen.getByRole('radiogroup', { name: 'Type' })).getByRole('radio', { name: label }));
 
     it('starts with none and shows no secret field', () => {
       renderAuth(<Harness />);
-      expect(screen.getByLabelText('Type')).toHaveValue('none');
+      expect(within(screen.getByRole('radiogroup', { name: 'Type' })).getByRole('radio', { name: 'None' })).toBeChecked();
       expect(screen.queryByLabelText(/secret name/)).not.toBeInTheDocument();
     });
 

@@ -37,11 +37,18 @@ export function SecretStatus({ name, origin, check, secrets }: {
 
   return (
     <div className="flex flex-col gap-2.5" aria-live="polite">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-wb-line bg-wb-obsidian px-3 py-2.5">
-        <span className="min-w-0 flex-1 text-[12.5px] text-wb-muted">For <span className="break-all font-mono text-wb-text">{origin}</span></span>
-        {check?.result === 'checking' && !result && <Badge size="small">Checking…</Badge>}
-        {result && result.status === 'ready' && (isSet ? <Badge tone="success" size="small">Set on this computer</Badge> : <Badge tone="warning" size="small">Not set</Badge>)}
-        <Button size="small" variant={isSet ? 'ghost' : 'primary'} onClick={() => void setSecret()}>{isSet ? 'Change secret…' : 'Set secret…'}</Button>
+      <div className="flex flex-col gap-3 rounded-xl border border-wb-line bg-wb-obsidian p-3.5">
+        <p className="m-0 flex min-w-0 items-baseline gap-2 text-[12.5px] text-wb-muted">
+          <span className="flex-none">For</span>
+          <span className="min-w-0 truncate font-mono text-wb-text" title={origin}>{origin}</span>
+        </p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="flex items-center gap-2">
+            {check?.result === 'checking' && !result && <Badge size="small">Checking…</Badge>}
+            {result && result.status === 'ready' && (isSet ? <Badge tone="success" size="small">Set on this computer</Badge> : <Badge tone="warning" size="small">Not set</Badge>)}
+          </span>
+          <Button size="small" block={false} variant={isSet ? 'ghost' : 'primary'} onClick={() => void setSecret()}>{isSet ? 'Change secret…' : 'Set secret…'}</Button>
+        </div>
       </div>
       {result && result.status !== 'ready' && (
         <Note tone="error" icon>{result.status === 'incompatible' ? SECRET_MESSAGE.incompatible : CONNECTION_MESSAGE[result.status]}</Note>

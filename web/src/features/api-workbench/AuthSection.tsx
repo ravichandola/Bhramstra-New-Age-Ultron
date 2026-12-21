@@ -1,4 +1,5 @@
-import { Input, Select } from '@bhramastra/ui';
+import { Field, Input, Select } from '@bhramastra/ui';
+import { Info, LockKeyhole } from 'lucide-react';
 import { useId } from 'react';
 import { authForType, type DraftAuth } from './draftRequest';
 
@@ -10,25 +11,10 @@ function explain(auth: DraftAuth): string {
   return 'The Authorization header is added automatically when you send the request.';
 }
 
-/** One row of the form: the label on the left, the control on the right. */
-function Row({ label, hint, children }: { label: string; hint?: string; children: (ids: { id: string; 'aria-describedby'?: string }) => React.ReactNode }) {
-  const id = useId();
-  const hintId = `${id}-hint`;
-  return (
-    <div className="grid grid-cols-1 gap-x-4 gap-y-1.5 sm:grid-cols-[9.5rem_minmax(0,1fr)] sm:items-start">
-      <label htmlFor={id} className="pt-2 text-[12.5px] font-medium text-wb-muted">{label}</label>
-      <div className="flex min-w-0 flex-col gap-1.5">
-        {children({ id, 'aria-describedby': hint ? hintId : undefined })}
-        {hint && <p id={hintId} className="m-0 text-[12px] text-wb-muted">{hint}</p>}
-      </div>
-    </div>
-  );
-}
-
 /**
- * How the request authenticates, laid out like an Authorization tab: the type and what it does on the left, the
- * fields on the right. It holds a secret's name only: the value is typed once in an extension window, so it is
- * never in this page, in a saved request or in the activity log.
+ * How the request authenticates: pick a type, name the secret, then set its value in the extension. It holds a
+ * secret's name only: the value is typed once in an extension window, so it is never in this page, in a saved
+ * request or in the activity log.
  */
 export function AuthSection({ auth, onChange, status }: {
   auth: DraftAuth;
@@ -39,56 +25,82 @@ export function AuthSection({ auth, onChange, status }: {
   const secretLabel = auth.type === 'basic' ? 'Password secret name' : auth.type === 'api_key' ? 'API key secret name' : 'Token secret name';
   const secretNoun = auth.type === 'basic' ? 'password' : auth.type === 'api_key' ? 'API key' : 'token';
   const secretExample = auth.type === 'api_key' ? 'api_key' : auth.type === 'basic' ? 'password' : 'token';
-  const typeId = useId();
+  const groupName = useId();
+  const explainId = `${groupName}-explain`;
+  const hasDetails = auth.type !== 'none';
   return (
-    <fieldset className="m-0 min-w-0 shrink-0 border-0 p-0">
+    <fieldset className="m-0 flex min-w-0 max-w-[36rem] shrink-0 flex-col gap-4 border-0 p-0">
       <legend className="mb-3 p-0 text-[13.5px] font-semibold text-wb-text">Authentication</legend>
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
-        <div className="flex flex-col gap-2">
-          <label htmlFor={typeId} className="text-[12.5px] font-medium text-wb-muted">Type</label>
-          <Select id={typeId} aria-describedby={`${typeId}-explain`} value={auth.type} onChange={(event) => onChange(authForType(event.target.value as DraftAuth['type']))}>
-            {(Object.keys(LABELS) as DraftAuth['type'][]).map((type) => <option key={type} value={type}>{LABELS[type]}</option>)}
-          </Select>
-          <p id={`${typeId}-explain`} className="m-0 text-[12px] leading-relaxed text-wb-muted">{explain(auth)}</p>
-        </div>
 
-        {auth.type !== 'none' && (
-          <div className="flex min-w-0 flex-col gap-4 lg:border-l lg:border-wb-line lg:pl-6">
-            {auth.type === 'api_key' && (
-              <>
-                <Row label={auth.location === 'header' ? 'Header name' : 'Parameter name'}>
-                  {(ids) => <Input {...ids} value={auth.name} spellCheck={false} autoComplete="off" onChange={(event) => onChange({ ...auth, name: event.target.value })} />}
-                </Row>
-                <Row label="Send in">
-                  {(ids) => (
-                    <Select {...ids} value={auth.location} onChange={(event) => onChange({ ...auth, location: event.target.value === 'query' ? 'query' : 'header' })}>
-                      <option value="header">Header</option>
-                      <option value="query">Query</option>
-                    </Select>
-                  )}
-                </Row>
-              </>
-            )}
-            {auth.type === 'basic' && (
-              <Row label="User name">
-                {(ids) => <Input {...ids} value={auth.username} spellCheck={false} autoComplete="off" onChange={(event) => onChange({ ...auth, username: event.target.value })} />}
-              </Row>
-            )}
-            <Row label={secretLabel} hint={`Only a label for your ${secretNoun}, such as "${secretExample}". Do not type the ${secretNoun} itself here.`}>
-              {(ids) => <Input {...ids} value={auth.secret} spellCheck={false} autoComplete="off" maxLength={40} onChange={(event) => onChange({ ...auth, secret: event.target.value.trim() })} />}
-            </Row>
-            <div className="grid grid-cols-1 gap-x-4 gap-y-1.5 sm:grid-cols-[9.5rem_minmax(0,1fr)] sm:items-start">
-              <span className="pt-2 text-[12.5px] font-medium text-wb-muted">Value</span>
-              <div className="flex min-w-0 flex-col gap-2">
-                {status}
-                <p className="m-0 text-[12px] text-wb-muted">
-                  The value is entered in the extension, never here. Each person sets their own value; the saved request keeps only the secret&apos;s name.
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
+      <div className="flex flex-col gap-2.5">
+        <div
+          role="radiogroup"
+          aria-label="Type"
+          aria-describedby={explainId}
+          className="inline-flex max-w-full flex-wrap gap-1 self-start rounded-xl border border-wb-line bg-wb-obsidian p-1"
+        >
+          {(Object.keys(LABELS) as DraftAuth['type'][]).map((type) => (
+            <label key={type} className="relative cursor-pointer">
+              <input
+                type="radio"
+                name={groupName}
+                value={type}
+                checked={auth.type === type}
+                onChange={() => onChange(authForType(type))}
+                className="peer sr-only"
+              />
+              <span className="block rounded-lg px-3.5 py-1.5 text-[12.5px] font-medium text-wb-muted transition hover:text-wb-text peer-checked:bg-wb-elevated peer-checked:text-wb-text peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-wb-accent/60">
+                {LABELS[type]}
+              </span>
+            </label>
+          ))}
+        </div>
+        <p id={explainId} className="m-0 flex items-start gap-1.5 text-[12.5px] leading-relaxed text-wb-muted">
+          <Info size={14} aria-hidden="true" className="mt-0.5 flex-none text-wb-dim" />
+          <span>{explain(auth)}</span>
+        </p>
       </div>
+
+      {hasDetails && (
+        <div className="flex flex-col gap-5 rounded-2xl border border-wb-line bg-wb-panel p-5">
+          {auth.type === 'api_key' && (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_9rem]">
+              <Field label={auth.location === 'header' ? 'Header name' : 'Parameter name'}>
+                <Input value={auth.name} spellCheck={false} autoComplete="off" onChange={(event) => onChange({ ...auth, name: event.target.value })} />
+              </Field>
+              <Field label="Send in">
+                <Select value={auth.location} onChange={(event) => onChange({ ...auth, location: event.target.value === 'query' ? 'query' : 'header' })}>
+                  <option value="header">Header</option>
+                  <option value="query">Query</option>
+                </Select>
+              </Field>
+            </div>
+          )}
+          {auth.type === 'basic' && (
+            <Field label="User name">
+              <Input value={auth.username} spellCheck={false} autoComplete="off" onChange={(event) => onChange({ ...auth, username: event.target.value })} />
+            </Field>
+          )}
+
+          <Field
+            label={secretLabel}
+            hint={`Only a label for your ${secretNoun}, such as "${secretExample}". Do not type the ${secretNoun} itself here.`}
+          >
+            <Input value={auth.secret} spellCheck={false} autoComplete="off" maxLength={40} onChange={(event) => onChange({ ...auth, secret: event.target.value.trim() })} />
+          </Field>
+
+          <div className="flex flex-col gap-3 border-t border-wb-line pt-5">
+            <div className="flex items-center gap-2 text-[12.5px] font-semibold text-wb-text">
+              <LockKeyhole size={14} aria-hidden="true" className="text-wb-accent-soft" />
+              <span>Secret value</span>
+            </div>
+            {status}
+            <p className="m-0 text-[12px] leading-relaxed text-wb-muted">
+              The value is entered in the extension, never here. Each person sets their own value; the saved request keeps only the secret&apos;s name.
+            </p>
+          </div>
+        </div>
+      )}
     </fieldset>
   );
 }
