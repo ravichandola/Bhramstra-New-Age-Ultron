@@ -1,14 +1,16 @@
 import { parseHttpUrl } from '@bhramastra/api-contracts';
-import { createRunner, type SecretResolver } from '@bhramastra/api-core';
+import { createRunner, type SecretResolver, type TokenProvider } from '@bhramastra/api-core';
 import { createBrowserTransport } from './browserTransport.ts';
 
 interface Options {
   approvedOrigins: readonly string[];
   secrets: SecretResolver;
+  /** Gives OAuth 2.0 requests their token. Without it they are refused, never sent without one. */
+  tokens?: TokenProvider;
 }
 
 /** Creates an extension-local runner from explicitly approved canonical HTTP(S) origins. */
-export function createBrowserWorkbenchRunner({ approvedOrigins, secrets }: Options) {
+export function createBrowserWorkbenchRunner({ approvedOrigins, secrets, tokens }: Options) {
   const approved = new Set<string>();
   for (const origin of approvedOrigins) {
     if (parseHttpUrl(origin)?.origin !== origin) throw new TypeError('Expected a canonical HTTP(S) origin.');
@@ -23,5 +25,6 @@ export function createBrowserWorkbenchRunner({ approvedOrigins, secrets }: Optio
     checkDestination: async (url) => isApproved(url),
     transport: createBrowserTransport({ isApproved }),
     secrets,
+    ...(tokens === undefined ? {} : { tokens }),
   });
 }

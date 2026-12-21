@@ -2,10 +2,12 @@ import {
   BRIDGE_LIMITS,
   SAVED_REQUEST_LIMITS,
   SECRET_NAME_PATTERN,
+  bridgeAuthSchema,
   savedRequestContentSchema,
+  type BridgeAuth,
   type SavedRequestContent,
 } from '@bhramastra/api-contracts';
-import { isCredentialName } from '@bhramastra/api-core';
+import { isCredentialName, oauthEndpointsOk } from '@bhramastra/api-core';
 import { IMPORT_LIMITS } from './types';
 
 export const DEFAULT_TIMEOUTS = {
@@ -206,6 +208,7 @@ export function secretNamesOf(content: SavedRequestContent): string[] {
   if (auth.type === 'bearer') return [auth.values.token.secret];
   if (auth.type === 'api_key') return [auth.values.value.secret];
   if (auth.type === 'basic') return [auth.values.password.secret];
+  if (auth.type === 'oauth2') return auth.values.clientSecret ? [auth.values.clientSecret.secret] : [];
   return [];
 }
 
@@ -227,4 +230,36 @@ export function sanitizeFolderPath(segments: readonly string[], maxDepth: number
     .map((segment) => cleanText(segment, SAVED_REQUEST_LIMITS.nameChars))
     .filter(Boolean)
     .slice(0, Math.max(0, maxDepth));
+}
+
+/**
+ * OAuth 2.0 settings found in a spec or collection, or null when they cannot be used (relative or plain http
+ * addresses, a missing token URL, or settings the contract refuses). The client ID is a variable the person fills in.
+ * No client secret value is ever read: only its name is set.
+ */
+export function oauthAuthFrom(input: {
+  grant: 'client_credentials' | 'authorization_code';
+  tokenUrl: unknown;
+  authUrl?: unknown;
+  clientId?: string;
+  scopes?: readonly string[];
+  secretName: string;
+  clientAuth?: 'basic' | 'body';
+}): BridgeAuth | null {
+  const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+  const tokenUrl = text(input.tokenUrl);
+  const authUrl = input.grant === 'authorization_code' ? text(input.authUrl) : '';
+  const scopes = (input.scopes ?? []).filter((scope) => /^[\x21\x23-\x5b\x5d-\x7e]+$/.test(scope)).join(' ');
+  const parsed = bridgeAuthSchema.safeParse({
+    type: 'oauth2',
+    values: {
+      grant: input.grant, tokenUrl, authUrl, clientId: input.clientId ?? '{{client_id}}', scopes, audience: '',
+      clientAuth: input.clientAuth ?? 'basic', clientSecret: { secret: input.secretName },
+    },
+  });
+  if (!parsed.success || parsed.data.type !== 'oauth2') return null;
+  const hasTemplate = (value: string) => value.includes('{{');
+  // Templates cannot be checked here; a complete address must be https (or loopback) like the extension requires.
+  if (!hasTemplate(tokenUrl) && !hasTemplate(authUrl) && !oauthEndpointsOk(parsed.data.values).ok) return null;
+  return parsed.data;
 }

@@ -456,6 +456,9 @@ describe('saved workbench: overflow menu and recent history', () => {
         send: vi.fn(),
         secretStatus: vi.fn(),
         openSecretSetup: vi.fn(),
+        oauthStatus: vi.fn(),
+        oauthStart: vi.fn(),
+        oauthClear: vi.fn(),
       } satisfies WorkbenchConnection,
     } as unknown as Services;
     renderWithServicesAndExtra(<SavedWorkbench workspaceId="w1" userId="u1" send={send} />, services);

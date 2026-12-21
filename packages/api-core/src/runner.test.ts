@@ -7,6 +7,7 @@ import {
   type RequestDefinition,
 } from '@bhramastra/api-contracts';
 import { describe, expect, it, vi } from 'vitest';
+import type { TokenProvider, TokenResult } from './auth.ts';
 import { createRunner, type ExecuteInput } from './runner.ts';
 
 type Dependencies = Parameters<typeof createRunner>[0];
@@ -18,6 +19,7 @@ type Overrides = {
   resolve?: Dependencies['secrets']['resolve'];
   previewBytes?: number;
   capabilities?: Partial<Capabilities>;
+  tokens?: TokenProvider;
 };
 
 const fixtureSecret = 'demo-runner-secret';
@@ -70,6 +72,7 @@ function harness(overrides: Overrides = {}) {
     transport: { capabilities: () => ({ ...capabilities, ...overrides.capabilities }), send },
     secrets: { resolve },
     checkDestination,
+    ...(overrides.tokens === undefined ? {} : { tokens: overrides.tokens }),
     ...(overrides.previewBytes === undefined ? {} : { previewBytes: overrides.previewBytes }),
   });
   const controller = new AbortController();
@@ -436,5 +439,155 @@ describe('Workbench single-request runner', () => {
     await expect(execute(definition({ auth: { type: 'none' } })))
       .resolves.toEqual({ outcome: 'response', status: 200, truncated: true });
     expect(previewText(events)).toBe('A');
+  });
+
+  // WB-EXE-05
+  describe('OAuth 2.0', () => {
+    const oauthAuth: RequestDefinition['auth'] = {
+      type: 'oauth2',
+      values: {
+        grant: 'client_credentials', tokenUrl: 'https://auth.example.test/token', authUrl: '', clientId: 'workbench',
+        clientSecret: { secret: 'client_secret' }, scopes: 'read', audience: '', clientAuth: 'basic',
+      },
+    };
+    const oauthRequest = (overrides: Partial<RequestDefinition> = {}) => definition({ auth: oauthAuth, ...overrides });
+    const authorization = (request: { headers: [string, string][] }) =>
+      request.headers.find(([name]) => name.toLowerCase() === 'authorization')?.[1];
+
+    function provider(...results: TokenResult[]) {
+      const accessToken = vi.fn<TokenProvider['accessToken']>(async () => results.shift() ?? { ok: false, error: { code: 'oauth_token_unreachable' } });
+      return { accessToken } satisfies TokenProvider;
+    }
+    const cached = (token: string): TokenResult => ({ ok: true, token, fresh: false, redact: [token] });
+    const fresh = (token: string): TokenResult => ({ ok: true, token, fresh: true, redact: [token] });
+    const status = (code: number): TransportResult => ({ outcome: 'response', status: code, headers: [] });
+
+    it('checks the destination first, then gets a token and sends it as a Bearer header', async () => {
+      const calls: string[] = [];
+      const tokens = { accessToken: vi.fn<TokenProvider['accessToken']>(async () => { calls.push('token'); return cached('tok-1'); }) };
+      const { execute, send } = harness({
+        tokens,
+        checkDestination: async () => { calls.push('approve'); return true; },
+        send: async (request, { onSent }) => { calls.push(`send ${authorization(request)}`); onSent(); return status(200); },
+      });
+      await expect(execute(oauthRequest())).resolves.toEqual({ outcome: 'response', status: 200, truncated: false });
+      expect(calls).toEqual(['approve', 'token', 'send Bearer tok-1']);
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not ask for a token when the destination is refused', async () => {
+      const tokens = provider(fresh('tok-1'));
+      const { execute, send } = harness({ tokens, checkDestination: async () => false });
+      await expect(execute(oauthRequest())).resolves.toMatchObject({ outcome: 'config_error', code: 'destination_denied' });
+      expect(tokens.accessToken).not.toHaveBeenCalled();
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    it('masks the token and the refresh token in an echoed response', async () => {
+      const tokens = provider({ ok: true, token: 'access-token-value', fresh: true, redact: ['access-token-value', 'refresh-token-value'] });
+      const { execute, events } = harness({
+        tokens,
+        send: async (_request, { onSent }) => {
+          onSent();
+          return {
+            outcome: 'response', status: 200, headers: [['X-Echo', 'Bearer access-token-value']],
+            body: readable('you sent access-token-', 'value and refresh-token-value'),
+          };
+        },
+      });
+      await execute(oauthRequest());
+      expect(JSON.stringify(events)).not.toContain('access-token-value');
+      expect(JSON.stringify(events)).not.toContain('refresh-token-value');
+    });
+
+    it('renews the token once when a cached token gets 401, and says so', async () => {
+      const tokens = provider(cached('old'), fresh('new'));
+      const seen: (string | undefined)[] = [];
+      const { execute, events, send } = harness({
+        tokens,
+        send: async (request, { onSent }) => {
+          onSent();
+          seen.push(authorization(request));
+          return seen.length === 1 ? { ...status(401), body: readable('expired') } : status(200);
+        },
+      });
+      await expect(execute(oauthRequest())).resolves.toEqual({ outcome: 'response', status: 200, truncated: false });
+      expect(seen).toEqual(['Bearer old', 'Bearer new']);
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(tokens.accessToken.mock.calls.map(([, , options]) => options)).toEqual([{ renew: false }, { renew: true }]);
+      expect(events.filter((event) => event.type === 'warning').map((event) => event.data)).toEqual([{ code: 'token_renewed' }]);
+      expect(JSON.stringify(events)).not.toContain('expired');
+    });
+
+    it('does not retry a 401 for a token that was just obtained', async () => {
+      const tokens = provider(fresh('new'));
+      const { execute, send } = harness({ tokens, send: async (_request, { onSent }) => { onSent(); return status(401); } });
+      await expect(execute(oauthRequest())).resolves.toMatchObject({ outcome: 'response', status: 401 });
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it('retries at most once, even when the new token also gets 401', async () => {
+      const tokens = provider(cached('old'), cached('still-cached'), cached('third'));
+      const { execute, send, events } = harness({ tokens, send: async (_request, { onSent }) => { onSent(); return status(401); } });
+      await expect(execute(oauthRequest())).resolves.toMatchObject({ outcome: 'response', status: 401 });
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(tokens.accessToken).toHaveBeenCalledTimes(2);
+      expect(events.filter((event) => event.type === 'warning')).toHaveLength(1);
+    });
+
+    it('does not retry other statuses, or other kinds of auth', async () => {
+      const forbidden = provider(cached('old'));
+      const a = harness({ tokens: forbidden, send: async (_request, { onSent }) => { onSent(); return status(403); } });
+      await a.execute(oauthRequest());
+      expect(a.send).toHaveBeenCalledTimes(1);
+
+      const b = harness({ tokens: provider(), send: async (_request, { onSent }) => { onSent(); return status(401); } });
+      await b.execute(definition());
+      expect(b.send).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not retry a request whose body may not be repeatable', async () => {
+      const tokens = provider(cached('old'), fresh('new'));
+      const { execute, send } = harness({ tokens, send: async (_request, { onSent }) => { onSent(); return status(401); } });
+      await execute(oauthRequest({ method: 'POST', body: { kind: 'binary', fileRef: 'f1' } }));
+      expect(send.mock.calls.length).toBeLessThanOrEqual(1);
+    });
+
+    it('retries a text body and sends it again unchanged', async () => {
+      const tokens = provider(cached('old'), fresh('new'));
+      const bodies: unknown[] = [];
+      const { execute } = harness({
+        tokens,
+        send: async (request, { onSent }) => { onSent(); bodies.push(request.body); return bodies.length === 1 ? status(401) : status(200); },
+      });
+      await execute(oauthRequest({ method: 'POST', body: { kind: 'raw', mime: 'application/json', text: '{"a":1}' } }));
+      expect(bodies).toHaveLength(2);
+      expect(bodies[1]).toEqual(bodies[0]);
+    });
+
+    it.each([
+      [{ code: 'oauth_token_required' }, undefined], [{ code: 'oauth_not_approved' }, undefined],
+      [{ code: 'oauth_token_unreachable' }, undefined], [{ code: 'oauth_token_failed', name: 'invalid_client' }, 'invalid_client'],
+      [{ code: 'missing_secret', name: 'client_secret' }, 'client_secret'],
+    ] as const)('stops with %j and sends nothing', async (error, name) => {
+      const { execute, send } = harness({ tokens: provider({ ok: false, error }) });
+      const result = await execute(oauthRequest());
+      expect(result).toEqual(name === undefined ? { outcome: 'config_error', code: error.code } : { outcome: 'config_error', code: error.code, name });
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    it('refuses an OAuth 2.0 request when the runner has no token provider, and sends nothing', async () => {
+      const { execute, send, resolve } = harness();
+      await expect(execute(oauthRequest())).resolves.toMatchObject({ outcome: 'config_error', code: 'invalid_auth' });
+      expect(send).not.toHaveBeenCalled();
+      expect(resolve).not.toHaveBeenCalled();
+    });
+
+    it('stops when a renewed token cannot be obtained, and shows the config error', async () => {
+      const tokens = provider(cached('old'), { ok: false, error: { code: 'oauth_token_failed', name: 'invalid_grant' } });
+      const { execute, send } = harness({ tokens, send: async (_request, { onSent }) => { onSent(); return status(401); } });
+      await expect(execute(oauthRequest())).resolves.toEqual({ outcome: 'config_error', code: 'oauth_token_failed', name: 'invalid_grant' });
+      expect(send).toHaveBeenCalledTimes(1);
+    });
   });
 });

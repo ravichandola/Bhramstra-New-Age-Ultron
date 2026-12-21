@@ -110,6 +110,10 @@ function authToDraft(auth: SavedRequestContent['definition']['auth']): DraftAuth
   if (auth.type === 'api_key') {
     return { type: 'api_key', location: auth.values.location, name: auth.values.name, secret: auth.values.value.secret };
   }
+  if (auth.type === 'oauth2') {
+    const { grant, tokenUrl, authUrl, clientId, scopes, audience, clientAuth, clientSecret } = auth.values;
+    return { type: 'oauth2', grant, tokenUrl, authUrl, clientId, scopes, audience, clientAuth, secret: clientSecret?.secret ?? '' };
+  }
   return NO_AUTH;
 }
 

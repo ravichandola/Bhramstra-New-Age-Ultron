@@ -2,6 +2,12 @@ import {
   WORKBENCH_BRIDGE_VERSION,
   workbenchHelloRequestSchema,
   workbenchHelloResponseSchema,
+  workbenchOAuthClearRequestSchema,
+  workbenchOAuthClearResponseSchema,
+  workbenchOAuthStartRequestSchema,
+  workbenchOAuthStartResponseSchema,
+  workbenchOAuthStatusRequestSchema,
+  workbenchOAuthStatusResponseSchema,
   workbenchSecretSetupRequestSchema,
   workbenchSecretSetupResponseSchema,
   workbenchSecretStatusRequestSchema,
@@ -36,6 +42,8 @@ function chromeRuntime(): Runtime | undefined {
 }
 
 const SECRET_ASK_MS = 5_000;
+/** Get token for client credentials makes a network call to the token address, so it may take a while. */
+const OAUTH_START_MS = 25_000;
 
 /** What a contracts schema offers, without this package depending on zod itself. */
 interface Parser<T> { safeParse(value: unknown): { success: true; data: T } | { success: false } }
@@ -45,7 +53,7 @@ interface Parser<T> { safeParse(value: unknown): { success: true; data: T } | { 
  * answer, or answered something else (an extension from before secrets); `unavailable` is a timeout or a throw.
  */
 function askSecret<T>(
-  runtime: Runtime | undefined, extensionId: string, message: object, schema: Parser<T>,
+  runtime: Runtime | undefined, extensionId: string, message: object, schema: Parser<T>, timeoutMs: number = SECRET_ASK_MS,
 ): Promise<{ answer: T } | 'incompatible' | 'unavailable'> {
   if (!runtime || !ID.test(extensionId)) return Promise.resolve('unavailable');
   return new Promise((resolve) => {
@@ -53,7 +61,7 @@ function askSecret<T>(
       clearTimeout(timeout);
       resolve(result);
     };
-    const timeout = setTimeout(() => finish('unavailable'), SECRET_ASK_MS);
+    const timeout = setTimeout(() => finish('unavailable'), timeoutMs);
     try {
       runtime.sendMessage(extensionId, message, (reply) => {
         if (runtime.lastError || reply == null) return finish('incompatible');
@@ -93,6 +101,28 @@ export function createChromeWorkbenchConnection(extensionId: string, getRuntime 
       });
       if (!outgoing.success) return 'check_failed';
       const result = await askSecret(getRuntime(), extensionId, outgoing.data, workbenchSecretSetupResponseSchema);
+      return typeof result === 'string' ? result : result.answer.status;
+    },
+    async oauthStatus(input) {
+      const outgoing = workbenchOAuthStatusRequestSchema.safeParse({ type: 'BHRAMASTRA_WORKBENCH_OAUTH_STATUS', version: WORKBENCH_BRIDGE_VERSION, ...input });
+      if (!outgoing.success) return { status: 'invalid_settings', token: 'none', expiresAt: null };
+      const result = await askSecret(getRuntime(), extensionId, outgoing.data, workbenchOAuthStatusResponseSchema);
+      if (typeof result === 'string') return { status: result, token: 'none', expiresAt: null };
+      const { status, token, expiresAt, scope, redirectUri } = result.answer;
+      return { status, token, expiresAt, ...(scope === undefined ? {} : { scope }), ...(redirectUri === undefined ? {} : { redirectUri }) };
+    },
+    async oauthStart(input) {
+      const outgoing = workbenchOAuthStartRequestSchema.safeParse({ type: 'BHRAMASTRA_WORKBENCH_OAUTH_START', version: WORKBENCH_BRIDGE_VERSION, ...input });
+      if (!outgoing.success) return { status: 'invalid_settings' };
+      const result = await askSecret(getRuntime(), extensionId, outgoing.data, workbenchOAuthStartResponseSchema, OAUTH_START_MS);
+      if (typeof result === 'string') return { status: result };
+      const { status, name } = result.answer;
+      return name === undefined ? { status } : { status, name };
+    },
+    async oauthClear(input) {
+      const outgoing = workbenchOAuthClearRequestSchema.safeParse({ type: 'BHRAMASTRA_WORKBENCH_OAUTH_CLEAR', version: WORKBENCH_BRIDGE_VERSION, ...input });
+      if (!outgoing.success) return 'invalid_settings';
+      const result = await askSecret(getRuntime(), extensionId, outgoing.data, workbenchOAuthClearResponseSchema);
       return typeof result === 'string' ? result : result.answer.status;
     },
     async check(userId, workspaceId) {

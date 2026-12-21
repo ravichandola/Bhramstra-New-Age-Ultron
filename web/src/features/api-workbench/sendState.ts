@@ -10,6 +10,8 @@ export interface SendState {
   origin?: string;
   reason?: WorkbenchRefusal;
   warnings: string[];
+  /** The server rejected the OAuth 2.0 token, so the extension got a new one and sent the request again. */
+  tokenRenewed?: boolean;
   status?: number;
   headers: [string, string][];
   body: string;
@@ -35,7 +37,10 @@ export function nextSendState(state: SendState, update: WorkbenchSendUpdate): Se
       const { event } = update;
       switch (event.type) {
         case 'accepted': return { ...state, phase: 'sending' };
-        case 'warning': return { ...state, warnings: [...state.warnings, event.data.name] };
+        case 'warning':
+          return event.data.code === 'missing_variable'
+            ? { ...state, warnings: [...state.warnings, event.data.name] }
+            : { ...state, tokenRenewed: true };
         case 'headers': return { ...state, status: event.data.status, headers: event.data.headers };
         case 'preview_chunk': return { ...state, body: state.body + event.data.text };
         case 'timing': return { ...state, timings: { ...state.timings, [event.data.phase]: event.data } };

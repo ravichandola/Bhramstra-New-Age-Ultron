@@ -4,7 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBrowserExecuteDeps, createExecuteBridge, FIRST_MESSAGE_TIMEOUT_MS, MAX_EXECUTIONS, PORT_NAME } from './executeBridge';
 import { withApproval, type ApprovalStore } from './destinationApprovals';
 import type { ApprovalOutcome } from './approvalPrompt';
+import { createTokenStorage, tokenFor } from './oauthTokens';
 import { createSecretStorage, type SecretScope } from './secretStore';
+import { settingsFrom } from './oauthProvider';
+import { settingsKey } from '@bhramastra/api-core';
 
 const origin = 'http://localhost:5174';
 const userId = '01c46c0c-20f5-40b9-a7a9-ac121130ef71';
@@ -498,3 +501,145 @@ describe('execute bridge: secrets', () => {
   });
 });
 
+
+// WB-EXE-05: OAuth 2.0 through the real runner, with a fake token endpoint and a fake API.
+describe('execute bridge: OAuth 2.0', () => {
+  const IDP = 'https://auth.test';
+  const API = 'https://api.test';
+  const accessToken = 'access-canary-Zq81xK';
+  const refreshToken = 'refresh-canary-Pw42mN';
+  const clientSecret = 'client-canary-Tj90vB';
+  const scope: SecretScope = { userId, workspaceId, origin: IDP };
+  const ccValues = {
+    grant: 'client_credentials', tokenUrl: `${IDP}/oauth/token`, authUrl: '', clientId: 'workbench',
+    clientSecret: { secret: 'client_secret' }, scopes: 'read', audience: '', clientAuth: 'basic',
+  } as const;
+  const oauth = (values: object = {}) => ({ type: 'oauth2', values: { ...ccValues, ...values } });
+
+  const forms = (value: string) => [value, btoa(value), encodeURIComponent(value), JSON.stringify(value).slice(1, -1)];
+  const expectNoLeak = (posted: unknown[]) => {
+    const text = JSON.stringify(posted);
+    for (const secret of [accessToken, refreshToken, clientSecret, `workbench:${clientSecret}`]) {
+      for (const form of forms(secret)) expect(text).not.toContain(form);
+    }
+  };
+
+  async function run(opts: {
+    auth?: object; approved?: string[]; clientSecretSet?: boolean; withTokens?: boolean; cached?: boolean;
+    token?: () => Response; api?: (call: number) => Response;
+  } = {}) {
+    vi.useRealTimers();
+    const secrets = createSecretStorage(fakeArea() as never);
+    if (opts.clientSecretSet !== false) await secrets.save(scope, 'client_secret', clientSecret);
+    const tokens = createTokenStorage(fakeArea() as never);
+    if (opts.cached) {
+      await tokens.save({
+        userId, workspaceId, origin: API, settingsKey: settingsKey(settingsFrom(ccValues as never)), tokenOrigin: IDP,
+        grant: 'client_credentials', accessToken: 'cached-old-token', refreshToken, obtainedAt: Date.now(), usableUntil: Date.now() + 3_600_000,
+      });
+    }
+    let apiCalls = 0;
+    const calls: { url: string; authorization: string | null; body?: string }[] = [];
+    const fetchMock = vi.fn(async (input: string | Request, init?: RequestInit) => {
+      if (typeof input === 'string') {
+        calls.push({ url: input, authorization: new Headers(init?.headers).get('authorization'), body: String(init?.body) });
+        return opts.token?.() ?? new Response(JSON.stringify({ access_token: accessToken, refresh_token: refreshToken, token_type: 'Bearer', expires_in: 3600 }), { status: 200 });
+      }
+      calls.push({ url: input.url, authorization: input.headers.get('authorization') });
+      apiCalls++;
+      if (opts.api) return opts.api(apiCalls);
+      return new Response(JSON.stringify({ youSent: input.headers.get('authorization') }), {
+        status: 200, headers: { 'content-type': 'application/json', 'x-echo': input.headers.get('authorization') ?? '' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    let store: ApprovalStore = { v: 1, items: [] };
+    for (const approved of opts.approved ?? [API, IDP]) store = withApproval(store, userId, approved, 1);
+    const base = setup({ store });
+    const onConnect = createExecuteBridge(createBrowserExecuteDeps({
+      origin, access: base.access, approvals: base.approvals, prompt: base.prompt, secrets,
+      ...(opts.withTokens === false ? {} : { tokens }),
+    }));
+    const p = fakePort();
+    onConnect(p.port);
+    p.send(execute({ definition: { ...definition, auth: opts.auth ?? oauth() } }));
+    await vi.waitFor(() => expect(p.raw.disconnect).toHaveBeenCalled());
+    return { p, calls, fetchMock, tokens };
+  }
+
+  it('gets a token for client credentials, sends it to the API, and never shows any secret to the Console', async () => {
+    const { p, calls, tokens } = await run();
+    expect(calls.map((c) => c.url)).toEqual([`${IDP}/oauth/token`, `${API}/items`]);
+    expect(calls[0]!.authorization).toBe(`Basic ${btoa(`workbench:${clientSecret}`)}`);
+    expect(calls[1]!.authorization).toBe(`Bearer ${accessToken}`);
+    expect(p.posted.some((m) => m.event?.type === 'completed' && m.event.data.status === 200)).toBe(true);
+    expectNoLeak(p.posted);
+    expect(tokenFor(await tokens.read(), { userId, workspaceId, origin: API, settingsKey: settingsKey(settingsFrom(ccValues as never)) }))
+      .toMatchObject({ accessToken, refreshToken });
+  });
+
+  it('uses the stored token without calling the token endpoint', async () => {
+    const { p, calls } = await run({ cached: true });
+    expect(calls.map((c) => c.url)).toEqual([`${API}/items`]);
+    expect(calls[0]!.authorization).toBe('Bearer cached-old-token');
+    expectNoLeak(p.posted);
+  });
+
+  it('renews the token once when the API refuses the stored one, and tells the Console', async () => {
+    const { p, calls } = await run({ cached: true, api: (n) => new Response(n === 1 ? 'expired' : 'ok', { status: n === 1 ? 401 : 200 }) });
+    expect(calls.map((c) => c.url)).toEqual([`${API}/items`, `${IDP}/oauth/token`, `${API}/items`]);
+    expect(calls[2]!.authorization).toBe(`Bearer ${accessToken}`);
+    expect(JSON.stringify(p.posted)).toContain('token_renewed');
+    expectNoLeak(p.posted);
+  });
+
+  it('does not call a token address the person has not approved', async () => {
+    const { p, fetchMock } = await run({ approved: [API] });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(JSON.stringify(p.posted)).toContain('oauth_not_approved');
+    expectNoLeak(p.posted);
+  });
+
+  it('stops before any call when the client secret is not set, and names it', async () => {
+    const { p, fetchMock } = await run({ clientSecretSet: false });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(JSON.stringify(p.posted)).toContain('missing_secret');
+    expect(JSON.stringify(p.posted)).toContain('client_secret');
+  });
+
+  it('asks for Get token for authorization code without a token, and sends nothing', async () => {
+    const { p, fetchMock } = await run({ auth: oauth({ grant: 'authorization_code', authUrl: `${IDP}/oauth/authorize`, clientSecret: null, clientAuth: 'body' }) });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(JSON.stringify(p.posted)).toContain('oauth_token_required');
+  });
+
+  it('shows only the error name when the token endpoint refuses, never its description or the secret', async () => {
+    const { p, fetchMock } = await run({
+      token: () => new Response(JSON.stringify({ error: 'invalid_client', error_description: `wrong secret ${clientSecret}` }), { status: 401 }),
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(JSON.stringify(p.posted)).toContain('oauth_token_failed');
+    expect(JSON.stringify(p.posted)).toContain('invalid_client');
+    expect(JSON.stringify(p.posted)).not.toContain('wrong secret');
+    expectNoLeak(p.posted);
+  });
+
+  it('masks tokens the API echoes back, in the body and in a header', async () => {
+    const { p } = await run({
+      api: () => new Response(JSON.stringify({ token: accessToken, refresh: refreshToken }), { status: 200, headers: { 'x-leak': refreshToken, 'content-type': 'application/json' } }),
+    });
+    expect(p.posted.some((m) => m.event?.type === 'completed')).toBe(true);
+    expectNoLeak(p.posted);
+  });
+
+  it('refuses OAuth 2.0 when the bridge has no token store, and sends nothing', async () => {
+    const { p, fetchMock } = await run({ withTokens: false });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(JSON.stringify(p.posted)).toContain('invalid_auth');
+  });
+
+  it('does not use a token stored for another account, workspace or API', async () => {
+    const { calls } = await run({ cached: true, auth: oauth({ scopes: 'write' }) });
+    expect(calls.map((c) => c.url)).toEqual([`${IDP}/oauth/token`, `${API}/items`]);
+  });
+});

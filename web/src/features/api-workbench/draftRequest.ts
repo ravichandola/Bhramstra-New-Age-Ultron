@@ -1,4 +1,4 @@
-import { SECRET_NAME_PATTERN, type BridgeAuth, type BridgeDefinition } from '@bhramastra/api-contracts';
+import { SECRET_NAME_PATTERN, bridgeAuthSchema, type BridgeAuth, type BridgeDefinition } from '@bhramastra/api-contracts';
 import { compileRequest, type CompileDiagnostic } from '@bhramastra/api-core';
 import type { RequestRow } from './RequestRows';
 
@@ -19,28 +19,50 @@ export type DraftAuth =
   | { type: 'none' }
   | { type: 'bearer'; secret: string }
   | { type: 'api_key'; location: 'header' | 'query'; name: string; secret: string }
-  | { type: 'basic'; username: string; secret: string };
+  | { type: 'basic'; username: string; secret: string }
+  | {
+    type: 'oauth2';
+    grant: 'client_credentials' | 'authorization_code';
+    tokenUrl: string;
+    /** Empty for client credentials. */
+    authUrl: string;
+    clientId: string;
+    scopes: string;
+    audience: string;
+    clientAuth: 'basic' | 'body';
+    /** The client secret's name. Empty is a public client, which authorization code allows. */
+    secret: string;
+  };
 
 export const NO_AUTH: DraftAuth = { type: 'none' };
 
 /** The name a new secret starts with for each type. */
-export const DEFAULT_SECRET: Record<Exclude<DraftAuth['type'], 'none'>, string> = { bearer: 'token', api_key: 'api_key', basic: 'password' };
+export const DEFAULT_SECRET: Record<Exclude<DraftAuth['type'], 'none'>, string> = {
+  bearer: 'token', api_key: 'api_key', basic: 'password', oauth2: 'client_secret',
+};
 
 export function authForType(type: DraftAuth['type']): DraftAuth {
   if (type === 'bearer') return { type, secret: DEFAULT_SECRET.bearer };
   if (type === 'api_key') return { type, location: 'header', name: 'X-Api-Key', secret: DEFAULT_SECRET.api_key };
   if (type === 'basic') return { type, username: '', secret: DEFAULT_SECRET.basic };
+  if (type === 'oauth2') {
+    return {
+      type, grant: 'client_credentials', tokenUrl: '', authUrl: '', clientId: '', scopes: '', audience: '', clientAuth: 'basic',
+      secret: DEFAULT_SECRET.oauth2,
+    };
+  }
   return NO_AUTH;
 }
 
 /** The secret a draft needs, or null. */
-export const secretNameOf = (auth: DraftAuth): string | null => (auth.type === 'none' ? null : auth.secret);
+export const secretNameOf = (auth: DraftAuth): string | null => (auth.type === 'none' || auth.secret === '' ? null : auth.secret);
 
 const SECRET_NAME_ERROR = 'Name the secret with lower-case letters, digits and underscores, starting with a letter (for example token). The value is entered in the extension, not here.';
 
 /** The saved form of the authentication, or what is wrong with it. Shared by Validate, Send and Save. */
 export function authToDefinition(auth: DraftAuth): { auth: BridgeAuth } | { error: string } {
   if (auth.type === 'none') return { auth: { type: 'none' } };
+  if (auth.type === 'oauth2') return oauthToDefinition(auth);
   if (!SECRET_NAME_PATTERN.test(auth.secret)) return { error: SECRET_NAME_ERROR };
   if (auth.type === 'bearer') return { auth: { type: 'bearer', values: { token: { secret: auth.secret } } } };
   if (auth.type === 'basic') {
@@ -52,10 +74,31 @@ export function authToDefinition(auth: DraftAuth): { auth: BridgeAuth } | { erro
   return { auth: { type: 'api_key', values: { location: auth.location, name, value: { secret: auth.secret } } } };
 }
 
+/** The saved form of OAuth 2.0 settings. A public client (authorization code only) may leave the secret name empty. */
+function oauthToDefinition(auth: Extract<DraftAuth, { type: 'oauth2' }>): { auth: BridgeAuth } | { error: string } {
+  const tokenUrl = auth.tokenUrl.trim();
+  const authUrl = auth.grant === 'authorization_code' ? auth.authUrl.trim() : '';
+  const clientId = auth.clientId.trim();
+  if (!tokenUrl) return { error: 'Enter the token URL.' };
+  if (auth.grant === 'authorization_code' && !authUrl) return { error: 'Enter the authorization URL.' };
+  if (!clientId) return { error: 'Enter the client ID.' };
+  const needsSecret = auth.grant === 'client_credentials' || auth.secret !== '';
+  if (needsSecret && !SECRET_NAME_PATTERN.test(auth.secret)) return { error: SECRET_NAME_ERROR };
+  const scopes = auth.scopes.split(/\s+/).filter(Boolean).join(' ');
+  const parsed = bridgeAuthSchema.safeParse({
+    type: 'oauth2',
+    values: {
+      grant: auth.grant, tokenUrl, authUrl, clientId, scopes, audience: auth.audience.trim(), clientAuth: auth.clientAuth,
+      clientSecret: needsSecret ? { secret: auth.secret } : null,
+    },
+  });
+  return parsed.success ? { auth: parsed.data } : { error: 'Check the OAuth 2.0 settings: the addresses, client ID, scopes and audience.' };
+}
+
 /** Authentication that would send the same header or parameter twice is refused before anything is sent. */
 export function authConflict(auth: DraftAuth, draft: Pick<Draft, 'headers' | 'query'>): string | null {
   const names = (rows: RequestRow[]) => rows.filter((row) => row.enabled && row.key.trim()).map((row) => row.key.trim().toLowerCase());
-  if ((auth.type === 'bearer' || auth.type === 'basic') && names(draft.headers).includes('authorization')) {
+  if ((auth.type === 'bearer' || auth.type === 'basic' || auth.type === 'oauth2') && names(draft.headers).includes('authorization')) {
     return 'Remove the Authorization header or set Authentication to None.';
   }
   if (auth.type === 'api_key') {
@@ -72,6 +115,10 @@ export function describeAuth(auth: DraftAuth): string | null {
   if (auth.type === 'none') return null;
   if (auth.type === 'bearer') return `Bearer token (secret ${auth.secret})`;
   if (auth.type === 'basic') return `Basic (secret ${auth.secret})`;
+  if (auth.type === 'oauth2') {
+    const grant = auth.grant === 'client_credentials' ? 'client credentials' : 'authorization code';
+    return `OAuth 2.0 ${grant}${auth.secret ? ` (client secret ${auth.secret})` : ''}`;
+  }
   return `API key ${auth.name.trim()} in ${auth.location === 'header' ? 'a header' : 'the query'} (secret ${auth.secret})`;
 }
 
@@ -141,6 +188,10 @@ export function usedVariableNames(definition: BridgeDefinition): Set<string> {
   for (const row of definition.headers) if (row.enabled) { collectTokens(row.key, used); collectTokens(row.value, used); }
   if (definition.auth.type === 'api_key') collectTokens(definition.auth.values.name, used);
   if (definition.auth.type === 'basic') collectTokens(definition.auth.values.username, used);
+  if (definition.auth.type === 'oauth2') {
+    const { tokenUrl, authUrl, clientId, scopes, audience } = definition.auth.values;
+    for (const field of [tokenUrl, authUrl, clientId, scopes, audience]) collectTokens(field, used);
+  }
   if (definition.body.kind === 'raw') {
     collectTokens(definition.body.mime, used);
     collectTokens(definition.body.text, used);
@@ -224,4 +275,43 @@ export function draftOrigin(draft: Draft, extraVars: Record<string, string> = {}
     { profile: 'native', scopes: { local: { ...extraVars, ...draftOverrides(draft.variables.map(({ key, value }) => [key.trim(), value] as const), extraVars) } } },
   );
   return result.ok ? new URL(result.request.url).origin : null;
+}
+
+export interface ResolvedOAuth {
+  /** The settings with variables filled in, the way the extension reads them. */
+  oauth: Extract<BridgeAuth, { type: 'oauth2' }>['values'];
+  /** The API address the token is for. */
+  apiOrigin: string;
+  /** Where the token request goes: the client secret is set for this address. */
+  tokenOrigin: string;
+}
+
+/** The OAuth 2.0 settings of a draft with variables filled in, or null when they are not complete yet. */
+export function resolveOAuth(draft: Draft, extraVars: Record<string, string> = {}): ResolvedOAuth | null {
+  if (draft.auth.type !== 'oauth2') return null;
+  const built = draftRequest(draft, extraVars);
+  const apiOrigin = draftOrigin(draft, extraVars);
+  if ('error' in built || !apiOrigin || built.definition.auth.type !== 'oauth2') return null;
+  const fill = (text: string): string | null => {
+    let missing = false;
+    const out = text.replace(/\{\{\s*([^{}\s]+)\s*\}\}/g, (_all, name: string) => {
+      if (name === '__proto__' || !Object.hasOwn(built.variables, name)) { missing = true; return ''; }
+      return built.variables[name]!;
+    });
+    return missing ? null : out;
+  };
+  const v = built.definition.auth.values;
+  // The same tidying as the request compiler, so the extension looks up the token this Send will use.
+  const tidy = (text: string): string | null => fill(text)?.trim() ?? null;
+  const tokenUrl = tidy(v.tokenUrl);
+  const authUrl = tidy(v.authUrl);
+  const clientId = tidy(v.clientId);
+  const scopesRaw = fill(v.scopes);
+  const scopes = scopesRaw === null ? null : scopesRaw.split(/\s+/).filter(Boolean).join(' ');
+  const audience = tidy(v.audience);
+  if ([v.tokenUrl, v.authUrl, v.clientId, v.scopes, v.audience].some((text) => /\{\{\s*\$/.test(text))) return null;
+  if (tokenUrl === null || authUrl === null || clientId === null || scopes === null || audience === null) return null;
+  let tokenOrigin: string;
+  try { tokenOrigin = new URL(tokenUrl).origin; } catch { return null; }
+  return { oauth: { ...v, tokenUrl, authUrl, clientId, scopes, audience }, apiOrigin, tokenOrigin };
 }

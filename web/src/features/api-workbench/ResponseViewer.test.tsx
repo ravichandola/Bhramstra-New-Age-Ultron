@@ -93,6 +93,9 @@ describe('response viewer', () => {
     [{ outcome: 'config_error', code: 'invalid_secret' }, 'The secret has characters this authentication type cannot send. Set it again in the extension.'],
     [{ outcome: 'config_error', code: 'invalid_auth' }, 'Check the authentication settings.'],
     [{ outcome: 'config_error', code: 'secret_lookup_failed' }, 'The extension could not read the secret. Try again.'],
+    [{ outcome: 'config_error', code: 'oauth_token_required' }, 'Get a token under Authentication, then send again.'],
+    [{ outcome: 'config_error', code: 'oauth_token_unreachable' }, 'The extension could not reach the token URL. Check the address and your network.'],
+    [{ outcome: 'config_error', code: 'oauth_token_failed', name: 'invalid_client' }, 'The provider refused the token request (invalid_client). Check the client ID, secret, scopes and token URL.'],
     [{ outcome: 'config_error', code: 'something_new' }, 'The request could not be prepared. Check its settings.'],
   ] as [ExecutionResult, string][])('explains %j', (result, message) => {
     expect(resultMessage(result as never)).toBe(message);

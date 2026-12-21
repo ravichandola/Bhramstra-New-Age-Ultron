@@ -144,6 +144,15 @@ local storage when asked and answers only for the account, workspace and destina
 name set for another address is not found. The saved definition and the bridge carry `{secret: name}` only
 ([ADR-016](09-decision-log.md#adr-016-secrets-live-in-the-extension-of-each-person)).
 
+OAuth 2.0 ([ADR-017](09-decision-log.md#adr-017-oauth-20-runs-in-the-extension-and-tokens-stay-in-memory)) adds a token
+provider the runner calls after the destination check. The protocol helpers are pure
+([oauth.ts](../../packages/api-core/src/oauth.ts)); the extension's
+[provider](../../src/apiWorkbench/oauthProvider.ts) makes the token calls and keeps tokens in
+[session storage](../../src/apiWorkbench/oauthTokens.ts), and the
+[bridge](../../src/apiWorkbench/oauthBridge.ts) answers the Console's status, start and clear questions and finishes the
+authorization-code sign-in started in an extension window. The runner adds `Authorization: Bearer`, and on a 401 renews
+the token and sends again once.
+
 The [single-request runner](../../packages/api-core/src/runner.ts) uses an injected destination check, secret
 resolver, transport and event sink. The destination check runs before secret lookup. The transport makes a single
 HTTP hop and marks when request bytes may have left. The runner returns 3xx as an HTTP response and reports

@@ -4,15 +4,18 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   APPROVALS_KEY, REMOVE_TYPE, approvedOriginsFor, parseApprovals,
 } from '../../apiWorkbench/destinationApprovals';
+import { OAUTH_TOKEN_REMOVE_TYPE } from '../../apiWorkbench/oauthBridge';
+import { OAUTH_TOKENS_KEY, listTokens, parseTokens, type TokenListing } from '../../apiWorkbench/oauthTokens';
 import { SECRET_REMOVE_TYPE } from '../../apiWorkbench/secretBridge';
 import { SECRETS_KEY, listSecrets, parseSecrets, type SecretListing } from '../../apiWorkbench/secretStore';
 import { createSupabaseWorkbenchAccess } from '../../apiWorkbench/workbenchAccess';
 import { SecretsList } from './SecretsList';
+import { TokensList } from './TokensList';
 
 type View =
   | { state: 'loading' }
   | { state: 'signed_out' }
-  | { state: 'ready'; origins: string[]; secrets: SecretListing[]; workspaceNames: Record<string, string> };
+  | { state: 'ready'; origins: string[]; secrets: SecretListing[]; tokens: TokenListing[]; workspaceNames: Record<string, string> };
 
 /** The destinations this account has approved for API Workbench, with a way to take each one back. */
 export function ApprovedDestinations() {
@@ -24,12 +27,15 @@ export function ApprovedDestinations() {
     const userId = await access?.currentUserId().catch(() => null);
     if (!userId) return setView({ state: 'signed_out' });
     const stored = await chrome.storage.local.get([APPROVALS_KEY, SECRETS_KEY]);
+    // Tokens are kept in memory only (session storage).
+    const tokenStore = await chrome.storage.session.get(OAUTH_TOKENS_KEY).catch(() => ({}));
     // Names are a convenience: without them the list says "Another workspace".
     const workspaces = (await access?.workspaces?.().catch(() => [])) ?? [];
     setView({
       state: 'ready',
       origins: approvedOriginsFor(parseApprovals(stored[APPROVALS_KEY]), userId),
       secrets: listSecrets(parseSecrets(stored[SECRETS_KEY]), userId),
+      tokens: listTokens(parseTokens((tokenStore as Record<string, unknown>)[OAUTH_TOKENS_KEY]), userId),
       workspaceNames: Object.fromEntries(workspaces.flatMap((w) => (w.name ? [[w.id, w.name]] : []))),
     });
   }, []);
@@ -46,6 +52,15 @@ export function ApprovedDestinations() {
     setFailed(false);
     const reply = await chrome.runtime.sendMessage({
       type: SECRET_REMOVE_TYPE, workspaceId: item.workspaceId, origin: item.origin, name: item.name,
+    }).catch(() => undefined) as { ok?: boolean } | undefined;
+    if (!reply?.ok) setFailed(true);
+    await load();
+  }
+
+  async function removeToken(item: TokenListing) {
+    setFailed(false);
+    const reply = await chrome.runtime.sendMessage({
+      type: OAUTH_TOKEN_REMOVE_TYPE, workspaceId: item.workspaceId, origin: item.origin, settingsKey: item.settingsKey,
     }).catch(() => undefined) as { ok?: boolean } | undefined;
     if (!reply?.ok) setFailed(true);
     await load();
@@ -72,6 +87,7 @@ export function ApprovedDestinations() {
         </Card>
       )}
       {view.state === 'ready' && <SecretsList items={view.secrets} workspaceNames={view.workspaceNames} onRemove={(item) => void removeSecret(item)} />}
+      {view.state === 'ready' && <TokensList items={view.tokens} workspaceNames={view.workspaceNames} onRemove={(item) => void removeToken(item)} />}
       {failed && <p role="alert" className="text-[12.5px] text-danger">Could not remove it. Try again.</p>}
     </main>
   );

@@ -79,6 +79,10 @@ rows, logs, emitted events and exported files for them.
   outsider).
 - End-to-end tests create unique accounts per run, as `e2e-backend/support.ts` does.
 - OAuth is tested against Keycloak in Docker with a realm file in the repo, never against a real provider's account.
+  Until that exists, the fixture server has a token endpoint and a protected route, and
+  `src/apiWorkbench/oauthFixture.test.ts` runs the real runner and token client against them over loopback (token,
+  reuse, renewal after a revoked token, a wrong client secret). The authorization-code sign-in window is checked by hand
+  in Chrome.
 
 ## 5. Traceability
 

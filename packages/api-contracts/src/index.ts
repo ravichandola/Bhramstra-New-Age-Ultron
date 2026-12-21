@@ -1,3 +1,6 @@
+export { OAUTH_LIMITS, oauth2ValuesSchema, oauthClientAuthSchema, oauthGrantSchema } from './oauth2.ts';
+export type { OAuthClientAuth, OAuthGrant } from './oauth2.ts';
+
 export { requestDefinitionSchema, secretRefSchema, timeoutsSchema } from './request.ts';
 export type { RequestDefinition, SecretRef, Timeouts } from './request.ts';
 
@@ -13,6 +16,12 @@ export {
   bridgeDefinitionSchema,
   workbenchCancelSchema,
   workbenchEventSchema,
+  workbenchOAuthClearRequestSchema,
+  workbenchOAuthClearResponseSchema,
+  workbenchOAuthStartRequestSchema,
+  workbenchOAuthStartResponseSchema,
+  workbenchOAuthStatusRequestSchema,
+  workbenchOAuthStatusResponseSchema,
   workbenchSecretSetupRequestSchema,
   workbenchSecretSetupResponseSchema,
   workbenchSecretStatusRequestSchema,
@@ -32,6 +41,12 @@ export {
 export type {
   BridgeAuth,
   BridgeDefinition,
+  WorkbenchOAuthClearRequest,
+  WorkbenchOAuthClearResponse,
+  WorkbenchOAuthStartRequest,
+  WorkbenchOAuthStartResponse,
+  WorkbenchOAuthStatusRequest,
+  WorkbenchOAuthStatusResponse,
   WorkbenchSecretSetupRequest,
   WorkbenchSecretSetupResponse,
   WorkbenchSecretStatusRequest,

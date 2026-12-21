@@ -9,7 +9,14 @@ const binaryBody = Buffer.from([0x00, 0xff, 0x80, 0x41]);
 export interface WorkbenchFixtureServer {
   origin: string;
   close(): Promise<void>;
+  /** Makes every token issued so far stop working, as a provider revoking them would. */
+  revokeTokens(): void;
+  /** How many tokens the fixture issued, and with which grant, for tests of renewal. */
+  readonly issued: readonly { grant: string; token: string }[];
 }
+
+/** The synthetic OAuth 2.0 client the fixture accepts. These are fixtures, not credentials. */
+export const FIXTURE_OAUTH = { clientId: 'fixture-client', clientSecret: 'fixture-client-secret' } as const;
 
 async function readBody(request: IncomingMessage): Promise<Buffer | undefined> {
   const chunks: Buffer[] = [];
@@ -28,7 +35,43 @@ function sendDelayed(response: ServerResponse, send: () => void) {
   response.once('close', () => clearTimeout(timer));
 }
 
-async function respond(request: IncomingMessage, response: ServerResponse): Promise<void> {
+interface OAuthState {
+  valid: Set<string>;
+  issued: { grant: string; token: string }[];
+}
+
+function clientOf(request: IncomingMessage, form: URLSearchParams): { id: string; secret: string } {
+  const basic = /^Basic (.+)$/i.exec(request.headers.authorization ?? '');
+  if (basic) {
+    const [id = '', secret = ''] = Buffer.from(basic[1]!, 'base64').toString().split(':');
+    return { id: decodeURIComponent(id), secret: decodeURIComponent(secret) };
+  }
+  return { id: form.get('client_id') ?? '', secret: form.get('client_secret') ?? '' };
+}
+
+/** A tiny token endpoint (client credentials and refresh) and a route that needs the latest valid token. */
+async function respondOAuth(path: string, request: IncomingMessage, response: ServerResponse, state: OAuthState): Promise<void> {
+  if (path === '/oauth/protected') {
+    const token = /^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1];
+    if (token && state.valid.has(token)) response.writeHead(200, { 'Content-Type': 'application/json' }).end('{"ok":true}');
+    else response.writeHead(401, { 'WWW-Authenticate': 'Bearer error="invalid_token"' }).end();
+    return;
+  }
+  const body = await readBody(request);
+  const form = new URLSearchParams(body?.toString() ?? '');
+  const client = clientOf(request, form);
+  const json = (status: number, value: object): void => { response.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(value)); };
+  if (request.method !== 'POST') return void response.writeHead(405).end();
+  if (client.id !== FIXTURE_OAUTH.clientId || client.secret !== FIXTURE_OAUTH.clientSecret) return json(401, { error: 'invalid_client' });
+  const grant = form.get('grant_type') ?? '';
+  if (grant !== 'client_credentials') return json(400, { error: 'unsupported_grant_type' });
+  const token = `fixture-access-${state.issued.length + 1}`;
+  state.valid.add(token);
+  state.issued.push({ grant, token });
+  json(200, { access_token: token, token_type: 'Bearer', expires_in: 300, scope: form.get('scope') ?? '' });
+}
+
+async function respond(request: IncomingMessage, response: ServerResponse, oauth: OAuthState): Promise<void> {
   response.setHeader('Cache-Control', 'no-store');
   const target = request.url ?? '/';
   const [path = '/'] = target.split('?', 1);
@@ -37,6 +80,8 @@ async function respond(request: IncomingMessage, response: ServerResponse): Prom
     response.writeHead(Number(redirectCode), { Location: '/echo' }).end();
     return;
   }
+
+  if (path === '/oauth/token' || path === '/oauth/protected') return respondOAuth(path, request, response, oauth);
 
   switch (path) {
     case '/echo':
@@ -83,8 +128,9 @@ async function respond(request: IncomingMessage, response: ServerResponse): Prom
 
 /** Starts synthetic HTTP fixtures on an ephemeral loopback port. */
 export async function startWorkbenchFixtureServer(): Promise<WorkbenchFixtureServer> {
+  const oauth: OAuthState = { valid: new Set(), issued: [] };
   const server = createServer((request, response) => {
-    void respond(request, response).catch(() => response.destroy());
+    void respond(request, response, oauth).catch(() => response.destroy());
   });
   server.listen({ host: loopback, port: 0 });
   await once(server, 'listening');
@@ -94,6 +140,8 @@ export async function startWorkbenchFixtureServer(): Promise<WorkbenchFixtureSer
   let closing: Promise<void> | undefined;
   return {
     origin: `http://${loopback}:${address.port}`,
+    revokeTokens: () => oauth.valid.clear(),
+    issued: oauth.issued,
     close() {
       closing ??= new Promise((resolve, reject) => {
         server.close((error) => error ? reject(error) : resolve());

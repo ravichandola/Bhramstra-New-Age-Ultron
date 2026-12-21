@@ -120,3 +120,58 @@ describe('Chrome Workbench connection: secrets', () => {
   });
 });
 
+
+describe('Chrome Workbench connection: OAuth 2.0', () => {
+  const origin = 'https://api.test';
+  const oauth = {
+    grant: 'client_credentials', tokenUrl: 'https://auth.test/token', authUrl: '', clientId: 'c', scopes: 'read', audience: '',
+    clientAuth: 'basic', clientSecret: { secret: 'client_secret' },
+  } as const;
+  const input = { userId: user, workspaceId: workspace, origin, oauth };
+  const reply = (type: string, rest: object) => ({ type: `BHRAMASTRA_WORKBENCH_OAUTH_${type}_RESULT`, version: 1, ...rest });
+
+  it('asks for the token status with settings only and returns the state', async () => {
+    const sendMessage = vi.fn((_id, _request, answer) => answer(reply('STATUS', { status: 'ready', token: 'valid', expiresAt: 5, scope: 'read' })));
+    const bridge = createChromeWorkbenchConnection(id, () => ({ sendMessage }));
+    expect(await bridge.oauthStatus(input)).toEqual({ status: 'ready', token: 'valid', expiresAt: 5, scope: 'read' });
+    expect(sendMessage).toHaveBeenCalledWith(id, {
+      type: 'BHRAMASTRA_WORKBENCH_OAUTH_STATUS', version: 1, userId: user, workspaceId: workspace, origin, oauth,
+    }, expect.any(Function));
+  });
+
+  it('reports an old extension or none as a status, and refuses settings that are not valid without sending', async () => {
+    const sendMessage = vi.fn((_id, _request, answer) => answer(undefined));
+    const bridge = createChromeWorkbenchConnection(id, () => ({ sendMessage }));
+    expect(await bridge.oauthStatus(input)).toEqual({ status: 'incompatible', token: 'none', expiresAt: null });
+    sendMessage.mockClear();
+    expect((await bridge.oauthStatus({ ...input, oauth: { ...oauth, clientId: '' } })).status).toBe('invalid_settings');
+    expect(await bridge.oauthStart({ ...input, oauth: { ...oauth, clientId: '' } })).toEqual({ status: 'invalid_settings' });
+    expect(await bridge.oauthClear({ ...input, oauth: { ...oauth, clientId: '' } })).toBe('invalid_settings');
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('starts, passing on a failure name, and clears', async () => {
+    const sendMessage = vi.fn((_id, _request, answer) => answer(reply('START', { status: 'oauth_token_failed', name: 'invalid_client' })));
+    const bridge = createChromeWorkbenchConnection(id, () => ({ sendMessage }));
+    expect(await bridge.oauthStart(input)).toEqual({ status: 'oauth_token_failed', name: 'invalid_client' });
+    sendMessage.mockImplementation((_id, _request, answer) => answer(reply('START', { status: 'opened' })));
+    expect(await bridge.oauthStart(input)).toEqual({ status: 'opened' });
+    sendMessage.mockImplementation((_id, _request, answer) => answer(reply('CLEAR', { status: 'ready' })));
+    expect(await bridge.oauthClear(input)).toBe('ready');
+  });
+
+  it('gives Get token more time than a status question', async () => {
+    vi.useFakeTimers();
+    try {
+      const bridge = createChromeWorkbenchConnection(id, () => ({ sendMessage: vi.fn() }));
+      const status = bridge.oauthStatus(input);
+      const start = bridge.oauthStart(input);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect((await status).status).toBe('unavailable');
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(await start).toEqual({ status: 'unavailable' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

@@ -7,7 +7,7 @@ import {
   type ExecutionResult,
   type Timeouts,
 } from '@bhramastra/api-contracts';
-import { materializeAuth, type SecretResolver, type TransportRequest } from './auth.ts';
+import { materializeAuth, type SecretResolver, type TokenProvider, type TransportRequest } from './auth.ts';
 import { compileRequest } from './compile.ts';
 import { createResponseRedactor } from './responseRedaction.ts';
 import type { CompileOptions } from './variables.ts';
@@ -33,6 +33,8 @@ export interface Transport {
 export interface RunnerOptions {
   transport: Transport;
   secrets: SecretResolver;
+  /** Gives OAuth 2.0 requests their access token. Without it an OAuth 2.0 request is refused, never sent without one. */
+  tokens?: TokenProvider;
   checkDestination(url: string, signal: AbortSignal): Promise<boolean>;
   previewBytes?: number;
 }
@@ -122,13 +124,18 @@ function limitRedactedPreview(text: string, limit: number) {
   return { text: new TextDecoder().decode(bytes.subarray(0, limit), { stream: true }), truncated: true };
 }
 
+/** A text or form body can be sent a second time; a file or multipart body might not be repeatable. */
+function canSendAgain(body: TransportRequest['body']): boolean {
+  return body === undefined || body.kind === 'raw' || body.kind === 'urlencoded';
+}
+
 function discardBody(body?: ReadableStream<Uint8Array>) {
   void body?.cancel().catch(() => undefined);
 }
 
 /** Executes one manually authored request using injected runner-local ports. */
 export function createRunner(options: RunnerOptions) {
-  const { transport, secrets, checkDestination } = options;
+  const { transport, secrets, checkDestination, tokens } = options;
   const limit = options.previewBytes === undefined || !Number.isFinite(options.previewBytes)
     ? maxPreviewBytes
     : Math.max(0, Math.min(Math.floor(options.previewBytes), maxPreviewBytes));
@@ -187,33 +194,48 @@ export function createRunner(options: RunnerOptions) {
       if (approved !== true) return configError('destination_denied');
 
       const resolvedSecrets: string[] = [];
-      const auth = await materializeAuth(request, {
+      const resolver: SecretResolver = {
         async resolve(ref, currentSignal) {
           const value = await secrets.resolve(ref, currentSignal);
           if (!currentSignal.aborted && value) resolvedSecrets.push(value);
           return value;
         },
-      }, effectiveSignal);
-      if (hasStopped()) return cancelled(sent);
-      if (!auth.ok) {
-        const error = auth.error;
-        return configError(error.code, 'name' in error ? error.name : undefined);
-      }
-
-      const unsupported = rejectedCapability(auth.request, capabilities());
-      if (unsupported) return configError(unsupported);
-      const redactionInput: Pick<TransportRequest, 'url' | 'headers'> = {
-        url: auth.request.url,
-        headers: auth.request.headers.map(([name, value]) => [name, value]),
       };
-      if (hasStopped()) return cancelled(sent);
-      const response = await transport.send(auth.request, {
-        signal: effectiveSignal, deadlines: request.settings.timeouts,
-        onSent: () => { if (!effectiveSignal.aborted) sent = true; },
-      });
-      if (hasStopped()) {
+
+      // An OAuth 2.0 request that gets a 401 with a cached token is sent once more with a new token.
+      let renew = false;
+      let response: TransportResult;
+      let redactionInput: Pick<TransportRequest, 'url' | 'headers'>;
+      for (;;) {
+        const auth = await materializeAuth(request, resolver, effectiveSignal, { tokens, renew });
+        if (hasStopped()) return cancelled(sent);
+        if (!auth.ok) {
+          const error = auth.error;
+          return configError(error.code, 'name' in error ? error.name : undefined);
+        }
+        if (auth.token) resolvedSecrets.push(...auth.token.redact.filter(Boolean));
+
+        const unsupported = rejectedCapability(auth.request, capabilities());
+        if (unsupported) return configError(unsupported);
+        redactionInput = {
+          url: auth.request.url,
+          headers: auth.request.headers.map(([name, value]) => [name, value]),
+        };
+        if (hasStopped()) return cancelled(sent);
+        response = await transport.send(auth.request, {
+          signal: effectiveSignal, deadlines: request.settings.timeouts,
+          onSent: () => { if (!effectiveSignal.aborted) sent = true; },
+        });
+        if (hasStopped()) {
+          if (response.outcome === 'response') discardBody(response.body);
+          return cancelled(sent);
+        }
+        const retry = !renew && tokens !== undefined && request.auth.type === 'oauth2' && auth.token?.fresh === false
+          && response.outcome === 'response' && response.status === 401 && canSendAgain(request.body);
+        if (!retry) break;
         if (response.outcome === 'response') discardBody(response.body);
-        return cancelled(sent);
+        renew = true;
+        emit({ type: 'warning', data: { code: 'token_renewed' } });
       }
       if (response.outcome !== 'response') return executionResultSchema.parse(response);
 
