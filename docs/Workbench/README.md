@@ -11,10 +11,11 @@ The migration defaults every workspace to disabled. An owner or admin can change
 call `private.require_api_workbench` with the roles allowed by the operation.
 
 The schemas cover saved HTTP requests, API key, bearer and Basic auth with secret references, runner capabilities,
-stream events and execution outcomes. They validate data shape. Request compilation, destination checks and
-redaction belong to the execution pipeline. A [loopback fixture server](./06-test-strategy-stlc.md#3-fixtures)
-serves synthetic responses for runner tests. The console, runners, import and bridge contracts, and technical
-spikes are pending.
+stream events and execution outcomes. The [request compiler](../../packages/api-core/src/compile.ts) resolves
+variables, validates the resolved HTTP URL and headers, and preserves duplicate query and header order. Auth and
+file references stay in the compiled description for the runner to resolve. A
+[loopback fixture server](./06-test-strategy-stlc.md#3-fixtures) serves synthetic responses for runner tests.
+The console, runners, import and bridge contracts, and technical spikes are pending.
 
 ## The plan in one view
 

@@ -51,7 +51,10 @@ interface RequestDefinition {
   source?: { kind: 'postman' | 'openapi' | 'curl' | 'manual'; ref?: string; scripts?: ScriptBlock[] };
 }
 
-interface CompiledRequest { method: string; url: string; headers: [string, string][]; body?: BodySource }
+interface CompiledRequest {
+  method: string; url: string; headers: [string, string][];
+  auth: AuthConfig; body?: BodySource; settings: RequestDefinition['settings'];
+}
 
 type SecretRef = { secret: string };                                 // never the value
 
@@ -109,14 +112,24 @@ Dynamic variables (`{{$guid}}`, `{{$timestamp}}`, `{{$randomInt}}`, and a docume
 from a registry. An unknown one is a configuration error. The `Clock` and `IdSource` ports make them deterministic in
 tests.
 
+The compiler accepts an explicit dynamic registry. Templates resolve in one pass. An empty value in a higher
+scope wins, and substituted values keep any template syntax they contain.
+
 ## 6. Execution pipeline
 
 ```mermaid
 flowchart LR
-  A["Definition + environment"] --> B["resolve variables"] --> C["resolve secrets"] --> D["auth strategy"]
-  D --> E["compile"] --> F["capability check"] --> G["destination guard"] --> H["transport.send"]
+  A["Definition + environment"] --> B["resolve variables"] --> E["compile"]
+  E --> G["destination guard"] --> C["resolve secrets"] --> D["auth strategy"]
+  D --> F["capability check"] --> H["transport.send"]
   H --> I["redirect policy"] --> J["capture with caps"] --> K["extract"] --> L["assert"] --> M["redact"] --> N["result + events"]
 ```
+
+Compilation requires an absolute HTTP(S) URL. Use an environment variable for the base URL. The compiler rejects
+credentials in the URL and unresolved host templates, strips the fragment, preserves existing inline query encoding,
+and appends enabled query rows in order. Templates in the URL field substitute as URL text. To percent-encode an
+individual query parameter, put its template in a query row. The runner resolves auth secrets and file references
+before transport.
 
 ### Execution states
 
