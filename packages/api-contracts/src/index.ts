@@ -122,3 +122,7 @@ export {
   COMPANION_API_PROTOCOL, companionApiStatusSchema, companionCancelSchema, companionExecuteSchema,
 } from './companionApi.ts';
 export type { CompanionApiStatus, CompanionCancel, CompanionExecute } from './companionApi.ts';
+export {
+  workbenchRunnersRequestSchema, workbenchRunnerStateSchema, workbenchRunnersResponseSchema,
+} from './workbenchBridge.ts';
+export type { WorkbenchRunnerState, WorkbenchRunnersRequest, WorkbenchRunnersResponse } from './workbenchBridge.ts';
