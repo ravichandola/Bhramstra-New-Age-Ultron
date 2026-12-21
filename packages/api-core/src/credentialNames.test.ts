@@ -7,6 +7,8 @@ describe('isCredentialName', () => {
     'password', 'client-secret', 'sessionId', 'X-Auth-Token', 'jwt', 'signature',
   ])('flags %s', (name) => expect(isCredentialName(name)).toBe(true));
 
+  it.each(['accesstoken', 'clientsecret', 'authtoken', 'xapikey'])('flags the lowercase compound %s', (name) => expect(isCredentialName(name)).toBe(true));
+
   it.each(['Accept', 'Content-Type', 'user', 'page', 'monkey', 'tokenizer', 'keyboard', 'host', ''])(
     'does not flag %s', (name) => expect(isCredentialName(name)).toBe(false));
 });

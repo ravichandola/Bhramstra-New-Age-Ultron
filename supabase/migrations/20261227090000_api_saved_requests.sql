@@ -157,7 +157,9 @@ begin
   v_name := private.api_checked_name(p_name);
 
   if p_parent is not null then
-    if not exists (select 1 from private.api_collections where workspace_id = p_workspace and id = p_parent and deleted_at is null) then
+    -- Shared lock: a delete of this folder running now finishes first, and this then finds it gone.
+    perform 1 from private.api_collections where workspace_id = p_workspace and id = p_parent and deleted_at is null for share;
+    if not found then
       raise exception 'That folder no longer exists.' using errcode = 'P0002';
     end if;
     if private.api_folder_depth(p_workspace, p_parent) >= 6 then
@@ -238,7 +240,8 @@ grant execute on function public.api_saved_tree(uuid), public.api_create_folder(
 -- ---------------------------------------------------------------------------------------------------------
 
 -- The shape the Console saves (packages/api-contracts/src/savedRequest.ts). The Console checks everything; this is
--- the backstop. Above all it makes a secret impossible to save through a direct call: only "no authentication".
+-- the backstop, for size and shape: it allows no authentication type, so a secret cannot be saved in that field. The rule
+-- against credential values in headers, query rows and variables is the Console's alone (ADR-015).
 create function private.api_checked_content(p_content jsonb) returns void
 language plpgsql immutable set search_path = '' as $$
 begin
@@ -299,10 +302,12 @@ begin
     'contentHash', r.content_hash, 'createdAt', r.created_at, 'createdByName', r.created_by_name, 'content', r.content);
 end $$;
 
+-- Takes a shared lock on the folder, so a delete running at the same time finishes first and this then finds it gone.
 create function private.api_live_folder(p_workspace uuid, p_folder uuid) returns void
-language plpgsql stable security definer set search_path = '' as $$
+language plpgsql security definer set search_path = '' as $$
 begin
-  if not exists (select 1 from private.api_collections where workspace_id = p_workspace and id = p_folder and deleted_at is null) then
+  perform 1 from private.api_collections where workspace_id = p_workspace and id = p_folder and deleted_at is null for share;
+  if not found then
     raise exception 'That folder no longer exists.' using errcode = 'P0002';
   end if;
 end $$;

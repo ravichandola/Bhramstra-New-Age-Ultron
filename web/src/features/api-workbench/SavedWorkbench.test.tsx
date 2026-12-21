@@ -373,3 +373,41 @@ describe('saved workbench: revision history', () => {
     expect(await screen.findByText('Revision 70')).toBeInTheDocument();
   });
 });
+
+describe('saved workbench: answers that arrive late', () => {
+  it('keeps the request that is open when a save of the previous one finishes later', async () => {
+    const user = userEvent.setup();
+    const repo = show(fakeRepository({
+      folders: sampleTree.folders,
+      requests: [...sampleTree.requests, { id: 'r2', folderId: 'f1', name: 'Other', method: 'GET', revision: 1, updatedAt: '2026-12-21T00:00:00Z', updatedByName: null }],
+    }));
+    let finish!: (value: never) => void;
+    repo.save.mockReturnValueOnce(new Promise((resolve) => { finish = resolve as never; }) as never);
+    repo.open.mockImplementation(async (_w: string, id: string) => (id === 'r2' ? opened({ id: 'r2', name: 'Other', content: content('https://api.test/other') }) : opened()));
+    await user.click(await screen.findByRole('button', { name: 'GET List items' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(await screen.findByRole('button', { name: 'GET Other' }));
+    await screen.findByRole('heading', { name: 'Other' });
+
+    await act(async () => finish({ status: 'saved', request: opened({ revision: 2, headRevision: 2 }) } as never));
+    expect(screen.getByRole('heading', { name: 'Other' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Request URL')).toHaveValue('https://api.test/other');
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument();
+  });
+
+  it('keeps a typed secret on the page after the first save', async () => {
+    const user = userEvent.setup();
+    show(fakeRepository(emptyTree));
+    await screen.findByText(/Nothing saved yet/);
+    await setUrl(user, 'https://api.test/items');
+    await user.click(screen.getByRole('button', { name: 'Add variable' }));
+    await user.type(screen.getByLabelText('Variable 1 name'), 'token');
+    await user.type(screen.getByLabelText('Variable 1 value'), 'eyJsecret');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.type(await screen.findByLabelText('Name'), 'Items');
+    await user.click(screen.getByRole('button', { name: 'Save request' }));
+    await screen.findByRole('heading', { name: 'Items' });
+    expect(screen.getByLabelText('Variable 1 value')).toHaveValue('eyJsecret');
+  });
+});
+

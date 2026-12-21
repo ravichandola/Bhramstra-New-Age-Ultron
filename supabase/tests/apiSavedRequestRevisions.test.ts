@@ -296,3 +296,33 @@ describe('saved requests: audit and accounts', () => {
     expect(await row('select created_by from private.api_requests')).toEqual([{ created_by: null }]);
   });
 });
+
+describe('another workspace', () => {
+  it('cannot be reached with its request or folder ids from this workspace', async () => {
+    const [other] = await t.db.as<{ id: string }>(t.ravi, "select public.create_workspace('Other QA') as id");
+    await t.db.as(t.ravi, 'update public.workspace_settings set api_workbench = true where workspace_id = $1', [other!.id]);
+    const theirFolder = await call<{ id: string }>(t.ravi, 'api_create_folder', other!.id, null, 'Theirs');
+    const theirs = await call<Opened>(t.ravi, 'api_create_request', other!.id, theirFolder.id, 'Theirs', content());
+    const mine = await call<Opened>(t.asha, 'api_create_request', t.ws, shop, 'Mine', content());
+
+    // Asha is a member of her workspace only; every call names her workspace and the other one's ids.
+    await expect(call(t.asha, 'api_open_request', t.ws, theirs.id)).rejects.toThrow(/no longer exists/);
+    await expect(call(t.asha, 'api_save_request', t.ws, theirs.id, content('https://api.test/x'), 1)).rejects.toThrow(/no longer exists/);
+    await expect(call(t.asha, 'api_request_revisions', t.ws, theirs.id)).rejects.toThrow(/no longer exists/);
+    await expect(call(t.asha, 'api_rename_request', t.ws, theirs.id, 'Mine now')).rejects.toThrow(/no longer exists/);
+    await expect(call(t.asha, 'api_duplicate_request', t.ws, theirs.id, 'Copy')).rejects.toThrow(/no longer exists/);
+    await expect(call(t.asha, 'api_delete_request', t.ws, theirs.id)).rejects.toThrow(/no longer exists/);
+    await expect(call(t.asha, 'api_move_request', t.ws, theirs.id, shop)).rejects.toThrow(/no longer exists/);
+    await expect(call(t.asha, 'api_move_request', t.ws, mine.id, theirFolder.id)).rejects.toThrow(/folder no longer exists/);
+    await expect(call(t.asha, 'api_rename_folder', t.ws, theirFolder.id, 'Mine now')).rejects.toThrow(/no longer exists/);
+    await expect(call(t.asha, 'api_delete_folder', t.ws, theirFolder.id)).rejects.toThrow(/no longer exists/);
+    // Naming the other workspace itself is refused outright.
+    await expect(call(t.asha, 'api_open_request', other!.id, theirs.id)).rejects.toThrow();
+
+    const tree = await call<{ folders: { name: string }[]; requests: { name: string }[] }>(t.asha, 'api_saved_tree', t.ws);
+    expect(tree.folders.map((f) => f.name)).toEqual(['Shop']);
+    expect(tree.requests.map((r) => r.name)).toEqual(['Mine']);
+    expect((await call<Opened>(t.ravi, 'api_open_request', other!.id, theirs.id)).name).toBe('Theirs');
+  });
+});
+

@@ -167,3 +167,24 @@ describe('sameContent', () => {
     expect(sameContent(a, { ...a, variables: [{ key: 'x', value: '' }] })).toBe(false);
   });
 });
+
+describe('draftToContent: secrets that must not reach a revision', () => {
+  it('refuses a user name and password in the address', () => {
+    expect(error(draft({ url: 'https://admin:hunter2@api.test/' }))).toMatch(/Remove the user name and password/);
+    expect(error(draft({ url: 'https://api.test/path?email=a@b.c' }))).toBeNull();
+  });
+
+  it('empties a variable that a credential header points at, whatever its name', () => {
+    const saved = content(draft({
+      headers: [row(0, 'Authorization', 'Bearer {{t}}')],
+      variables: [row(1, 't', 'eyJreal'), row(2, 'host', 'api.test')],
+    }));
+    expect(saved.variables).toEqual([{ key: 't', value: '' }, { key: 'host', value: 'api.test' }]);
+  });
+
+  it('empties a variable that a credential query value points at', () => {
+    const saved = content(draft({ query: [row(0, 'api_key', '{{k}}')], variables: [row(1, 'k', 'abc')] }));
+    expect(saved.variables).toEqual([{ key: 'k', value: '' }]);
+  });
+});
+

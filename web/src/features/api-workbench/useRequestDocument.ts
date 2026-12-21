@@ -26,6 +26,8 @@ export function useRequestDocument(workspaceId: string) {
   /** The version someone else saved first, when a save found one. */
   const [conflict, setConflict] = useState<OpenedRequest | null>(null);
   const working = useRef(false);
+  /** Changes whenever the page switches to another request, so an answer for the old one can be told apart and dropped. */
+  const generation = useRef(0);
 
   // A request this Console cannot read opens empty and read-only, so nothing is saved over it by mistake.
   const unreadable = opened !== null && opened.content === null;
@@ -33,6 +35,7 @@ export function useRequestDocument(workspaceId: string) {
   useLeaveGuard(dirty);
 
   const load = useCallback((request: OpenedRequest | null) => {
+    generation.current += 1;
     setOpened(request);
     setDraft(request?.content ? contentToDraft(request.content) : EMPTY_DRAFT);
     setConflict(null);
@@ -42,9 +45,12 @@ export function useRequestDocument(workspaceId: string) {
 
   async function openRequest(id: string, revision?: number) {
     if (!(await discardOk())) return;
+    const mine = ++generation.current;
     try {
-      load(await savedRequests.open(workspaceId, id, revision));
+      const request = await savedRequests.open(workspaceId, id, revision);
+      if (generation.current === mine) load(request);
     } catch (error) {
+      if (generation.current !== mine) return;
       toast(message(error), 'error');
       void tree.reload();
     }
@@ -84,8 +90,14 @@ export function useRequestDocument(workspaceId: string) {
     if (!opened || unreadable) return;
     const content = contentOrToast();
     if (!content) return;
+    const at = generation.current;
     await guarded(async () => {
       const outcome = await savedRequests.save(workspaceId, opened.id, content, opened.headRevision);
+      // The person moved to another request while this saved: it is saved, but it is not the open one any more.
+      if (generation.current !== at) {
+        toast(outcome.status === 'conflict' ? 'Not saved: someone saved a newer version first.' : 'Saved', outcome.status === 'conflict' ? 'error' : undefined);
+        return void tree.reload();
+      }
       if (outcome.status === 'conflict') return setConflict(outcome.head);
       setOpened(outcome.request);
       setConflict(null);
@@ -105,8 +117,10 @@ export function useRequestDocument(workspaceId: string) {
     const content = contentOrToast();
     if (!content) return;
     const theirs = conflict;
+    const at = generation.current;
     await guarded(async () => {
       const outcome = await savedRequests.save(workspaceId, opened.id, content, theirs.headRevision);
+      if (generation.current !== at) return void tree.reload();
       if (outcome.status === 'conflict') return setConflict(outcome.head);
       setOpened({ ...outcome.request, name: theirs.name, folderId: theirs.folderId });
       setConflict(null);
@@ -122,7 +136,11 @@ export function useRequestDocument(workspaceId: string) {
     let saved = false;
     await guarded(async () => {
       const folderId = target.folderId ?? (await savedRequests.createFolder(workspaceId, null, target.collectionName ?? 'My requests')).id;
-      load(await savedRequests.create(workspaceId, folderId, target.name, content));
+      const created = await savedRequests.create(workspaceId, folderId, target.name, content);
+      // Keep the draft as typed, like Save does: the saved copy has credential variables emptied, the page still needs them to Send.
+      generation.current += 1;
+      setOpened(created);
+      setConflict(null);
       toast('Saved');
       saved = true;
       void tree.reload();
@@ -136,9 +154,11 @@ export function useRequestDocument(workspaceId: string) {
    * Resolves true when it was loaded.
    */
   async function restore(revision: number): Promise<boolean> {
-    if (!opened) return false;
+    if (!opened || !(await discardOk())) return false;
+    const at = generation.current;
     try {
       const old = await savedRequests.open(workspaceId, opened.id, revision);
+      if (generation.current !== at) return false;
       if (!old.content) {
         toast('This revision was saved by a newer Console and cannot be opened here.', 'error');
         return false;

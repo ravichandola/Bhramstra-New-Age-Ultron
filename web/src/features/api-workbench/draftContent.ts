@@ -19,6 +19,19 @@ const credentialMessage = (name: string) =>
 const keepRow = (row: RequestRow) => row.key.trim() !== '';
 const asRow = ({ key, value, enabled }: RequestRow) => ({ key, value, enabled });
 
+/** `https://user:pass@host`: a password in the address would be saved in a revision that can never be changed. */
+const URL_USERINFO = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*@/i;
+
+/** The variables a credential-named header or query value points at: their values are not saved either. */
+function credentialVariables(rows: readonly RequestRow[], url: string): Set<string> {
+  const names = new Set<string>();
+  const collect = (text: string) => { for (const m of text.matchAll(/\{\{\s*([^{}\s]+)\s*\}\}/g)) names.add(m[1]!); };
+  for (const row of rows) if (isCredentialName(row.key.trim())) collect(row.value);
+  const query = url.split('#')[0]?.split('?')[1];
+  if (query) for (const [name, value] of new URLSearchParams(query)) if (isCredentialName(name)) collect(value);
+  return names;
+}
+
 function urlQueryCredential(url: string): string | null {
   const query = url.split('#')[0]?.split('?')[1];
   if (!query) return null;
@@ -46,9 +59,11 @@ export function draftToContent(draft: Draft): DraftContent {
 
   const leaked = [...draft.query, ...draft.headers].filter(keepRow).find((row) => literalCredential(row.key.trim(), row.value));
   if (leaked) return { error: credentialMessage(leaked.key.trim()) };
+  if (URL_USERINFO.test(draft.url.trim())) return { error: 'Remove the user name and password from the address. Put the secret in a variable and a header instead.' };
   const inUrl = urlQueryCredential(draft.url);
   if (inUrl) return { error: credentialMessage(inUrl) };
 
+  const secretVariables = credentialVariables([...draft.query, ...draft.headers].filter(keepRow), draft.url);
   const parsed = savedRequestContentSchema.safeParse({
     format: 1,
     definition: {
@@ -62,7 +77,7 @@ export function draftToContent(draft: Draft): DraftContent {
       source: { kind: 'manual' },
     },
     // A credential-named variable keeps its name, so `{{token}}` still has something to point at, but not its value.
-    variables: variables.map((variable) => (isCredentialName(variable.key) ? { ...variable, value: '' } : variable)),
+    variables: variables.map((variable) => (isCredentialName(variable.key) || secretVariables.has(variable.key) ? { ...variable, value: '' } : variable)),
   });
   if (!parsed.success) {
     const tooLarge = parsed.error.issues.some((issue) => issue.message === 'The saved request is too large.');
