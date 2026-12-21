@@ -4,6 +4,7 @@ import { folderOptions } from '../../domain/savedRequests';
 import { H2 } from '../../shared/layout';
 import { RequestEditor } from './RequestEditor';
 import { RevisionsDrawer } from './RevisionsDrawer';
+import { SaveConflictNote } from './SaveConflictNote';
 import { SaveRequestDrawer } from './SaveRequestDrawer';
 import { SavedRequestsPanel } from './SavedRequestsPanel';
 import { useRequestDocument } from './useRequestDocument';
@@ -48,7 +49,16 @@ export function SavedWorkbench({ workspaceId, send }: { workspaceId: string; sen
       <SavedRequestsPanel state={doc.tree} openId={opened?.id ?? null} onOpen={(id) => void doc.openRequest(id)} onNew={() => void doc.newRequest()} onAction={actions.run} />
       <div className="flex min-w-0 flex-col gap-4">
         {unreadable && <Note tone="error">This version was saved by a newer Console. Reload the page to open it.</Note>}
-        {doc.conflict && <Note tone="error" live="assertive">Someone saved a newer version of this request first. Reopen it to see their changes.</Note>}
+        {doc.conflict && opened && (
+          <SaveConflictNote
+            theirs={doc.conflict}
+            base={opened.content}
+            busy={saving}
+            onLoadTheirs={doc.loadTheirs}
+            onKeepMine={() => void doc.keepMine()}
+            onSaveCopy={() => setSaveAsOpen(true)}
+          />
+        )}
         <RequestEditor draft={doc.draft} onChange={doc.setDraft} send={send} toolbar={toolbar} />
       </div>
       {actions.dialog}

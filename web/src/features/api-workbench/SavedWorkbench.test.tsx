@@ -125,15 +125,69 @@ describe('saved workbench: opening and saving again', () => {
     expect(screen.getByLabelText('Request URL')).toHaveValue('https://api.test/v2');
   });
 
-  it('shows a note when someone saved first, and keeps the draft', async () => {
-    const user = userEvent.setup();
-    const repo = show();
-    repo.save.mockResolvedValue({ status: 'conflict', head: opened({ revision: 2, headRevision: 2 }) } as never);
-    await user.click(await screen.findByRole('button', { name: 'GET List items' }));
-    await setUrl(user, 'https://api.test/mine');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText(/Someone saved a newer version/)).toBeInTheDocument();
-    expect(screen.getByLabelText('Request URL')).toHaveValue('https://api.test/mine');
+  describe('when someone saved first', () => {
+    const theirs = () => opened({ revision: 2, headRevision: 2, createdByName: 'Meera Nair', content: content('https://api.test/theirs') });
+
+    async function conflicted() {
+      const user = userEvent.setup();
+      const repo = show();
+      repo.save.mockResolvedValueOnce({ status: 'conflict', head: theirs() } as never);
+      await user.click(await screen.findByRole('button', { name: 'GET List items' }));
+      await setUrl(user, 'https://api.test/mine');
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await screen.findByText(/Meera Nair saved a newer version/);
+      return { user, repo };
+    }
+
+    it('says who saved, what they changed, and keeps the draft', async () => {
+      await conflicted();
+      expect(screen.getByRole('list', { name: 'What changed in their version' })).toHaveTextContent('URL changed');
+      expect(screen.getByLabelText('Request URL')).toHaveValue('https://api.test/mine');
+    });
+
+    it('loads their version and drops the draft', async () => {
+      const { user } = await conflicted();
+      await user.click(screen.getByRole('button', { name: 'Load their version' }));
+      expect(screen.getByLabelText('Request URL')).toHaveValue('https://api.test/theirs');
+      expect(screen.getByText('Revision 2')).toBeInTheDocument();
+      expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument();
+      expect(screen.queryByText(/saved a newer version/)).not.toBeInTheDocument();
+    });
+
+    it('saves mine as the revision after theirs', async () => {
+      const { user, repo } = await conflicted();
+      await user.click(screen.getByRole('button', { name: 'Save mine as new revision' }));
+      await waitFor(() => expect(repo.save).toHaveBeenLastCalledWith('w1', 'r1', expect.anything(), 2));
+      expect(await screen.findByText('Revision 3')).toBeInTheDocument();
+      expect(screen.queryByText(/saved a newer version/)).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Request URL')).toHaveValue('https://api.test/mine');
+    });
+
+    it('shows the next conflict when someone saved again meanwhile', async () => {
+      const { user, repo } = await conflicted();
+      repo.save.mockResolvedValueOnce({ status: 'conflict', head: opened({ revision: 3, headRevision: 3, createdByName: 'Kiran Rao' }) } as never);
+      await user.click(screen.getByRole('button', { name: 'Save mine as new revision' }));
+      expect(await screen.findByText(/Kiran Rao saved a newer version/)).toBeInTheDocument();
+    });
+
+    it('saves mine as a copy and leaves their version alone', async () => {
+      const { user, repo } = await conflicted();
+      await user.click(screen.getByRole('button', { name: 'Save mine as a copy' }));
+      await user.click(await screen.findByRole('button', { name: 'Save request' }));
+      await waitFor(() => expect(repo.create).toHaveBeenCalled());
+      expect(repo.save).toHaveBeenCalledTimes(1);
+    });
+
+    it('cannot load their version when this Console cannot read it', async () => {
+      const user = userEvent.setup();
+      const repo = show();
+      repo.save.mockResolvedValueOnce({ status: 'conflict', head: opened({ revision: 2, headRevision: 2, content: null }) } as never);
+      await user.click(await screen.findByRole('button', { name: 'GET List items' }));
+      await setUrl(user, 'https://api.test/mine');
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByRole('button', { name: 'Load their version' })).toBeDisabled();
+      expect(screen.getByText(/saved by a newer Console, so it cannot be shown/)).toBeInTheDocument();
+    });
   });
 
   it('opens a request this Console cannot read as read-only', async () => {

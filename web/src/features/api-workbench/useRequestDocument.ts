@@ -94,6 +94,27 @@ export function useRequestDocument(workspaceId: string) {
     });
   }
 
+  /** After a conflict: take the version someone else saved, and drop the draft. */
+  function loadTheirs() {
+    if (conflict) load(conflict);
+  }
+
+  /** After a conflict: save the draft as the revision after theirs. A newer save in the meantime is a new conflict. */
+  async function keepMine() {
+    if (!opened || !conflict) return;
+    const content = contentOrToast();
+    if (!content) return;
+    const theirs = conflict;
+    await guarded(async () => {
+      const outcome = await savedRequests.save(workspaceId, opened.id, content, theirs.headRevision);
+      if (outcome.status === 'conflict') return setConflict(outcome.head);
+      setOpened({ ...outcome.request, name: theirs.name, folderId: theirs.folderId });
+      setConflict(null);
+      toast('Saved over their version. Theirs stays in the history.');
+      void tree.reload();
+    });
+  }
+
   /** Saves the draft as a new request: the first save, or Save as. Resolves true when it was saved. */
   async function saveAs(target: SaveTarget): Promise<boolean> {
     const content = contentOrToast();
@@ -143,7 +164,7 @@ export function useRequestDocument(workspaceId: string) {
     setOpened((current) => (current ? { ...current, ...patch } : current));
   }, []);
 
-  return { tree, draft, setDraft, opened, unreadable, dirty, saving, conflict, openRequest, newRequest, save, saveAs, restore, detach, patchOpened };
+  return { tree, draft, setDraft, opened, unreadable, dirty, saving, conflict, openRequest, newRequest, save, saveAs, restore, loadTheirs, keepMine, detach, patchOpened };
 }
 
 export type RequestDocument = ReturnType<typeof useRequestDocument>;
