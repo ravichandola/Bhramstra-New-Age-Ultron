@@ -149,8 +149,20 @@ and egress controls.
 The total deadline covers destination approval, credential lookup, the send and preview capture. The runner emits
 warnings for missing variables in a Postman draft before dispatch. It emits sequenced headers, then one bounded
 body preview after capture and redaction. Redaction covers credential headers and their known values, including
-matches spanning response chunks. Body capture is capped at 2 MiB. Adapter connect and header deadlines, incremental
-previews and production transport wiring are pending.
+matches spanning response chunks. Body capture is capped at 2 MiB.
+
+The [browser runner](../../src/apiWorkbench/browserRunner.ts) snapshots the approved canonical HTTP(S) origins.
+Its [Fetch adapter](../../src/apiWorkbench/browserTransport.ts) checks that same approval before giving a request
+to Fetch. It omits ambient browser credentials and uses the Workbench's configured auth. It supports empty, raw
+and URL-encoded bodies up to 2 MiB. Multipart and file bodies are pending. A header deadline covers the time from
+Fetch handoff to response headers. The browser exposes no separate connect deadline or phase timings in this
+adapter. Cancellation remains active during the body read.
+
+Browser redirects stay manual and are never followed. When Fetch hides the status and headers, the result is
+`response_unavailable` with reason `opaque_redirect`. The sent indicator records handoff to Fetch because
+the browser does not expose when the first request byte leaves. A network failure after handing a write to Fetch
+has an unknown outcome. Visible headers retain the browser's filtering and merging behavior.
+[Fetch response types](https://developer.mozilla.org/en-US/docs/Web/API/Response/type)
 
 ### Execution states
 
@@ -177,6 +189,7 @@ Every result has exactly one `outcome`, and a target status only when a response
 | --- | --- | --- |
 | `response` | The API answered (any status, also 500) | The status; the tests decide pass or fail |
 | `config_error` | Bhramastra refused before sending | What to fix |
+| `response_unavailable` | The browser filtered the response after dispatch | The reason the response is hidden |
 | `transport_error` | DNS, connect, TLS, reset before a response | Network problem, with the phase |
 | `timeout` | A deadline passed | Which deadline |
 | `cancelled` | User or system stop; `sent: boolean` | Whether the request left |

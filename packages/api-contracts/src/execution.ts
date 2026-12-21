@@ -33,6 +33,7 @@ const response = z.strictObject({
 
 const failure = z.discriminatedUnion('outcome', [
   z.strictObject({ outcome: z.literal('config_error'), code: z.string().min(1), name: z.string().min(1).optional() }),
+  z.strictObject({ outcome: z.literal('response_unavailable'), reason: z.enum(['opaque_redirect', 'opaque_response']) }),
   z.strictObject({ outcome: z.literal('transport_error'), phase }),
   z.strictObject({ outcome: z.literal('timeout'), deadline }),
   z.strictObject({ outcome: z.literal('cancelled'), sent: z.boolean() }),

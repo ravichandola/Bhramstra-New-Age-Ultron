@@ -17,7 +17,9 @@ variables, validates the resolved HTTP URL and headers, and preserves duplicate 
 Basic credentials in runner memory. The [single-request runner](../../packages/api-core/src/runner.ts) adds
 destination approval, cancellation, a total deadline and bounded, redacted response events. A
 [loopback fixture server](./06-test-strategy-stlc.md#3-fixtures) serves synthetic responses for runner tests.
-The console, production transport adapters, import and bridge contracts, and technical spikes are pending.
+An extension-local [browser runner](../../src/apiWorkbench/browserRunner.ts) uses Fetch for a single request
+to an approved origin. The Console Send flow, extension bridge, companion and cloud transports, imports and
+technical spikes are pending.
 
 ## The plan in one view
 

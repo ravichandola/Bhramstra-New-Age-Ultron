@@ -38,6 +38,8 @@
     "companion:smoke": "node scripts/installer/smoke.mjs"
   },
   "dependencies": {
+    "@bhramastra/api-contracts": "workspace:*",
+    "@bhramastra/api-core": "workspace:*",
     "@bhramastra/ui": "workspace:*",
     "@fontsource/inter": "^5.2.5",
     "@fontsource/jetbrains-mono": "^5.2.5",
@@ -59,6 +61,7 @@
     "zustand": "^5.0.3"
   },
   "devDependencies": {
+    "@bhramastra/api-testing": "workspace:*",
     "@electric-sql/pglite": "^0.6.3",
     "@playwright/test": "^1.51.0",
     "@tailwindcss/vite": "^4.1.3",

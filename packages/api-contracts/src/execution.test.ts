@@ -15,6 +15,12 @@ const capabilities = {
 };
 
 describe('execution contracts', () => {
+  it('distinguishes a hidden browser redirect from an HTTP status', () => {
+    const hidden = { outcome: 'response_unavailable', reason: 'opaque_redirect' };
+    expect(executionResultSchema.parse(hidden)).toEqual(hidden);
+    expect(executionResultSchema.safeParse({ ...hidden, status: 0 }).success).toBe(false);
+  });
+
   it('validates capability declarations (WB-EXE-01)', () => {
     expect(capabilitiesSchema.parse(capabilities)).toEqual(capabilities);
     expect(capabilitiesSchema.safeParse({ ...capabilities, protocol: 0 }).success).toBe(false);

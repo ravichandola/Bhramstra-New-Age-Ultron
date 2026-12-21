@@ -14,7 +14,7 @@ import type { CompileOptions } from './variables.ts';
 
 export type TransportResult =
   | { outcome: 'response'; status: number; headers: [string, string][]; body?: ReadableStream<Uint8Array> }
-  | Extract<ExecutionResult, { outcome: 'transport_error' | 'timeout' | 'outcome_unknown' }>;
+  | Extract<ExecutionResult, { outcome: 'config_error' | 'response_unavailable' | 'transport_error' | 'timeout' | 'outcome_unknown' }>;
 
 export interface Transport {
   capabilities(): Capabilities;
