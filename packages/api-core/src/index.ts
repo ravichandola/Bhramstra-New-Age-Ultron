@@ -74,3 +74,6 @@ export type {
   ParseResult,
   SchemaOutcome,
 } from './assertions/index.ts';
+
+export { dataFileToDataSet, expandDataRows, parseCsv, previewDataSet } from './suites/data.ts';
+export type { DataFileResult, DataRun } from './suites/data.ts';
