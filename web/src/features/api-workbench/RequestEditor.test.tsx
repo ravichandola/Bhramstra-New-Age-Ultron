@@ -1,17 +1,27 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import { EMPTY_DRAFT } from './draftRequest';
 import { RequestEditor } from './RequestEditor';
+import type { WorkbenchSecrets } from './useWorkbenchSecrets';
 import { IDLE, type SendState } from './sendState';
 import type { WorkbenchSend } from './useWorkbenchSend';
 
 /** The editor is controlled, so a test holds the draft the way the page does. */
-function Harness({ send }: { send?: WorkbenchSend }) {
-  const [draft, setDraft] = useState(EMPTY_DRAFT);
-  return <RequestEditor draft={draft} onChange={setDraft} send={send} />;
+function Harness({ send, secrets, initial = EMPTY_DRAFT }: { send?: WorkbenchSend; secrets?: WorkbenchSecrets; initial?: typeof EMPTY_DRAFT }) {
+  const [draft, setDraft] = useState(initial);
+  return <RequestEditor draft={draft} onChange={setDraft} send={send} secrets={secrets} />;
 }
+
+function fakeSecrets(set: string[] = [], status: 'ready' | 'incompatible' | 'account_mismatch' = 'ready'): WorkbenchSecrets & { status: ReturnType<typeof vi.fn>; setup: ReturnType<typeof vi.fn> } {
+  return {
+    status: vi.fn(async (_origin: string, names: string[]) => ({ status, set: names.filter((n) => set.includes(n)) })),
+    setup: vi.fn(async (_origin: string, _name: string): Promise<string> => 'opened'),
+  } as never;
+}
+
+const withBearer = { ...EMPTY_DRAFT, url: 'https://api.test/items', auth: { type: 'bearer', secret: 'token' } } as typeof EMPTY_DRAFT;
 
 function fakeSend(state: Partial<SendState> = {}, over: Partial<WorkbenchSend> = {}): WorkbenchSend {
   const full = { ...IDLE, ...state };
@@ -105,5 +115,203 @@ describe('Workbench request editor', () => {
     expect(screen.getByText('The destination was not approved, so nothing was sent.')).toBeInTheDocument();
     rerender(<Harness send={fakeSend({ phase: 'interrupted' })} />);
     expect(screen.getByText(/It may have reached the API/)).toBeInTheDocument();
+  });
+
+  describe('authentication', () => {
+    const pickType = async (user: ReturnType<typeof userEvent.setup>, label: string) =>
+      user.selectOptions(screen.getByLabelText('Type'), label);
+
+    it('starts with none and shows no secret field', () => {
+      render(<Harness />);
+      expect(screen.getByLabelText('Type')).toHaveValue('none');
+      expect(screen.queryByLabelText(/secret name/)).not.toBeInTheDocument();
+    });
+
+    it('asks only for a secret name for Bearer, says the value is entered in the extension, and shows it in the preview', async () => {
+      const user = userEvent.setup();
+      render(<Harness />);
+      await user.type(screen.getByLabelText('Request URL'), 'https://api.test/items');
+      await pickType(user, 'Bearer token');
+      expect(screen.getByLabelText('Token secret name')).toHaveValue('token');
+      expect(screen.getByText(/The value is entered in the extension, never here/)).toBeInTheDocument();
+      expect(screen.queryByLabelText(/Password|Value/i)).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Validate request' }));
+      const preview = within(screen.getByRole('region', { name: 'Request preview' }));
+      expect(preview.getByText('Bearer token (secret token)')).toBeInTheDocument();
+    });
+
+    it('shows the header or query choice and name for an API key, and the user name for Basic', async () => {
+      const user = userEvent.setup();
+      render(<Harness />);
+      await pickType(user, 'API key');
+      expect(screen.getByLabelText('Header name')).toHaveValue('X-Api-Key');
+      await user.selectOptions(screen.getByLabelText('Send in'), 'Query');
+      expect(screen.getByLabelText('Parameter name')).toBeInTheDocument();
+      await pickType(user, 'Basic');
+      expect(screen.getByLabelText('User name')).toBeInTheDocument();
+      expect(screen.getByLabelText('Password secret name')).toHaveValue('password');
+    });
+
+    it('explains a secret name that is not a name, and an Authorization header next to Bearer', async () => {
+      const user = userEvent.setup();
+      render(<Harness />);
+      await user.type(screen.getByLabelText('Request URL'), 'https://api.test/items');
+      await pickType(user, 'Bearer token');
+      const name = screen.getByLabelText('Token secret name');
+      await user.clear(name);
+      await user.type(name, 'Token');
+      await user.click(screen.getByRole('button', { name: 'Validate request' }));
+      expect(screen.getByText(/Name the secret with lower-case letters/)).toBeInTheDocument();
+
+      await user.clear(name);
+      await user.type(name, 'token');
+      await user.click(screen.getByRole('button', { name: 'Add header' }));
+      await user.type(screen.getByLabelText('Header 1 name'), 'Authorization');
+      await user.click(screen.getByRole('button', { name: 'Validate request' }));
+      expect(screen.getByText('Remove the Authorization header or set Authentication to None.')).toBeInTheDocument();
+    });
+  });
+
+  describe('authentication secrets', () => {
+    it('shows Not set for the destination, then Set on this computer once the extension has it', async () => {
+      const secrets = fakeSecrets();
+      const { rerender } = render(<Harness secrets={secrets} initial={withBearer} />);
+      expect(await screen.findByText('Not set')).toBeInTheDocument();
+      expect(screen.getByText('https://api.test')).toBeInTheDocument();
+      expect(secrets.status).toHaveBeenCalledWith('https://api.test', ['token']);
+      expect(screen.getByRole('button', { name: 'Set secret…' })).toBeInTheDocument();
+
+      const done = fakeSecrets(['token']);
+      rerender(<Harness key="again" secrets={done} initial={withBearer} />);
+      expect(await screen.findByText('Set on this computer')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Change secret…' })).toBeInTheDocument();
+    });
+
+    it('asks again when the window gets focus, because the person may have just set it', async () => {
+      const secrets = fakeSecrets();
+      render(<Harness secrets={secrets} initial={withBearer} />);
+      await screen.findByText('Not set');
+      secrets.status.mockImplementation(async (_o: string, names: string[]) => ({ status: 'ready', set: names }));
+      window.dispatchEvent(new Event('focus'));
+      expect(await screen.findByText('Set on this computer')).toBeInTheDocument();
+    });
+
+    it('opens the extension window from Set secret and says what happens next', async () => {
+      const user = userEvent.setup();
+      const secrets = fakeSecrets();
+      render(<Harness secrets={secrets} initial={withBearer} />);
+      await user.click(await screen.findByRole('button', { name: 'Set secret…' }));
+      expect(secrets.setup).toHaveBeenCalledWith('https://api.test', 'token');
+      expect(await screen.findByText('Type the value in the extension window that opened.')).toBeInTheDocument();
+      secrets.setup.mockResolvedValue('busy');
+      await user.click(screen.getByRole('button', { name: 'Set secret…' }));
+      expect(await screen.findByText('Finish the open extension window first.')).toBeInTheDocument();
+      secrets.setup.mockResolvedValue('incompatible');
+      await user.click(screen.getByRole('button', { name: 'Set secret…' }));
+      expect(await screen.findByText('Update the Bhramastra extension to send requests with authentication.')).toBeInTheDocument();
+      secrets.setup.mockResolvedValue('account_mismatch');
+      await user.click(screen.getByRole('button', { name: 'Set secret…' }));
+      expect(await screen.findByText('Use the same account in the Console and the extension.')).toBeInTheDocument();
+    });
+
+    it('explains an extension that is too old, or an account that does not match, instead of Not set', async () => {
+      render(<Harness secrets={fakeSecrets([], 'incompatible')} initial={withBearer} />);
+      expect(await screen.findByText('Update the Bhramastra extension to send requests with authentication.')).toBeInTheDocument();
+      expect(screen.queryByText('Not set')).not.toBeInTheDocument();
+    });
+
+    it('asks for a valid address first, and says so without an extension', async () => {
+      const { rerender } = render(<Harness secrets={fakeSecrets()} initial={{ ...withBearer, url: '' }} />);
+      expect(await screen.findByText('Enter a valid request URL to set the secret for its address.')).toBeInTheDocument();
+      rerender(<Harness key="none" initial={withBearer} />);
+      expect(await screen.findByText('Connect the Bhramastra extension to set this secret.')).toBeInTheDocument();
+    });
+
+    it('ignores a slow answer for an earlier address', async () => {
+      const user = userEvent.setup();
+      let release: (value: { status: 'ready'; set: string[] }) => void = () => {};
+      const secrets = fakeSecrets();
+      secrets.status.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+      secrets.status.mockImplementation(async () => ({ status: 'ready', set: [] }));
+      render(<Harness secrets={secrets} initial={withBearer} />);
+      await waitFor(() => expect(secrets.status).toHaveBeenCalledOnce());
+      const url = screen.getByLabelText('Request URL');
+      await user.clear(url);
+      await user.type(url, 'https://other.test/items');
+      expect(await screen.findByText('Not set')).toBeInTheDocument();
+      release({ status: 'ready', set: ['token'] });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(screen.getByText('Not set')).toBeInTheDocument();
+      expect(screen.queryByText('Set on this computer')).not.toBeInTheDocument();
+    });
+
+    it('still shows the address to set a secret for when another part of the request is wrong', async () => {
+      render(<Harness secrets={fakeSecrets()} initial={{ ...withBearer, auth: { type: 'bearer', secret: 'my-token' } }} />);
+      expect(screen.queryByText('Enter a valid request URL to set the secret for its address.')).not.toBeInTheDocument();
+    });
+
+    it('clears an old stop when Send is pressed again and goes out', async () => {
+      const user = userEvent.setup();
+      const send = fakeSend();
+      const secrets = fakeSecrets();
+      render(<Harness send={send} secrets={secrets} initial={withBearer} />);
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      await screen.findByText(/before sending/);
+      secrets.status.mockImplementation(async (_o: string, names: string[]) => ({ status: 'ready', set: names }));
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      await waitFor(() => expect(send.send).toHaveBeenCalledOnce());
+      expect(screen.queryByText(/before sending/)).not.toBeInTheDocument();
+    });
+
+    it('stops Send, names the secret and the address, and sends nothing when the secret is not set', async () => {
+      const user = userEvent.setup();
+      const send = fakeSend();
+      render(<Harness send={send} secrets={fakeSecrets()} initial={withBearer} />);
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      expect(await screen.findByText('Set the secret "token" for https://api.test before sending.')).toBeInTheDocument();
+      expect(send.send).not.toHaveBeenCalled();
+    });
+
+    it('sends the reference, not a value, when the secret is set, and clears the stop when the draft changes', async () => {
+      const user = userEvent.setup();
+      const send = fakeSend();
+      const secrets = fakeSecrets();
+      render(<Harness send={send} secrets={secrets} initial={withBearer} />);
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      await screen.findByText(/before sending/);
+      secrets.status.mockImplementation(async (_o: string, names: string[]) => ({ status: 'ready', set: names }));
+      await user.type(screen.getByLabelText('Request URL'), '/more');
+      expect(screen.queryByText(/before sending/)).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      await waitFor(() => expect(send.send).toHaveBeenCalledOnce());
+      const sent = (send.send as ReturnType<typeof vi.fn>).mock.calls[0]![0];
+      expect(sent.definition.auth).toEqual({ type: 'bearer', values: { token: { secret: 'token' } } });
+      expect(sent.variables).toEqual({});
+    });
+
+    it('does not send with authentication when the extension is too old, cannot be asked, or is another account', async () => {
+      const user = userEvent.setup();
+      const send = fakeSend();
+      const { rerender } = render(<Harness send={send} secrets={fakeSecrets([], 'incompatible')} initial={withBearer} />);
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      expect((await screen.findAllByText('Update the Bhramastra extension to send requests with authentication.')).length).toBeGreaterThan(0);
+      rerender(<Harness key="a" send={send} initial={withBearer} />);
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      expect(await screen.findByText('Connect the Bhramastra extension to send requests with authentication.')).toBeInTheDocument();
+      rerender(<Harness key="b" send={send} secrets={fakeSecrets([], 'account_mismatch')} initial={withBearer} />);
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      expect((await screen.findAllByText('Use the same account in the Console and the extension.')).length).toBeGreaterThan(0);
+      expect(send.send).not.toHaveBeenCalled();
+    });
+
+    it('does not ask about secrets for a request without authentication', async () => {
+      const user = userEvent.setup();
+      const secrets = fakeSecrets();
+      const send = fakeSend();
+      render(<Harness send={send} secrets={secrets} initial={{ ...EMPTY_DRAFT, url: 'https://api.test/items' }} />);
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      await waitFor(() => expect(send.send).toHaveBeenCalledOnce());
+      expect(secrets.status).not.toHaveBeenCalled();
+    });
   });
 });

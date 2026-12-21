@@ -10,9 +10,10 @@ import { SavedRequestsPanel } from './SavedRequestsPanel';
 import { useRequestDocument } from './useRequestDocument';
 import { useSavedActions } from './useSavedActions';
 import type { WorkbenchSend } from './useWorkbenchSend';
+import type { WorkbenchSecrets } from './useWorkbenchSecrets';
 
 /** The saved-requests panel beside the editor, with Save and Save as for the request being edited. */
-export function SavedWorkbench({ workspaceId, send }: { workspaceId: string; send: WorkbenchSend }) {
+export function SavedWorkbench({ workspaceId, send, secrets }: { workspaceId: string; send: WorkbenchSend; secrets?: WorkbenchSecrets }) {
   const doc = useRequestDocument(workspaceId);
   const [saveAsOpen, setSaveAsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -59,7 +60,7 @@ export function SavedWorkbench({ workspaceId, send }: { workspaceId: string; sen
             onSaveCopy={() => setSaveAsOpen(true)}
           />
         )}
-        <RequestEditor draft={doc.draft} onChange={doc.setDraft} send={send} toolbar={toolbar} />
+        <RequestEditor draft={doc.draft} onChange={doc.setDraft} send={send} secrets={secrets} toolbar={toolbar} />
       </div>
       {actions.dialog}
       {historyOpen && opened && (

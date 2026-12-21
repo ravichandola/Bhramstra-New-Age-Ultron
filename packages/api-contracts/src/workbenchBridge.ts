@@ -36,9 +36,82 @@ export const BRIDGE_LIMITS = {
 } as const;
 
 const limits = BRIDGE_LIMITS;
+
+/**
+ * The name a secret is saved under. Lower-case and short on purpose: a pasted token (mixed case, long) fails the
+ * pattern instead of being saved as a "name". The database repeats this pattern.
+ */
+export const SECRET_NAME_PATTERN = /^[a-z][a-z0-9_]{0,39}$/;
+export const secretNameSchema = z.string().regex(SECRET_NAME_PATTERN);
+const secretSlot = z.strictObject({ secret: secretNameSchema });
+
+/** Authentication over the bridge: a reference to a secret the extension holds, never a value. */
+export const bridgeAuthSchema = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('none') }),
+  z.strictObject({ type: z.literal('bearer'), values: z.strictObject({ token: secretSlot }) }),
+  z.strictObject({
+    type: z.literal('api_key'),
+    values: z.strictObject({
+      location: z.enum(['header', 'query']),
+      name: z.string().trim().min(1).max(limits.keyChars),
+      value: secretSlot,
+    }),
+  }),
+  z.strictObject({
+    type: z.literal('basic'),
+    values: z.strictObject({ username: z.string().max(limits.keyChars), password: secretSlot }),
+  }),
+]);
+export type BridgeAuth = z.infer<typeof bridgeAuthSchema>;
+
+const accessStatus = workbenchHelloResponseSchema.shape.status;
+const canonicalOrigin = z.string().max(256).refine((value) => {
+  try {
+    const url = new URL(value);
+    return (url.protocol === 'http:' || url.protocol === 'https:') && url.origin === value;
+  } catch {
+    return false;
+  }
+});
+
+/** Which of these secrets are set on this computer for this address. Names only, never values. */
+export const workbenchSecretStatusRequestSchema = z.strictObject({
+  type: z.literal('BHRAMASTRA_WORKBENCH_SECRET_STATUS'),
+  version: z.int().positive(),
+  userId: z.uuid(),
+  workspaceId: z.uuid(),
+  origin: canonicalOrigin,
+  names: z.array(secretNameSchema).min(1).max(10),
+});
+export const workbenchSecretStatusResponseSchema = z.strictObject({
+  type: z.literal('BHRAMASTRA_WORKBENCH_SECRET_STATUS_RESULT'),
+  version: z.literal(WORKBENCH_BRIDGE_VERSION),
+  status: accessStatus,
+  set: z.array(secretNameSchema).max(10),
+});
+
+/** Opens the extension window where the person types the value. The value never passes through the page. */
+export const workbenchSecretSetupRequestSchema = z.strictObject({
+  type: z.literal('BHRAMASTRA_WORKBENCH_SECRET_SETUP'),
+  version: z.int().positive(),
+  userId: z.uuid(),
+  workspaceId: z.uuid(),
+  origin: canonicalOrigin,
+  name: secretNameSchema,
+});
+export const workbenchSecretSetupResponseSchema = z.strictObject({
+  type: z.literal('BHRAMASTRA_WORKBENCH_SECRET_SETUP_RESULT'),
+  version: z.literal(WORKBENCH_BRIDGE_VERSION),
+  status: z.union([accessStatus, z.enum(['opened', 'busy'])]),
+});
+
+export type WorkbenchSecretStatusRequest = z.infer<typeof workbenchSecretStatusRequestSchema>;
+export type WorkbenchSecretStatusResponse = z.infer<typeof workbenchSecretStatusResponseSchema>;
+export type WorkbenchSecretSetupRequest = z.infer<typeof workbenchSecretSetupRequestSchema>;
+export type WorkbenchSecretSetupResponse = z.infer<typeof workbenchSecretSetupResponseSchema>;
 const row = <T extends { key: string; value: string }>(field: z.ZodType<T>) => z.array(field).max(limits.rows);
 
-/** A request definition narrowed to what the browser runner accepts over the bridge: no secrets, no files. */
+/** A request definition narrowed to what the browser runner accepts over the bridge: secret references only, no files. */
 export const bridgeDefinitionSchema = requestDefinitionSchema.extend({
   url: requestDefinitionSchema.shape.url.max(limits.urlChars),
   query: row(requestDefinitionSchema.shape.query.element.extend({
@@ -47,7 +120,7 @@ export const bridgeDefinitionSchema = requestDefinitionSchema.extend({
   headers: row(requestDefinitionSchema.shape.headers.element.extend({
     key: z.string().trim().min(1).max(limits.keyChars), value: z.string().max(limits.valueChars),
   }).refine((h) => !/[\r\n\0]/.test(h.value))),
-  auth: z.strictObject({ type: z.literal('none') }),
+  auth: bridgeAuthSchema,
   body: z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('none') }),
     z.strictObject({ kind: z.literal('raw'), mime: z.string().trim().min(1).max(limits.keyChars), text: z.string().max(limits.bodyChars) }),

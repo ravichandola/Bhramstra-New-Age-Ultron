@@ -4,9 +4,15 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   APPROVALS_KEY, REMOVE_TYPE, approvedOriginsFor, parseApprovals,
 } from '../../apiWorkbench/destinationApprovals';
+import { SECRET_REMOVE_TYPE } from '../../apiWorkbench/secretBridge';
+import { SECRETS_KEY, listSecrets, parseSecrets, type SecretListing } from '../../apiWorkbench/secretStore';
 import { createSupabaseWorkbenchAccess } from '../../apiWorkbench/workbenchAccess';
+import { SecretsList } from './SecretsList';
 
-type View = { state: 'loading' } | { state: 'signed_out' } | { state: 'ready'; origins: string[] };
+type View =
+  | { state: 'loading' }
+  | { state: 'signed_out' }
+  | { state: 'ready'; origins: string[]; secrets: SecretListing[]; workspaceNames: Record<string, string> };
 
 /** The destinations this account has approved for API Workbench, with a way to take each one back. */
 export function ApprovedDestinations() {
@@ -14,16 +20,33 @@ export function ApprovedDestinations() {
   const [failed, setFailed] = useState(false);
 
   const load = useCallback(async () => {
-    const userId = await createSupabaseWorkbenchAccess()?.currentUserId().catch(() => null);
+    const access = createSupabaseWorkbenchAccess();
+    const userId = await access?.currentUserId().catch(() => null);
     if (!userId) return setView({ state: 'signed_out' });
-    const stored = (await chrome.storage.local.get(APPROVALS_KEY))[APPROVALS_KEY];
-    setView({ state: 'ready', origins: approvedOriginsFor(parseApprovals(stored), userId) });
+    const stored = await chrome.storage.local.get([APPROVALS_KEY, SECRETS_KEY]);
+    // Names are a convenience: without them the list says "Another workspace".
+    const workspaces = (await access?.workspaces?.().catch(() => [])) ?? [];
+    setView({
+      state: 'ready',
+      origins: approvedOriginsFor(parseApprovals(stored[APPROVALS_KEY]), userId),
+      secrets: listSecrets(parseSecrets(stored[SECRETS_KEY]), userId),
+      workspaceNames: Object.fromEntries(workspaces.flatMap((w) => (w.name ? [[w.id, w.name]] : []))),
+    });
   }, []);
   useEffect(() => { void load(); }, [load]);
 
   async function remove(origin: string) {
     setFailed(false);
     const reply = await chrome.runtime.sendMessage({ type: REMOVE_TYPE, origin }).catch(() => undefined) as { ok?: boolean } | undefined;
+    if (!reply?.ok) setFailed(true);
+    await load();
+  }
+
+  async function removeSecret(item: SecretListing) {
+    setFailed(false);
+    const reply = await chrome.runtime.sendMessage({
+      type: SECRET_REMOVE_TYPE, workspaceId: item.workspaceId, origin: item.origin, name: item.name,
+    }).catch(() => undefined) as { ok?: boolean } | undefined;
     if (!reply?.ok) setFailed(true);
     await load();
   }
@@ -48,6 +71,7 @@ export function ApprovedDestinations() {
           </ul>
         </Card>
       )}
+      {view.state === 'ready' && <SecretsList items={view.secrets} workspaceNames={view.workspaceNames} onRemove={(item) => void removeSecret(item)} />}
       {failed && <p role="alert" className="text-[12.5px] text-danger">Could not remove it. Try again.</p>}
     </main>
   );

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBrowserExecuteDeps, createExecuteBridge, FIRST_MESSAGE_TIMEOUT_MS, MAX_EXECUTIONS, PORT_NAME } from './executeBridge';
 import { withApproval, type ApprovalStore } from './destinationApprovals';
 import type { ApprovalOutcome } from './approvalPrompt';
+import { createSecretStorage, type SecretScope } from './secretStore';
 
 const origin = 'http://localhost:5174';
 const userId = '01c46c0c-20f5-40b9-a7a9-ac121130ef71';
@@ -57,9 +58,17 @@ function setup(opts: { store?: ApprovalStore; outcome?: ApprovalOutcome | (() =>
     sink.emit({ executionId: input.executionId, seq: 2, type: 'completed', data: { outcome: 'response', status: 200, truncated: false } });
     return { outcome: 'response', status: 200, truncated: false } as const;
   });
-  const createRunner = vi.fn((_origins: string[]) => ({ execute: runnerExecute as never }));
+  const createRunner = vi.fn((_origins: string[], _scope?: SecretScope) => ({ execute: runnerExecute as never }));
   const onConnect = createExecuteBridge({ origin, access, approvals, prompt, createRunner });
   return { onConnect, access, approvals, prompt, createRunner, runnerExecute };
+}
+
+function fakeArea() {
+  const data: Record<string, unknown> = {};
+  return {
+    get: async (key: string) => ({ [key]: data[key] }),
+    set: async (items: Record<string, unknown>) => { Object.assign(data, items); },
+  };
 }
 
 const refused = (reason: string) => ({ type: 'BHRAMASTRA_WORKBENCH_REFUSED', version: 1, executionId, reason });
@@ -135,7 +144,7 @@ describe('execute bridge: approval', () => {
     p.send(execute());
     await vi.advanceTimersByTimeAsync(0);
     expect(ctx.prompt.request).not.toHaveBeenCalled();
-    expect(ctx.createRunner).toHaveBeenCalledWith(['https://api.test']);
+    expect(ctx.createRunner).toHaveBeenCalledWith(['https://api.test'], { userId, workspaceId, origin: 'https://api.test' });
     expect(p.posted.map((m) => m.type)).toEqual(['BHRAMASTRA_WORKBENCH_EVENT', 'BHRAMASTRA_WORKBENCH_EVENT']);
     expect(p.raw.disconnect).toHaveBeenCalled();
   });
@@ -269,7 +278,7 @@ describe('execute bridge: approval', () => {
     p.send(execute({ definition: { ...definition, url: 'not a url' } }));
     await vi.advanceTimersByTimeAsync(0);
     expect(ctx.prompt.request).not.toHaveBeenCalled();
-    expect(ctx.createRunner).toHaveBeenCalledWith([]);
+    expect(ctx.createRunner).toHaveBeenCalledWith([], undefined);
   });
 
   it('builds variables itself with the native profile', async () => {
@@ -366,7 +375,7 @@ describe('execute bridge with the real browser runner', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     const base = setup({ store: withApproval({ v: 1, items: [] }, userId, 'https://api.test', 1), outcome: 'denied' });
-    const onConnect = createExecuteBridge(createBrowserExecuteDeps({ origin, access: base.access, approvals: base.approvals, prompt: base.prompt }));
+    const onConnect = createExecuteBridge(createBrowserExecuteDeps({ origin, access: base.access, approvals: base.approvals, prompt: base.prompt, secrets: createSecretStorage(fakeArea() as never) }));
     const p = fakePort();
     onConnect(p.port);
     p.send(execute({ definition: { ...definition, headers: [{ key: 'Authorization', value: `Bearer ${secret}`, enabled: true }] } }));
@@ -384,3 +393,108 @@ describe('execute bridge with the real browser runner', () => {
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 });
+
+describe('execute bridge: secrets', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const canary = 'canary-Secret.value/9f3a+z==';
+  const scope: SecretScope = { userId, workspaceId, origin: 'https://api.test' };
+  const bearer = { type: 'bearer', values: { token: { secret: 'token' } } };
+
+  /** The real runner and bridge, a fake network, and a secret store the test fills. */
+  async function run(opts: { auth: object; url?: string; saved?: Array<[SecretScope, string, string]>; echo?: boolean }) {
+    vi.useRealTimers();
+    const area = fakeArea();
+    const secrets = createSecretStorage(area as never);
+    for (const [where, name, value] of opts.saved ?? [[scope, 'token', canary]]) await secrets.save(where, name, value);
+    const fetchMock = vi.fn(async (request: Request) => {
+      const seen = { authorization: request.headers.get('authorization'), key: request.headers.get('x-api-key'), url: request.url };
+      return new Response(opts.echo === false ? 'ok' : JSON.stringify(seen), {
+        status: 200,
+        headers: { 'content-type': 'application/json', 'x-echo': request.headers.get('authorization') ?? request.headers.get('x-api-key') ?? '' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const base = setup({ store: withApproval({ v: 1, items: [] }, userId, 'https://api.test', 1) });
+    const onConnect = createExecuteBridge(createBrowserExecuteDeps({ origin, access: base.access, approvals: base.approvals, prompt: base.prompt, secrets }));
+    const p = fakePort();
+    onConnect(p.port);
+    p.send(execute({ definition: { ...definition, url: opts.url ?? definition.url, auth: opts.auth } }));
+    await vi.waitFor(() => expect(p.raw.disconnect).toHaveBeenCalled());
+    return { p, fetchMock };
+  }
+
+  const forms = (value: string) => [
+    value, btoa(value), encodeURIComponent(value), JSON.stringify(value).slice(1, -1), btoa(`user:${value}`),
+  ];
+  const expectNoLeak = (posted: unknown[]) => {
+    const text = JSON.stringify(posted);
+    for (const form of forms(canary)) expect(text).not.toContain(form);
+  };
+
+  it('sends Bearer with the person\'s secret for the approved address, and never shows it to the Console', async () => {
+    const { p, fetchMock } = await run({ auth: bearer });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls[0]![0].headers.get('authorization')).toBe(`Bearer ${canary}`);
+    expect(p.posted.some((m) => m.event?.type === 'completed')).toBe(true);
+    expectNoLeak(p.posted);
+  });
+
+  it('sends an API key in a header and in the query', async () => {
+    const header = await run({ auth: { type: 'api_key', values: { location: 'header', name: 'X-Api-Key', value: { secret: 'token' } } } });
+    expect(header.fetchMock.mock.calls[0]![0].headers.get('x-api-key')).toBe(canary);
+    expectNoLeak(header.p.posted);
+
+    const query = await run({ auth: { type: 'api_key', values: { location: 'query', name: 'key', value: { secret: 'token' } } } });
+    expect(new URL(query.fetchMock.mock.calls[0]![0].url).searchParams.get('key')).toBe(canary);
+    expectNoLeak(query.p.posted);
+  });
+
+  it('sends Basic, and keeps the encoded form out of the Console too', async () => {
+    const { p, fetchMock } = await run({ auth: { type: 'basic', values: { username: 'user', password: { secret: 'token' } } } });
+    expect(fetchMock.mock.calls[0]![0].headers.get('authorization')).toBe(`Basic ${btoa(`user:${canary}`)}`);
+    expectNoLeak(p.posted);
+  });
+
+  it('stops before sending, and names the secret, when it is not set', async () => {
+    const { p, fetchMock } = await run({ auth: bearer, saved: [] });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(JSON.stringify(p.posted)).toContain('missing_secret');
+    expect(JSON.stringify(p.posted)).toContain('token');
+  });
+
+  it.each([
+    ['another address', { ...scope, origin: 'https://evil.test' }],
+    ['another account', { ...scope, userId: otherId }],
+    ['another workspace', { ...scope, workspaceId: '5a5a5a5a-1111-4222-8333-444455556666' }],
+  ])('does not use a secret that was set for %s', async (_label, where) => {
+    const { p, fetchMock } = await run({ auth: bearer, saved: [[where, 'token', canary]] });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(JSON.stringify(p.posted)).toContain('missing_secret');
+    expectNoLeak(p.posted);
+  });
+
+  it('refuses an Authorization header next to Bearer authentication, without sending', async () => {
+    vi.useRealTimers();
+    const area = fakeArea();
+    const secrets = createSecretStorage(area as never);
+    await secrets.save(scope, 'token', canary);
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const base = setup({ store: withApproval({ v: 1, items: [] }, userId, 'https://api.test', 1) });
+    const onConnect = createExecuteBridge(createBrowserExecuteDeps({ origin, access: base.access, approvals: base.approvals, prompt: base.prompt, secrets }));
+    const p = fakePort();
+    onConnect(p.port);
+    p.send(execute({ definition: { ...definition, auth: bearer, headers: [{ key: 'Authorization', value: 'Bearer other', enabled: true }] } }));
+    await vi.waitFor(() => expect(p.raw.disconnect).toHaveBeenCalled());
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(JSON.stringify(p.posted)).toContain('auth_conflict');
+    expectNoLeak(p.posted);
+  });
+
+  it('gives no secrets to a request that does not compile', async () => {
+    const { p, fetchMock } = await run({ auth: bearer, url: 'not a url' });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expectNoLeak(p.posted);
+  });
+});
+

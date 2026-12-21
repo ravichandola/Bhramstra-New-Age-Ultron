@@ -8,14 +8,20 @@ import { applyThemeToDocument } from '../../features/theme/useThemeStore';
 import { getCachedThemeSync } from '../../services/storageService';
 import { ApprovalPage } from './ApprovalPage';
 import { ApprovedDestinations } from './ApprovedDestinations';
+import { SecretPage } from './SecretPage';
 
 applyThemeToDocument(getCachedThemeSync());
+
+function Page({ hash }: { hash: string }) {
+  if (hash.startsWith('secret:')) return <SecretPage id={hash.slice('secret:'.length)} />;
+  return hash ? <ApprovalPage id={hash} /> : <ApprovedDestinations />;
+}
 
 const rootEl = document.getElementById('root');
 if (rootEl) {
   createRoot(rootEl).render(
     <React.StrictMode>
-      {window.location.hash.length > 1 ? <ApprovalPage id={window.location.hash.slice(1)} /> : <ApprovedDestinations />}
+      <Page hash={window.location.hash.slice(1)} />
     </React.StrictMode>,
   );
 }

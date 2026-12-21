@@ -11,6 +11,7 @@ import type { ApprovalOutcome, ApprovalRequest } from './approvalPrompt';
 import type { ApprovalStore } from './destinationApprovals';
 import { isApproved } from './destinationApprovals';
 import { createBrowserWorkbenchRunner } from './browserRunner';
+import { createSecretResolver, type SecretScope, type SecretStorage } from './secretStore';
 import { isConsoleSender, verifyWorkbenchAccess, type WorkbenchAccess } from './workbenchAccess';
 
 export const FIRST_MESSAGE_TIMEOUT_MS = 5_000;
@@ -27,8 +28,11 @@ export interface ExecuteBridgeDeps {
   access: WorkbenchAccess;
   approvals: { read(): Promise<ApprovalStore>; approve(userId: string, origin: string): Promise<unknown> };
   prompt: { request(info: ApprovalRequest): Promise<ApprovalOutcome>; cancel(): void };
-  /** Builds a runner that may reach exactly these origins. No secrets cross this bridge. */
-  createRunner(approvedOrigins: string[]): Pick<Runner, 'execute'>;
+  /**
+   * Builds a runner that may reach exactly these origins. Secret values never cross this bridge: the runner is given a
+   * resolver for `scope` only (this account, this workspace, the destination). No scope means no secrets at all.
+   */
+  createRunner(approvedOrigins: string[], scope?: SecretScope): Pick<Runner, 'execute'>;
   setTimeout?: typeof setTimeout;
   clearTimeout?: typeof clearTimeout;
 }
@@ -114,6 +118,7 @@ export function createExecuteBridge(deps: ExecuteBridgeDeps) {
         const compileOptions = { profile: 'native', scopes: { local: request.variables } } as const;
         const compiled = compileRequest(request.definition, compileOptions);
         let approvedOrigins: string[] = [];
+        let scope: SecretScope | undefined;
 
         if (compiled.ok) {
           const destination = parseHttpUrl(compiled.request.url)?.origin;
@@ -124,10 +129,11 @@ export function createExecuteBridge(deps: ExecuteBridgeDeps) {
           }
           if (controller.signal.aborted) return;
           approvedOrigins = [destination];
+          scope = { userId: request.userId, workspaceId: request.workspaceId, origin: destination };
         }
         // A request that does not compile still goes through the runner, so its config_error looks like any other.
         settled = true;
-        await deps.createRunner(approvedOrigins).execute(
+        await deps.createRunner(approvedOrigins, scope).execute(
           { executionId: id, definition: request.definition, compileOptions }, sink, controller.signal,
         );
       } catch {
@@ -188,10 +194,14 @@ const NO_SECRETS = { resolve: async () => undefined };
 
 /** The bridge for a bridge build: Supabase access, stored approvals, the extension window and the browser runner. */
 export function createBrowserExecuteDeps(
-  base: Pick<ExecuteBridgeDeps, 'origin' | 'access' | 'approvals' | 'prompt'>,
+  base: Pick<ExecuteBridgeDeps, 'origin' | 'access' | 'approvals' | 'prompt'> & { secrets: Pick<SecretStorage, 'read'> },
 ): ExecuteBridgeDeps {
+  const { secrets, ...rest } = base;
   return {
-    ...base,
-    createRunner: (approvedOrigins) => createBrowserWorkbenchRunner({ approvedOrigins, secrets: NO_SECRETS }),
+    ...rest,
+    createRunner: (approvedOrigins, scope) => createBrowserWorkbenchRunner({
+      approvedOrigins,
+      secrets: scope ? createSecretResolver(secrets, scope) : NO_SECRETS,
+    }),
   };
 }

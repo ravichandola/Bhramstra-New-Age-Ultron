@@ -1,4 +1,4 @@
-import type { BridgeDefinition } from '@bhramastra/api-contracts';
+import { SECRET_NAME_PATTERN, type BridgeAuth, type BridgeDefinition } from '@bhramastra/api-contracts';
 import { compileRequest, type CompileDiagnostic } from '@bhramastra/api-core';
 import type { RequestRow } from './RequestRows';
 
@@ -14,6 +14,67 @@ const DIAGNOSTICS: Record<CompileDiagnostic['code'], string> = {
   dynamic_variable_failed: 'The request variable could not be resolved.',
 };
 
+/** How the request authenticates. Only a secret's name is ever held here, never its value. */
+export type DraftAuth =
+  | { type: 'none' }
+  | { type: 'bearer'; secret: string }
+  | { type: 'api_key'; location: 'header' | 'query'; name: string; secret: string }
+  | { type: 'basic'; username: string; secret: string };
+
+export const NO_AUTH: DraftAuth = { type: 'none' };
+
+/** The name a new secret starts with for each type. */
+export const DEFAULT_SECRET: Record<Exclude<DraftAuth['type'], 'none'>, string> = { bearer: 'token', api_key: 'api_key', basic: 'password' };
+
+export function authForType(type: DraftAuth['type']): DraftAuth {
+  if (type === 'bearer') return { type, secret: DEFAULT_SECRET.bearer };
+  if (type === 'api_key') return { type, location: 'header', name: 'X-Api-Key', secret: DEFAULT_SECRET.api_key };
+  if (type === 'basic') return { type, username: '', secret: DEFAULT_SECRET.basic };
+  return NO_AUTH;
+}
+
+/** The secret a draft needs, or null. */
+export const secretNameOf = (auth: DraftAuth): string | null => (auth.type === 'none' ? null : auth.secret);
+
+const SECRET_NAME_ERROR = 'Name the secret with lower-case letters, digits and underscores, starting with a letter (for example token). The value is entered in the extension, not here.';
+
+/** The saved form of the authentication, or what is wrong with it. Shared by Validate, Send and Save. */
+export function authToDefinition(auth: DraftAuth): { auth: BridgeAuth } | { error: string } {
+  if (auth.type === 'none') return { auth: { type: 'none' } };
+  if (!SECRET_NAME_PATTERN.test(auth.secret)) return { error: SECRET_NAME_ERROR };
+  if (auth.type === 'bearer') return { auth: { type: 'bearer', values: { token: { secret: auth.secret } } } };
+  if (auth.type === 'basic') {
+    if (auth.username.length > 256) return { error: 'The user name can be up to 256 characters.' };
+    return { auth: { type: 'basic', values: { username: auth.username, password: { secret: auth.secret } } } };
+  }
+  const name = auth.name.trim();
+  if (!name || name.length > 256) return { error: 'Enter the name of the API key header or query parameter.' };
+  return { auth: { type: 'api_key', values: { location: auth.location, name, value: { secret: auth.secret } } } };
+}
+
+/** Authentication that would send the same header or parameter twice is refused before anything is sent. */
+export function authConflict(auth: DraftAuth, draft: Pick<Draft, 'headers' | 'query'>): string | null {
+  const names = (rows: RequestRow[]) => rows.filter((row) => row.enabled && row.key.trim()).map((row) => row.key.trim().toLowerCase());
+  if ((auth.type === 'bearer' || auth.type === 'basic') && names(draft.headers).includes('authorization')) {
+    return 'Remove the Authorization header or set Authentication to None.';
+  }
+  if (auth.type === 'api_key') {
+    const taken = auth.location === 'header' ? names(draft.headers) : names(draft.query);
+    if (taken.includes(auth.name.trim().toLowerCase())) {
+      return `Remove the ${auth.name.trim()} ${auth.location === 'header' ? 'header' : 'parameter'} or set Authentication to None.`;
+    }
+  }
+  return null;
+}
+
+/** A short line for the preview. It names the secret and never a value. */
+export function describeAuth(auth: DraftAuth): string | null {
+  if (auth.type === 'none') return null;
+  if (auth.type === 'bearer') return `Bearer token (secret ${auth.secret})`;
+  if (auth.type === 'basic') return `Basic (secret ${auth.secret})`;
+  return `API key ${auth.name.trim()} in ${auth.location === 'header' ? 'a header' : 'the query'} (secret ${auth.secret})`;
+}
+
 export type RowGroup = 'query' | 'headers' | 'variables';
 export interface Draft {
   method: string;
@@ -21,13 +82,14 @@ export interface Draft {
   query: RequestRow[];
   headers: RequestRow[];
   variables: RequestRow[];
+  auth: DraftAuth;
   bodyKind: 'none' | 'raw';
   mime: string;
   text: string;
 }
 
 export const EMPTY_DRAFT: Draft = {
-  method: 'GET', url: '', query: [], headers: [], variables: [], bodyKind: 'none', mime: 'application/json', text: '',
+  method: 'GET', url: '', query: [], headers: [], variables: [], auth: NO_AUTH, bodyKind: 'none', mime: 'application/json', text: '',
 };
 
 export type Preview = { error: string } | {
@@ -36,6 +98,8 @@ export type Preview = { error: string } | {
   queryCount: number;
   headerCount: number;
   bodyBytes: number | null;
+  /** How it authenticates, naming the secret. Null for none. */
+  auth: string | null;
 };
 
 // Disabled rows can stay incomplete while the person is editing their draft.
@@ -52,12 +116,16 @@ export function draftRequest(draft: Draft): { error: string } | { definition: Br
     return { error: 'Choose No body for GET and HEAD requests.' };
   }
   if (draft.bodyKind === 'raw' && !draft.mime.trim()) return { error: DIAGNOSTICS.invalid_body };
+  const auth = authToDefinition(draft.auth);
+  if ('error' in auth) return auth;
+  const conflict = authConflict(draft.auth, draft);
+  if (conflict) return { error: conflict };
   return {
     definition: {
       id: 'local-draft', revision: 1, source: { kind: 'manual' },
       method: draft.method, url: draft.url,
       query: enabledPairs(draft.query), headers: enabledPairs(draft.headers),
-      auth: { type: 'none' },
+      auth: auth.auth,
       body: draft.bodyKind === 'raw' ? { kind: 'raw', mime: draft.mime, text: draft.text } : { kind: 'none' },
       settings: { followRedirects: false, maxRedirects: 0, timeouts: { connectMs: 5_000, headersMs: 15_000, totalMs: 30_000 } },
     },
@@ -78,5 +146,21 @@ export function previewDraft(draft: Draft): Preview {
     queryCount: target.searchParams.size,
     headerCount: result.request.headers.length,
     bodyBytes: result.request.body?.kind === 'raw' ? new TextEncoder().encode(result.request.body.text).byteLength : null,
+    auth: describeAuth(draft.auth),
   };
+}
+
+/** The address a draft would be sent to, from the URL and variables alone, so an error elsewhere does not hide it. */
+export function draftOrigin(draft: Draft): string | null {
+  const names = draft.variables.map(({ key }) => key.trim());
+  if (names.some((key) => !key || key.startsWith('$')) || new Set(names).size !== names.length) return null;
+  const result = compileRequest(
+    {
+      id: 'local-draft', revision: 1, source: { kind: 'manual' }, method: 'GET', url: draft.url,
+      query: [], headers: [], auth: { type: 'none' }, body: { kind: 'none' },
+      settings: { followRedirects: false, maxRedirects: 0, timeouts: { connectMs: 5_000, headersMs: 15_000, totalMs: 30_000 } },
+    },
+    { profile: 'native', scopes: { local: Object.fromEntries(draft.variables.map(({ key, value }) => [key.trim(), value])) } },
+  );
+  return result.ok ? new URL(result.request.url).origin : null;
 }

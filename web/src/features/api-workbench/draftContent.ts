@@ -1,6 +1,6 @@
 import { savedRequestContentSchema, type SavedRequestContent } from '@bhramastra/api-contracts';
 import { isCredentialName } from '@bhramastra/api-core';
-import { EMPTY_DRAFT, type Draft } from './draftRequest';
+import { authConflict, authToDefinition, EMPTY_DRAFT, NO_AUTH, type Draft, type DraftAuth } from './draftRequest';
 import type { RequestRow } from './RequestRows';
 
 const TIMEOUTS = { connectMs: 5_000, headersMs: 15_000, totalMs: 30_000 };
@@ -14,7 +14,12 @@ const literalCredential = (name: string, value: string) =>
   isCredentialName(name) && value.trim() !== '' && !TEMPLATE_ONLY.test(value.trim());
 
 const credentialMessage = (name: string) =>
-  `Put the ${name} value in a variable, for example {{token}}, so the secret is not saved with the request.`;
+  `Use Authentication and a secret for ${name}, or put the value in a variable such as {{token}}, so the secret is not saved with the request.`;
+
+/** Some APIs take the key itself as the Basic user name (`sk_live_…`). A user name like that would be saved in the request. */
+const KEY_LIKE_USERNAME = /^(?:sk|rk|pk|ghp|gho|ghs|xox[a-z]|AKIA|AIza)[_-]?[A-Za-z0-9]|^[A-Za-z0-9_-]{32,}$/;
+const keyLikeUsername = (auth: DraftAuth) =>
+  auth.type === 'basic' && auth.username.trim() !== '' && !/\{\{[^{}]+\}\}/.test(auth.username) && KEY_LIKE_USERNAME.test(auth.username.trim());
 
 const keepRow = (row: RequestRow) => row.key.trim() !== '';
 const asRow = ({ key, value, enabled }: RequestRow) => ({ key, value, enabled });
@@ -57,6 +62,12 @@ export function draftToContent(draft: Draft): DraftContent {
     return { error: 'Use a unique name for each variable. Variable names cannot start with $.' };
   }
 
+  const authDefinition = authToDefinition(draft.auth);
+  if ('error' in authDefinition) return authDefinition;
+  const conflict = authConflict(draft.auth, draft);
+  if (conflict) return { error: conflict };
+
+  if (keyLikeUsername(draft.auth)) return { error: 'The user name looks like a key. Put it in a variable such as {{user}}, so it is not saved with the request.' };
   const leaked = [...draft.query, ...draft.headers].filter(keepRow).find((row) => literalCredential(row.key.trim(), row.value));
   if (leaked) return { error: credentialMessage(leaked.key.trim()) };
   if (URL_USERINFO.test(draft.url.trim())) return { error: 'Remove the user name and password from the address. Put the secret in a variable and a header instead.' };
@@ -64,6 +75,9 @@ export function draftToContent(draft: Draft): DraftContent {
   if (inUrl) return { error: credentialMessage(inUrl) };
 
   const secretVariables = credentialVariables([...draft.query, ...draft.headers].filter(keepRow), draft.url);
+  // A variable used as the Basic user name or the API key name is saved without its value, like one in a credential header.
+  const authText = draft.auth.type === 'basic' ? draft.auth.username : draft.auth.type === 'api_key' ? draft.auth.name : '';
+  for (const m of authText.matchAll(/\{\{\s*([^{}\s]+)\s*\}\}/g)) secretVariables.add(m[1]!);
   const parsed = savedRequestContentSchema.safeParse({
     format: 1,
     definition: {
@@ -71,7 +85,7 @@ export function draftToContent(draft: Draft): DraftContent {
       url: draft.url.trim(),
       query: draft.query.filter(keepRow).map(asRow),
       headers: draft.headers.filter(keepRow).map(asRow),
-      auth: { type: 'none' },
+      auth: authDefinition.auth,
       body: draft.bodyKind === 'raw' ? { kind: 'raw', mime: draft.mime, text: draft.text } : { kind: 'none' },
       settings: { followRedirects: false, maxRedirects: 0, timeouts: TIMEOUTS },
       source: { kind: 'manual' },
@@ -90,6 +104,15 @@ export function draftToContent(draft: Draft): DraftContent {
 const toRows = (rows: readonly { key: string; value: string; enabled?: boolean }[], from: number): RequestRow[] =>
   rows.map((row, index) => ({ id: from + index, key: row.key, value: row.value, enabled: row.enabled ?? true }));
 
+function authToDraft(auth: SavedRequestContent['definition']['auth']): DraftAuth {
+  if (auth.type === 'bearer') return { type: 'bearer', secret: auth.values.token.secret };
+  if (auth.type === 'basic') return { type: 'basic', username: auth.values.username, secret: auth.values.password.secret };
+  if (auth.type === 'api_key') {
+    return { type: 'api_key', location: auth.values.location, name: auth.values.name, secret: auth.values.value.secret };
+  }
+  return NO_AUTH;
+}
+
 /** The draft a saved request opens as. */
 export function contentToDraft(content: SavedRequestContent): Draft {
   const { definition } = content;
@@ -103,6 +126,7 @@ export function contentToDraft(content: SavedRequestContent): Draft {
     query,
     headers,
     variables,
+    auth: authToDraft(definition.auth),
     bodyKind: body.kind === 'none' ? 'none' : 'raw',
     mime: body.kind === 'raw' ? body.mime : body.kind === 'urlencoded' ? 'application/x-www-form-urlencoded' : EMPTY_DRAFT.mime,
     text: body.kind === 'raw'
