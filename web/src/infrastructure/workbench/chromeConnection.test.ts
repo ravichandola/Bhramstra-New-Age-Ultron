@@ -45,3 +45,78 @@ describe('Chrome Workbench connection', () => {
     }
   });
 });
+
+describe('Chrome Workbench connection: secrets', () => {
+  const origin = 'https://api.test';
+  const statusReply = (set: string[], status = 'ready') => ({ type: 'BHRAMASTRA_WORKBENCH_SECRET_STATUS_RESULT', version: 1, status, set });
+  const setupReply = (status: string) => ({ type: 'BHRAMASTRA_WORKBENCH_SECRET_SETUP_RESULT', version: 1, status });
+  const ask = { userId: user, workspaceId: workspace, origin, names: ['token', 'api_key'] };
+
+  it('asks which secrets are set, with names and an address only, and returns the names that are set', async () => {
+    const sendMessage = vi.fn((_id, _request, reply) => reply(statusReply(['token'])));
+    const bridge = createChromeWorkbenchConnection(id, () => ({ sendMessage }));
+    expect(await bridge.secretStatus(ask)).toEqual({ status: 'ready', set: ['token'] });
+    expect(sendMessage).toHaveBeenCalledWith(id, {
+      type: 'BHRAMASTRA_WORKBENCH_SECRET_STATUS', version: 1, userId: user, workspaceId: workspace, origin, names: ['token', 'api_key'],
+    }, expect.any(Function));
+  });
+
+  it('ignores a name the extension reports that was not asked about', async () => {
+    const sendMessage = vi.fn((_id, _request, reply) => reply(statusReply(['token', 'password'])));
+    expect(await createChromeWorkbenchConnection(id, () => ({ sendMessage })).secretStatus(ask)).toEqual({ status: 'ready', set: ['token'] });
+  });
+
+  it('passes on an access status from the extension', async () => {
+    const sendMessage = vi.fn((_id, _request, reply) => reply(statusReply([], 'account_mismatch')));
+    expect(await createChromeWorkbenchConnection(id, () => ({ sendMessage })).secretStatus(ask)).toEqual({ status: 'account_mismatch', set: [] });
+  });
+
+  it('reads no answer, a Chrome error or a reply of another shape as an extension without secrets', async () => {
+    const none = vi.fn((_id, _request, reply) => reply(undefined));
+    expect((await createChromeWorkbenchConnection(id, () => ({ sendMessage: none })).secretStatus(ask)).status).toBe('incompatible');
+    const error = vi.fn((_id, _request, reply) => reply(statusReply([])));
+    expect((await createChromeWorkbenchConnection(id, () => ({ sendMessage: error, lastError: { message: 'closed' } })).secretStatus(ask)).status).toBe('incompatible');
+    const odd = vi.fn((_id, _request, reply) => reply({ type: 'other' }));
+    expect((await createChromeWorkbenchConnection(id, () => ({ sendMessage: odd })).secretStatus(ask)).status).toBe('incompatible');
+  });
+
+  it('says unavailable when Chrome has no runtime, the call throws, or nothing answers in time', async () => {
+    expect((await createChromeWorkbenchConnection(id, () => undefined).secretStatus(ask)).status).toBe('unavailable');
+    const throws = vi.fn(() => { throw new Error('boom'); });
+    expect((await createChromeWorkbenchConnection(id, () => ({ sendMessage: throws })).secretStatus(ask)).status).toBe('unavailable');
+    vi.useFakeTimers();
+    try {
+      const pending = createChromeWorkbenchConnection(id, () => ({ sendMessage: vi.fn() })).secretStatus(ask);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect((await pending).status).toBe('unavailable');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not send a question that is not valid', async () => {
+    const sendMessage = vi.fn();
+    const bridge = createChromeWorkbenchConnection(id, () => ({ sendMessage }));
+    expect((await bridge.secretStatus({ ...ask, names: [] })).status).toBe('check_failed');
+    expect((await bridge.secretStatus({ ...ask, origin: 'https://api.test/x' })).status).toBe('check_failed');
+    expect(await bridge.openSecretSetup({ userId: user, workspaceId: workspace, origin, name: 'Token' })).toBe('check_failed');
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('opens the secret window, and passes on busy, an access status or an old extension', async () => {
+    const input = { userId: user, workspaceId: workspace, origin, name: 'token' };
+    const sendMessage = vi.fn((_id, _request, reply) => reply(setupReply('opened')));
+    const bridge = createChromeWorkbenchConnection(id, () => ({ sendMessage }));
+    expect(await bridge.openSecretSetup(input)).toBe('opened');
+    expect(sendMessage).toHaveBeenCalledWith(id, {
+      type: 'BHRAMASTRA_WORKBENCH_SECRET_SETUP', version: 1, userId: user, workspaceId: workspace, origin, name: 'token',
+    }, expect.any(Function));
+    sendMessage.mockImplementation((_id, _request, reply) => reply(setupReply('busy')));
+    expect(await bridge.openSecretSetup(input)).toBe('busy');
+    sendMessage.mockImplementation((_id, _request, reply) => reply(setupReply('sign_in_required')));
+    expect(await bridge.openSecretSetup(input)).toBe('sign_in_required');
+    sendMessage.mockImplementation((_id, _request, reply) => reply(undefined));
+    expect(await bridge.openSecretSetup(input)).toBe('incompatible');
+  });
+});
+
