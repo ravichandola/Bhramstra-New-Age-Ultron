@@ -64,8 +64,8 @@ allows). For authorization code, add the redirect URI shown under **Access token
 it gets a new token and sends once more, saying so. **Clear token** forgets it. Tokens are kept in the extension's memory
 only: they are never written to disk and are gone when you close the browser, so after a restart you sign in again
 (authorization code) or the next Send gets a new token (client credentials). **Tokens on this computer** in the
-extension lists them without values, with Remove. The password grant is not supported yet. Token addresses must be
-`https:`. Apply `20261229090000_api_saved_request_oauth.sql` before saving OAuth 2.0 requests.
+extension lists them without values, with Remove. The password grant (discouraged by RFC 9700) is a third grant: **Get token** opens an extension window that asks for the user name and password once, sends them only to the token address, never saves them (only the token is kept, in memory), and warns you. Token addresses must be
+`https:`. Apply `20261229090000_api_saved_request_oauth.sql` before saving OAuth 2.0 requests, and `20270105090000_api_oauth_password_grant.sql` before saving a password-grant request.
 
 **Tests and kept values.** Under **Tests** a request can hold checks on the response (status, header, JSON value, JSON
 Schema, response time, body text) and values to keep for later requests (for example a token from a login). They are saved
