@@ -9,10 +9,12 @@ interface Options {
   allowedHosts?: readonly string[];
   /** Gives OAuth 2.0 requests their token. Without it they are refused, never sent without one. */
   tokens?: TokenProvider;
+  /** Lowers the response preview cap (tests and small screens); never raises it above the engine's cap. */
+  previewBytes?: number;
 }
 
 /** Creates an extension-local runner from explicitly approved canonical HTTP(S) origins. */
-export function createBrowserWorkbenchRunner({ approvedOrigins, secrets, allowedHosts = [], tokens }: Options) {
+export function createBrowserWorkbenchRunner({ approvedOrigins, secrets, allowedHosts = [], tokens, previewBytes }: Options) {
   const approved = new Set<string>();
   for (const origin of approvedOrigins) {
     if (parseHttpUrl(origin)?.origin !== origin) throw new TypeError('Expected a canonical HTTP(S) origin.');
@@ -28,5 +30,6 @@ export function createBrowserWorkbenchRunner({ approvedOrigins, secrets, allowed
     transport: createBrowserTransport({ isApproved }),
     secrets,
     ...(tokens === undefined ? {} : { tokens }),
+    ...(previewBytes === undefined ? {} : { previewBytes }),
   });
 }
