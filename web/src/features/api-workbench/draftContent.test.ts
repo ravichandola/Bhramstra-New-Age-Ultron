@@ -340,3 +340,42 @@ describe('multipart and binary bodies', () => {
   });
 });
 
+
+describe('checks and extractions in a draft', () => {
+  const base = { ...EMPTY_DRAFT, url: 'https://api.test/x' };
+  const withTests = {
+    ...base,
+    tests: [{ id: 1, type: 'status' as const, op: 'eq', target: '', expected: '200' }],
+    extractions: [{ id: 1, name: 'token', from: 'jsonPath' as const, expr: '$.access_token' }],
+  };
+
+  it('a draft without checks saves with neither key', () => {
+    const result = draftToContent(base);
+    expect('content' in result && result.content).toBeTruthy();
+    if ('content' in result) {
+      expect(result.content).not.toHaveProperty('assertions');
+      expect(result.content).not.toHaveProperty('extractions');
+    }
+  });
+
+  it('saves checks, opens them again as the same rows and is then not dirty', () => {
+    const saved = draftToContent(withTests);
+    if (!('content' in saved)) throw new Error(saved.error);
+    expect(saved.content.assertions).toEqual([{ type: 'status', op: 'eq', value: 200 }]);
+    expect(saved.content.extractions).toEqual([{ name: 'token', from: 'jsonPath', expr: '$.access_token' }]);
+    const reopened = contentToDraft(saved.content);
+    expect(reopened.tests).toHaveLength(1);
+    expect(isDirty(reopened, saved.content)).toBe(false);
+    expect(isDirty({ ...reopened, tests: [{ ...reopened.tests[0]!, expected: '201' }] }, saved.content)).toBe(true);
+  });
+
+  it('refuses to save a check that is not valid and says why', () => {
+    const result = draftToContent({ ...withTests, tests: [{ id: 1, type: 'status', op: 'eq', target: '', expected: 'abc' }] });
+    expect(result).toEqual({ error: expect.stringContaining('Fix the checks before saving') });
+  });
+
+  it('refuses a pasted credential in a check', () => {
+    const result = draftToContent({ ...withTests, tests: [{ id: 1, type: 'bodyContains', op: 'sensitive', target: '', expected: 'Bearer abcdefgh12345678' }] });
+    expect('error' in result && result.error).toMatch(/credential/);
+  });
+});

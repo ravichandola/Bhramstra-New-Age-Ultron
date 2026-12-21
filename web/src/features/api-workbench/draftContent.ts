@@ -1,6 +1,7 @@
 import { savedRequestContentSchema, type SavedRequestContent } from '@bhramastra/api-contracts';
 import { isCredentialName } from '@bhramastra/api-core';
 import { authConflict, authToSaved, buildRedirectSettings, EMPTY_DRAFT, NO_AUTH, type Draft, type DraftAuth } from './draftRequest';
+import { rowsToSpecs, specToExtractionRow, specToRow, testErrors } from '../../domain/requestTests';
 import type { RequestRow } from './RequestRows';
 
 /** A value that only refers to a variable, with or without a scheme word: `{{token}}`, `Bearer {{token}}`. */
@@ -106,6 +107,9 @@ export function draftToContent(draft: Draft): DraftContent {
   // A variable used as the Basic user name or the API key name is saved without its value, like one in a credential header.
   const authText = draft.auth.type === 'basic' ? draft.auth.username : draft.auth.type === 'api_key' ? draft.auth.name : '';
   for (const m of authText.matchAll(/\{\{\s*([^{}\s]+)\s*\}\}/g)) secretVariables.add(m[1]!);
+  const testProblems = testErrors(draft.tests, draft.extractions);
+  if (testProblems.size > 0) return { error: `Fix the checks before saving: ${[...testProblems.values()][0]}` };
+  const { assertions, extractions } = rowsToSpecs(draft.tests, draft.extractions);
   const parsed = savedRequestContentSchema.safeParse({
     format: 1,
     definition: {
@@ -120,6 +124,9 @@ export function draftToContent(draft: Draft): DraftContent {
     },
     // A credential-named variable keeps its name, so `{{token}}` still has something to point at, but not its value.
     variables: variables.map((variable) => (isCredentialName(variable.key) || secretVariables.has(variable.key) ? { ...variable, value: '' } : variable)),
+    // Left out when empty, so a request without checks saves exactly as before.
+    ...(assertions.length > 0 ? { assertions } : {}),
+    ...(extractions.length > 0 ? { extractions } : {}),
   });
   if (!parsed.success) {
     const tooLarge = parsed.error.issues.some((issue) => issue.message === 'The saved request is too large.');
@@ -153,6 +160,8 @@ export function contentToDraft(content: SavedRequestContent): Draft {
   const headers = toRows(definition.headers, query.length);
   const variables = toRows(content.variables, query.length + headers.length);
   const body = definition.body;
+  const tests = (content.assertions ?? []).map((spec, index) => specToRow(spec, index));
+  const extractions = (content.extractions ?? []).map((spec, index) => specToExtractionRow(spec, index));
   const partStart = query.length + headers.length + variables.length;
   const multipartParts = body.kind === 'multipart'
     ? body.parts.map((part, index) => (
@@ -179,6 +188,8 @@ export function contentToDraft(content: SavedRequestContent): Draft {
     followRedirects: definition.settings.followRedirects,
     maxRedirects: definition.settings.maxRedirects,
     allowDowngrade: definition.settings.allowDowngrade === true,
+    tests,
+    extractions,
   };
 }
 

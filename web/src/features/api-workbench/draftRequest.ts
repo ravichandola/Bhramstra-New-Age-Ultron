@@ -10,6 +10,7 @@ import {
   type WorkbenchAttachment,
 } from '@bhramastra/api-contracts';
 import { compileRequest, type CompileDiagnostic } from '@bhramastra/api-core';
+import type { ExtractionRow, TestRow } from '../../domain/requestTests';
 import type { RequestRow } from './RequestRows';
 
 export const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
@@ -230,6 +231,10 @@ export interface Draft {
   followRedirects: boolean;
   maxRedirects: number;
   allowDowngrade: boolean;
+  /** Checks on the response, saved with the request. */
+  tests: TestRow[];
+  /** Values to take from the response for later requests, saved with the request. */
+  extractions: ExtractionRow[];
 }
 
 /** Makes an isolated copy of a draft. Local File objects are stripped so history never holds file bytes. */
@@ -239,6 +244,8 @@ export function cloneDraft(draft: Draft): Draft {
     query: draft.query.map((row) => ({ ...row })),
     headers: draft.headers.map((row) => ({ ...row })),
     variables: draft.variables.map((row) => ({ ...row })),
+    tests: draft.tests.map((row) => ({ ...row })),
+    extractions: draft.extractions.map((row) => ({ ...row })),
     auth: { ...draft.auth },
     multipartParts: draft.multipartParts.map(({ file: _file, ...part }) => ({ ...part })),
     binaryFile: undefined,
@@ -250,6 +257,7 @@ export const EMPTY_DRAFT: Draft = {
   bodyKind: 'none', mime: 'application/json', text: '',
   multipartParts: [], binaryFileRef: '', binaryContentType: '',
   followRedirects: false, maxRedirects: 0, allowDowngrade: false,
+  tests: [], extractions: [],
 };
 
 export type Preview = { error: string } | {

@@ -1,4 +1,4 @@
-import type { SavedRequestContent } from '@bhramastra/api-contracts';
+import { looksLikeCredentialLiteral, type SavedRequestContent } from '@bhramastra/api-contracts';
 import { isCredentialName } from '@bhramastra/api-core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useServices } from '../../application/services';
@@ -20,6 +20,7 @@ import {
   type WorkbenchTab,
   type WorkbenchTabsState,
 } from '../../application/workbenchTabs';
+import type { ExtractionRow, TestRow } from '../../domain/requestTests';
 import type { OpenedRequest } from '../../domain/savedRequests';
 import { useFeedback } from '../../shared/feedback';
 import { DISCARD, useLeaveGuard } from '../../shared/leaveGuard';
@@ -77,6 +78,9 @@ export function sanitizeDraftForStorage(draft: Draft): Draft {
     variables: draft.variables.map((row) => (
       isCredentialName(row.key.trim()) || secretVars.has(row.key.trim()) ? { ...row, value: '' } : { ...row }
     )),
+    // A pasted credential in a check is not kept in browser storage; the row stays so the person sees it is empty.
+    tests: draft.tests.map((row) => (looksLikeCredentialLiteral(row.expected) ? { ...row, expected: '' } : { ...row })),
+    extractions: draft.extractions.map((row) => ({ ...row })),
     auth: { ...draft.auth },
     multipartParts: draft.multipartParts.map(({ file: _file, ...part }) => ({
       ...part,
@@ -99,6 +103,19 @@ function isMultipartPart(v: unknown): v is DraftMultipartPart {
     && typeof v.fileRef === 'string'
     && typeof v.contentType === 'string'
     && typeof v.enabled === 'boolean';
+}
+
+const TEST_TYPES_SET = new Set(['status', 'header', 'jsonPath', 'jsonSchema', 'responseTime', 'bodyContains']);
+const EXTRACTION_FROM_SET = new Set(['jsonPath', 'header', 'regex']);
+
+function isTestRow(v: unknown): v is TestRow {
+  return isRecord(v) && typeof v.id === 'number' && typeof v.type === 'string' && TEST_TYPES_SET.has(v.type)
+    && typeof v.op === 'string' && typeof v.target === 'string' && typeof v.expected === 'string';
+}
+
+function isExtractionRow(v: unknown): v is ExtractionRow {
+  return isRecord(v) && typeof v.id === 'number' && typeof v.name === 'string'
+    && typeof v.from === 'string' && EXTRACTION_FROM_SET.has(v.from) && typeof v.expr === 'string';
 }
 
 function isDraftAuth(v: unknown): v is DraftAuth {
@@ -139,6 +156,9 @@ export function validateStoredDraft(value: unknown): Draft | null {
     || typeof value.followRedirects !== 'boolean'
     || typeof value.maxRedirects !== 'number' || !Number.isFinite(value.maxRedirects)
     || typeof value.allowDowngrade !== 'boolean'
+    // Tabs saved before checks existed have no such lists.
+    || (value.tests !== undefined && !(Array.isArray(value.tests) && value.tests.every(isTestRow)))
+    || (value.extractions !== undefined && !(Array.isArray(value.extractions) && value.extractions.every(isExtractionRow)))
   ) {
     return null;
   }
@@ -158,6 +178,8 @@ export function validateStoredDraft(value: unknown): Draft | null {
     followRedirects: value.followRedirects,
     maxRedirects: value.maxRedirects,
     allowDowngrade: value.allowDowngrade,
+    tests: (value.tests as TestRow[] | undefined) ?? [],
+    extractions: (value.extractions as ExtractionRow[] | undefined) ?? [],
   });
 }
 
