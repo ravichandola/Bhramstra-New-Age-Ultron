@@ -9,7 +9,7 @@ import {
 
 const json = (value: unknown, over: Partial<AssertionResponse> = {}): AssertionResponse => ({
   status: 200,
-  headers: [['content-type', 'application/json'], ['set-cookie', 'a=1'], ['set-cookie', 'b=2']],
+  headers: [['content-type', 'application/json'], ['x-trace', 'a1'], ['x-trace', 'b2']],
   body: JSON.stringify(value),
   truncated: false,
   elapsedMs: 120,
@@ -36,7 +36,8 @@ describe('header', () => {
   it('matches names ignoring case and any repeated value', () => {
     expect(run({ type: 'header', name: 'Content-Type', op: 'exists' }).verdict).toBe('passed');
     expect(run({ type: 'header', name: 'x-missing', op: 'exists' }).verdict).toBe('failed');
-    expect(run({ type: 'header', name: 'set-cookie', op: 'eq', value: 'b=2' }).verdict).toBe('passed');
+    expect(run({ type: 'header', name: 'x-trace', op: 'eq', value: 'b2' }).verdict).toBe('passed');
+    expect(run({ type: 'header', name: 'set-cookie', op: 'eq', value: 'b=2' }).verdict).toBe('not_checked');
     expect(run({ type: 'header', name: 'content-type', op: 'contains', value: 'json' }).verdict).toBe('passed');
     expect(run({ type: 'header', name: 'content-type', op: 'matches', value: '^application/.+' }).verdict).toBe('passed');
   });
