@@ -27,7 +27,7 @@ beforeEach(() => {
     { userId: 'u1', origin: 'https://api.test', approvedAt: 1 },
     { userId: 'u2', origin: 'https://other.test', approvedAt: 2 },
   ]);
-  stored.secrets = { v: 1, items: [secret(), secret({ name: 'api_key', origin: 'https://other.test', updatedAt: 2 }), secret({ userId: 'u2', name: 'theirs' })] };
+  stored.secrets = { v: 1, items: [secret(), secret({ name: 'api_key', origin: 'https://keys2.test', updatedAt: 2 }), secret({ userId: 'u2', name: 'theirs' })] };
   vi.stubGlobal('chrome', {
     runtime: { sendMessage },
     storage: { local: { get: vi.fn(async () => ({ [APPROVALS_KEY]: stored.value, [SECRETS_KEY]: stored.secrets })) } },
@@ -69,7 +69,7 @@ describe('Approved API destinations page', () => {
     const list = await screen.findByRole('region', { name: 'Secrets on this computer' });
     expect(list).toHaveTextContent('token');
     expect(list).toHaveTextContent('api_key');
-    expect(list).toHaveTextContent('https://other.test');
+    expect(list).toHaveTextContent('https://keys2.test');
     expect(list).toHaveTextContent('Acme');
     expect(list).not.toHaveTextContent('theirs');
     expect(document.body.textContent).not.toContain('SECRET-VALUE-1');
