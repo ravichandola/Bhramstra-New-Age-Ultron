@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { assertionsSchema, extractionsSchema } from './assertions.ts';
 import { profileAuthSchema } from './request.ts';
 import { bridgeAuthSchema, bridgeDefinitionSchema } from './workbenchBridge.ts';
 
@@ -33,6 +34,13 @@ export const savedRequestContentSchema = z.strictObject({
   definition: bridgeDefinitionSchema.omit({ id: true, revision: true }).extend({ auth: savedRequestAuthSchema }),
   /** Defaults for the `{{name}}` references in the definition. Values of credential-like names are saved empty. */
   variables: z.array(z.strictObject({ key: z.string().trim().min(1).max(256), value: z.string() })).max(limits.variables),
+  /**
+   * Checks on the response and values to keep for later requests. Left out when empty, so older revisions keep the
+   * same content hash. They sit beside the definition (not in it) so an older extension, which checks the
+   * definition strictly, can still send the request.
+   */
+  assertions: assertionsSchema.optional(),
+  extractions: extractionsSchema.optional(),
 }).superRefine((content, ctx) => {
   const names = content.variables.map((variable) => variable.key);
   if (names.some((name) => name.startsWith('$')) || new Set(names).size !== names.length) {

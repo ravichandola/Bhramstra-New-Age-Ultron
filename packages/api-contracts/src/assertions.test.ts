@@ -37,3 +37,19 @@ describe('assertion contracts', () => {
     expect(extractionsSchema.safeParse([{ ...one, name: '1bad' }]).success).toBe(false);
   });
 });
+
+describe('credentials in checks', () => {
+  it('a credential header can only be checked for existing', () => {
+    expect(assertionSpecSchema.safeParse({ type: 'header', name: 'Authorization', op: 'exists' }).success).toBe(true);
+    expect(assertionSpecSchema.safeParse({ type: 'header', name: 'Set-Cookie', op: 'eq', value: 'a=1' }).success).toBe(false);
+    expect(assertionSpecSchema.safeParse({ type: 'header', name: 'X-Api-Key', op: 'contains', value: 'a' }).success).toBe(false);
+    expect(assertionSpecSchema.safeParse({ type: 'header', name: 'etag', op: 'eq', value: 'a' }).success).toBe(true);
+  });
+  it('refuses a pasted credential in a header value, a JSON value or body text, but allows a reference', () => {
+    const bearer = 'Bearer abcdefgh12345678';
+    expect(assertionSpecSchema.safeParse({ type: 'header', name: 'x-note', op: 'eq', value: bearer }).success).toBe(false);
+    expect(assertionSpecSchema.safeParse({ type: 'jsonPath', path: '$.a', op: 'eq', value: bearer }).success).toBe(false);
+    expect(assertionSpecSchema.safeParse({ type: 'bodyContains', text: bearer, caseSensitive: true }).success).toBe(false);
+    expect(assertionSpecSchema.safeParse({ type: 'bodyContains', text: 'Bearer {{token}}', caseSensitive: true }).success).toBe(true);
+  });
+});

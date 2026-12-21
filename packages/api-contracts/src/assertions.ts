@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isCredentialName, looksLikeCredentialLiteral } from './credentialNames.ts';
 
 /** Limits shared by the Console, the engine and the database check. */
 export const ASSERTION_LIMITS = {
@@ -11,7 +12,9 @@ export const ASSERTION_LIMITS = {
 } as const;
 
 const text = z.string().max(ASSERTION_LIMITS.textLength);
-const jsonScalar = z.union([z.string().max(ASSERTION_LIMITS.textLength), z.number().finite(), z.boolean(), z.null()]);
+const noCredential = (value: string) => !looksLikeCredentialLiteral(value);
+const noCredentialMessage = { message: 'A check cannot hold a credential. Use a {{variable}} instead.' };
+const jsonScalar = z.union([z.string().max(ASSERTION_LIMITS.textLength).refine(noCredential, noCredentialMessage), z.number().finite(), z.boolean(), z.null()]);
 const headerName = z.string().trim().min(1).max(256).regex(/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/);
 const httpStatus = z.int().min(100).max(599);
 
@@ -24,7 +27,12 @@ export const statusAssertionSchema = z.union([
 
 export const headerAssertionSchema = z.union([
   z.strictObject({ type: z.literal('header'), name: headerName, op: z.literal('exists') }),
-  z.strictObject({ type: z.literal('header'), name: headerName, op: z.enum(['eq', 'contains', 'matches']), value: text.min(1) }),
+  z.strictObject({
+    type: z.literal('header'),
+    name: headerName,
+    op: z.enum(['eq', 'contains', 'matches']),
+    value: text.min(1).refine(noCredential, noCredentialMessage),
+  }).refine((spec) => !isCredentialName(spec.name), { message: 'A credential header can only be checked for existing.', path: ['op'] }),
 ]);
 
 export const jsonPathAssertionSchema = z.union([
@@ -52,7 +60,7 @@ export const responseTimeAssertionSchema = z.strictObject({
 
 export const bodyContainsAssertionSchema = z.strictObject({
   type: z.literal('bodyContains'),
-  text: text.min(1),
+  text: text.min(1).refine(noCredential, noCredentialMessage),
   caseSensitive: z.boolean(),
 });
 

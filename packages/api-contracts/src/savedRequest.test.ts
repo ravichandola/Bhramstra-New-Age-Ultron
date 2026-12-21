@@ -81,3 +81,25 @@ describe('saved request name', () => {
     expect(savedRequestNameSchema.safeParse('x'.repeat(201)).success).toBe(false);
   });
 });
+
+describe('saved checks', () => {
+  const base = () => ({
+    format: 1,
+    definition: {
+      method: 'GET', url: 'https://api.test/x', query: [], headers: [], auth: { type: 'none' }, body: { kind: 'none' },
+      settings: { followRedirects: false, maxRedirects: 0, timeouts: { connectMs: 5_000, headersMs: 15_000, totalMs: 30_000 } },
+    },
+    variables: [],
+  });
+  it('old content without checks still parses and keeps its keys', () => {
+    const parsed = savedRequestContentSchema.safeParse(base());
+    expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
+    if (parsed.success) expect(Object.keys(parsed.data)).not.toContain('assertions');
+  });
+  it('accepts checks and extractions and refuses extras', () => {
+    const withChecks = { ...base(), assertions: [{ type: 'status', op: 'eq', value: 200 }], extractions: [{ name: 'token', from: 'jsonPath', expr: '$.access_token' }] };
+    expect(savedRequestContentSchema.safeParse(withChecks).success).toBe(true);
+    expect(savedRequestContentSchema.safeParse({ ...withChecks, tests: [] }).success).toBe(false);
+    expect(savedRequestContentSchema.safeParse({ ...base(), assertions: [{ type: 'status', op: 'eq', value: 20 }] }).success).toBe(false);
+  });
+});

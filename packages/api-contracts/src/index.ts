@@ -117,3 +117,4 @@ export {
   variableNameSchema,
 } from './assertions.ts';
 export type { AssertionSpec, AssertionVerdict, ExtractionSpec } from './assertions.ts';
+export { isCredentialName, looksLikeCredentialLiteral } from './credentialNames.ts';
