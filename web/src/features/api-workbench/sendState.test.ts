@@ -63,8 +63,10 @@ describe('send state', () => {
     expect(nextSendState(CONNECTING, ev('redirect', { status: 302, url: 'https://api.test', hop: 1 }))).toBe(CONNECTING);
   });
 
-  it('does not list a renewed OAuth token as a missing variable', () => {
-    expect(nextSendState(CONNECTING, ev('warning', { code: 'token_renewed' }))).toBe(CONNECTING);
+  it('notes a renewed OAuth token without listing it as a missing variable', () => {
+    const next = nextSendState(CONNECTING, ev('warning', { code: 'token_renewed' }));
+    expect(next.tokenRenewed).toBe(true);
+    expect(next.warnings).toEqual([]);
   });
 
   it('reports busy only while a send is running', () => {

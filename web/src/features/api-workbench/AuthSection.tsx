@@ -8,6 +8,11 @@ const ICONS: Record<DraftAuth['type'], LucideIcon> = { none: Ban, bearer: Lock, 
 
 function explain(auth: DraftAuth): string {
   if (auth.type === 'none') return 'This request is sent without credentials.';
+  if (auth.type === 'oauth2') {
+    return auth.grant === 'client_credentials'
+      ? 'The extension gets an access token with the client ID and secret, and adds it as a Bearer token when you send.'
+      : 'You sign in once in a window the extension opens. The token is kept in memory and added as a Bearer token.';
+  }
   if (auth.type === 'api_key') return `The key is added to the request automatically, as ${auth.location === 'query' ? 'a query parameter' : 'a header'}, when you send it.`;
   return 'The Authorization header is added automatically when you send the request.';
 }
@@ -24,20 +29,62 @@ function FieldLabel({ children }: { children: string }) {
   );
 }
 
+type OAuthAuth = Extract<DraftAuth, { type: 'oauth2' }>;
+
+/** The OAuth 2.0 fields: which flow, where the provider is, who the client is, and what access it asks for. */
+function OAuthFields({ auth, onChange }: { auth: OAuthAuth; onChange: (auth: DraftAuth) => void }) {
+  const set = (patch: Partial<OAuthAuth>) => onChange({ ...auth, ...patch });
+  const text = (key: 'tokenUrl' | 'authUrl' | 'clientId' | 'scopes' | 'audience') => ({
+    value: auth[key], spellCheck: false, autoComplete: 'off', onChange: (event: React.ChangeEvent<HTMLInputElement>) => set({ [key]: event.target.value }),
+  });
+  return (
+    <>
+      <Field label="Grant type">
+        <Select value={auth.grant} onChange={(event) => set({ grant: event.target.value === 'authorization_code' ? 'authorization_code' : 'client_credentials' })}>
+          <option value="client_credentials">Client credentials</option>
+          <option value="authorization_code">Authorization code (with PKCE)</option>
+        </Select>
+      </Field>
+      {auth.grant === 'authorization_code' && (
+        <Field label="Authorization URL" hint="Where the person signs in, for example https://login.example.com/authorize."><Input {...text('authUrl')} /></Field>
+      )}
+      <Field label="Token URL" hint="Where the token is requested. Use an https address."><Input {...text('tokenUrl')} /></Field>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Field label="Client ID" hint="Not a secret. A {{variable}} works."><Input {...text('clientId')} /></Field>
+        <Field label="Scopes" hint="Separated by spaces. Optional."><Input {...text('scopes')} /></Field>
+      </div>
+      <details className="group rounded-xl border border-wb-line bg-wb-obsidian px-4 py-3">
+        <summary className="cursor-pointer text-[13px] font-medium text-wb-muted">Advanced</summary>
+        <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field label="Audience" hint="Sent as audience when the provider needs it. Optional."><Input {...text('audience')} /></Field>
+          <Field label="Client authentication">
+            <Select value={auth.clientAuth} onChange={(event) => set({ clientAuth: event.target.value === 'body' ? 'body' : 'basic' })}>
+              <option value="basic">Basic header</option>
+              <option value="body">In the request body</option>
+            </Select>
+          </Field>
+        </div>
+      </details>
+    </>
+  );
+}
+
 /**
  * How the request authenticates: pick a type, name the secret, then set its value in the extension. It holds a
  * secret's name only: the value is typed once in an extension window, so it is never in this page, in a saved
  * request or in the activity log.
  */
-export function AuthSection({ auth, onChange, status }: {
+export function AuthSection({ auth, onChange, status, token }: {
   auth: DraftAuth;
   onChange: (auth: DraftAuth) => void;
   /** Where the secret stands for the destination, with the button that sets it. */
   status?: React.ReactNode;
+  /** OAuth 2.0 only: the token's state and its Get token and Clear buttons. */
+  token?: React.ReactNode;
 }) {
-  const secretLabel = auth.type === 'basic' ? 'Password secret name' : auth.type === 'api_key' ? 'API key secret name' : 'Token secret name';
-  const secretNoun = auth.type === 'basic' ? 'password' : auth.type === 'api_key' ? 'API key' : 'token';
-  const secretExample = auth.type === 'api_key' ? 'api_key' : auth.type === 'basic' ? 'password' : 'token';
+  const secretLabel = auth.type === 'oauth2' ? 'Client secret name' : auth.type === 'basic' ? 'Password secret name' : auth.type === 'api_key' ? 'API key secret name' : 'Token secret name';
+  const secretNoun = auth.type === 'oauth2' ? 'client secret' : auth.type === 'basic' ? 'password' : auth.type === 'api_key' ? 'API key' : 'token';
+  const secretExample = auth.type === 'oauth2' ? 'client_secret' : auth.type === 'api_key' ? 'api_key' : auth.type === 'basic' ? 'password' : 'token';
   const groupName = useId();
   const explainId = `${groupName}-explain`;
   return (
@@ -56,7 +103,7 @@ export function AuthSection({ auth, onChange, status }: {
         role="radiogroup"
         aria-label="Type"
         aria-describedby={explainId}
-        className="grid grid-cols-2 gap-1.5 rounded-2xl border border-wb-line bg-wb-panel p-1.5 sm:grid-cols-4"
+        className="grid grid-cols-2 gap-1.5 rounded-2xl border border-wb-line bg-wb-panel p-1.5 sm:grid-cols-5"
       >
         {(Object.keys(LABELS) as DraftAuth['type'][]).map((type) => {
           const Icon = ICONS[type];
@@ -105,9 +152,10 @@ export function AuthSection({ auth, onChange, status }: {
                 <Input value={auth.username} spellCheck={false} autoComplete="off" onChange={(event) => onChange({ ...auth, username: event.target.value })} />
               </Field>
             )}
+            {auth.type === 'oauth2' && <OAuthFields auth={auth} onChange={onChange} />}
             <Field
               label={<FieldLabel>{secretLabel}</FieldLabel>}
-              hint={`Only a label for your ${secretNoun}, such as "${secretExample}". Do not type the ${secretNoun} itself here.`}
+              hint={`Only a label for your ${secretNoun}, such as "${secretExample}". Do not type the ${secretNoun} itself here.${auth.type === 'oauth2' && auth.grant === 'authorization_code' ? ' Leave it empty for a public client.' : ''}`}
             >
               <div className="relative">
                 <Input
@@ -126,7 +174,7 @@ export function AuthSection({ auth, onChange, status }: {
           <div className={CARD}>
             <div className="flex items-center gap-2.5 text-[14px] font-semibold text-wb-text">
               <LockKeyhole size={16} aria-hidden="true" className="text-wb-accent-soft" />
-              <span>Secret value</span>
+              <span>{auth.type === 'oauth2' ? 'Client secret value' : 'Secret value'}</span>
             </div>
             <div className="overflow-hidden rounded-xl border border-wb-line bg-wb-obsidian">
               {status}
@@ -136,6 +184,7 @@ export function AuthSection({ auth, onChange, status }: {
               </p>
             </div>
           </div>
+          {token}
         </>
       )}
     </fieldset>

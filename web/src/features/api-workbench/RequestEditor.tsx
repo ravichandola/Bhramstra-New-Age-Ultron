@@ -1,10 +1,12 @@
 import { ArrowRight, Check, ChevronDown, Copy, Loader2 } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { nextRowId } from './draftContent';
-import { cloneDraft, draftOrigin, draftRequest, METHODS, previewDraft, secretNameOf, type Draft, type Preview, type RowGroup } from './draftRequest';
+import { cloneDraft, draftOrigin, draftRequest, METHODS, previewDraft, resolveOAuth, secretNameOf, type Draft, type Preview, type RowGroup } from './draftRequest';
 import { AuthSection } from './AuthSection';
 import { RequestRows } from './RequestRows';
 import { SecretStatus, SECRET_MESSAGE } from './SecretStatus';
+import { OAuthTokenStatus, OAUTH_MESSAGE } from './OAuthTokenStatus';
+import { useOAuthStatus } from './useOAuthStatus';
 import { CONNECTION_MESSAGE } from './connectionMessages';
 import { useSecretCheck } from './useSecretCheck';
 import type { WorkbenchSecrets } from './useWorkbenchSecrets';
@@ -141,7 +143,11 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
 
   const profileVars = useMemo(() => profileVariableMap(activeProfile), [activeProfile]);
   const origin = draftOrigin(draft, profileVars);
-  const secretCheck = useSecretCheck(secrets, origin, secretName);
+  const oauthTarget = useMemo(() => resolveOAuth(draft, profileVars), [draft, profileVars]);
+  // The client secret belongs to the token address, not the API's.
+  const secretOrigin = draft.auth.type === 'oauth2' ? oauthTarget?.tokenOrigin ?? null : origin;
+  const secretCheck = useSecretCheck(secrets, secretOrigin, secretName);
+  const oauth = useOAuthStatus(secrets, oauthTarget);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -165,14 +171,23 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
       return;
     }
     // A secret that is not set stops the send here, naming it, before anything is opened or sent.
-    if (secretName) {
-      const found = secrets ? await secrets.status(checked.origin, [secretName]) : null;
+    const stop = (message: string) => { setBlocked(message); setActiveTab('auth'); };
+    const target = resolveOAuth(draft, profileVars);
+    const secretAddress = draft.auth.type === 'oauth2' ? target?.tokenOrigin ?? null : checked.origin;
+    if (secretName && secretAddress) {
+      const found = secrets ? await secrets.status(secretAddress, [secretName]) : null;
       if (draftRef.current !== started) return;
-      const stop = (message: string) => { setBlocked(message); setActiveTab('auth'); };
       if (!found) return stop('Connect the Bhramastra extension to send requests with authentication.');
       if (found.status === 'incompatible') return stop(SECRET_MESSAGE.incompatible);
       if (found.status !== 'ready') return stop(CONNECTION_MESSAGE[found.status]);
-      if (!found.set.includes(secretName)) return stop(`Set the secret "${secretName}" for ${checked.origin} before sending.`);
+      if (!found.set.includes(secretName)) return stop(`Set the secret "${secretName}" for ${secretAddress} before sending.`);
+    }
+    // Authorization code needs a person to sign in once: say so here rather than send without a token.
+    if (target?.oauth.grant === 'authorization_code' && secrets) {
+      const found = await secrets.oauthStatus(target);
+      if (draftRef.current !== started) return;
+      if (found.status === 'incompatible') return stop(OAUTH_MESSAGE.incompatible);
+      if (found.status === 'ready' && found.token === 'none') return stop('Get a token under Authentication before sending.');
     }
     const built = draftRequest(draft, profileVars);
     if (!('error' in built) && send?.available && !send.busy) {
@@ -413,7 +428,7 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
             )}
 
             {activeTab === 'auth' && (
-              <AuthSection auth={draft.auth} onChange={(auth) => change({ auth })} status={secretName ? <SecretStatus name={secretName} origin={origin} check={secretCheck} secrets={secrets} /> : undefined} />
+              <AuthSection auth={draft.auth} onChange={(auth) => change({ auth })} status={secretName ? <SecretStatus name={secretName} origin={secretOrigin} check={secretCheck} secrets={secrets} /> : undefined} token={draft.auth.type === 'oauth2' ? <OAuthTokenStatus target={oauthTarget} check={oauth.check} secrets={secrets} refresh={oauth.refresh} /> : undefined} />
             )}
 
             {activeTab === 'headers' && (

@@ -276,3 +276,38 @@ export function draftOrigin(draft: Draft, extraVars: Record<string, string> = {}
   );
   return result.ok ? new URL(result.request.url).origin : null;
 }
+
+export interface ResolvedOAuth {
+  /** The settings with variables filled in, the way the extension reads them. */
+  oauth: Extract<BridgeAuth, { type: 'oauth2' }>['values'];
+  /** The API address the token is for. */
+  apiOrigin: string;
+  /** Where the token request goes: the client secret is set for this address. */
+  tokenOrigin: string;
+}
+
+/** The OAuth 2.0 settings of a draft with variables filled in, or null when they are not complete yet. */
+export function resolveOAuth(draft: Draft, extraVars: Record<string, string> = {}): ResolvedOAuth | null {
+  if (draft.auth.type !== 'oauth2') return null;
+  const built = draftRequest(draft, extraVars);
+  const apiOrigin = draftOrigin(draft, extraVars);
+  if ('error' in built || !apiOrigin || built.definition.auth.type !== 'oauth2') return null;
+  const fill = (text: string): string | null => {
+    let missing = false;
+    const out = text.replace(/\{\{\s*([^{}\s]+)\s*\}\}/g, (_all, name: string) => {
+      if (name === '__proto__' || !Object.hasOwn(built.variables, name)) { missing = true; return ''; }
+      return built.variables[name]!;
+    });
+    return missing ? null : out;
+  };
+  const v = built.definition.auth.values;
+  const tokenUrl = fill(v.tokenUrl);
+  const authUrl = fill(v.authUrl);
+  const clientId = fill(v.clientId);
+  const scopes = fill(v.scopes);
+  const audience = fill(v.audience);
+  if (tokenUrl === null || authUrl === null || clientId === null || scopes === null || audience === null) return null;
+  let tokenOrigin: string;
+  try { tokenOrigin = new URL(tokenUrl).origin; } catch { return null; }
+  return { oauth: { ...v, tokenUrl, authUrl, clientId, scopes, audience }, apiOrigin, tokenOrigin };
+}

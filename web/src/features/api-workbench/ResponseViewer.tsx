@@ -17,6 +17,9 @@ const CONFIG_ERROR: Record<string, string> = {
   auth_conflict: 'Remove the Authorization header or the matching API key header or parameter, or set Authentication to None.',
   invalid_secret: 'The secret has characters this authentication type cannot send. Set it again in the extension.',
   invalid_auth: 'Check the authentication settings.',
+  oauth_token_required: 'Get a token under Authentication, then send again.',
+  oauth_not_approved: 'The token address is not approved in the extension. Set the client secret under Authentication to approve it.',
+  oauth_token_unreachable: 'The extension could not reach the token URL. Check the address and your network.',
   secret_lookup_failed: 'The extension could not read the secret. Try again.',
 };
 
@@ -46,6 +49,9 @@ export function resultMessage(result: Exclude<ExecutionResult, { outcome: 'respo
   if (result.outcome === 'config_error') {
     if (result.code === 'missing_secret') {
       return `The secret${result.name ? ` "${result.name}"` : ''} is not set for this address, so nothing was sent. Set it under Authentication.`;
+    }
+    if (result.code === 'oauth_token_failed') {
+      return `The provider refused the token request${result.name ? ` (${result.name})` : ''}. Check the client ID, secret, scopes and token URL.`;
     }
     return CONFIG_ERROR[result.code] ?? 'The request could not be prepared. Check its settings.';
   }
@@ -282,6 +288,11 @@ export function ResponseViewer({ send, curl, embedded = false, onQuickSend, layo
             {result.truncated && (
               <div className="rounded-lg border border-wb-method-post/25 bg-wb-method-post/10 px-3 py-1.5 text-[11.5px] text-wb-method-post">
                 The body is cut off. Only the first part is shown.
+              </div>
+            )}
+            {state.tokenRenewed && (
+              <div className="rounded-lg border border-wb-method-post/25 bg-wb-method-post/10 px-3 py-1.5 text-[11.5px] text-wb-method-post">
+                The token was rejected, so a new one was requested and the request was sent again.
               </div>
             )}
             {state.warnings.length > 0 && (
