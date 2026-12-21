@@ -109,6 +109,29 @@ export function useRequestDocument(workspaceId: string) {
     return saved;
   }
 
+  /**
+   * Loads an older revision into the editor as unsaved changes. Nothing is saved until the person saves,
+   * and then it becomes the newest revision: history is never rewritten.
+   * Resolves true when it was loaded.
+   */
+  async function restore(revision: number): Promise<boolean> {
+    if (!opened) return false;
+    try {
+      const old = await savedRequests.open(workspaceId, opened.id, revision);
+      if (!old.content) {
+        toast('This revision was saved by a newer Console and cannot be opened here.', 'error');
+        return false;
+      }
+      setDraft(contentToDraft(old.content));
+      setConflict(null);
+      toast(`Revision ${revision} loaded. Save to make it the newest.`);
+      return true;
+    } catch (error) {
+      toast(message(error), 'error');
+      return false;
+    }
+  }
+
   /** Forget the open request after it was deleted elsewhere: the draft stays, unsaved. */
   const detach = useCallback(() => {
     setOpened(null);
@@ -120,7 +143,7 @@ export function useRequestDocument(workspaceId: string) {
     setOpened((current) => (current ? { ...current, ...patch } : current));
   }, []);
 
-  return { tree, draft, setDraft, opened, unreadable, dirty, saving, conflict, openRequest, newRequest, save, saveAs, detach, patchOpened };
+  return { tree, draft, setDraft, opened, unreadable, dirty, saving, conflict, openRequest, newRequest, save, saveAs, restore, detach, patchOpened };
 }
 
 export type RequestDocument = ReturnType<typeof useRequestDocument>;

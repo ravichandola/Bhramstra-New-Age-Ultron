@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearDirty } from '../../shared/leaveGuard';
@@ -267,5 +267,55 @@ describe('saved workbench: managing requests and folders', () => {
     await user.click(await screen.findByRole('button', { name: 'Rename' }));
     expect(await screen.findByText('That saved request no longer exists.')).toBeInTheDocument();
     expect(screen.getByRole('dialog', { name: 'Rename request' })).toBeInTheDocument();
+  });
+});
+
+describe('saved workbench: revision history', () => {
+  const rev = (revision: number, by: string | null = 'Asha Rao') => ({ revision, contentHash: `h${revision}`, bytes: 900, createdAt: '2026-12-21T09:00:00Z', createdByName: by });
+
+  it('lists revisions with the current one marked, and restores an old one as unsaved changes', async () => {
+    const user = userEvent.setup();
+    const repo = show();
+    repo.open.mockImplementation(async (_w: string, _id: string, revision?: number) =>
+      revision === 1 ? opened({ revision: 1, headRevision: 2, content: content('https://api.test/old') }) : opened({ revision: 2, headRevision: 2, content: content('https://api.test/items') }));
+    repo.revisions.mockResolvedValue([rev(2), rev(1, null)]);
+    await user.click(await screen.findByRole('button', { name: 'GET List items' }));
+    await user.click(await screen.findByRole('button', { name: 'History' }));
+
+    const list = await screen.findByRole('list', { name: 'Revisions' });
+    expect(within(list).getByText('Current')).toBeInTheDocument();
+    expect(within(list).getByText(/Someone who left/)).toBeInTheDocument();
+    expect(within(list).queryByRole('button', { name: 'Restore revision 2' })).not.toBeInTheDocument();
+
+    await user.click(within(list).getByRole('button', { name: 'Restore revision 1' }));
+    await waitFor(() => expect(screen.getByLabelText('Request URL')).toHaveValue('https://api.test/old'));
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+    expect(repo.save).not.toHaveBeenCalled();
+    expect(screen.queryByRole('list', { name: 'Revisions' })).not.toBeInTheDocument();
+  });
+
+  it('warns when restoring would replace unsaved changes, and shows a load error', async () => {
+    const user = userEvent.setup();
+    const repo = show();
+    repo.revisions.mockRejectedValueOnce(new Error('Could not load the history.'));
+    await user.click(await screen.findByRole('button', { name: 'GET List items' }));
+    const url = await screen.findByLabelText('Request URL');
+    await user.type(url, 'x');
+    await user.click(screen.getByRole('button', { name: 'History' }));
+    expect(await screen.findByText('Could not load the history.')).toBeInTheDocument();
+    expect(screen.getByText('Restoring replaces the changes you have not saved.')).toBeInTheDocument();
+  });
+
+  it('pages older revisions when a full page came back', async () => {
+    const user = userEvent.setup();
+    const repo = show();
+    const first = Array.from({ length: 50 }, (_, i) => rev(120 - i));
+    repo.revisions.mockResolvedValueOnce(first).mockResolvedValueOnce([rev(70)]);
+    repo.open.mockResolvedValue(opened({ revision: 120, headRevision: 120 }));
+    await user.click(await screen.findByRole('button', { name: 'GET List items' }));
+    await user.click(await screen.findByRole('button', { name: 'History' }));
+    await user.click(await screen.findByRole('button', { name: 'Show older revisions' }));
+    await waitFor(() => expect(repo.revisions).toHaveBeenLastCalledWith('w1', 'r1', 71));
+    expect(await screen.findByText('Revision 70')).toBeInTheDocument();
   });
 });

@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { vi } from 'vitest';
 import type { SavedRequestRepository, Services } from '../../application/ports';
 import { ServicesProvider } from '../../application/services';
-import type { OpenedRequest, SavedTree } from '../../domain/savedRequests';
+import type { OpenedRequest, RevisionSummary, SavedTree } from '../../domain/savedRequests';
 import { FeedbackProvider } from '../../shared/feedback';
 
 export const content = (url = 'https://api.test/items') => ({
@@ -34,7 +34,7 @@ export function fakeRepository(tree: SavedTree = emptyTree) {
     createFolder: vi.fn(async (_w: string, parentId: string | null, name: string) => ({ id: 'new-folder', parentId, name })),
     renameFolder: vi.fn(async () => undefined),
     deleteFolder: vi.fn(async () => 0),
-    open: vi.fn(async () => opened()),
+    open: vi.fn(async (_w: string, _id: string, _revision?: number) => opened()),
     create: vi.fn(async (_w: string, folderId: string, name: string, c: unknown) => opened({ name, folderId, content: c as never })),
     save: vi.fn(async (_w: string, _id: string, c: unknown, expected: number) => ({
       status: 'saved' as const, request: opened({ revision: expected + 1, headRevision: expected + 1, content: c as never }),
@@ -43,7 +43,7 @@ export function fakeRepository(tree: SavedTree = emptyTree) {
     move: vi.fn(async () => undefined),
     duplicate: vi.fn(async () => opened({ id: 'r2', name: 'copy' })),
     remove: vi.fn(async () => undefined),
-    revisions: vi.fn(async () => []),
+    revisions: vi.fn(async (_w: string, _id: string, _before?: number): Promise<RevisionSummary[]> => []),
   } satisfies SavedRequestRepository;
   return repo;
 }

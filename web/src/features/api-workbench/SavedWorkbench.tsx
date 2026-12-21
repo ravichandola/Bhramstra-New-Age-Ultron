@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { folderOptions } from '../../domain/savedRequests';
 import { H2 } from '../../shared/layout';
 import { RequestEditor } from './RequestEditor';
+import { RevisionsDrawer } from './RevisionsDrawer';
 import { SaveRequestDrawer } from './SaveRequestDrawer';
 import { SavedRequestsPanel } from './SavedRequestsPanel';
 import { useRequestDocument } from './useRequestDocument';
@@ -13,6 +14,7 @@ import type { WorkbenchSend } from './useWorkbenchSend';
 export function SavedWorkbench({ workspaceId, send }: { workspaceId: string; send: WorkbenchSend }) {
   const doc = useRequestDocument(workspaceId);
   const [saveAsOpen, setSaveAsOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const actions = useSavedActions(workspaceId, doc);
   const { opened, dirty, saving, unreadable } = doc;
 
@@ -36,6 +38,7 @@ export function SavedWorkbench({ workspaceId, send }: { workspaceId: string; sen
       {dirty && <Badge tone="warning" size="small">Unsaved changes</Badge>}
       <span className="flex-1" />
       <Button size="small" disabled={saving || unreadable} onClick={save}>{saving ? 'Saving…' : 'Save'}</Button>
+      {opened && <Button size="small" onClick={() => setHistoryOpen(true)}>History</Button>}
       {opened && <Button size="small" disabled={saving || unreadable} onClick={() => setSaveAsOpen(true)}>Save as…</Button>}
     </div>
   );
@@ -49,6 +52,16 @@ export function SavedWorkbench({ workspaceId, send }: { workspaceId: string; sen
         <RequestEditor draft={doc.draft} onChange={doc.setDraft} send={send} toolbar={toolbar} />
       </div>
       {actions.dialog}
+      {historyOpen && opened && (
+        <RevisionsDrawer
+          workspaceId={workspaceId}
+          requestId={opened.id}
+          headRevision={opened.headRevision}
+          dirty={dirty}
+          onRestore={doc.restore}
+          onClose={() => setHistoryOpen(false)}
+        />
+      )}
       {saveAsOpen && (
         <SaveRequestDrawer
           folders={doc.tree.data ? folderOptions(doc.tree.data) : []}
