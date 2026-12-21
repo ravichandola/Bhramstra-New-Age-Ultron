@@ -1,10 +1,10 @@
 import { Field, Input, Select } from '@bhramastra/ui';
-import { Ban, Info, KeyRound, Lock, LockKeyhole, Tag, Users, type LucideIcon } from 'lucide-react';
+import { Ban, Info, KeyRound, Lock, LockKeyhole, ShieldCheck, Tag, Users, type LucideIcon } from 'lucide-react';
 import { useId } from 'react';
 import { authForType, type DraftAuth } from './draftRequest';
 
-const LABELS: Record<DraftAuth['type'], string> = { none: 'None', bearer: 'Bearer token', api_key: 'API key', basic: 'Basic' };
-const ICONS: Record<DraftAuth['type'], LucideIcon> = { none: Ban, bearer: Lock, api_key: KeyRound, basic: Users };
+const LABELS: Record<DraftAuth['type'], string> = { none: 'None', bearer: 'Bearer token', api_key: 'API key', basic: 'Basic', oauth2: 'OAuth 2.0' };
+const ICONS: Record<DraftAuth['type'], LucideIcon> = { none: Ban, bearer: Lock, api_key: KeyRound, basic: Users, oauth2: ShieldCheck };
 
 function explain(auth: DraftAuth): string {
   if (auth.type === 'none') return 'This request is sent without credentials.';

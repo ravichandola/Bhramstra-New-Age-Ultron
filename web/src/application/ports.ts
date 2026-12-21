@@ -13,7 +13,9 @@ import type { ProviderId } from '../shared-kernel/providers';
 import type { LibraryCase } from '../domain/stepLibrary';
 import type { OpenedRequest, RevisionSummary, SaveOutcome, SavedFolder, SavedTree } from '../domain/savedRequests';
 import type { ReusableBlock } from '../shared-kernel/testCases';
-import type { SavedRequestContent, BridgeDefinition, ExecutionEvent, WorkbenchHelloResponse, WorkbenchPortReply } from '@bhramastra/api-contracts';
+import type {
+  SavedRequestContent, BridgeDefinition, ExecutionEvent, WorkbenchHelloResponse, WorkbenchOAuthStartRequest, WorkbenchPortReply,
+} from '@bhramastra/api-contracts';
 
 /**
  * What the screens need from the outside world. Screens depend on these interfaces only; the Supabase
@@ -203,6 +205,33 @@ export interface SecretStatusInput { userId: string; workspaceId: string; origin
 export interface SecretStatusResult { status: ExtensionConnectionStatus; set: string[] }
 export interface SecretSetupInput { userId: string; workspaceId: string; origin: string; name: string }
 
+/**
+ * OAuth 2.0 token questions for one request's settings and API origin. The Console sends the compiled settings (the
+ * client secret is a name) and gets a status. It never sends or receives a token, a code or a client secret.
+ */
+export interface OAuthInput {
+  userId: string;
+  workspaceId: string;
+  /** The API the token is for. */
+  origin: string;
+  oauth: WorkbenchOAuthStartRequest['oauth'];
+}
+export type OAuthTokenState = 'none' | 'valid' | 'expired' | 'refreshable';
+export interface OAuthStatusResult {
+  status: ExtensionConnectionStatus | 'invalid_settings';
+  token: OAuthTokenState;
+  /** Milliseconds since the epoch, or null when the provider gave no lifetime. */
+  expiresAt: number | null;
+  scope?: string;
+  /** The address to add to the OAuth client (authorization code). */
+  redirectUri?: string;
+}
+export interface OAuthStartResult {
+  status: ExtensionConnectionStatus | 'opened' | 'busy' | 'invalid_settings' | 'missing_secret' | 'oauth_not_approved' | 'oauth_token_failed' | 'oauth_token_unreachable';
+  /** A secret's name (missing_secret) or an RFC 6749 error name (oauth_token_failed). */
+  name?: string;
+}
+
 export interface WorkbenchConnection {
   check(userId: string, workspaceId: string): Promise<ExtensionConnectionStatus>;
   /**
@@ -212,6 +241,12 @@ export interface WorkbenchConnection {
   secretStatus(input: SecretStatusInput): Promise<SecretStatusResult>;
   /** Opens the extension window where the person types the value. 'opened' or 'busy' when it was allowed. */
   openSecretSetup(input: SecretSetupInput): Promise<ExtensionConnectionStatus | 'opened' | 'busy'>;
+  /** Where the token for these settings stands on this computer. `incompatible` is an extension older than OAuth 2.0. */
+  oauthStatus(input: OAuthInput): Promise<OAuthStatusResult>;
+  /** Client credentials get the token now ('ready'); authorization code opens the extension's sign-in window ('opened'). */
+  oauthStart(input: OAuthInput): Promise<OAuthStartResult>;
+  /** Forgets the token for these settings on this computer. */
+  oauthClear(input: OAuthInput): Promise<ExtensionConnectionStatus | 'invalid_settings'>;
   /** Sends one request through the extension. `cancel` asks the extension to stop it. */
   send(input: WorkbenchSendInput, onUpdate: (update: WorkbenchSendUpdate) => void): { cancel(): void };
 }

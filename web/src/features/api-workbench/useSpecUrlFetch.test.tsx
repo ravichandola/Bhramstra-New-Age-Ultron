@@ -27,7 +27,7 @@ describe('useSpecUrlFetch', () => {
       return { cancel: vi.fn() };
     });
     const services = {
-      workbenchConnection: { check: vi.fn(), send, secretStatus: vi.fn(), openSecretSetup: vi.fn() } satisfies WorkbenchConnection,
+      workbenchConnection: { check: vi.fn(), send, secretStatus: vi.fn(), openSecretSetup: vi.fn(), oauthStatus: vi.fn(), oauthStart: vi.fn(), oauthClear: vi.fn() } satisfies WorkbenchConnection,
     } as unknown as Services;
     const wrapper = ({ children }: { children: ReactNode }) => <ServicesProvider services={services}>{children}</ServicesProvider>;
     const { result } = renderHook(() => useSpecUrlFetch('u1', 'w1'), { wrapper });
