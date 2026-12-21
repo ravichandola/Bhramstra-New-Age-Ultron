@@ -161,9 +161,37 @@ describe('buildTokenRequest', () => {
     expect(Object.fromEntries(new URLSearchParams(request.body))).toEqual({ grant_type: 'refresh_token', refresh_token: 'r1' });
   });
 
+  it('asks for the password grant with the user name, password, scope and audience, and a public client sends its id', () => {
+    const request = buildTokenRequest({ ...settings, grant: 'password', audience: 'https://api.test' }, { kind: 'password', username: 'ana@x.test', password: 'p w+d' }, undefined);
+    expect(request.headers.Authorization).toBeUndefined();
+    expect(Object.fromEntries(new URLSearchParams(request.body))).toEqual({
+      grant_type: 'password', username: 'ana@x.test', password: 'p w+d', scope: 'read write', audience: 'https://api.test', client_id: 'workbench',
+    });
+  });
+
+  it('authenticates a confidential client of the password grant by the Basic header', () => {
+    const request = buildTokenRequest({ ...settings, grant: 'password' }, { kind: 'password', username: 'u', password: 'p' }, 'sec');
+    expect(decodeBasic(request.headers.Authorization!)).toBe('workbench:sec');
+    expect(new URLSearchParams(request.body).has('client_id')).toBe(false);
+  });
+
   it('leaves out an empty scope', () => {
     const request = buildTokenRequest({ ...settings, scopes: '' }, { kind: 'client_credentials' }, 'sec');
     expect(new URLSearchParams(request.body).has('scope')).toBe(false);
+  });
+});
+
+describe('oauthEndpointsOk: password grant', () => {
+  it('needs only the token URL', () => {
+    expect(oauthEndpointsOk({ grant: 'password', tokenUrl: 'https://auth.test/token', authUrl: '' })).toEqual({ ok: true });
+    expect(oauthEndpointsOk({ grant: 'password', tokenUrl: 'http://keycloak.corp/token', authUrl: '' })).toMatchObject({ ok: false });
+  });
+});
+
+describe('parseTokenResponse: password grant', () => {
+  it('masks the user name and password out of a provider description', () => {
+    const result = parseTokenResponse(400, JSON.stringify({ error: 'invalid_grant', error_description: 'bad password hunter22 for ana@x.test' }), ['hunter22', 'ana@x.test']);
+    expect(result).toEqual({ ok: false, error: 'invalid_grant', description: 'bad password *** for ***' });
   });
 });
 
