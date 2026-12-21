@@ -67,6 +67,12 @@ describe('evidence: keeping a spec', () => {
     expect(again).toMatchObject({ created: false, revisionId: first.revisionId });
     expect(await ops(t.kiran)).toHaveLength(2);
   });
+  it('keeps the spec details that matching and drafts need, and refuses details that are not an object', async () => {
+    const details = { bodyKeys: ['sku'], statuses: ['201'], example: { body: '{"sku":"A"}' } };
+    await keep(t.asha, HASH, [{ method: 'POST', pathTemplate: '/orders', details }]);
+    expect(await call<{ details: unknown }[]>(t.asha, 'api_operations_list', t.ws, null)).toEqual([expect.objectContaining({ details })]);
+    await expect(keep(t.asha, 'b'.repeat(64), [{ method: 'POST', pathTemplate: '/x', details: [1] }])).rejects.toThrow();
+  });
   it('lists only the newest revision of a spec by default', async () => {
     await keep(t.asha);
     await new Promise((r) => setTimeout(r, 5));

@@ -34,6 +34,8 @@ create table private.api_operations (
   operation_id text check (char_length(operation_id) <= 200),
   summary text check (char_length(summary) <= 300),
   tags text[] not null default '{}' check (cardinality(tags) <= 20),
+  -- What matching and drafts need from the spec: { bodyKeys, statuses, example }. Spec values only, never recorded ones.
+  details jsonb not null default '{}' check (jsonb_typeof(details) = 'object' and pg_column_size(details) <= 70000),
   created_by uuid references auth.users (id) on delete set null,
   created_at timestamptz not null default now(),
   updated_by uuid references auth.users (id) on delete set null,
@@ -88,7 +90,7 @@ create trigger api_evidence_links_write before insert or update on private.api_e
 -- ---------------------------------------------------------------------------------------------------------
 
 -- Keeps a spec for matching. p_operations is an array of
--- { method, pathTemplate, operationId?, summary?, tags? }. The same file (same hash) again returns the revision it has.
+-- { method, pathTemplate, operationId?, summary?, tags?, details? }. The same file (same hash) again returns the revision it has.
 create function public.api_keep_spec(
   p_workspace uuid, p_spec_key text, p_title text, p_hash text, p_operations jsonb
 ) returns jsonb
@@ -121,9 +123,10 @@ begin
   returning id into v_id;
 
   for v_op in select * from jsonb_array_elements(p_operations) loop
-    insert into private.api_operations (workspace_id, spec_revision_id, method, path_template, operation_id, summary, tags)
+    insert into private.api_operations (workspace_id, spec_revision_id, method, path_template, operation_id, summary, tags, details)
     values (p_workspace, v_id, upper(v_op ->> 'method'), v_op ->> 'pathTemplate', v_op ->> 'operationId', v_op ->> 'summary',
-            coalesce(array(select jsonb_array_elements_text(coalesce(v_op -> 'tags', '[]'::jsonb))), '{}'));
+            coalesce(array(select jsonb_array_elements_text(coalesce(v_op -> 'tags', '[]'::jsonb))), '{}'),
+            coalesce(v_op -> 'details', '{}'::jsonb));
   end loop;
 
   perform private.log(p_workspace, 'workbench', 'Kept an API spec for evidence matching', jsonb_build_object('specRevision', v_id));
@@ -139,7 +142,7 @@ begin
     select jsonb_agg(jsonb_build_object(
         'id', o.id, 'specRevisionId', o.spec_revision_id, 'specKey', r.spec_key, 'specTitle', r.title,
         'method', o.method, 'pathTemplate', o.path_template, 'operationId', o.operation_id,
-        'summary', o.summary, 'tags', to_jsonb(o.tags)) order by r.spec_key, o.path_template, o.method)
+        'summary', o.summary, 'tags', to_jsonb(o.tags), 'details', o.details) order by r.spec_key, o.path_template, o.method)
       from private.api_operations o
       join private.api_spec_revisions r on r.workspace_id = o.workspace_id and r.id = o.spec_revision_id
      where o.workspace_id = p_workspace
