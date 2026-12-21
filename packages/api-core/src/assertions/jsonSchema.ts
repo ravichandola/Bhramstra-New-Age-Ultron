@@ -31,9 +31,21 @@ const typeMatches = (value: unknown, type: string) => {
   return type === actual || (type === 'number' && actual === 'integer');
 };
 
-const equal = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+function equal(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((item, i) => equal(item, b[i]));
+  if (isObject(a) && isObject(b)) {
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && equal(a[key], b[key]));
+  }
+  return false;
+}
 
-function check(value: unknown, schema: unknown, at: string, errors: string[], depth: number): void {
+const MAX_STEPS = 50_000;
+const codePoints = (text: string) => Array.from(text).length;
+
+function check(value: unknown, schema: unknown, at: string, errors: string[], depth: number, budget: { steps: number } = { steps: 0 }): void {
+  if (++budget.steps > MAX_STEPS) throw new Unsupported('The schema is too complex to check.');
   if (depth > MAX_DEPTH) throw new Unsupported('The schema is nested too deeply.');
   if (schema === true) return;
   if (schema === false) { errors.push(`${at}: no value is allowed here`); return; }
@@ -42,6 +54,13 @@ function check(value: unknown, schema: unknown, at: string, errors: string[], de
     if (key === '$ref' || key === '$defs' || key === 'definitions') throw new Unsupported('$ref is not supported. Put the schema inline.');
     if (!KNOWN.has(key) && !ANNOTATIONS.has(key)) throw new Unsupported(`The keyword "${key}" is not supported.`);
   }
+  const wantNumber = ['minLength', 'maxLength', 'minItems', 'maxItems', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf'];
+  for (const key of wantNumber) if (key in schema && (typeof schema[key] !== 'number' || !Number.isFinite(schema[key]))) throw new Unsupported(`"${key}" must be a number.`);
+  if ('pattern' in schema && typeof schema.pattern !== 'string') throw new Unsupported('"pattern" must be text.');
+  if ('required' in schema && !(Array.isArray(schema.required) && schema.required.every((k) => typeof k === 'string'))) throw new Unsupported('"required" must be a list of names.');
+  if ('properties' in schema && !isObject(schema.properties)) throw new Unsupported('"properties" must be an object.');
+  if ('enum' in schema && !Array.isArray(schema.enum)) throw new Unsupported('"enum" must be a list.');
+  if ('nullable' in schema && typeof schema.nullable !== 'boolean') throw new Unsupported('"nullable" must be true or false.');
   const fail = (message: string) => { if (errors.length < MAX_ERRORS) errors.push(`${at}: ${message}`); };
 
   if (schema.type !== undefined) {
@@ -63,8 +82,8 @@ function check(value: unknown, schema: unknown, at: string, errors: string[], de
     if (step !== undefined && step > 0 && Math.abs(value / step - Math.round(value / step)) > 1e-9) fail(`not a multiple of ${step}`);
   }
   if (typeof value === 'string') {
-    if (typeof schema.minLength === 'number' && value.length < schema.minLength) fail(`shorter than ${schema.minLength}`);
-    if (typeof schema.maxLength === 'number' && value.length > schema.maxLength) fail(`longer than ${schema.maxLength}`);
+    if (typeof schema.minLength === 'number' && codePoints(value) < schema.minLength) fail(`shorter than ${schema.minLength}`);
+    if (typeof schema.maxLength === 'number' && codePoints(value) > schema.maxLength) fail(`longer than ${schema.maxLength}`);
     if (typeof schema.pattern === 'string') {
       const built = safeRegex(schema.pattern);
       if (!built.ok) throw new Unsupported(built.reason);
@@ -77,7 +96,7 @@ function check(value: unknown, schema: unknown, at: string, errors: string[], de
     if (typeof schema.maxItems === 'number' && value.length > schema.maxItems) fail(`more than ${schema.maxItems} items`);
     if (schema.items !== undefined) {
       if (Array.isArray(schema.items)) throw new Unsupported('Tuple "items" is not supported.');
-      value.forEach((item, index) => check(item, schema.items, `${at}[${index}]`, errors, depth + 1));
+      value.forEach((item, index) => check(item, schema.items, `${at}[${index}]`, errors, depth + 1, budget));
     }
   }
   if (isObject(value)) {
@@ -86,12 +105,12 @@ function check(value: unknown, schema: unknown, at: string, errors: string[], de
       for (const key of schema.required) if (typeof key === 'string' && !Object.hasOwn(value, key)) fail(`missing required "${key}"`);
     }
     for (const [key, sub] of Object.entries(properties)) {
-      if (Object.hasOwn(value, key)) check(value[key], sub, `${at}.${key}`, errors, depth + 1);
+      if (Object.hasOwn(value, key)) check(value[key], sub, `${at}.${key}`, errors, depth + 1, budget);
     }
     if (schema.additionalProperties !== undefined) {
       for (const key of Object.keys(value)) {
         if (Object.hasOwn(properties, key)) continue;
-        check(value[key], schema.additionalProperties, `${at}.${key}`, errors, depth + 1);
+        check(value[key], schema.additionalProperties, `${at}.${key}`, errors, depth + 1, budget);
       }
     }
   }
@@ -101,8 +120,8 @@ function check(value: unknown, schema: unknown, at: string, errors: string[], de
     if (!Array.isArray(v) || v.length === 0) throw new Unsupported(`"${key}" must be a list.`);
     return v;
   };
-  const sub = (candidate: unknown) => { const e: string[] = []; check(value, candidate, at, e, depth + 1); return e.length === 0; };
-  const allOf = list('allOf'); if (allOf) for (const s of allOf) check(value, s, at, errors, depth + 1);
+  const sub = (candidate: unknown) => { const e: string[] = []; check(value, candidate, at, e, depth + 1, budget); return e.length === 0; };
+  const allOf = list('allOf'); if (allOf) for (const s of allOf) check(value, s, at, errors, depth + 1, budget);
   const anyOf = list('anyOf'); if (anyOf && !anyOf.some(sub)) fail('matches none of the options');
   const oneOf = list('oneOf'); if (oneOf && oneOf.filter(sub).length !== 1) fail('does not match exactly one option');
   if (schema.not !== undefined && sub(schema.not)) fail('matches a schema it must not match');

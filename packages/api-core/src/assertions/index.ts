@@ -18,6 +18,8 @@ export interface AssertionSummary {
   passed: number;
   failed: number;
   notChecked: number;
+  /** How many checks ran. 0 means there were none: a caller can tell "no checks" from a pass. */
+  total: number;
   /** `passed` only when every check passed. A check that could not run makes it `needs_attention`, never `passed`. */
   verdict: 'passed' | 'failed' | 'needs_attention';
 }
@@ -34,6 +36,6 @@ export function evaluateAssertions(
   const notChecked = count('not_checked');
   return {
     results,
-    summary: { passed: count('passed'), failed, notChecked, verdict: failed > 0 ? 'failed' : notChecked > 0 ? 'needs_attention' : 'passed' },
+    summary: { passed: count('passed'), failed, notChecked, total: results.length, verdict: failed > 0 ? 'failed' : notChecked > 0 ? 'needs_attention' : 'passed' },
   };
 }

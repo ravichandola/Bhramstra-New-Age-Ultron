@@ -1,4 +1,4 @@
-import type { ExtractionSpec } from '@bhramastra/api-contracts';
+import { extractionSpecSchema, type ExtractionSpec } from '@bhramastra/api-contracts';
 import { isCredentialName } from '../credentialNames.ts';
 import { queryJsonPath } from './jsonPath.ts';
 import { createAssertionContext, type AssertionResponse } from './registry.ts';
@@ -23,12 +23,20 @@ function stringify(value: unknown): string | undefined {
 }
 
 /** Takes values out of a response into variables for later steps. A value that does not fit or exist is reported, never guessed. */
-export function extractValues(specs: readonly ExtractionSpec[], response: AssertionResponse): { results: ExtractionResult[]; variables: Record<string, string> } {
+export function extractValues(specs: readonly unknown[], response: AssertionResponse): { results: ExtractionResult[]; variables: Record<string, string> } {
   const context = createAssertionContext(response);
   const results: ExtractionResult[] = [];
   const variables: Record<string, string> = {};
-  for (const spec of specs) {
-    const secret = isCredentialName(spec.name);
+  for (const raw of specs) {
+    const parsed = extractionSpecSchema.safeParse(raw);
+    if (!parsed.success) {
+      const name = typeof raw === 'object' && raw !== null && typeof (raw as { name?: unknown }).name === 'string' ? (raw as { name: string }).name : '';
+      results.push({ name, status: 'not_checked', secret: false, reason: 'This extraction is not set up correctly.' });
+      continue;
+    }
+    const spec: ExtractionSpec = parsed.data;
+    // A value is secret when its name or where it comes from looks like a credential.
+    const secret = isCredentialName(spec.name) || (spec.from === 'header' ? isCredentialName(spec.expr) : spec.from === 'jsonPath' && /(?:token|secret|password|passwd|apikey|api_key|session|jwt|cookie|credential|authorization)/i.test(spec.expr));
     const base = { name: spec.name, secret };
     const outcome = (() => {
       if (spec.from === 'header') {
