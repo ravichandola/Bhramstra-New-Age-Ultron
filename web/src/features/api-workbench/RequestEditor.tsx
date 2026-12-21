@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { GRID2, H2 } from '../../shared/layout';
 import { nextRowId } from './draftContent';
 import { draftRequest, METHODS, previewDraft, type Draft, type Preview, type RowGroup } from './draftRequest';
+import { AuthSection } from './AuthSection';
 import { RequestRows } from './RequestRows';
 import { ResponseViewer } from './ResponseViewer';
 import { isBusy } from './sendState';
@@ -58,6 +59,7 @@ export function RequestEditor({ draft, onChange, send, toolbar }: {
             </Field>
           </div>
           <RequestRows title="Query parameters" item="Parameter" rows={draft.query} onChange={(query) => change({ query })} onAdd={() => add('query')} />
+          <AuthSection auth={draft.auth} onChange={(auth) => change({ auth })} />
           <RequestRows title="Headers" item="Header" rows={draft.headers} onChange={(headers) => change({ headers })} onAdd={() => add('headers')} />
           <Field label="Body">
             <Select value={draft.bodyKind} onChange={(event) => change({ bodyKind: event.target.value === 'raw' ? 'raw' : 'none' })}>
@@ -91,6 +93,7 @@ export function RequestEditor({ draft, onChange, send, toolbar }: {
                 <dt className="text-muted">Destination</dt><dd className="m-0 break-all font-mono">{preview.origin}</dd>
                 <dt className="text-muted">Query parameters</dt><dd className="m-0">{preview.queryCount}</dd>
                 <dt className="text-muted">Headers</dt><dd className="m-0">{preview.headerCount}</dd>
+                {preview.auth && <><dt className="text-muted">Authentication</dt><dd className="m-0">{preview.auth}</dd></>}
                 <dt className="text-muted">Body</dt><dd className="m-0">{preview.bodyBytes === null ? 'None' : `${preview.bodyBytes} bytes`}</dd>
               </dl>
             </div>

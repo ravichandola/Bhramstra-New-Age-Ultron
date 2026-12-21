@@ -61,7 +61,7 @@ describe('draftToContent', () => {
 
   describe('credentials', () => {
     it('refuses a literal value in a credential-named header, query row or URL query', () => {
-      expect(error(draft({ headers: [row(0, 'Authorization', 'Bearer abc123')] }))).toMatch(/Put the Authorization value in a variable/);
+      expect(error(draft({ headers: [row(0, 'Authorization', 'Bearer abc123')] }))).toMatch(/Use Authentication and a secret for Authorization/);
       expect(error(draft({ headers: [row(0, 'X-Api-Key', 'abc', false)] }))).toMatch(/X-Api-Key/);
       expect(error(draft({ query: [row(0, 'access_token', 'abc')] }))).toMatch(/access_token/);
       expect(error(draft({ url: 'https://api.test/items?token=abc&a=1#x' }))).toMatch(/token/);
@@ -185,6 +185,53 @@ describe('draftToContent: secrets that must not reach a revision', () => {
   it('empties a variable that a credential query value points at', () => {
     const saved = content(draft({ query: [row(0, 'api_key', '{{k}}')], variables: [row(1, 'k', 'abc')] }));
     expect(saved.variables).toEqual([{ key: 'k', value: '' }]);
+  });
+});
+
+describe('authentication', () => {
+  const bearer = { type: 'bearer', secret: 'token' } as const;
+
+  it('saves each type as a reference to a secret, and opens it back the same', () => {
+    for (const auth of [
+      bearer,
+      { type: 'api_key', location: 'header', name: 'X-Api-Key', secret: 'api_key' },
+      { type: 'api_key', location: 'query', name: 'key', secret: 'api_key' },
+      { type: 'basic', username: '{{user}}', secret: 'password' },
+    ] as const) {
+      const saved = content(draft({ auth }));
+      expect(JSON.stringify(saved.definition.auth)).not.toMatch(/"value":"[^"]*"\}?\}?$/);
+      expect(contentToDraft(saved).auth).toEqual(auth);
+    }
+    expect(content(draft({ auth: bearer })).definition.auth).toEqual({ type: 'bearer', values: { token: { secret: 'token' } } });
+    expect(contentToDraft(content(draft())).auth).toEqual({ type: 'none' });
+  });
+
+  it('refuses a secret name that is not a name, such as a pasted token', () => {
+    for (const secret of ['', 'Token', 'eyJhbGciOiJIUzI1NiJ9.e30', 'api-key', '1abc', 'x'.repeat(41)]) {
+      expect(error(draft({ auth: { type: 'bearer', secret } }))).toMatch(/Name the secret with lower-case letters/);
+    }
+  });
+
+  it('needs an API key name, and keeps the user name within its limit', () => {
+    expect(error(draft({ auth: { type: 'api_key', location: 'header', name: '  ', secret: 'k' } }))).toMatch(/Enter the name of the API key/);
+    expect(error(draft({ auth: { type: 'basic', username: 'u'.repeat(257), secret: 'p' } }))).toMatch(/up to 256 characters/);
+    expect(error(draft({ auth: { type: 'basic', username: 'u'.repeat(256), secret: 'p' } }))).toBeNull();
+  });
+
+  it('refuses an Authorization header next to Bearer or Basic, and a duplicate API key header or parameter', () => {
+    expect(error(draft({ auth: bearer, headers: [row(0, 'authorization', 'Bearer x')] }))).toMatch(/Remove the Authorization header/);
+    expect(error(draft({ auth: { type: 'basic', username: 'a', secret: 'p' }, headers: [row(0, 'Authorization', '{{t}}')] }))).toMatch(/Remove the Authorization header/);
+    expect(error(draft({ auth: bearer, headers: [row(0, 'Authorization', '{{t}}', false)] }))).toBeNull();
+    expect(error(draft({ auth: { type: 'api_key', location: 'header', name: 'X-Api-Key', secret: 'k' }, headers: [row(0, 'x-api-key', 'z')] }))).toMatch(/Remove the X-Api-Key header/);
+    expect(error(draft({ auth: { type: 'api_key', location: 'query', name: 'key', secret: 'k' }, query: [row(0, 'KEY', 'z')] }))).toMatch(/Remove the key parameter/);
+    expect(error(draft({ auth: { type: 'api_key', location: 'query', name: 'key', secret: 'k' }, headers: [row(0, 'key', 'z')] }))).toBeNull();
+  });
+
+  it('counts a changed secret name or type as an unsaved change', () => {
+    const base = content(draft({ auth: bearer }));
+    expect(isDirty(draft({ auth: bearer }), base)).toBe(false);
+    expect(isDirty(draft({ auth: { type: 'bearer', secret: 'other' } }), base)).toBe(true);
+    expect(isDirty(draft(), base)).toBe(true);
   });
 });
 

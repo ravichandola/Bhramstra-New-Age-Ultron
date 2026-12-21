@@ -106,4 +106,59 @@ describe('Workbench request editor', () => {
     rerender(<Harness send={fakeSend({ phase: 'interrupted' })} />);
     expect(screen.getByText(/It may have reached the API/)).toBeInTheDocument();
   });
+
+  describe('authentication', () => {
+    const pickType = async (user: ReturnType<typeof userEvent.setup>, label: string) =>
+      user.selectOptions(screen.getByLabelText('Type'), label);
+
+    it('starts with none and shows no secret field', () => {
+      render(<Harness />);
+      expect(screen.getByLabelText('Type')).toHaveValue('none');
+      expect(screen.queryByLabelText(/secret name/)).not.toBeInTheDocument();
+    });
+
+    it('asks only for a secret name for Bearer, says the value is entered in the extension, and shows it in the preview', async () => {
+      const user = userEvent.setup();
+      render(<Harness />);
+      await user.type(screen.getByLabelText('Request URL'), 'https://api.test/items');
+      await pickType(user, 'Bearer token');
+      expect(screen.getByLabelText('Token secret name')).toHaveValue('token');
+      expect(screen.getByText(/The value is entered in the extension, never here/)).toBeInTheDocument();
+      expect(screen.queryByLabelText(/Password|Value/i)).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Validate request' }));
+      const preview = within(screen.getByRole('region', { name: 'Request preview' }));
+      expect(preview.getByText('Bearer token (secret token)')).toBeInTheDocument();
+    });
+
+    it('shows the header or query choice and name for an API key, and the user name for Basic', async () => {
+      const user = userEvent.setup();
+      render(<Harness />);
+      await pickType(user, 'API key');
+      expect(screen.getByLabelText('Header name')).toHaveValue('X-Api-Key');
+      await user.selectOptions(screen.getByLabelText('Send in'), 'Query');
+      expect(screen.getByLabelText('Parameter name')).toBeInTheDocument();
+      await pickType(user, 'Basic');
+      expect(screen.getByLabelText('User name')).toBeInTheDocument();
+      expect(screen.getByLabelText('Password secret name')).toHaveValue('password');
+    });
+
+    it('explains a secret name that is not a name, and an Authorization header next to Bearer', async () => {
+      const user = userEvent.setup();
+      render(<Harness />);
+      await user.type(screen.getByLabelText('Request URL'), 'https://api.test/items');
+      await pickType(user, 'Bearer token');
+      const name = screen.getByLabelText('Token secret name');
+      await user.clear(name);
+      await user.type(name, 'Token');
+      await user.click(screen.getByRole('button', { name: 'Validate request' }));
+      expect(screen.getByText(/Name the secret with lower-case letters/)).toBeInTheDocument();
+
+      await user.clear(name);
+      await user.type(name, 'token');
+      await user.click(screen.getByRole('button', { name: 'Add header' }));
+      await user.type(screen.getByLabelText('Header 1 name'), 'Authorization');
+      await user.click(screen.getByRole('button', { name: 'Validate request' }));
+      expect(screen.getByText('Remove the Authorization header or set Authentication to None.')).toBeInTheDocument();
+    });
+  });
 });
