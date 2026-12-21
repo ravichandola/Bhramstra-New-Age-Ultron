@@ -38,6 +38,14 @@ cloud transports, and imports, are pending.
 The response's **Timing** tab shows the browser runner's wait for visible headers and the Console's separate elapsed
 time. Phases the runner cannot measure, such as DNS, TCP, TLS, time to first byte and body transfer, show **Unavailable**.
 
+**Cloud runner (code only, not turned on).** A [cloud gateway](../../server/api/gateway/server.ts) streams a request's
+events to the Console after checking the person's sign-in and workspace. A
+[destination guard](../../packages/api-core/src/destinationGuard.ts) refuses private, loopback, link-local, metadata and
+other internal addresses, resolves a name once and connects to the address it checked, and checks every redirect. A
+workspace is limited to 5 requests per second to one host. The gateway's network connection and sign-in check are not
+wired yet, so it refuses every request, and the egress firewall has not been verified. See
+[Deployment and operations, section 10](./08-deployment-and-operations.md#10-cloud-gateway-r1-code-state).
+
 **OAuth 2.0.** Choose **OAuth 2.0** under **Authentication**, then a grant: **Client credentials** (the extension gets a
 token with the client ID and secret) or **Authorization code (with PKCE)** (you sign in once in a window the extension
 opens). Enter the token URL (and the authorization URL for authorization code), the client ID, optional scopes, and the
