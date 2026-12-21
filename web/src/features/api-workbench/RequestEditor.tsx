@@ -1,7 +1,7 @@
 import { ArrowRight, Check, ChevronDown, Copy, Loader2 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { nextRowId } from './draftContent';
-import { draftOrigin, draftRequest, METHODS, previewDraft, secretNameOf, type Draft, type Preview, type RowGroup } from './draftRequest';
+import { cloneDraft, draftOrigin, draftRequest, METHODS, previewDraft, secretNameOf, type Draft, type Preview, type RowGroup } from './draftRequest';
 import { AuthSection } from './AuthSection';
 import { RequestRows } from './RequestRows';
 import { SecretStatus, SECRET_MESSAGE } from './SecretStatus';
@@ -72,10 +72,12 @@ async function copyTextSafe(text: string): Promise<boolean> {
 }
 
 /** Split-pane Obsidian IDE matching the mockup: Floating Request Bar + Single-tab Builder | Full-height Response Viewer. */
-export function RequestEditor({ draft, onChange, send, secrets, toolbar, activeProfile, onUpdateProfileVariable, onOpenProfiles }: {
+export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, toolbar, activeProfile, onUpdateProfileVariable, onOpenProfiles }: {
   draft: Draft;
   onChange: (draft: Draft) => void;
   send?: WorkbenchSend;
+  /** Called with an isolated snapshot of the draft right before a send starts. */
+  onSendStarted?: (sentDraft: Draft) => void;
   /** Asks the extension which secrets are set. Without it, authentication can be edited but not sent. */
   secrets?: WorkbenchSecrets;
   toolbar?: ReactNode;
@@ -83,6 +85,7 @@ export function RequestEditor({ draft, onChange, send, secrets, toolbar, activeP
   onUpdateProfileVariable?: (name: string, nextValue: string) => void;
   onOpenProfiles?: () => void;
 }) {
+  const tabsId = useId();
   const [preview, setPreview] = useState<Preview | null>(null);
   const [activeTab, setActiveTab] = useState<RequestTab>('params');
   const [responseLayout, setResponseLayout] = useState<ResponseLayout>(readLayout);
@@ -168,7 +171,10 @@ export function RequestEditor({ draft, onChange, send, secrets, toolbar, activeP
       if (!found.set.includes(secretName)) return stop(`Set the secret "${secretName}" for ${checked.origin} before sending.`);
     }
     const built = draftRequest(draft, profileVars);
-    if (!('error' in built)) send?.send(built);
+    if (!('error' in built) && send?.available && !send.busy) {
+      // Call send first and snapshot only when the send actually starts (handles rapid back-to-back calls).
+      if (send.send(built) !== false) onSendStarted?.(cloneDraft(started));
+    }
   };
 
   const onEditorKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -232,8 +238,8 @@ export function RequestEditor({ draft, onChange, send, secrets, toolbar, activeP
           aria-labelledby="workbench-request-title"
           className={`relative z-20 flex min-w-0 flex-col bg-wb-obsidian/40 ${
             responseLayout === 'right'
-              ? 'min-h-0 flex-1 border-b border-wb-line lg:border-b-0 lg:border-r'
-              : 'h-[47%] min-h-[220px] flex-none border-b border-wb-line'
+              ? 'min-h-[min(320px,58%)] flex-1 border-b border-wb-line lg:min-h-0 lg:border-b-0 lg:border-r'
+              : 'h-[47%] min-h-[min(320px,58%)] flex-none border-b border-wb-line'
           }`}
         >
           <h2 id="workbench-request-title" className="sr-only">Request</h2>
@@ -351,9 +357,12 @@ export function RequestEditor({ draft, onChange, send, secrets, toolbar, activeP
               return (
                 <button
                   key={tab.id}
+                  id={`${tabsId}-tab-${tab.id}`}
                   type="button"
                   role="tab"
                   aria-selected={selected}
+                  aria-controls={selected ? `${tabsId}-panel-${tab.id}` : undefined}
+                  {...(selected ? ({ focusgroupstart: '' } as Record<string, string>) : {})}
                   tabIndex={selected ? 0 : -1}
                   onKeyDown={(event) => onTabKeyDown(event, index)}
                   onClick={() => setActiveTab(tab.id)}
@@ -385,7 +394,13 @@ export function RequestEditor({ draft, onChange, send, secrets, toolbar, activeP
           </div>
 
           {/* Active Tab Panel (ONLY ONE visible at a time — clean & quiet!) */}
-          <div className="wb-scroll flex min-h-0 flex-1 flex-col overflow-y-auto p-4">
+          <div
+            id={`${tabsId}-panel-${activeTab}`}
+            role="tabpanel"
+            aria-labelledby={`${tabsId}-tab-${activeTab}`}
+            tabIndex={0}
+            className="wb-scroll flex min-h-0 flex-1 flex-col overflow-y-auto p-4 pb-5"
+          >
             {activeTab === 'params' && (
               <RequestRows title="Query parameters" item="Parameter" rows={draft.query} onChange={(query) => change({ query })} onAdd={() => add('query')} />
             )}
@@ -402,10 +417,9 @@ export function RequestEditor({ draft, onChange, send, secrets, toolbar, activeP
               <div className="flex min-h-0 flex-1 flex-col gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <label htmlFor="wb-body-format" className="text-[11px] font-semibold uppercase tracking-wider text-wb-dim">Format</label>
+                    <label htmlFor="wb-body-format" className="text-[11px] font-semibold uppercase tracking-wider text-wb-dim">Body format</label>
                     <select
                       id="wb-body-format"
-                      aria-label="Body"
                       value={draft.bodyKind}
                       onChange={(event) => change({ bodyKind: event.target.value === 'raw' ? 'raw' : 'none' })}
                       className="rounded-lg border border-wb-line bg-wb-panel px-2.5 py-1 text-[12px] text-wb-text outline-none focus:border-wb-accent/55"
@@ -551,7 +565,7 @@ export function RequestEditor({ draft, onChange, send, secrets, toolbar, activeP
         {/* Response Pane: Below Request (Postman default) or Right (45% when toggled) */}
         <div
           className={`flex min-h-0 flex-col overflow-hidden ${
-            responseLayout === 'right' ? 'min-h-[260px] w-full flex-none lg:min-h-0 lg:w-[45%]' : 'flex-1 w-full'
+            responseLayout === 'right' ? 'min-h-[220px] w-full flex-none lg:min-h-0 lg:w-[45%]' : 'flex-1 w-full'
           }`}
         >
           {send ? (

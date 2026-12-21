@@ -1,3 +1,4 @@
+import { Button } from '@bhramastra/ui';
 import { Check, Copy, Plus, Trash2, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { nextProfileRowId, type VariableProfile } from './variableProfiles';
@@ -31,25 +32,77 @@ export function ProfilesManagerModal({
   onChangeVariables: (id: string, variables: RequestRow[]) => void;
 }) {
   const titleId = useId();
+  const nameErrorId = useId();
+  const confirmTitleId = useId();
+  const confirmDescId = useId();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const confirmDialogRef = useRef<HTMLDialogElement | null>(null);
+  const newProfileBtnRef = useRef<HTMLButtonElement | null>(null);
   const pressedOutsideRef = useRef(false);
+  const confirmPressedOutsideRef = useRef(false);
+  const focusNewProfileRef = useRef(false);
   const [selectedId, setSelectedId] = useState<string | null>(activeId ?? profiles[0]?.id ?? null);
+  const [nameDraft, setNameDraft] = useState<string>('');
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const selected = profiles.find((p) => p.id === selectedId) ?? profiles[0] ?? null;
+  const pendingDelete = confirmDeleteId ? profiles.find((p) => p.id === confirmDeleteId) ?? null : null;
+  const selectedNameRef = useRef(selected?.name ?? '');
+  selectedNameRef.current = selected?.name ?? '';
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (open) {
       setSelectedId((cur) => (cur && profiles.some((p) => p.id === cur) ? cur : activeId ?? profiles[0]?.id ?? null));
+      setNameError(null);
+      setConfirmDeleteId(null);
       if (!dialog.open) dialog.showModal();
-    } else if (dialog.open) {
-      dialog.close();
+    } else {
+      setConfirmDeleteId(null);
+      if (dialog.open) dialog.close();
     }
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const selected = profiles.find((p) => p.id === selectedId) ?? profiles[0] ?? null;
+  useEffect(() => {
+    setNameDraft(selectedNameRef.current);
+    setNameError(null);
+  }, [selected?.id, open]);
 
-  const isOutside = (event: React.PointerEvent<HTMLDialogElement>) => {
-    const dialog = dialogRef.current;
+  useEffect(() => {
+    const nextName = selected?.name;
+    if (!nextName?.trim()) return;
+    setNameError((err) => {
+      if (!err) setNameDraft(nextName);
+      return err;
+    });
+  }, [selected?.name]);
+
+  useEffect(() => {
+    const confirmDialog = confirmDialogRef.current;
+    if (!confirmDialog) return;
+    if (pendingDelete) {
+      if (!confirmDialog.open) confirmDialog.showModal();
+      // React 18 does not emit HTML autofocus, and Button does not forward refs; focus the first button (Cancel) explicitly.
+      confirmDialog.querySelector('button')?.focus();
+    } else if (confirmDialog.open) {
+      confirmDialog.close();
+    }
+  }, [pendingDelete]);
+
+  useEffect(() => {
+    if (focusNewProfileRef.current && profiles.length === 0) {
+      focusNewProfileRef.current = false;
+      newProfileBtnRef.current?.focus();
+    }
+  }, [profiles.length]);
+
+  useEffect(() => {
+    if (confirmDeleteId && !pendingDelete) setConfirmDeleteId(null);
+  }, [confirmDeleteId, pendingDelete]);
+
+  const isOutside = (dialog: HTMLDialogElement | null, event: React.PointerEvent<HTMLDialogElement>) => {
     if (!dialog) return false;
     const rect = dialog.getBoundingClientRect();
     return event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom;
@@ -79,10 +132,10 @@ export function ProfilesManagerModal({
         onClose();
       }}
       onPointerDown={(event) => {
-        pressedOutsideRef.current = isOutside(event);
+        pressedOutsideRef.current = isOutside(dialogRef.current, event);
       }}
       onPointerUp={(event) => {
-        if (pressedOutsideRef.current && isOutside(event)) event.currentTarget.close();
+        if (pressedOutsideRef.current && isOutside(dialogRef.current, event)) event.currentTarget.close();
       }}
       className="wb-glass-bar m-auto w-[min(94vw,52rem)] overflow-hidden rounded-2xl border border-wb-line-strong bg-wb-panel p-0 text-wb-text backdrop:bg-scrim backdrop:backdrop-blur-xs"
     >
@@ -109,6 +162,7 @@ export function ProfilesManagerModal({
         {/* Left Profile List */}
         <div className="flex flex-col border-b border-wb-line bg-wb-obsidian/55 p-3 md:border-b-0 md:border-r">
           <button
+            ref={newProfileBtnRef}
             type="button"
             onClick={() => {
               const created = onCreate('New profile');
@@ -160,53 +214,78 @@ export function ProfilesManagerModal({
             </div>
           ) : (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <input
-                  type="text"
-                  aria-label="Profile name"
-                  value={selected.name}
-                  onChange={(event) => onRename(selected.id, event.target.value)}
-                  className="min-w-[10rem] flex-1 rounded-lg border border-wb-line bg-wb-obsidian px-3 py-1.5 text-[13px] font-semibold text-wb-text outline-none focus:border-wb-accent/60"
-                />
-
-                <div className="flex flex-none items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => onSelect(activeId === selected.id ? null : selected.id)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11.5px] font-medium transition ${
-                      activeId === selected.id
-                        ? 'border-wb-method-get/30 bg-wb-method-get/12 text-wb-method-get'
-                        : 'border-wb-line bg-wb-elevated text-wb-text hover:bg-wb-hover'
+              <div className="flex flex-col gap-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <input
+                    type="text"
+                    required
+                    aria-label="Profile name"
+                    aria-invalid={nameError ? true : undefined}
+                    aria-describedby={nameError ? nameErrorId : undefined}
+                    value={nameDraft}
+                    onChange={(event) => {
+                      const next = event.target.value;
+                      setNameDraft(next);
+                      if (!next.trim()) {
+                        setNameError('Profile name cannot be empty.');
+                        return;
+                      }
+                      setNameError(null);
+                      onRename(selected.id, next);
+                    }}
+                    onBlur={() => {
+                      if (!nameDraft.trim()) {
+                        setNameDraft(selected.name);
+                        setNameError(null);
+                      }
+                    }}
+                    className={`min-w-[10rem] flex-1 rounded-lg border bg-wb-obsidian px-3 py-1.5 text-[13px] font-semibold text-wb-text outline-none ${
+                      nameError ? 'border-wb-method-delete focus:border-wb-method-delete' : 'border-wb-line focus:border-wb-accent/60'
                     }`}
-                  >
-                    {activeId === selected.id && <Check size={12} aria-hidden="true" />}
-                    {activeId === selected.id ? 'Active' : 'Set active'}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Duplicate profile"
-                    title="Duplicate profile"
-                    onClick={() => {
-                      const copy = onDuplicate(selected.id);
-                      if (copy) setSelectedId(copy.id);
-                    }}
-                    className="flex size-8 items-center justify-center rounded-lg border border-wb-line bg-wb-elevated text-wb-muted transition hover:bg-wb-hover hover:text-wb-text"
-                  >
-                    <Copy size={13} aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Delete profile"
-                    title="Delete profile"
-                    onClick={() => {
-                      const remaining = profiles.filter((p) => p.id !== selected.id);
-                      onDelete(selected.id);
-                      setSelectedId(remaining[0]?.id ?? null);
-                    }}
-                    className="flex size-8 items-center justify-center rounded-lg border border-wb-line bg-wb-elevated text-wb-muted transition hover:border-wb-method-delete/30 hover:bg-wb-method-delete/12 hover:text-wb-method-delete"
-                  >
-                    <Trash2 size={13} aria-hidden="true" />
-                  </button>
+                  />
+
+                  <div className="flex flex-none items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onSelect(activeId === selected.id ? null : selected.id)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11.5px] font-medium transition ${
+                        activeId === selected.id
+                          ? 'border-wb-method-get/30 bg-wb-method-get/12 text-wb-method-get'
+                          : 'border-wb-line bg-wb-elevated text-wb-text hover:bg-wb-hover'
+                      }`}
+                    >
+                      {activeId === selected.id && <Check size={12} aria-hidden="true" />}
+                      {activeId === selected.id ? 'Active' : 'Set active'}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Duplicate profile"
+                      title="Duplicate profile"
+                      onClick={() => {
+                        const copy = onDuplicate(selected.id);
+                        if (copy) setSelectedId(copy.id);
+                      }}
+                      className="flex size-8 items-center justify-center rounded-lg border border-wb-line bg-wb-elevated text-wb-muted transition hover:bg-wb-hover hover:text-wb-text"
+                    >
+                      <Copy size={13} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Delete profile"
+                      title="Delete profile"
+                      onClick={() => setConfirmDeleteId(selected.id)}
+                      className="flex size-8 items-center justify-center rounded-lg border border-wb-line bg-wb-elevated text-wb-muted transition hover:border-wb-method-delete/30 hover:bg-wb-method-delete/12 hover:text-wb-method-delete"
+                    >
+                      <Trash2 size={13} aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+                <div className="min-h-[18px]">
+                  {nameError && (
+                    <p id={nameErrorId} role="alert" className="m-0 text-[11.5px] font-medium text-wb-method-delete">
+                      {nameError}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -279,6 +358,63 @@ export function ProfilesManagerModal({
           )}
         </div>
       </div>
+      {/* Nested top-layer confirm dialog so it stays above the native Profiles modal */}
+      <dialog
+        ref={confirmDialogRef}
+        role="alertdialog"
+        aria-labelledby={confirmTitleId}
+        aria-describedby={confirmDescId}
+        {...({ closedby: 'any' } as Record<string, string>)}
+        onCancel={(event) => {
+          event.stopPropagation();
+        }}
+        onClose={(event) => {
+          event.stopPropagation();
+          event.currentTarget.returnValue = '';
+          setConfirmDeleteId(null);
+        }}
+        onPointerDown={(event) => {
+          event.stopPropagation();
+          confirmPressedOutsideRef.current = isOutside(confirmDialogRef.current, event);
+        }}
+        onPointerUp={(event) => {
+          event.stopPropagation();
+          if (confirmPressedOutsideRef.current && isOutside(confirmDialogRef.current, event)) event.currentTarget.close();
+        }}
+        className="wb-glass-bar m-auto w-[min(92vw,26rem)] rounded-2xl border border-wb-line-strong bg-wb-panel p-5 text-wb-text backdrop:bg-scrim backdrop:backdrop-blur-xs"
+      >
+        {pendingDelete && (
+          <div className="flex flex-col gap-3">
+            <h2 id={confirmTitleId} className="m-0 text-[15px] font-semibold text-wb-text">
+              {`Delete "${pendingDelete.name}"?`}
+            </h2>
+            <p id={confirmDescId} className="m-0 text-[12.5px] leading-relaxed text-wb-muted">
+              {pendingDelete.variables.length > 0
+                ? `This removes its ${pendingDelete.variables.length} ${pendingDelete.variables.length === 1 ? 'variable' : 'variables'} from this browser. `
+                : ''}
+              This cannot be undone.
+            </p>
+            <div className="mt-1 flex justify-end gap-2">
+              <Button onClick={() => setConfirmDeleteId(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  const targetId = pendingDelete.id;
+                  const remaining = profiles.filter((p) => p.id !== targetId);
+                  focusNewProfileRef.current = remaining.length === 0;
+                  setConfirmDeleteId(null);
+                  onDelete(targetId);
+                  setSelectedId(remaining[0]?.id ?? null);
+                }}
+              >
+                Delete profile
+              </Button>
+            </div>
+          </div>
+        )}
+      </dialog>
     </dialog>
   );
 }

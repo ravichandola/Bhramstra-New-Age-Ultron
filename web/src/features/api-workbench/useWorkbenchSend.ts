@@ -8,7 +8,7 @@ export interface WorkbenchSend {
   state: SendState;
   elapsedMs: number | null;
   busy: boolean;
-  send(request: Pick<WorkbenchSendInput, 'definition' | 'variables'>): void;
+  send(request: Pick<WorkbenchSendInput, 'definition' | 'variables'>): boolean;
   cancel(): void;
   reset(): void;
 }
@@ -28,8 +28,8 @@ export function useWorkbenchSend(userId: string, workspaceId: string): Workbench
   }, []);
   useEffect(() => stop, [stop]);
 
-  const send = useCallback((request: Pick<WorkbenchSendInput, 'definition' | 'variables'>) => {
-    if (!workbenchConnection || running.current) return;
+  const send = useCallback((request: Pick<WorkbenchSendInput, 'definition' | 'variables'>): boolean => {
+    if (!workbenchConnection || running.current) return false;
     const mine = ++generation.current;
     // The clock restarts when the person approves, so waiting for the approval window is not counted.
     let startedAt = Date.now();
@@ -44,6 +44,7 @@ export function useWorkbenchSend(userId: string, workspaceId: string): Workbench
         setElapsedMs(Date.now() - startedAt);
       }
     });
+    return true;
   }, [workbenchConnection, userId, workspaceId]);
 
   return {

@@ -21,7 +21,9 @@ describe('useWorkbenchSend', () => {
   it('is unavailable without a configured extension and does nothing on send', () => {
     const { result, sendMock } = setup(false);
     expect(result.current.available).toBe(false);
-    act(() => result.current.send(request));
+    let started = true;
+    act(() => { started = result.current.send(request); });
+    expect(started).toBe(false);
     expect(sendMock).not.toHaveBeenCalled();
     expect(result.current.state.phase).toBe('idle');
   });
@@ -30,11 +32,15 @@ describe('useWorkbenchSend', () => {
     vi.useFakeTimers();
     try {
       const { result, sendMock, report } = setup();
-      act(() => result.current.send(request));
+      let first = false;
+      act(() => { first = result.current.send(request); });
+      expect(first).toBe(true);
       expect(sendMock).toHaveBeenCalledWith({ userId: 'u1', workspaceId: 'w1', ...request }, expect.any(Function));
       expect(result.current.state.phase).toBe('connecting');
       expect(result.current.busy).toBe(true);
-      act(() => result.current.send(request));
+      let second = true;
+      act(() => { second = result.current.send(request); });
+      expect(second).toBe(false);
       expect(sendMock).toHaveBeenCalledOnce();
 
       report({ kind: 'approval_required', origin: 'https://api.test' });

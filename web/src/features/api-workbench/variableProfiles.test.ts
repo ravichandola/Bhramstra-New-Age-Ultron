@@ -124,6 +124,16 @@ describe('useVariableProfiles', () => {
     expect(renderHook(() => useVariableProfiles('w2')).result.current.profiles).toEqual([]);
   });
 
+  it('keeps stored profile names non-empty and ignores blank renames', () => {
+    window.localStorage.setItem('bhramastra:wb:profiles:w1', JSON.stringify([{ id: 'empty', name: '   ', variables: [] }]));
+    expect(loadProfiles('w1')[0]!.name).toBe('Untitled profile');
+
+    const { result } = renderHook(() => useVariableProfiles('w1'));
+    act(() => result.current.renameProfile('empty', ''));
+    act(() => result.current.renameProfile('empty', '   '));
+    expect(result.current.profiles[0]!.name).toBe('Untitled profile');
+  });
+
   it('writes a value into the active profile, but a credential-named one stays empty', () => {
     const { result } = renderHook(() => useVariableProfiles('w1'));
     let created!: VariableProfile;

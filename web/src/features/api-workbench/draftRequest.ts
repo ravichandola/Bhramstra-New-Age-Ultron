@@ -88,6 +88,17 @@ export interface Draft {
   text: string;
 }
 
+/** Makes an isolated copy of a draft so later edits do not mutate a saved snapshot. */
+export function cloneDraft(draft: Draft): Draft {
+  return {
+    ...draft,
+    query: draft.query.map((row) => ({ ...row })),
+    headers: draft.headers.map((row) => ({ ...row })),
+    variables: draft.variables.map((row) => ({ ...row })),
+    auth: { ...draft.auth },
+  };
+}
+
 export const EMPTY_DRAFT: Draft = {
   method: 'GET', url: '', query: [], headers: [], variables: [], auth: NO_AUTH, bodyKind: 'none', mime: 'application/json', text: '',
 };
