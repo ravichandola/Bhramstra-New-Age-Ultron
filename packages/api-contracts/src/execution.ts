@@ -49,7 +49,10 @@ export const executionEventSchema = z.discriminatedUnion('type', [
   envelope.extend({ type: z.literal('accepted'), data: z.strictObject({}) }),
   envelope.extend({
     type: z.literal('warning'),
-    data: z.strictObject({ code: z.literal('missing_variable'), name: z.string().min(1) }),
+    data: z.discriminatedUnion('code', [
+      z.strictObject({ code: z.literal('missing_variable'), name: z.string().min(1) }),
+      z.strictObject({ code: z.literal('token_renewed') }),
+    ]),
   }),
   envelope.extend({
     type: z.literal('redirect'),

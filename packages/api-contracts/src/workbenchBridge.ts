@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { executionEventSchema } from './execution.ts';
+import { oauth2ValuesSchema } from './oauth2.ts';
 import { requestDefinitionSchema } from './request.ts';
 
 export const WORKBENCH_BRIDGE_VERSION = 1;
@@ -61,6 +62,7 @@ export const bridgeAuthSchema = z.discriminatedUnion('type', [
     type: z.literal('basic'),
     values: z.strictObject({ username: z.string().max(limits.keyChars), password: secretSlot }),
   }),
+  z.strictObject({ type: z.literal('oauth2'), values: oauth2ValuesSchema(secretSlot) }),
 ]);
 export type BridgeAuth = z.infer<typeof bridgeAuthSchema>;
 

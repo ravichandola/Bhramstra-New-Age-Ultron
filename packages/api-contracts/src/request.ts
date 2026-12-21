@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { oauth2ValuesSchema } from './oauth2';
 
 const name = z.string().trim().min(1);
 const httpToken = z.string().regex(/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/);
@@ -20,6 +21,7 @@ const auth = z.discriminatedUnion('type', [
     type: z.literal('basic'),
     values: z.strictObject({ username: z.string(), password: secretRefSchema }),
   }),
+  z.strictObject({ type: z.literal('oauth2'), values: oauth2ValuesSchema(secretRefSchema) }),
 ]);
 
 const part = z.discriminatedUnion('kind', [

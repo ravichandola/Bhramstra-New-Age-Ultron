@@ -31,6 +31,21 @@ describe('Workbench auth materialization (WB-EXE-05)', () => {
     expect(resolve).not.toHaveBeenCalled();
   });
 
+  // WB-EXE-05: the OAuth 2.0 settings are in the contract, but nothing sends them until a token provider is wired in.
+  it('refuses OAuth 2.0 as invalid_auth without asking for a secret or sending anything', async () => {
+    const oauth = {
+      type: 'oauth2',
+      values: {
+        grant: 'client_credentials', tokenUrl: 'https://auth.example.test/token', authUrl: '', clientId: 'workbench',
+        clientSecret: ref, scopes: '', audience: '', clientAuth: 'basic',
+      },
+    } as const;
+    const resolve = vi.fn();
+    await expect(materializeAuth(compiled(oauth), { resolve }, new AbortController().signal))
+      .resolves.toEqual({ ok: false, error: { code: 'invalid_auth' } });
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
   it.each([
     compiled(bearer, { headers: [['authorization', 'manual-fixture-value']] }),
     compiled(apiKeyHeader, { headers: [['x-API-KEY', 'manual-fixture-value']] }),
