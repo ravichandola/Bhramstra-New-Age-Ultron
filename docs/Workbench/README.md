@@ -52,17 +52,18 @@ authentication. See the [design](../plans/2026-12-21-workbench-secrets-auth.md).
 See the [Console Send design](../plans/2026-12-21-workbench-console-send.md).
 
 **Importing requests.** Choose **Import…** (header or **More actions** menu below 1280 px, or Command Palette) to import
-a **Swagger 2.0 / OpenAPI 3.0 / 3.1** JSON or YAML spec (file upload, paste, or URL fetch) or paste a **cURL** command.
-Specs are parsed strictly in the browser (never uploaded to Bhramastra servers), capped at 2 MB and 200 endpoints, and
-never follow external `$ref`s or run scripts. Server URLs become `{{baseUrl}}`. Relative servers resolve against the
-document URL for **Fetch URL**. File and pasted specs with relative servers need an absolute `baseUrl` before sending.
-New OpenAPI requests use names like `POST /pet`, with tags as folders. Bearer, API key, and Basic schemes map to
-secret names only. OAuth2 can import a Bearer slot with a warning to supply an access token from the provider.
-Example tokens, passwords, and credential-named headers,
-query params, variables, and JSON body string fields are cleared before previewing. Nothing is saved until you confirm
-the preview; matching requests already in the target collection default to skipped so re-importing does not overwrite
-edits. Fetching a spec URL uses the extension bridge when connected (after origin approval, avoiding CORS) or a
-bounded no-cookie browser fetch otherwise. Postman v2.1 collection import will follow in a separate update.
+a **Swagger 2.0 / OpenAPI 3.0 / 3.1** JSON or YAML spec (file upload, paste, or URL fetch), a **Postman Collection v2.1**
+JSON file (upload or paste), or a **cURL** command. Specs are parsed strictly in the browser (never uploaded to
+Bhramastra servers), capped at 2 MB and 200 endpoints, and never follow external `$ref`s or run scripts. Server URLs
+become `{{baseUrl}}`. Relative servers resolve against the document URL for **Fetch URL**. File and pasted specs with
+relative servers need an absolute `baseUrl` before sending. New OpenAPI requests use names like `POST /pet`; tags and
+Postman folders become folders (up to 5 nested levels under the target collection). Bearer, API key, and Basic schemes
+map to secret names only. OAuth2 can import a Bearer slot with a warning to supply an access token from the provider.
+Example tokens, passwords, and credential-named headers, query params, variables, and JSON body string fields are
+cleared before previewing. Nothing is saved until you confirm the preview; matching requests already in the target
+collection default to skipped so re-importing does not overwrite edits. Fetching a spec URL uses the extension bridge
+when connected (after origin approval, avoiding CORS) or a bounded no-cookie browser fetch otherwise. Each Send forwards
+only the variables actually referenced by the request.
 
 **Saved requests.** The panel beside the editor lists collections, folders and requests. Save (Cmd or Ctrl+S) makes the
 next revision; **Save as…** makes a new request; **History** lists every revision and restores one into the editor as

@@ -124,6 +124,42 @@ export function draftOverrides(variables: ReadonlyArray<readonly [string, string
   return Object.fromEntries(variables.filter(([key, value]) => value !== '' || !Object.hasOwn(profileVars, key)));
 }
 
+const VAR_TEMPLATE_RE = /\{\{([^{}]+)\}\}/g;
+
+function collectTokens(text: string, out: Set<string>) {
+  for (const match of text.matchAll(VAR_TEMPLATE_RE)) {
+    const name = match[1]?.trim() ?? '';
+    if (name && !name.startsWith('$')) out.add(name);
+  }
+}
+
+/** Names of non-dynamic `{{variables}}` referenced by any enabled part of a request definition. */
+export function usedVariableNames(definition: BridgeDefinition): Set<string> {
+  const used = new Set<string>();
+  collectTokens(definition.url, used);
+  for (const row of definition.query) if (row.enabled) { collectTokens(row.key, used); collectTokens(row.value, used); }
+  for (const row of definition.headers) if (row.enabled) { collectTokens(row.key, used); collectTokens(row.value, used); }
+  if (definition.auth.type === 'api_key') collectTokens(definition.auth.values.name, used);
+  if (definition.auth.type === 'basic') collectTokens(definition.auth.values.username, used);
+  if (definition.body.kind === 'raw') {
+    collectTokens(definition.body.mime, used);
+    collectTokens(definition.body.text, used);
+  } else if (definition.body.kind === 'urlencoded') {
+    for (const field of definition.body.fields) if (field.enabled) { collectTokens(field.key, used); collectTokens(field.value, used); }
+  }
+  return used;
+}
+
+/** Keeps only variables actually referenced by the request so unused profile/draft values are never sent. */
+export function pickUsedVariables(all: Record<string, string>, definition: BridgeDefinition): Record<string, string> {
+  const used = usedVariableNames(definition);
+  const picked: Record<string, string> = {};
+  for (const name of used) {
+    if (name !== '__proto__' && Object.hasOwn(all, name)) picked[name] = all[name]!;
+  }
+  return picked;
+}
+
 /** The definition and variables for a draft, or what is wrong with it. Shared by Validate and Send. */
 export function draftRequest(
   draft: Draft,
@@ -142,17 +178,19 @@ export function draftRequest(
   if ('error' in auth) return auth;
   const conflict = authConflict(draft.auth, draft);
   if (conflict) return { error: conflict };
+  const definition: BridgeDefinition = {
+    id: 'local-draft', revision: 1, source: { kind: 'manual' },
+    method: draft.method, url: draft.url,
+    query: enabledPairs(draft.query), headers: enabledPairs(draft.headers),
+    auth: auth.auth,
+    body: draft.bodyKind === 'raw' ? { kind: 'raw', mime: draft.mime, text: draft.text } : { kind: 'none' },
+    settings: { followRedirects: false, maxRedirects: 0, timeouts: { connectMs: 5_000, headersMs: 15_000, totalMs: 30_000 } },
+  };
+  // Request-level draft variables take precedence over active Profile variables; only referenced ones are sent.
+  const merged = { ...extraVars, ...draftOverrides(variables, extraVars) };
   return {
-    definition: {
-      id: 'local-draft', revision: 1, source: { kind: 'manual' },
-      method: draft.method, url: draft.url,
-      query: enabledPairs(draft.query), headers: enabledPairs(draft.headers),
-      auth: auth.auth,
-      body: draft.bodyKind === 'raw' ? { kind: 'raw', mime: draft.mime, text: draft.text } : { kind: 'none' },
-      settings: { followRedirects: false, maxRedirects: 0, timeouts: { connectMs: 5_000, headersMs: 15_000, totalMs: 30_000 } },
-    },
-    // Request-level draft variables take precedence over active Profile variables.
-    variables: { ...extraVars, ...draftOverrides(variables, extraVars) },
+    definition,
+    variables: pickUsedVariables(merged, definition),
   };
 }
 
