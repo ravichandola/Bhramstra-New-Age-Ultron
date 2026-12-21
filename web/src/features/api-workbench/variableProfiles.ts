@@ -1,3 +1,4 @@
+import { isCredentialName } from '@bhramastra/api-core';
 import { useCallback, useEffect, useState } from 'react';
 import type { RequestRow } from './RequestRows';
 
@@ -27,21 +28,30 @@ function writeJson(key: string, value: unknown): void {
   }
 }
 
+/** A profile is kept in this browser's storage, so a variable named like a credential keeps its name but never its value. */
+export function withoutCredentialValues(profiles: VariableProfile[]): VariableProfile[] {
+  return profiles.map((profile) => ({
+    ...profile,
+    variables: profile.variables.map((row) => (isCredentialName(row.key.trim()) && row.value !== '' ? { ...row, value: '' } : row)),
+  }));
+}
+
 export function loadProfiles(workspaceId: string): VariableProfile[] {
   const data = readJson<unknown>(`${PROFILES_PREFIX}${workspaceId}`, []);
   if (!Array.isArray(data)) return [];
-  return data.filter(
+  return withoutCredentialValues(data.filter(
     (entry): entry is VariableProfile =>
       typeof entry === 'object' &&
       entry !== null &&
       typeof (entry as VariableProfile).id === 'string' &&
       typeof (entry as VariableProfile).name === 'string' &&
-      Array.isArray((entry as VariableProfile).variables),
-  );
+      Array.isArray((entry as VariableProfile).variables) &&
+      (entry as VariableProfile).variables.every((row) => typeof row === 'object' && row !== null && typeof row.key === 'string' && typeof row.value === 'string'),
+  ));
 }
 
 export function saveProfiles(workspaceId: string, profiles: VariableProfile[]): void {
-  writeJson(`${PROFILES_PREFIX}${workspaceId}`, profiles);
+  writeJson(`${PROFILES_PREFIX}${workspaceId}`, withoutCredentialValues(profiles));
 }
 
 export function loadActiveProfileId(workspaceId: string): string | null {
@@ -100,7 +110,7 @@ export function useVariableProfiles(workspaceId: string) {
   const updateProfiles = useCallback(
     (updater: (current: VariableProfile[]) => VariableProfile[]) => {
       setProfiles((current) => {
-        const next = updater(current);
+        const next = withoutCredentialValues(updater(current));
         saveProfiles(workspaceId, next);
         return next;
       });

@@ -41,6 +41,7 @@
   --color-wb-muted: var(--wb-muted);
   --color-wb-dim: var(--wb-dim);
   --color-wb-accent: var(--wb-accent);
+  --color-wb-on-accent: var(--wb-on-accent);
   --color-wb-accent-end: var(--wb-accent-end);
   --color-wb-accent-soft: var(--wb-accent-soft);
   --color-wb-method-get: var(--wb-method-get);

@@ -87,7 +87,7 @@ function substituteVars(value: string, draft: Draft, extraVars: Record<string, s
   const vars = new Map<string, string>(Object.entries(extraVars));
   for (const row of draft.variables) {
     const name = row.key.trim();
-    if (name) vars.set(name, row.value);
+    if (name && (row.value !== '' || !vars.has(name))) vars.set(name, row.value);
   }
   return value.replace(/\{\{\s*([^}\s]+)\s*\}\}/g, (match, name: string) => vars.get(name) ?? match);
 }

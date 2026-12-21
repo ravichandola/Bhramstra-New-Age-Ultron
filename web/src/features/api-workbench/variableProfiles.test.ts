@@ -58,3 +58,50 @@ describe('variableProfiles', () => {
     if (!('error' in built)) expect(built.variables.baseUrl).toBe('https://override.test');
   });
 });
+
+describe('profiles and credentials', () => {
+  const withToken: VariableProfile = {
+    id: 'p', name: 'Dev',
+    variables: [
+      { id: 1, key: 'token', value: 'eyJsecret', enabled: true },
+      { id: 2, key: 'baseUrl', value: 'https://dev.api.test', enabled: true },
+    ],
+  };
+
+  it('keeps the name of a credential-named variable but never its value in storage', () => {
+    saveProfiles('w1', [withToken]);
+    expect(window.localStorage.getItem('bhramastra:wb:profiles:w1')).not.toContain('eyJsecret');
+    const [loaded] = loadProfiles('w1');
+    expect(loaded!.variables).toEqual([
+      { id: 1, key: 'token', value: '', enabled: true },
+      { id: 2, key: 'baseUrl', value: 'https://dev.api.test', enabled: true },
+    ]);
+  });
+
+  it('blanks a value that an earlier version already stored', () => {
+    window.localStorage.setItem('bhramastra:wb:profiles:w1', JSON.stringify([withToken]));
+    expect(loadProfiles('w1')[0]!.variables[0]!.value).toBe('');
+  });
+
+  it('ignores a stored profile with a malformed row instead of throwing', () => {
+    window.localStorage.setItem('bhramastra:wb:profiles:w1', JSON.stringify([{ id: 'x', name: 'Bad', variables: [{ id: 1, value: 'v' }] }, DEV]));
+    expect(loadProfiles('w1').map((profile) => profile.id)).toEqual(['dev']);
+  });
+});
+
+describe('draft variables and profile values', () => {
+  const draft = { ...EMPTY_DRAFT, url: '{{baseUrl}}/items', variables: [{ id: 1, key: 'baseUrl', value: '', enabled: true }] };
+
+  it('lets a profile fill a variable the saved request keeps empty', () => {
+    const built = draftRequest(draft, { baseUrl: 'https://dev.api.test' });
+    expect('variables' in built && built.variables.baseUrl).toBe('https://dev.api.test');
+    expect(previewDraft(draft, { baseUrl: 'https://dev.api.test' })).toMatchObject({ origin: 'https://dev.api.test' });
+    expect(resolveInlineUrl(draft, { baseUrl: 'https://dev.api.test' })).toContain('https://dev.api.test/items');
+  });
+
+  it('lets a draft value with content win over the profile', () => {
+    const typed = { ...draft, variables: [{ id: 1, key: 'baseUrl', value: 'https://own.api.test', enabled: true }] };
+    expect(previewDraft(typed, { baseUrl: 'https://dev.api.test' })).toMatchObject({ origin: 'https://own.api.test' });
+  });
+});
+

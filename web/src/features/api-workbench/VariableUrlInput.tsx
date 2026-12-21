@@ -1,4 +1,5 @@
 import { AlertCircle, Check, ExternalLink } from 'lucide-react';
+import { isCredentialName } from '@bhramastra/api-core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { RequestRow } from './RequestRows';
 
@@ -70,6 +71,7 @@ export function VariableUrlInput({
     return map;
   }, [variables]);
 
+
   const profileMap = useMemo(() => {
     const map = new Map<string, RequestRow>();
     for (const row of profileVariables) {
@@ -132,8 +134,10 @@ export function VariableUrlInput({
     return null;
   };
 
-  const draftRow = hovered ? draftMap.get(hovered.name) : undefined;
   const profileRow = hovered ? profileMap.get(hovered.name) : undefined;
+  // An empty draft value does not win over a profile value (see draftOverrides).
+  const draftCandidate = hovered ? draftMap.get(hovered.name) : undefined;
+  const draftRow = draftCandidate && (draftCandidate.value !== '' || !profileRow) ? draftCandidate : undefined;
   const activeSource: 'draft' | 'profile' | 'missing' = draftRow
     ? 'draft'
     : profileRow
@@ -143,7 +147,10 @@ export function VariableUrlInput({
   const isDefined = (name: string) => draftMap.has(name) || profileMap.has(name);
 
   const handleEditValue = (name: string, nextValue: string) => {
-    if (activeSource === 'draft') {
+    // A credential never goes into a profile, which is kept in this browser. It stays in this draft only.
+    if (isCredentialName(name)) {
+      onUpdateVariable(name, nextValue);
+    } else if (activeSource === 'draft') {
       onUpdateVariable(name, nextValue);
     } else if (activeSource === 'profile' && onUpdateProfileVariable) {
       onUpdateProfileVariable(name, nextValue);

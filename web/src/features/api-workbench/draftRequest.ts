@@ -105,6 +105,14 @@ export type Preview = { error: string } | {
 // Disabled rows can stay incomplete while the person is editing their draft.
 const enabledPairs = (rows: RequestRow[]) => rows.filter((row) => row.enabled).map(({ key, value, enabled }) => ({ key, value, enabled }));
 
+/**
+ * The draft's own variables. An empty one does not hide a profile value: a saved request keeps credential-named variables
+ * with an empty value, so the profile (or the person) still has to be able to fill it in.
+ */
+export function draftOverrides(variables: ReadonlyArray<readonly [string, string]>, profileVars: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(variables.filter(([key, value]) => value !== '' || !Object.hasOwn(profileVars, key)));
+}
+
 /** The definition and variables for a draft, or what is wrong with it. Shared by Validate and Send. */
 export function draftRequest(
   draft: Draft,
@@ -133,7 +141,7 @@ export function draftRequest(
       settings: { followRedirects: false, maxRedirects: 0, timeouts: { connectMs: 5_000, headersMs: 15_000, totalMs: 30_000 } },
     },
     // Request-level draft variables take precedence over active Profile variables.
-    variables: { ...extraVars, ...Object.fromEntries(variables) },
+    variables: { ...extraVars, ...draftOverrides(variables, extraVars) },
   };
 }
 
@@ -164,7 +172,7 @@ export function draftOrigin(draft: Draft, extraVars: Record<string, string> = {}
       query: [], headers: [], auth: { type: 'none' }, body: { kind: 'none' },
       settings: { followRedirects: false, maxRedirects: 0, timeouts: { connectMs: 5_000, headersMs: 15_000, totalMs: 30_000 } },
     },
-    { profile: 'native', scopes: { local: { ...extraVars, ...Object.fromEntries(draft.variables.map(({ key, value }) => [key.trim(), value])) } } },
+    { profile: 'native', scopes: { local: { ...extraVars, ...draftOverrides(draft.variables.map(({ key, value }) => [key.trim(), value] as const), extraVars) } } },
   );
   return result.ok ? new URL(result.request.url).origin : null;
 }
