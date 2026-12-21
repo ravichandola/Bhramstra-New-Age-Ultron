@@ -1,11 +1,12 @@
 import {
-  BarChart3, Database, FlaskConical, ToggleRight, FileText, History, KeyRound, Layers, LayoutDashboard, ListChecks, Play, Plug, ScanLine, ShieldCheck, Terminal, Users, type LucideIcon,
+  BarChart3, Database, FlaskConical, ToggleRight, FileText, History, KeyRound, Layers, LayoutDashboard, ListChecks, ListTree, Play, Plug, ScanLine, ShieldCheck, Terminal, Users, type LucideIcon,
 } from 'lucide-react';
 import type { ComponentType } from 'react';
 import type { Services } from '../application/ports';
 import type { PageId, ScreenProps } from '../application/screen';
 import type { FeatureId } from '../shared-kernel/features';
 import { ActivityPage } from '../features/activity/ActivityPage';
+import { ApiSuitesPage } from '../features/api-suites/ApiSuitesPage';
 import { WorkbenchPage } from '../features/api-workbench/WorkbenchPage';
 import { FeaturesPage } from '../features/feature-access/FeaturesPage';
 import { FunctionalTestsPage } from '../features/functional-tests/FunctionalTestsPage';
@@ -51,6 +52,7 @@ export const PAGES: ReadonlyArray<PageEntry> = [
   { id: 'suites', feature: 'repository', label: 'Test suites', group: 'Testing', icon: Layers, adminOnly: false, Screen: SuitesPage },
   { id: 'runs', feature: 'runs', label: 'Test runs', group: 'Testing', icon: Play, adminOnly: false, Screen: RunsPage },
   { id: 'workbench', label: 'API Workbench', group: 'Testing', icon: Terminal, adminOnly: false, Screen: WorkbenchPage },
+  { id: 'api-suites', label: 'API suites', group: 'Testing', icon: ListTree, adminOnly: false, requires: 'apiSuites', Screen: ApiSuitesPage },
   ...DEV_PAGES,
   { id: 'reports', feature: 'reports', label: 'Reports', group: 'Insights', icon: FileText, adminOnly: false, Screen: ReportsPage },
   { id: 'scans', feature: 'scan', label: 'Scans', group: 'Insights', icon: ScanLine, adminOnly: false, Screen: ScansPage },
