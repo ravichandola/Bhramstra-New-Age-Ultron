@@ -275,11 +275,11 @@ describe('Workbench request editor', () => {
 
   describe('authentication', () => {
     const pickType = async (user: ReturnType<typeof userEvent.setup>, label: string) =>
-      user.selectOptions(screen.getByLabelText('Type'), label);
+      user.click(within(screen.getByRole('radiogroup', { name: 'Type' })).getByRole('radio', { name: label }));
 
     it('starts with none and shows no secret field', () => {
       renderAuth(<Harness />);
-      expect(screen.getByLabelText('Type')).toHaveValue('none');
+      expect(within(screen.getByRole('radiogroup', { name: 'Type' })).getByRole('radio', { name: 'None' })).toBeChecked();
       expect(screen.queryByLabelText(/secret name/)).not.toBeInTheDocument();
     });
 
@@ -294,6 +294,17 @@ describe('Workbench request editor', () => {
       await user.click(screen.getByRole('button', { name: 'Validate request' }));
       const preview = within(screen.getByRole('region', { name: 'Request preview' }));
       expect(preview.getByText('Bearer token (secret token)')).toBeInTheDocument();
+    });
+
+    it('says the secret name is a label, not the value, and shows no secret step without credentials', async () => {
+      const user = userEvent.setup();
+      renderAuth(<Harness />);
+      expect(screen.getByText('This request is sent without credentials.')).toBeInTheDocument();
+      expect(screen.queryByText(/The value is entered in the extension/)).not.toBeInTheDocument();
+      await pickType(user, 'API key');
+      expect(screen.getByLabelText('API key secret name')).toHaveAccessibleDescription(/Only a label for your API key.*Do not type the API key itself here/);
+      expect(screen.getByText(/The value is entered in the extension, never here/)).toBeInTheDocument();
+      expect(screen.queryByText('This request is sent without credentials.')).not.toBeInTheDocument();
     });
 
     it('shows the header or query choice and name for an API key, and the user name for Basic', async () => {
