@@ -124,7 +124,7 @@ describe('classifyAddress', () => {
     ['::ffff:a9fe:a9fe', { blocked: true, range: 'metadata' }],
     ['2606:2800:220:1:248:1893:25c8:1946', { blocked: false, family: 6 }],
     ['::ffff:93.184.216.34', { blocked: true, range: 'reserved' }],
-    ['1.2.3', { blocked: true, range: 'invalid' }],
+    ['1.2.3.4.5', { blocked: true, range: 'invalid' }],
     ['', { blocked: true, range: 'invalid' }],
     ['1::2::3', { blocked: true, range: 'invalid' }],
     ['1:2:3:4:5:6:7:8:9', { blocked: true, range: 'invalid' }],

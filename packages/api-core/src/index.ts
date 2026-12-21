@@ -19,3 +19,8 @@ export {
 export type {
   CallbackResult, EndpointCheck, OAuthSettings, TokenRequest, TokenRequestInput, TokenResponseResult, TokenSet,
 } from './oauth.ts';
+
+export { DEFAULT_MAX_REDIRECTS, checkDestination, checkRedirect, classifyAddress } from './destinationGuard.ts';
+export type {
+  BlockedRange, GuardAllowed, GuardOptions, GuardReason, GuardRefused, GuardResult, Resolver,
+} from './destinationGuard.ts';
