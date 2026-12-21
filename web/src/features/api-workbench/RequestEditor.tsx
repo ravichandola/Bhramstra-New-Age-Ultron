@@ -1,80 +1,14 @@
-import { compileRequest, type CompileDiagnostic } from '@bhramastra/api-core';
 import { Button, Card, Field, Input, Note, Select, Textarea } from '@bhramastra/ui';
 import { useRef, useState, type FormEvent } from 'react';
 import { GRID2, H2 } from '../../shared/layout';
 import { useLeaveGuard } from '../../shared/leaveGuard';
-import { RequestRows, type RequestRow } from './RequestRows';
+import { draftRequest, EMPTY_DRAFT, METHODS, previewDraft, type Draft, type Preview, type RowGroup } from './draftRequest';
+import { RequestRows } from './RequestRows';
+import { isBusy } from './sendState';
+import { SendProgress } from './SendProgress';
+import type { WorkbenchSend } from './useWorkbenchSend';
 
-const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
-const DIAGNOSTICS: Record<CompileDiagnostic['code'], string> = {
-  invalid_definition: 'Enter a URL and give each enabled header a name.',
-  invalid_url: 'Enter an HTTP or HTTPS URL without a username or password.',
-  invalid_header: 'Check header names and values for invalid characters.',
-  invalid_body: 'Enter a valid content type for the request body.',
-  invalid_auth: 'Check authentication settings.',
-  missing_variable: 'Add values for the variables used in this request.',
-  unknown_dynamic_variable: 'Use a named variable with a value in this draft.',
-  dynamic_variable_failed: 'The request variable could not be resolved.',
-};
-
-type RowGroup = 'query' | 'headers' | 'variables';
-interface Draft {
-  method: string;
-  url: string;
-  query: RequestRow[];
-  headers: RequestRow[];
-  variables: RequestRow[];
-  bodyKind: 'none' | 'raw';
-  mime: string;
-  text: string;
-}
-
-const EMPTY_DRAFT: Draft = {
-  method: 'GET', url: '', query: [], headers: [], variables: [], bodyKind: 'none', mime: 'application/json', text: '',
-};
-
-type Preview = { error: string } | {
-  method: string;
-  origin: string;
-  queryCount: number;
-  headerCount: number;
-  bodyBytes: number | null;
-};
-
-// Disabled rows can stay incomplete while the person is editing their draft.
-const enabledPairs = (rows: RequestRow[]) => rows.filter((row) => row.enabled).map(({ key, value, enabled }) => ({ key, value, enabled }));
-
-function previewDraft(draft: Draft): Preview {
-  const variables = draft.variables.map(({ key, value }) => [key.trim(), value] as const);
-  const names = variables.map(([key]) => key);
-  if (names.some((key) => !key || key.startsWith('$')) || new Set(names).size !== names.length) {
-    return { error: 'Use a unique name for each variable. Variable names cannot start with $.' };
-  }
-  if (draft.bodyKind === 'raw' && (draft.method === 'GET' || draft.method === 'HEAD')) {
-    return { error: 'Choose No body for GET and HEAD requests.' };
-  }
-  if (draft.bodyKind === 'raw' && !draft.mime.trim()) return { error: DIAGNOSTICS.invalid_body };
-  const result = compileRequest({
-    id: 'local-draft', revision: 1, source: { kind: 'manual' },
-    method: draft.method, url: draft.url,
-    query: enabledPairs(draft.query), headers: enabledPairs(draft.headers),
-    auth: { type: 'none' },
-    body: draft.bodyKind === 'raw' ? { kind: 'raw', mime: draft.mime, text: draft.text } : { kind: 'none' },
-    settings: { followRedirects: false, maxRedirects: 0, timeouts: { connectMs: 5_000, headersMs: 15_000, totalMs: 30_000 } },
-  }, { profile: 'native', scopes: { local: Object.fromEntries(variables) } });
-  if (!result.ok) return { error: DIAGNOSTICS[result.error.code] };
-
-  const target = new URL(result.request.url);
-  return {
-    method: result.request.method,
-    origin: target.origin,
-    queryCount: target.searchParams.size,
-    headerCount: result.request.headers.length,
-    bodyBytes: result.request.body?.kind === 'raw' ? new TextEncoder().encode(result.request.body.text).byteLength : null,
-  };
-}
-
-export function RequestEditor() {
+export function RequestEditor({ send }: { send?: WorkbenchSend }) {
   const [draft, setDraft] = useState(EMPTY_DRAFT);
   const [preview, setPreview] = useState<Preview | null>(null);
   const nextRowId = useRef(0);
@@ -93,6 +27,14 @@ export function RequestEditor() {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setPreview(previewDraft(draft));
+  };
+
+  const sendDraft = () => {
+    const checked = previewDraft(draft);
+    setPreview(checked);
+    if ('error' in checked) return;
+    const built = draftRequest(draft);
+    if (!('error' in built)) send?.send(built);
   };
 
   return (
@@ -125,7 +67,12 @@ export function RequestEditor() {
         )}
         <RequestRows title="Draft variables" item="Variable" rows={draft.variables} toggleRows={false} onChange={(variables) => change({ variables })} onAdd={() => add('variables')} />
         <p className="m-0 text-[12px] text-muted">Use {'{{name}}'} in request fields. Draft values are kept on this page until you leave.</p>
-        <Button type="submit" variant="primary" className="self-start">Validate request</Button>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="submit" variant={send?.available ? 'ghost' : 'primary'} disabled={send ? isBusy(send.state) : false}>Validate request</Button>
+          {send?.available && !send.busy && <Button variant="primary" onClick={sendDraft}>Send</Button>}
+          {send?.busy && <Button onClick={send.cancel}>Cancel</Button>}
+        </div>
+        {send && <SendProgress send={send} />}
       </Card>
       <Card as="section" aria-labelledby="workbench-preview-title">
         <h2 id="workbench-preview-title" className={H2}>Request preview</h2>

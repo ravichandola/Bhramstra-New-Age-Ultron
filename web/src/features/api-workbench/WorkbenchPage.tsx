@@ -3,9 +3,11 @@ import type { ScreenProps } from '../../application/screen';
 import { isAdmin } from '../../domain/workspace';
 import { LinkButton, LoadError, Loading, PageHead } from '../../shared/layout';
 import { RequestEditor } from './RequestEditor';
+import { useWorkbenchSend } from './useWorkbenchSend';
 import { ExtensionConnectionCard } from './ExtensionConnectionCard';
 
 export function WorkbenchPage({ workspace, workbench, me, go }: ScreenProps) {
+  const send = useWorkbenchSend(me.id, workspace.id);
   const access = workbench?.access;
   return (
     <>
@@ -15,7 +17,7 @@ export function WorkbenchPage({ workspace, workbench, me, go }: ScreenProps) {
       {access?.state === 'ready' && (access.enabled ? (
         <>
           <ExtensionConnectionCard userId={me.id} workspaceId={workspace.id} />
-          <RequestEditor />
+          <RequestEditor send={send} />
         </>
       ) : (
         <Note>

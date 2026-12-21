@@ -1,7 +1,17 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { RequestEditor } from './RequestEditor';
+import { IDLE, type SendState } from './sendState';
+import type { WorkbenchSend } from './useWorkbenchSend';
+
+function fakeSend(state: Partial<SendState> = {}, over: Partial<WorkbenchSend> = {}): WorkbenchSend {
+  const full = { ...IDLE, ...state };
+  return {
+    available: true, state: full, elapsedMs: null, busy: ['connecting', 'approval', 'sending'].includes(full.phase),
+    send: vi.fn(), cancel: vi.fn(), reset: vi.fn(), ...over,
+  };
+}
 
 describe('Workbench request editor', () => {
   it('resolves variables, counts repeated queries and skips disabled headers', async () => {
@@ -52,5 +62,40 @@ describe('Workbench request editor', () => {
     const preview = within(screen.getByRole('region', { name: 'Request preview' }));
     expect(preview.getByText('5 bytes')).toBeInTheDocument();
     expect(preview.queryByText('café')).not.toBeInTheDocument();
+  });
+
+  it('sends a valid draft through the extension and not an invalid one', async () => {
+    const user = userEvent.setup();
+    const send = fakeSend();
+    render(<RequestEditor send={send} />);
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(send.send).not.toHaveBeenCalled();
+    expect(screen.getByText('Enter a URL and give each enabled header a name.')).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Request URL'), 'https://api.example.test/items');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(send.send).toHaveBeenCalledWith(expect.objectContaining({
+      definition: expect.objectContaining({ method: 'GET', url: 'https://api.example.test/items', auth: { type: 'none' } }),
+      variables: {},
+    }));
+  });
+
+  it('offers Cancel and the approval message while a send waits', async () => {
+    const user = userEvent.setup();
+    const send = fakeSend({ phase: 'approval', origin: 'https://api.example.test' });
+    render(<RequestEditor send={send} />);
+    expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
+    expect(screen.getByText('Approve https://api.example.test in the Bhramastra window to send this request.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(send.cancel).toHaveBeenCalled();
+  });
+
+  it('hides Send when no extension is configured and explains refusals', () => {
+    const { rerender } = render(<RequestEditor send={fakeSend({}, { available: false })} />);
+    expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
+    rerender(<RequestEditor send={fakeSend({ phase: 'refused', reason: 'approval_denied' })} />);
+    expect(screen.getByText('The destination was not approved, so nothing was sent.')).toBeInTheDocument();
+    rerender(<RequestEditor send={fakeSend({ phase: 'interrupted' })} />);
+    expect(screen.getByText(/It may have reached the API/)).toBeInTheDocument();
   });
 });
