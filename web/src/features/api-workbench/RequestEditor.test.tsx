@@ -7,11 +7,12 @@ import { RequestEditor } from './RequestEditor';
 import type { WorkbenchSecrets } from './useWorkbenchSecrets';
 import { IDLE, type SendState } from './sendState';
 import type { WorkbenchSend } from './useWorkbenchSend';
+import type { VariableProfile } from './variableProfiles';
 
 /** The editor is controlled, so a test holds the draft the way the page does. */
-function Harness({ send, secrets, initial = EMPTY_DRAFT }: { send?: WorkbenchSend; secrets?: WorkbenchSecrets; initial?: typeof EMPTY_DRAFT }) {
+function Harness({ send, secrets, initial = EMPTY_DRAFT, activeProfile }: { send?: WorkbenchSend; secrets?: WorkbenchSecrets; initial?: typeof EMPTY_DRAFT; activeProfile?: VariableProfile }) {
   const [draft, setDraft] = useState(initial);
-  return <RequestEditor draft={draft} onChange={setDraft} send={send} secrets={secrets} />;
+  return <RequestEditor draft={draft} onChange={setDraft} send={send} secrets={secrets} activeProfile={activeProfile} />;
 }
 
 function fakeSecrets(set: string[] = [], status: 'ready' | 'incompatible' | 'account_mismatch' = 'ready'): WorkbenchSecrets & { status: ReturnType<typeof vi.fn>; setup: ReturnType<typeof vi.fn> } {
@@ -155,6 +156,36 @@ describe('Workbench request editor', () => {
 
     await user.click(screen.getByRole('tab', { name: /Params/ }));
     expect(screen.getByRole('group', { name: 'Query parameters' })).toBeInTheDocument();
+  });
+
+  describe('variable profiles', () => {
+    const profile: VariableProfile = { id: 'dev', name: 'Development', variables: [{ id: 1, key: 'baseUrl', value: 'https://dev.api.test', enabled: true }] };
+    const templated = { ...EMPTY_DRAFT, url: '{{baseUrl}}/items' };
+
+    it('sends with the active profile values, and draft variables with a value win', async () => {
+      const user = userEvent.setup();
+      const send = fakeSend();
+      render(<Harness send={send} activeProfile={profile} initial={templated} />);
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      await waitFor(() => expect(send.send).toHaveBeenCalledOnce());
+      expect((send.send as ReturnType<typeof vi.fn>).mock.calls[0]![0].variables).toEqual({ baseUrl: 'https://dev.api.test' });
+    });
+
+    it('lets the profile fill a variable that the draft keeps empty', async () => {
+      const user = userEvent.setup();
+      const send = fakeSend();
+      const empty = { ...templated, variables: [{ id: 1, key: 'baseUrl', value: '', enabled: true }] };
+      render(<Harness send={send} activeProfile={profile} initial={empty} />);
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      await waitFor(() => expect(send.send).toHaveBeenCalledOnce());
+      expect((send.send as ReturnType<typeof vi.fn>).mock.calls[0]![0].variables.baseUrl).toBe('https://dev.api.test');
+    });
+
+    it('asks the extension about the secret for the profile address', async () => {
+      const secrets = fakeSecrets();
+      renderAuth(<Harness secrets={secrets} activeProfile={profile} initial={{ ...templated, auth: { type: 'bearer', secret: 'token' } }} />);
+      await waitFor(() => expect(secrets.status).toHaveBeenCalledWith('https://dev.api.test', ['token']));
+    });
   });
 
   describe('authentication', () => {

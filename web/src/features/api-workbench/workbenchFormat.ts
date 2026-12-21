@@ -55,12 +55,27 @@ export function buildCurlCommand(draft: Draft, extraVars: Record<string, string>
   if (!('error' in built)) {
     const compiled = compileRequest(built.definition, { profile: 'native', scopes: { local: built.variables } });
     if (compiled.ok) {
-      const { method, url, headers, body } = compiled.request;
-      const lines = [`curl -X ${method} ${shellQuote(url)}`];
+      const { method, headers, body } = compiled.request;
+      let { url } = compiled.request;
+      const lines: string[] = [];
+      const secretHint = (name: string) => `<secret "${name}" is set in the extension>`;
+      const auth = draft.auth;
+      if (auth.type === 'api_key' && auth.location === 'query') {
+        url += `${url.includes('?') ? '&' : '?'}${encodeURIComponent(auth.name.trim())}=${secretHint(auth.secret)}`;
+      }
+      // HEAD needs -I: `-X HEAD` makes curl wait for a body that never comes.
+      lines.push(method === 'HEAD' ? `curl -I ${shellQuote(url)}` : `curl -X ${method} ${shellQuote(url)}`);
       for (const [name, value] of headers) {
         lines.push(`  -H ${shellQuote(`${singleLine(name)}: ${singleLine(value)}`)}`);
       }
+      // The extension adds the credential when it sends, so the copied command shows where it goes, never the value.
+      if (auth.type === 'bearer') lines.push(`  -H ${shellQuote(`Authorization: Bearer ${secretHint(auth.secret)}`)}`);
+      if (auth.type === 'basic') lines.push(`  -u ${shellQuote(`${singleLine(auth.username)}:${secretHint(auth.secret)}`)}`);
+      if (auth.type === 'api_key' && auth.location === 'header') lines.push(`  -H ${shellQuote(`${singleLine(auth.name.trim())}: ${secretHint(auth.secret)}`)}`);
       if (body?.kind === 'raw' && method !== 'GET' && method !== 'HEAD') {
+        if (body.mime.trim() && !headers.some(([name]) => name.toLowerCase() === 'content-type')) {
+          lines.push(`  -H ${shellQuote(`Content-Type: ${singleLine(body.mime.trim())}`)}`);
+        }
         lines.push(`  -d ${shellQuote(body.text)}`);
       }
       return lines.join(' \\\n');

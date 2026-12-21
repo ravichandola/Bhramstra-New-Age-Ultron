@@ -1,3 +1,4 @@
+import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { draftRequest, EMPTY_DRAFT, previewDraft } from './draftRequest';
 import {
@@ -7,6 +8,7 @@ import {
   saveActiveProfileId,
   saveProfiles,
   seedProfilesIfEmpty,
+  useVariableProfiles,
   type VariableProfile,
 } from './variableProfiles';
 import { buildCurlCommand, resolveInlineUrl } from './workbenchFormat';
@@ -105,3 +107,32 @@ describe('draft variables and profile values', () => {
   });
 });
 
+
+describe('useVariableProfiles', () => {
+  it('creates, selects, renames, duplicates and deletes, and keeps each workspace apart', () => {
+    const { result } = renderHook(() => useVariableProfiles('w1'));
+    let created!: VariableProfile;
+    act(() => { created = result.current.createProfile('Staging'); });
+    expect(result.current.activeProfile?.name).toBe('Staging');
+    act(() => result.current.renameProfile(created.id, 'Stage'));
+    expect(result.current.profiles[0]!.name).toBe('Stage');
+    act(() => { result.current.duplicateProfile(created.id); });
+    expect(result.current.profiles.map((p) => p.name)).toEqual(['Stage', 'Stage copy']);
+    act(() => result.current.deleteProfile(result.current.activeId!));
+    expect(result.current.activeProfile).toBeNull();
+    expect(result.current.profiles).toHaveLength(1);
+    expect(renderHook(() => useVariableProfiles('w2')).result.current.profiles).toEqual([]);
+  });
+
+  it('writes a value into the active profile, but a credential-named one stays empty', () => {
+    const { result } = renderHook(() => useVariableProfiles('w1'));
+    let created!: VariableProfile;
+    act(() => { created = result.current.createProfile('Dev'); });
+    act(() => result.current.upsertProfileVariable(created.id, 'baseUrl', 'https://dev.api.test'));
+    act(() => result.current.upsertProfileVariable(created.id, 'token', 'eyJsecret'));
+    const rows = result.current.profiles[0]!.variables;
+    expect(rows.find((r) => r.key === 'baseUrl')!.value).toBe('https://dev.api.test');
+    expect(rows.find((r) => r.key === 'token')!.value).toBe('');
+    expect(window.localStorage.getItem('bhramastra:wb:profiles:w1')).not.toContain('eyJsecret');
+  });
+});

@@ -86,4 +86,24 @@ describe('workbench formatting helpers', () => {
     expect(formatBytesCompact(42)).toBe('42 B');
     expect(formatBytesCompact(1536)).toBe('1.50 KB');
   });
+
+  it('copies a cURL command that shows where the credential goes and never its value', () => {
+    const base = { url: 'https://api.test/items' };
+    const bearer = buildCurlCommand(draft({ ...base, auth: { type: 'bearer', secret: 'token' } }));
+    expect(bearer).toContain(`-H 'Authorization: Bearer <secret "token" is set in the extension>'`);
+    const basic = buildCurlCommand(draft({ ...base, auth: { type: 'basic', username: 'ravi', secret: 'password' } }));
+    expect(basic).toContain(`-u 'ravi:<secret "password" is set in the extension>'`);
+    const header = buildCurlCommand(draft({ ...base, auth: { type: 'api_key', location: 'header', name: 'X-Api-Key', secret: 'k' } }));
+    expect(header).toContain(`-H 'X-Api-Key: <secret "k" is set in the extension>'`);
+    const query = buildCurlCommand(draft({ ...base, auth: { type: 'api_key', location: 'query', name: 'key', secret: 'k' } }));
+    expect(query).toContain('items?key=<secret "k" is set in the extension>');
+  });
+
+  it('adds the Content-Type of a body, and uses -I for HEAD', () => {
+    const post = buildCurlCommand(draft({ url: 'https://api.test/a', method: 'POST', bodyKind: 'raw', mime: 'application/json', text: '{"a":1}' }));
+    expect(post).toContain("-H 'Content-Type: application/json'");
+    expect(post).toContain(`-d '{"a":1}'`);
+    expect(buildCurlCommand(draft({ url: 'https://api.test/a', method: 'HEAD' }))).toMatch(/^curl -I 'https:\/\/api\.test\/a'/);
+  });
 });
+
