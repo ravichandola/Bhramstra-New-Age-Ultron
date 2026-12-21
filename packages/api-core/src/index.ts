@@ -19,3 +19,6 @@ export {
 export type {
   CallbackResult, EndpointCheck, OAuthSettings, TokenRequest, TokenRequestInput, TokenResponseResult, TokenSet,
 } from './oauth.ts';
+
+export { CONFIDENCE, matchStep, pathMatch, statusFamilyMatches } from './evidence/match.ts';
+export type { Candidate, MatchContext } from './evidence/match.ts';
