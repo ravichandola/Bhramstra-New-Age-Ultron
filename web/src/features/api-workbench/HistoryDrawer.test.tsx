@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { HistoryRepository, Services } from '../../application/ports';
 import { ServicesProvider } from '../../application/services';
-import type { SharedHistoryEntry } from '../../domain/apiHistory';
+import type { ShareHistoryInput, SharedHistoryEntry } from '../../domain/apiHistory';
 import { FeedbackProvider } from '../../shared/feedback';
 import { EMPTY_DRAFT } from './draftRequest';
 import { HistoryDrawer } from './HistoryDrawer';
@@ -19,7 +19,7 @@ function setup(opts: { entries?: SharedHistoryEntry[]; retentionDays?: number; c
     settings: vi.fn(async () => ({ retentionDays: opts.retentionDays ?? 0 })),
     list: vi.fn(async () => opts.entries ?? []),
     get: vi.fn(async () => ({ id: 'h1', content: content('https://api.test/opened'), status: 200, timings: {}, runner: 'browser' as const, createdAt: '', createdByName: null, body: null })),
-    share: vi.fn(async () => ({ id: 'new' })),
+    share: vi.fn(async (_w: string, _input: ShareHistoryInput) => ({ id: 'new' })),
     remove: vi.fn(async () => undefined),
   } satisfies HistoryRepository;
   const onOpenDraft = vi.fn();
@@ -88,7 +88,7 @@ describe('HistoryDrawer', () => {
     expect(screen.getByText(/does not store response bodies/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Share with workspace' }));
     await waitFor(() => expect(history.share).toHaveBeenCalledOnce());
-    const input = history.share.mock.calls[0]![1] as { body?: unknown; status: number; runner: string };
+    const input = history.share.mock.calls[0]![1];
     expect(input.body).toBeUndefined();
     expect(input).toMatchObject({ status: 201, runner: 'browser' });
   });

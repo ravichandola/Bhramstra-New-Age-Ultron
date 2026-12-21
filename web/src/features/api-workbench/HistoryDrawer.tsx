@@ -70,7 +70,7 @@ export function HistoryDrawer({ workspaceId, local, canDeleteAny, onOpenDraft, o
     try {
       await history.remove(workspaceId, entry.id);
       setEntries((current) => current.filter((item) => item.id !== entry.id));
-      feedback.success('Removed from shared history.');
+      feedback.toast('Removed from shared history.');
     } catch (e) {
       setError(message(e));
     } finally {
@@ -174,7 +174,7 @@ function ShareView({ workspaceId, item, onBack, onShared, onClose }: {
     setError(null);
     try {
       await history!.share(workspaceId, { content: built.content, status: item.status ?? null, timings: {}, runner: 'browser' });
-      feedback.success('Shared with the workspace.');
+      feedback.toast('Shared with the workspace.');
       onShared();
     } catch (e) {
       setError(message(e));
@@ -187,7 +187,7 @@ function ShareView({ workspaceId, item, onBack, onShared, onClose }: {
     <Drawer title="Share with workspace" onClose={onClose} footer={
       <div className="flex justify-end gap-2">
         <Button onClick={onBack} disabled={saving}>Back</Button>
-        <Button tone="primary" onClick={() => void share()} disabled={saving}>{saving ? 'Sharing…' : 'Share with workspace'}</Button>
+        <Button variant="primary" onClick={() => void share()} disabled={saving}>{saving ? 'Sharing…' : 'Share with workspace'}</Button>
       </div>}>
       <div className="flex flex-col gap-3 text-[13px]">
         <div>
