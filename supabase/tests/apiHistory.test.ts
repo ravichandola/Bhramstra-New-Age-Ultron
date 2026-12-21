@@ -119,6 +119,13 @@ describe('api_history (plan 15)', () => {
     await expect(setRetention(91)).rejects.toThrow();
   });
 
+  it('tells members the retention so the share dialog can disable the body option', async () => {
+    expect(await call(t.asha, 'api_history_settings', t.ws)).toEqual({ retentionDays: 0 });
+    await setRetention(14);
+    expect(await call(t.kiran, 'api_history_settings', t.ws)).toEqual({ retentionDays: 14 });
+    await expect(call(t.sam, 'api_history_settings', t.ws)).rejects.toThrow();
+  });
+
   it('activity entries carry ids only', async () => {
     const { id } = await share(t.asha);
     await call(t.asha, 'api_history_delete', t.ws, id);

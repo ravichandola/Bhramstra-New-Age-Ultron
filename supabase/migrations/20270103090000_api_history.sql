@@ -164,6 +164,18 @@ begin
     jsonb_build_object('history', p_id));
 end $$;
 
+-- What the share dialog needs to know: may a body be stored here, and for how long.
+create or replace function public.api_history_settings(p_workspace uuid) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform private.require_workbench_action(p_workspace, 'request.run');
+  return jsonb_build_object('retentionDays',
+    coalesce((select s.api_retention_days from public.workspace_settings s where s.workspace_id = p_workspace), 0));
+end $$;
+
+revoke all on function public.api_history_settings(uuid) from public, anon;
+grant execute on function public.api_history_settings(uuid) to authenticated;
+
 revoke all on function public.api_history_share(uuid, jsonb, integer, jsonb, text, boolean, jsonb),
   public.api_history_list(uuid, timestamptz, integer),
   public.api_history_get(uuid, uuid),
