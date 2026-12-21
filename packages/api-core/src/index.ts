@@ -22,3 +22,8 @@ export type {
 
 export { CONFIDENCE, matchStep, pathMatch, statusFamilyMatches } from './evidence/match.ts';
 export type { Candidate, MatchContext } from './evidence/match.ts';
+
+export { draftFromCandidate } from './evidence/draft.ts';
+export type { DraftOptions, EvidenceDraft, TestDatum } from './evidence/draft.ts';
+export { createFakeExchangeSource } from './evidence/source.ts';
+export type { EvidenceExchangeSource, ExchangeSourceResult, FakeSourceOptions } from './evidence/source.ts';
