@@ -1,13 +1,7 @@
 import type { TransportRequest } from './auth.ts';
+import { isCredentialName } from './credentialNames.ts';
 
 const mask = '[redacted]';
-const credentialName = /(?:^|[-_.])(?:auth|authorization|cookie|credentials?|password|passwd|pwd|secret|token|api[-_]?key|key|signature|sig|jwt|bearer|session|sid|otp|pin)(?:$|[-_.])/i;
-
-function isCredentialName(name: string): boolean {
-  const separated = name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').replace(/([A-Z])([A-Z][a-z])/g, '$1-$2');
-  return credentialName.test(separated);
-}
-
 function collectHeaderValues(values: Set<string>, name: string, value: string) {
   if (!isCredentialName(name)) return;
   values.add(value);
