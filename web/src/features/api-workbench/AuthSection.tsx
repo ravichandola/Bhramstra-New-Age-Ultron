@@ -4,12 +4,11 @@ import { authForType, type DraftAuth } from './draftRequest';
 
 const LABELS: Record<DraftAuth['type'], string> = { none: 'None', bearer: 'Bearer token', api_key: 'API key', basic: 'Basic' };
 
-const EXPLAIN: Record<DraftAuth['type'], string> = {
-  none: 'This request is sent without credentials.',
-  bearer: 'The Authorization header is added automatically when you send the request.',
-  api_key: 'The key is added to the request automatically, as a header or a query parameter, when you send it.',
-  basic: 'The Authorization header is added automatically when you send the request.',
-};
+function explain(auth: DraftAuth): string {
+  if (auth.type === 'none') return 'This request is sent without credentials.';
+  if (auth.type === 'api_key') return `The key is added to the request automatically, as ${auth.location === 'query' ? 'a query parameter' : 'a header'}, when you send it.`;
+  return 'The Authorization header is added automatically when you send the request.';
+}
 
 /** One row of the form: the label on the left, the control on the right. */
 function Row({ label, hint, children }: { label: string; hint?: string; children: (ids: { id: string; 'aria-describedby'?: string }) => React.ReactNode }) {
@@ -20,7 +19,7 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
       <label htmlFor={id} className="pt-2 text-[12.5px] font-medium text-wb-muted">{label}</label>
       <div className="flex min-w-0 flex-col gap-1.5">
         {children({ id, 'aria-describedby': hint ? hintId : undefined })}
-        {hint && <p id={hintId} className="m-0 text-[12px] text-wb-dim">{hint}</p>}
+        {hint && <p id={hintId} className="m-0 text-[12px] text-wb-muted">{hint}</p>}
       </div>
     </div>
   );
@@ -47,10 +46,10 @@ export function AuthSection({ auth, onChange, status }: {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
         <div className="flex flex-col gap-2">
           <label htmlFor={typeId} className="text-[12.5px] font-medium text-wb-muted">Type</label>
-          <Select id={typeId} value={auth.type} onChange={(event) => onChange(authForType(event.target.value as DraftAuth['type']))}>
+          <Select id={typeId} aria-describedby={`${typeId}-explain`} value={auth.type} onChange={(event) => onChange(authForType(event.target.value as DraftAuth['type']))}>
             {(Object.keys(LABELS) as DraftAuth['type'][]).map((type) => <option key={type} value={type}>{LABELS[type]}</option>)}
           </Select>
-          <p className="m-0 text-[12px] leading-relaxed text-wb-dim">{EXPLAIN[auth.type]}</p>
+          <p id={`${typeId}-explain`} className="m-0 text-[12px] leading-relaxed text-wb-muted">{explain(auth)}</p>
         </div>
 
         {auth.type !== 'none' && (
@@ -82,7 +81,7 @@ export function AuthSection({ auth, onChange, status }: {
               <span className="pt-2 text-[12.5px] font-medium text-wb-muted">Value</span>
               <div className="flex min-w-0 flex-col gap-2">
                 {status}
-                <p className="m-0 text-[12px] text-wb-dim">
+                <p className="m-0 text-[12px] text-wb-muted">
                   The value is entered in the extension, never here. Each person sets their own value; the saved request keeps only the secret&apos;s name.
                 </p>
               </div>

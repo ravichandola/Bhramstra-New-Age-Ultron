@@ -46,7 +46,7 @@ export function SecretStatus({ name, origin, check, secrets }: {
       {result && result.status !== 'ready' && (
         <Note tone="error" icon>{result.status === 'incompatible' ? SECRET_MESSAGE.incompatible : CONNECTION_MESSAGE[result.status]}</Note>
       )}
-      {message && <Note icon>{message}</Note>}
+      {message && <Note icon tone={message === SECRET_MESSAGE.opened || message === SECRET_MESSAGE.busy ? 'info' : 'error'}>{message}</Note>}
     </div>
   );
 }
