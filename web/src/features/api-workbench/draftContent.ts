@@ -16,6 +16,11 @@ const literalCredential = (name: string, value: string) =>
 const credentialMessage = (name: string) =>
   `Use Authentication and a secret for ${name}, or put the value in a variable such as {{token}}, so the secret is not saved with the request.`;
 
+/** Some APIs take the key itself as the Basic user name (`sk_live_…`). A user name like that would be saved in the request. */
+const KEY_LIKE_USERNAME = /^(?:sk|rk|pk|ghp|gho|ghs|xox[a-z]|AKIA|AIza)[_-]?[A-Za-z0-9]|^[A-Za-z0-9_-]{32,}$/;
+const keyLikeUsername = (auth: DraftAuth) =>
+  auth.type === 'basic' && auth.username.trim() !== '' && !/\{\{[^{}]+\}\}/.test(auth.username) && KEY_LIKE_USERNAME.test(auth.username.trim());
+
 const keepRow = (row: RequestRow) => row.key.trim() !== '';
 const asRow = ({ key, value, enabled }: RequestRow) => ({ key, value, enabled });
 
@@ -62,6 +67,7 @@ export function draftToContent(draft: Draft): DraftContent {
   const conflict = authConflict(draft.auth, draft);
   if (conflict) return { error: conflict };
 
+  if (keyLikeUsername(draft.auth)) return { error: 'The user name looks like a key. Put it in a variable such as {{user}}, so it is not saved with the request.' };
   const leaked = [...draft.query, ...draft.headers].filter(keepRow).find((row) => literalCredential(row.key.trim(), row.value));
   if (leaked) return { error: credentialMessage(leaked.key.trim()) };
   if (URL_USERINFO.test(draft.url.trim())) return { error: 'Remove the user name and password from the address. Put the secret in a variable and a header instead.' };
@@ -69,6 +75,9 @@ export function draftToContent(draft: Draft): DraftContent {
   if (inUrl) return { error: credentialMessage(inUrl) };
 
   const secretVariables = credentialVariables([...draft.query, ...draft.headers].filter(keepRow), draft.url);
+  // A variable used as the Basic user name or the API key name is saved without its value, like one in a credential header.
+  const authText = draft.auth.type === 'basic' ? draft.auth.username : draft.auth.type === 'api_key' ? draft.auth.name : '';
+  for (const m of authText.matchAll(/\{\{\s*([^{}\s]+)\s*\}\}/g)) secretVariables.add(m[1]!);
   const parsed = savedRequestContentSchema.safeParse({
     format: 1,
     definition: {

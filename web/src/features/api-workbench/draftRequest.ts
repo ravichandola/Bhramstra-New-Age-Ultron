@@ -149,3 +149,18 @@ export function previewDraft(draft: Draft): Preview {
     auth: describeAuth(draft.auth),
   };
 }
+
+/** The address a draft would be sent to, from the URL and variables alone, so an error elsewhere does not hide it. */
+export function draftOrigin(draft: Draft): string | null {
+  const names = draft.variables.map(({ key }) => key.trim());
+  if (names.some((key) => !key || key.startsWith('$')) || new Set(names).size !== names.length) return null;
+  const result = compileRequest(
+    {
+      id: 'local-draft', revision: 1, source: { kind: 'manual' }, method: 'GET', url: draft.url,
+      query: [], headers: [], auth: { type: 'none' }, body: { kind: 'none' },
+      settings: { followRedirects: false, maxRedirects: 0, timeouts: { connectMs: 5_000, headersMs: 15_000, totalMs: 30_000 } },
+    },
+    { profile: 'native', scopes: { local: Object.fromEntries(draft.variables.map(({ key, value }) => [key.trim(), value])) } },
+  );
+  return result.ok ? new URL(result.request.url).origin : null;
+}

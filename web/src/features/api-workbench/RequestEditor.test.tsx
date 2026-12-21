@@ -227,6 +227,42 @@ describe('Workbench request editor', () => {
       expect(await screen.findByText('Connect the Bhramastra extension to set this secret.')).toBeInTheDocument();
     });
 
+    it('ignores a slow answer for an earlier address', async () => {
+      const user = userEvent.setup();
+      let release: (value: { status: 'ready'; set: string[] }) => void = () => {};
+      const secrets = fakeSecrets();
+      secrets.status.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+      secrets.status.mockImplementation(async () => ({ status: 'ready', set: [] }));
+      render(<Harness secrets={secrets} initial={withBearer} />);
+      await waitFor(() => expect(secrets.status).toHaveBeenCalledOnce());
+      const url = screen.getByLabelText('Request URL');
+      await user.clear(url);
+      await user.type(url, 'https://other.test/items');
+      expect(await screen.findByText('Not set')).toBeInTheDocument();
+      release({ status: 'ready', set: ['token'] });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(screen.getByText('Not set')).toBeInTheDocument();
+      expect(screen.queryByText('Set on this computer')).not.toBeInTheDocument();
+    });
+
+    it('still shows the address to set a secret for when another part of the request is wrong', async () => {
+      render(<Harness secrets={fakeSecrets()} initial={{ ...withBearer, auth: { type: 'bearer', secret: 'my-token' } }} />);
+      expect(screen.queryByText('Enter a valid request URL to set the secret for its address.')).not.toBeInTheDocument();
+    });
+
+    it('clears an old stop when Send is pressed again and goes out', async () => {
+      const user = userEvent.setup();
+      const send = fakeSend();
+      const secrets = fakeSecrets();
+      render(<Harness send={send} secrets={secrets} initial={withBearer} />);
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      await screen.findByText(/before sending/);
+      secrets.status.mockImplementation(async (_o: string, names: string[]) => ({ status: 'ready', set: names }));
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      await waitFor(() => expect(send.send).toHaveBeenCalledOnce());
+      expect(screen.queryByText(/before sending/)).not.toBeInTheDocument();
+    });
+
     it('stops Send, names the secret and the address, and sends nothing when the secret is not set', async () => {
       const user = userEvent.setup();
       const send = fakeSend();

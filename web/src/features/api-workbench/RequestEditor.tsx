@@ -1,8 +1,8 @@
 import { Button, Card, Field, Input, Note, Select, Textarea } from '@bhramastra/ui';
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { GRID2, H2 } from '../../shared/layout';
 import { nextRowId } from './draftContent';
-import { draftRequest, METHODS, previewDraft, secretNameOf, type Draft, type Preview, type RowGroup } from './draftRequest';
+import { draftOrigin, draftRequest, METHODS, previewDraft, secretNameOf, type Draft, type Preview, type RowGroup } from './draftRequest';
 import { AuthSection } from './AuthSection';
 import { RequestRows } from './RequestRows';
 import { SecretStatus, SECRET_MESSAGE } from './SecretStatus';
@@ -33,8 +33,7 @@ export function RequestEditor({ draft, onChange, send, secrets, toolbar }: {
   useEffect(() => setBlocked(null), [draft]);
 
   const secretName = secretNameOf(draft.auth);
-  const destination = previewDraft(draft);
-  const origin = 'origin' in destination ? destination.origin : null;
+  const origin = draftOrigin(draft);
   const secretCheck = useSecretCheck(secrets, origin, secretName);
 
   const change = (patch: Partial<Draft>) => onChange({ ...draft, ...patch });
@@ -49,13 +48,20 @@ export function RequestEditor({ draft, onChange, send, secrets, toolbar }: {
     setPreview(previewDraft(draft));
   };
 
+  // Which draft Send started with: if the person edits or opens another request while it waits, the answer is dropped.
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+
   const sendDraft = async () => {
+    setBlocked(null);
+    const started = draft;
     const checked = previewDraft(draft);
     setPreview(checked);
     if ('error' in checked) return;
     // A secret that is not set stops the send here, naming it, before anything is opened or sent.
     if (secretName) {
       const found = secrets ? await secrets.status(checked.origin, [secretName]) : null;
+      if (draftRef.current !== started) return;
       if (!found) return setBlocked('Connect the Bhramastra extension to send requests with authentication.');
       if (found.status === 'incompatible') return setBlocked(SECRET_MESSAGE.incompatible);
       if (found.status !== 'ready') return setBlocked(CONNECTION_MESSAGE[found.status]);

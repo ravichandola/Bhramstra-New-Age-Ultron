@@ -94,6 +94,26 @@ describe('draftToContent', () => {
   });
 });
 
+describe('Basic user name', () => {
+  const basic = (username: string, variables: Draft['variables'] = []) =>
+    draft({ auth: { type: 'basic', username, secret: 'password' }, variables });
+
+  it('refuses a user name that looks like a key, and says to use a variable', () => {
+    expect(error(basic('sk_live_abcdef123456'))).toMatch(/looks like a key/);
+    expect(error(basic('a'.repeat(40)))).toMatch(/looks like a key/);
+  });
+
+  it('keeps an ordinary user name and a variable reference', () => {
+    expect(content(basic('ravi@example.com')).definition.auth).toMatchObject({ type: 'basic', values: { username: 'ravi@example.com' } });
+    expect(content(basic('{{user}}')).definition.auth).toMatchObject({ values: { username: '{{user}}' } });
+  });
+
+  it('saves a variable used as the user name without its value', () => {
+    const saved = content(basic('{{user}}', [row(1, 'user', 'sk_live_abcdef123456')]));
+    expect(saved.variables).toEqual([{ key: 'user', value: '' }]);
+  });
+});
+
 describe('contentToDraft', () => {
   it('round trips a draft and gives every row its own id', () => {
     const original = draft({
@@ -214,8 +234,8 @@ describe('authentication', () => {
 
   it('needs an API key name, and keeps the user name within its limit', () => {
     expect(error(draft({ auth: { type: 'api_key', location: 'header', name: '  ', secret: 'k' } }))).toMatch(/Enter the name of the API key/);
-    expect(error(draft({ auth: { type: 'basic', username: 'u'.repeat(257), secret: 'p' } }))).toMatch(/up to 256 characters/);
-    expect(error(draft({ auth: { type: 'basic', username: 'u'.repeat(256), secret: 'p' } }))).toBeNull();
+    expect(error(draft({ auth: { type: 'basic', username: 'u '.repeat(129), secret: 'p' } }))).toMatch(/up to 256 characters/);
+    expect(error(draft({ auth: { type: 'basic', username: 'u '.repeat(128), secret: 'p' } }))).toBeNull();
   });
 
   it('refuses an Authorization header next to Bearer or Basic, and a duplicate API key header or parameter', () => {
