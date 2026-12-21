@@ -118,3 +118,7 @@ export {
 } from './assertions.ts';
 export type { AssertionSpec, AssertionVerdict, ExtractionSpec } from './assertions.ts';
 export { isCredentialName, looksLikeCredentialLiteral } from './credentialNames.ts';
+export {
+  COMPANION_API_PROTOCOL, companionApiStatusSchema, companionCancelSchema, companionExecuteSchema,
+} from './companionApi.ts';
+export type { CompanionApiStatus, CompanionCancel, CompanionExecute } from './companionApi.ts';
