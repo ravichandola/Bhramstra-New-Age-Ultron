@@ -1,0 +1,1629 @@
+{
+  "environment": {
+    "browser": "161.0.8219.4",
+    "fixture": "http://127.0.0.1:51429",
+    "companion": {
+      "ok": true,
+      "protocolVersion": 1,
+      "status": "ready",
+      "capabilities": [
+        "table-checks",
+        "closed-shadow",
+        "pdf-checks",
+        "long-recordings",
+        "pointer-gestures",
+        "api-workbench"
+      ],
+      "allowedOrigins": [
+        "http://127.0.0.1:4174",
+        "http://localhost:4174"
+      ],
+      "allowPublicReadonly": false,
+      "buildId": "83687a721fcc",
+      "pid": 17067,
+      "busy": false
+    }
+  },
+  "groundTruth": {
+    "customer": "Audit Co",
+    "reference": "REF-AUDIT",
+    "search": "widgets",
+    "notes": "Local test notes",
+    "check": "true",
+    "radio": "express",
+    "region": "west",
+    "draft": "saved",
+    "icon": "expanded",
+    "card": "selected",
+    "rich": "Rich audit note",
+    "modal": "confirmed",
+    "city": "Pune"
+  },
+  "forms": {
+    "text": "Replay in browser\n\nGreen · 1.7s\n\n✓\nStep 1: Enter \"Audit Co\" in \"Customer\" text box\n✓\nStep 2: Enter \"REF-AUDIT\" in \"Reference\" text box\n✓\nStep 3: Enter \"widgets\" in \"Search inventory\" search box\n✓\nStep 4: Enter \"Local test notes\" in \"Notes\" text box\n✓\nStep 5: Check \"Priority\" checkbox\n✓\nStep 6: Select \"Express\" radio option\n✓\nStep 7: Select \"West\" in \"Region\" dropdown\n✓\nStep 8: Click on \"Save draft\" button\n✓\nStep 9: Click on \"Expand details\" button\n✓\nStep 10: Click on \"Select premium plan\" button\n✓\nStep 11: Enter \"Rich audit note\" in \"Rich note\" text box\n✓\nStep 12: Click on \"Open dialog\" button\n✓\nStep 13: Click on \"Confirm choice\" button\n✓\nStep 14: Click on \"Choose city\" button\n✓\nStep 15: Select \"Pune\" from search suggestions",
+    "events": [
+      {
+        "action": "customer",
+        "value": "Audit Co"
+      },
+      {
+        "action": "reference",
+        "value": "REF-AUDIT"
+      },
+      {
+        "action": "search",
+        "value": "widgets"
+      },
+      {
+        "action": "notes",
+        "value": "Local test notes"
+      },
+      {
+        "action": "check",
+        "value": "true"
+      },
+      {
+        "action": "radio",
+        "value": "express"
+      },
+      {
+        "action": "region",
+        "value": "west"
+      },
+      {
+        "action": "draft",
+        "value": "saved"
+      },
+      {
+        "action": "icon",
+        "value": "expanded"
+      },
+      {
+        "action": "card",
+        "value": "selected"
+      },
+      {
+        "action": "rich",
+        "value": "Rich audit note"
+      },
+      {
+        "action": "modal",
+        "value": "confirmed"
+      },
+      {
+        "action": "city",
+        "value": "Pune"
+      }
+    ],
+    "visits": [
+      {
+        "path": "/",
+        "at": 1797966022744
+      },
+      {
+        "path": "/favicon.ico",
+        "at": 1797966022897
+      },
+      {
+        "path": "/",
+        "at": 1797966025554
+      }
+    ]
+  },
+  "recording": {
+    "sessions": [
+      {
+        "id": "6f3d8191-bcd6-40d0-b085-efe4bc9cd73b",
+        "targetId": "staging",
+        "targetLabel": "Staging",
+        "origin": "127.0.0.1:51429",
+        "baseUrl": "http://127.0.0.1:51429",
+        "entryRoute": "/",
+        "pages": [],
+        "status": "stopped",
+        "collector": "Stopped",
+        "startedAt": 1797966023811,
+        "stoppedAt": 1797966024160,
+        "segments": [
+          {
+            "id": "60aba621-c322-4771-bad1-9a60d4935e1f",
+            "startedAt": 1797966023811,
+            "endedAt": 1797966024160
+          }
+        ],
+        "gaps": [],
+        "stepVitals": [
+          {
+            "stepId": "24ee8437-7f5b-4918-985e-d6b7057a1299",
+            "stepOrder": 1,
+            "stepLabel": "Enter \"Audit Co\" in \"Customer\" text box",
+            "actionId": "24ee8437-7f5b-4918-985e-d6b7057a1299",
+            "pageUrl": "http://127.0.0.1:51429/",
+            "pagePathname": "/",
+            "navigationType": "navigate",
+            "settleWindowMs": 500,
+            "lcp": null,
+            "inp": null,
+            "cls": {
+              "name": "CLS",
+              "navigationType": "navigate",
+              "rating": "good",
+              "timestamp": 1797966022889,
+              "value": 0
+            },
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": "good",
+            "capturedAt": 1797966023866
+          },
+          {
+            "stepId": "33f2b277-3c53-4a1d-8b16-a805f89965bc",
+            "stepOrder": 2,
+            "stepLabel": "Enter \"REF-AUDIT\" in \"Reference\" text box",
+            "actionId": "33f2b277-3c53-4a1d-8b16-a805f89965bc",
+            "pageUrl": "/",
+            "pagePathname": "/",
+            "navigationType": "spa-soft",
+            "settleWindowMs": 500,
+            "lcp": null,
+            "inp": null,
+            "cls": null,
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": null,
+            "capturedAt": 1797966023877
+          },
+          {
+            "stepId": "d7be6422-71f6-4121-80ca-8d02c9415132",
+            "stepOrder": 3,
+            "stepLabel": "Enter \"widgets\" in \"Search inventory\" search box",
+            "actionId": "d7be6422-71f6-4121-80ca-8d02c9415132",
+            "pageUrl": "/",
+            "pagePathname": "/",
+            "navigationType": "spa-soft",
+            "settleWindowMs": 500,
+            "lcp": null,
+            "inp": null,
+            "cls": null,
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": null,
+            "capturedAt": 1797966023888
+          },
+          {
+            "stepId": "1ebc6027-d683-4fe5-9ba1-a87c2f3f56e8",
+            "stepOrder": 4,
+            "stepLabel": "Enter \"Local test notes\" in \"Notes\" text box",
+            "actionId": "1ebc6027-d683-4fe5-9ba1-a87c2f3f56e8",
+            "pageUrl": "http://127.0.0.1:51429/",
+            "pagePathname": "/",
+            "navigationType": "spa-soft",
+            "settleWindowMs": 500,
+            "lcp": null,
+            "inp": null,
+            "cls": null,
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": null,
+            "capturedAt": 1797966023912
+          },
+          {
+            "stepId": "c55a3cd7-da91-45d2-ad23-6c874aa006e5",
+            "stepOrder": 5,
+            "stepLabel": "Check \"Priority\" checkbox",
+            "actionId": "c55a3cd7-da91-45d2-ad23-6c874aa006e5",
+            "pageUrl": "http://127.0.0.1:51429/",
+            "pagePathname": "/",
+            "navigationType": "spa-soft",
+            "settleWindowMs": 500,
+            "lcp": null,
+            "inp": {
+              "attribution": {
+                "eventType": "pointerdown",
+                "target": "input"
+              },
+              "name": "INP",
+              "navigationType": "spa-soft",
+              "rating": "good",
+              "timestamp": 1797966023926,
+              "value": 16
+            },
+            "cls": null,
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": "good",
+            "capturedAt": 1797966023914
+          },
+          {
+            "stepId": "c35545c8-f3ce-486d-9cf8-1005ee6c9a34",
+            "stepOrder": 6,
+            "stepLabel": "Select \"Express\" radio option",
+            "actionId": "c35545c8-f3ce-486d-9cf8-1005ee6c9a34",
+            "pageUrl": "/",
+            "pagePathname": "/",
+            "navigationType": "spa-soft",
+            "settleWindowMs": 500,
+            "lcp": null,
+            "inp": null,
+            "cls": null,
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": null,
+            "capturedAt": 1797966023957
+          },
+          {
+            "stepId": "162ff852-ce0d-4913-8b79-f3719ace31b0",
+            "stepOrder": 7,
+            "stepLabel": "Select \"West\" in \"Region\" dropdown",
+            "actionId": "162ff852-ce0d-4913-8b79-f3719ace31b0",
+            "pageUrl": "/",
+            "pagePathname": "/",
+            "navigationType": "spa-soft",
+            "settleWindowMs": 500,
+            "lcp": null,
+            "inp": null,
+            "cls": null,
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": null,
+            "capturedAt": 1797966023972
+          },
+          {
+            "stepId": "192434aa-2705-4c56-82fb-4b237160ad44",
+            "stepOrder": 8,
+            "stepLabel": "Click on \"Save draft\" button",
+            "actionId": "192434aa-2705-4c56-82fb-4b237160ad44",
+            "pageUrl": "/",
+            "pagePathname": "/",
+            "navigationType": "spa-soft",
+            "settleWindowMs": 500,
+            "lcp": null,
+            "inp": null,
+            "cls": null,
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": null,
+            "capturedAt": 1797966024020
+          },
+          {
+            "stepId": "7b13a1b7-0002-4149-9656-f45fb168410b",
+            "stepOrder": 9,
+            "stepLabel": "Click on \"Expand details\" button",
+            "actionId": "7b13a1b7-0002-4149-9656-f45fb168410b",
+            "pageUrl": "/",
+            "pagePathname": "/",
+            "navigationType": "spa-soft",
+            "settleWindowMs": 500,
+            "lcp": null,
+            "inp": null,
+            "cls": null,
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": null,
+            "capturedAt": 1797966024036
+          },
+          {
+            "stepId": "1b4eaac0-de40-4269-b7e4-2037602972fb",
+            "stepOrder": 10,
+            "stepLabel": "Click on \"Select premium plan\" button",
+            "actionId": "1b4eaac0-de40-4269-b7e4-2037602972fb",
+            "pageUrl": "/",
+            "pagePathname": "/",
+            "navigationType": "spa-soft",
+            "settleWindowMs": 500,
+            "lcp": null,
+            "inp": null,
+            "cls": null,
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": null,
+            "capturedAt": 1797966024053
+          },
+          {
+            "stepId": "682fd849-5101-444e-a918-e7ce482755a9",
+            "stepOrder": 11,
+            "stepLabel": "Enter \"Rich audit note\" in \"Rich note\" text box",
+            "actionId": "682fd849-5101-444e-a918-e7ce482755a9",
+            "pageUrl": "/",
+            "pagePathname": "/",
+            "navigationType": "spa-soft",
+            "settleWindowMs": 500,
+            "lcp": null,
+            "inp": null,
+            "cls": null,
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": null,
+            "capturedAt": 1797966024077
+          },
+          {
+            "stepId": "7761d134-2bbd-4dac-89e5-316a6697a3ed",
+            "stepOrder": 12,
+            "stepLabel": "Click on \"Open dialog\" button",
+            "actionId": "7761d134-2bbd-4dac-89e5-316a6697a3ed",
+            "pageUrl": "http://127.0.0.1:51429/",
+            "pagePathname": "/",
+            "navigationType": "spa-soft",
+            "settleWindowMs": 500,
+            "lcp": null,
+            "inp": {
+              "attribution": {
+                "eventType": "pointerdown",
+                "target": "button"
+              },
+              "name": "INP",
+              "navigationType": "spa-soft",
+              "rating": "good",
+              "timestamp": 1797966024093,
+              "value": 24
+            },
+            "cls": null,
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": "good",
+            "capturedAt": 1797966024078
+          },
+          {
+            "stepId": "f33f1b99-87e2-4c73-a5af-4512e3fccc66",
+            "stepOrder": 13,
+            "stepLabel": "Click on \"Confirm choice\" button",
+            "actionId": "f33f1b99-87e2-4c73-a5af-4512e3fccc66",
+            "pageUrl": "/",
+            "pagePathname": "/",
+            "navigationType": "spa-soft",
+            "settleWindowMs": 500,
+            "lcp": null,
+            "inp": null,
+            "cls": null,
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": null,
+            "capturedAt": 1797966024097
+          },
+          {
+            "stepId": "7b671b81-5c38-4c22-b5ce-09cfc3589ff3",
+            "stepOrder": 14,
+            "stepLabel": "Click on \"Choose city\" button",
+            "actionId": "7b671b81-5c38-4c22-b5ce-09cfc3589ff3",
+            "pageUrl": "/",
+            "pagePathname": "/",
+            "navigationType": "spa-soft",
+            "settleWindowMs": 500,
+            "lcp": null,
+            "inp": null,
+            "cls": null,
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": null,
+            "capturedAt": 1797966024119
+          },
+          {
+            "stepId": "872cc048-2888-4829-a660-a0ad891a4348",
+            "stepOrder": 15,
+            "stepLabel": "Select \"Pune\" from search suggestions",
+            "actionId": "872cc048-2888-4829-a660-a0ad891a4348",
+            "pageUrl": "/",
+            "pagePathname": "/",
+            "navigationType": "spa-soft",
+            "settleWindowMs": 500,
+            "lcp": null,
+            "inp": null,
+            "cls": null,
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": null,
+            "capturedAt": 1797966024136
+          }
+        ],
+        "vitalsConfig": {
+          "settleWindowMs": 500,
+          "compareTolerancePct": 5,
+          "regressionThresholdPct": 10
+        },
+        "browserContext": {
+          "viewport": {
+            "width": 606,
+            "height": 772
+          },
+          "locale": "en-US",
+          "timezoneId": "Asia/Calcutta"
+        }
+      }
+    ],
+    "actions": [
+      {
+        "id": "162ff852-ce0d-4913-8b79-f3719ace31b0",
+        "sessionId": "6f3d8191-bcd6-40d0-b085-efe4bc9cd73b",
+        "step": 7,
+        "kind": "input",
+        "elementType": "dropdown",
+        "label": "Select \"West\" in \"Region\" dropdown",
+        "timestamp": 1797966023972,
+        "selector": "role=combobox[name=\"Region\"]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Exact role and accessible name",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Region",
+                  "role": "combobox"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Associated label",
+              "steps": [
+                {
+                  "kind": "label",
+                  "value": "Region"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "select"
+                }
+              ]
+            }
+          ],
+          "documentId": "f4bc2000-b042-40ea-bd7a-794704f94dfe",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "role=combobox[name=\"Region\"]",
+          "version": 1
+        },
+        "sourceTabId": 780781399,
+        "sourceFrameId": 0,
+        "inputValue": "West",
+        "durationMs": 0,
+        "result": "Selected \"West\""
+      },
+      {
+        "id": "192434aa-2705-4c56-82fb-4b237160ad44",
+        "sessionId": "6f3d8191-bcd6-40d0-b085-efe4bc9cd73b",
+        "step": 8,
+        "kind": "click",
+        "elementType": "button",
+        "label": "Click on \"Save draft\" button",
+        "timestamp": 1797966024020,
+        "selector": "[data-cy=\"save-draft\"]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Explicit test attribute",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "[data-cy=\"save-draft\"]"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Exact role and accessible name",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Save draft",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "Exact visible text",
+              "steps": [
+                {
+                  "kind": "text",
+                  "value": "Save draft"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-3",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "body > button:nth-of-type(1)"
+                }
+              ]
+            }
+          ],
+          "documentId": "f4bc2000-b042-40ea-bd7a-794704f94dfe",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "[data-cy=\"save-draft\"]",
+          "version": 1
+        },
+        "sourceTabId": 780781399,
+        "sourceFrameId": 0,
+        "durationMs": 0,
+        "result": "Clicked button \"Save draft\""
+      },
+      {
+        "id": "1b4eaac0-de40-4269-b7e4-2037602972fb",
+        "sessionId": "6f3d8191-bcd6-40d0-b085-efe4bc9cd73b",
+        "step": 10,
+        "kind": "click",
+        "elementType": "button",
+        "label": "Click on \"Select premium plan\" button",
+        "timestamp": 1797966024053,
+        "selector": "role=button[name=\"Select premium plan\"]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Exact role and accessible name",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Select premium plan",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Exact visible text",
+              "steps": [
+                {
+                  "kind": "text",
+                  "value": "Select premium plan"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "body > div:nth-of-type(1)"
+                }
+              ]
+            }
+          ],
+          "documentId": "f4bc2000-b042-40ea-bd7a-794704f94dfe",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "role=button[name=\"Select premium plan\"]",
+          "version": 1
+        },
+        "sourceTabId": 780781399,
+        "sourceFrameId": 0,
+        "durationMs": 0,
+        "result": "Clicked button \"Select premium plan\""
+      },
+      {
+        "id": "1ebc6027-d683-4fe5-9ba1-a87c2f3f56e8",
+        "sessionId": "6f3d8191-bcd6-40d0-b085-efe4bc9cd73b",
+        "step": 4,
+        "kind": "input",
+        "elementType": "text box",
+        "label": "Enter \"Local test notes\" in \"Notes\" text box",
+        "timestamp": 1797966023912,
+        "selector": "role=textbox[name=\"Notes\"]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Exact role and accessible name",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Notes",
+                  "role": "textbox"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Associated label",
+              "steps": [
+                {
+                  "kind": "label",
+                  "value": "Notes"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "textarea"
+                }
+              ]
+            }
+          ],
+          "documentId": "f4bc2000-b042-40ea-bd7a-794704f94dfe",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "role=textbox[name=\"Notes\"]",
+          "version": 1
+        },
+        "sourceTabId": 780781399,
+        "sourceFrameId": 0,
+        "inputValue": "Local test notes",
+        "durationMs": 22,
+        "result": "Entered \"Local test notes\""
+      },
+      {
+        "id": "24ee8437-7f5b-4918-985e-d6b7057a1299",
+        "sessionId": "6f3d8191-bcd6-40d0-b085-efe4bc9cd73b",
+        "step": 1,
+        "kind": "input",
+        "elementType": "text box",
+        "label": "Enter \"Audit Co\" in \"Customer\" text box",
+        "timestamp": 1797966023866,
+        "selector": "role=textbox[name=\"Customer\"]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Exact role and accessible name",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Customer",
+                  "role": "textbox"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Associated label",
+              "steps": [
+                {
+                  "kind": "label",
+                  "value": "Customer"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "Stable element ID",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "#customer"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-3",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "#customer"
+                }
+              ]
+            }
+          ],
+          "documentId": "f4bc2000-b042-40ea-bd7a-794704f94dfe",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "role=textbox[name=\"Customer\"]",
+          "version": 1
+        },
+        "sourceTabId": 780781399,
+        "sourceFrameId": 0,
+        "inputValue": "Audit Co",
+        "durationMs": 12,
+        "result": "Entered \"Audit Co\""
+      },
+      {
+        "id": "33f2b277-3c53-4a1d-8b16-a805f89965bc",
+        "sessionId": "6f3d8191-bcd6-40d0-b085-efe4bc9cd73b",
+        "step": 2,
+        "kind": "input",
+        "elementType": "text box",
+        "label": "Enter \"REF-AUDIT\" in \"Reference\" text box",
+        "timestamp": 1797966023877,
+        "selector": "role=textbox[name=\"Reference\"]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Exact role and accessible name",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Reference",
+                  "role": "textbox"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Associated label",
+              "steps": [
+                {
+                  "kind": "label",
+                  "value": "Reference"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "body > input:nth-of-type(1)"
+                }
+              ]
+            }
+          ],
+          "documentId": "f4bc2000-b042-40ea-bd7a-794704f94dfe",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "role=textbox[name=\"Reference\"]",
+          "version": 1
+        },
+        "sourceTabId": 780781399,
+        "sourceFrameId": 0,
+        "inputValue": "REF-AUDIT",
+        "durationMs": 9,
+        "result": "Entered \"REF-AUDIT\""
+      },
+      {
+        "id": "682fd849-5101-444e-a918-e7ce482755a9",
+        "sessionId": "6f3d8191-bcd6-40d0-b085-efe4bc9cd73b",
+        "step": 11,
+        "kind": "input",
+        "elementType": "text box",
+        "label": "Enter \"Rich audit note\" in \"Rich note\" text box",
+        "timestamp": 1797966024077,
+        "selector": "role=textbox[name=\"Rich note\"]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Exact role and accessible name",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Rich note",
+                  "role": "textbox"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Exact aria-label",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "[aria-label=\"Rich\\ note\"]"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "div:nth-of-type(2)"
+                }
+              ]
+            }
+          ],
+          "documentId": "f4bc2000-b042-40ea-bd7a-794704f94dfe",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "role=textbox[name=\"Rich note\"]",
+          "version": 1
+        },
+        "sourceTabId": 780781399,
+        "sourceFrameId": 0,
+        "inputValue": "Rich audit note",
+        "durationMs": 20,
+        "result": "Entered \"Rich audit note\""
+      },
+      {
+        "id": "7761d134-2bbd-4dac-89e5-316a6697a3ed",
+        "sessionId": "6f3d8191-bcd6-40d0-b085-efe4bc9cd73b",
+        "step": 12,
+        "kind": "click",
+        "elementType": "button",
+        "label": "Click on \"Open dialog\" button",
+        "timestamp": 1797966024078,
+        "selector": "role=button[name=\"Open dialog\"]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Exact role and accessible name",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Open dialog",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Exact visible text",
+              "steps": [
+                {
+                  "kind": "text",
+                  "value": "Open dialog"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "button:nth-of-type(4)"
+                }
+              ]
+            }
+          ],
+          "documentId": "f4bc2000-b042-40ea-bd7a-794704f94dfe",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "role=button[name=\"Open dialog\"]",
+          "version": 1
+        },
+        "sourceTabId": 780781399,
+        "sourceFrameId": 0,
+        "durationMs": 0,
+        "result": "Clicked button \"Open dialog\"",
+        "outcome": {
+          "appeared": [
+            {
+              "role": "dialog",
+              "selector": "#modal",
+              "text": "Confirm choice"
+            }
+          ],
+          "disappeared": []
+        }
+      },
+      {
+        "id": "7b13a1b7-0002-4149-9656-f45fb168410b",
+        "sessionId": "6f3d8191-bcd6-40d0-b085-efe4bc9cd73b",
+        "step": 9,
+        "kind": "click",
+        "elementType": "button",
+        "label": "Click on \"Expand details\" button",
+        "timestamp": 1797966024036,
+        "selector": "role=button[name=\"Expand details\"]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Exact role and accessible name",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Expand details",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Exact aria-label",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "[aria-label=\"Expand\\ details\"]"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "button:nth-of-type(2)"
+                }
+              ]
+            }
+          ],
+          "documentId": "f4bc2000-b042-40ea-bd7a-794704f94dfe",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "role=button[name=\"Expand details\"]",
+          "version": 1
+        },
+        "sourceTabId": 780781399,
+        "sourceFrameId": 0,
+        "durationMs": 0,
+        "result": "Clicked button \"Expand details\""
+      },
+      {
+        "id": "7b671b81-5c38-4c22-b5ce-09cfc3589ff3",
+        "sessionId": "6f3d8191-bcd6-40d0-b085-efe4bc9cd73b",
+        "step": 14,
+        "kind": "click",
+        "elementType": "button",
+        "label": "Click on \"Choose city\" button",
+        "timestamp": 1797966024119,
+        "selector": "role=button[name=\"Choose city\"]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Exact role and accessible name",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Choose city",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Exact visible text",
+              "steps": [
+                {
+                  "kind": "text",
+                  "value": "Choose city"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "button:nth-of-type(5)"
+                }
+              ]
+            }
+          ],
+          "documentId": "f4bc2000-b042-40ea-bd7a-794704f94dfe",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "role=button[name=\"Choose city\"]",
+          "version": 1
+        },
+        "sourceTabId": 780781399,
+        "sourceFrameId": 0,
+        "durationMs": 0,
+        "result": "Clicked button \"Choose city\"",
+        "outcome": {
+          "appeared": [],
+          "countChanged": [
+            {
+              "from": 0,
+              "selector": "#menu > [role=\"listitem\"], #menu [role=\"option\"]",
+              "text": "#menu",
+              "to": 1
+            }
+          ],
+          "disappeared": []
+        }
+      },
+      {
+        "id": "872cc048-2888-4829-a660-a0ad891a4348",
+        "sessionId": "6f3d8191-bcd6-40d0-b085-efe4bc9cd73b",
+        "step": 15,
+        "kind": "click",
+        "elementType": "suggestion",
+        "label": "Select \"Pune\" from search suggestions",
+        "timestamp": 1797966024136,
+        "selector": "role=option[name=\"Pune\"]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Exact role and accessible name",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Pune",
+                  "role": "option"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Exact visible text",
+              "steps": [
+                {
+                  "kind": "text",
+                  "value": "Pune"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "#menu > div"
+                }
+              ]
+            }
+          ],
+          "documentId": "f4bc2000-b042-40ea-bd7a-794704f94dfe",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "role=option[name=\"Pune\"]",
+          "version": 1
+        },
+        "sourceTabId": 780781399,
+        "sourceFrameId": 0,
+        "durationMs": 0,
+        "result": "Suggestion \"Pune\" selected"
+      },
+      {
+        "id": "c35545c8-f3ce-486d-9cf8-1005ee6c9a34",
+        "sessionId": "6f3d8191-bcd6-40d0-b085-efe4bc9cd73b",
+        "step": 6,
+        "kind": "click",
+        "elementType": "radio",
+        "label": "Select \"Express\" radio option",
+        "timestamp": 1797966023957,
+        "selector": "role=radio[name=\"Express\"]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Exact role and accessible name",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Express",
+                  "role": "radio"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Associated label",
+              "steps": [
+                {
+                  "kind": "label",
+                  "value": "Express"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "Named element",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "input[name=\"delivery\"]"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-3",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "label:nth-of-type(4) > input"
+                }
+              ]
+            }
+          ],
+          "documentId": "f4bc2000-b042-40ea-bd7a-794704f94dfe",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "role=radio[name=\"Express\"]",
+          "version": 1
+        },
+        "sourceTabId": 780781399,
+        "sourceFrameId": 0,
+        "durationMs": 0,
+        "result": "Selected \"Express\""
+      },
+      {
+        "id": "c55a3cd7-da91-45d2-ad23-6c874aa006e5",
+        "sessionId": "6f3d8191-bcd6-40d0-b085-efe4bc9cd73b",
+        "step": 5,
+        "kind": "click",
+        "elementType": "checkbox",
+        "label": "Check \"Priority\" checkbox",
+        "timestamp": 1797966023914,
+        "selector": "role=checkbox[name=\"Priority\"]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Exact role and accessible name",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Priority",
+                  "role": "checkbox"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Associated label",
+              "steps": [
+                {
+                  "kind": "label",
+                  "value": "Priority"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "label:nth-of-type(3) > input"
+                }
+              ]
+            }
+          ],
+          "documentId": "f4bc2000-b042-40ea-bd7a-794704f94dfe",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "role=checkbox[name=\"Priority\"]",
+          "version": 1
+        },
+        "sourceTabId": 780781399,
+        "sourceFrameId": 0,
+        "durationMs": 0,
+        "result": "Checked"
+      },
+      {
+        "id": "d7be6422-71f6-4121-80ca-8d02c9415132",
+        "sessionId": "6f3d8191-bcd6-40d0-b085-efe4bc9cd73b",
+        "step": 3,
+        "kind": "input",
+        "elementType": "search box",
+        "label": "Enter \"widgets\" in \"Search inventory\" search box",
+        "timestamp": 1797966023888,
+        "selector": "placeholder=\"Search inventory\"",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Exact placeholder",
+              "steps": [
+                {
+                  "kind": "placeholder",
+                  "value": "Search inventory"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "input:nth-of-type(2)"
+                }
+              ]
+            }
+          ],
+          "documentId": "f4bc2000-b042-40ea-bd7a-794704f94dfe",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "placeholder=\"Search inventory\"",
+          "version": 1
+        },
+        "sourceTabId": 780781399,
+        "sourceFrameId": 0,
+        "inputValue": "widgets",
+        "durationMs": 9,
+        "result": "Entered \"widgets\""
+      },
+      {
+        "id": "f33f1b99-87e2-4c73-a5af-4512e3fccc66",
+        "sessionId": "6f3d8191-bcd6-40d0-b085-efe4bc9cd73b",
+        "step": 13,
+        "kind": "click",
+        "elementType": "button",
+        "label": "Click on \"Confirm choice\" button",
+        "timestamp": 1797966024097,
+        "selector": "role=button[name=\"Confirm choice\"]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Exact role and accessible name",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Confirm choice",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Exact visible text",
+              "steps": [
+                {
+                  "kind": "text",
+                  "value": "Confirm choice"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "#modal > button"
+                }
+              ]
+            }
+          ],
+          "documentId": "f4bc2000-b042-40ea-bd7a-794704f94dfe",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "role=button[name=\"Confirm choice\"]",
+          "version": 1
+        },
+        "sourceTabId": 780781399,
+        "sourceFrameId": 0,
+        "durationMs": 0,
+        "result": "Clicked button \"Confirm choice\"",
+        "outcome": {
+          "appeared": [],
+          "disappeared": [
+            {
+              "role": "dialog",
+              "selector": "#modal",
+              "text": "Confirm choice"
+            }
+          ]
+        }
+      }
+    ],
+    "checkpoints": [],
+    "testCases": [
+      {
+        "id": "6f3d8191-bcd6-40d0-b085-efe4bc9cd73b",
+        "sessionId": "6f3d8191-bcd6-40d0-b085-efe4bc9cd73b",
+        "title": "Staging: / journey",
+        "objective": "Confirm the recorded Staging journey behaves as observed.",
+        "preconditions": "App is reachable at http://127.0.0.1:51429; start from /.",
+        "steps": [
+          {
+            "id": "tcs-24ee8437-7f5b-4918-985e-d6b7057a1299",
+            "actionId": "24ee8437-7f5b-4918-985e-d6b7057a1299",
+            "step": 1,
+            "action": "Enter \"Audit Co\" in \"Customer\" text box",
+            "expected": "Field shows the entered value",
+            "assertion": null,
+            "assertValue": "",
+            "target": "role=textbox[name=\"Customer\"]",
+            "observed": "Entered \"Audit Co\"",
+            "validation": "inferred",
+            "included": true,
+            "edited": false
+          },
+          {
+            "id": "tcs-33f2b277-3c53-4a1d-8b16-a805f89965bc",
+            "actionId": "33f2b277-3c53-4a1d-8b16-a805f89965bc",
+            "step": 2,
+            "action": "Enter \"REF-AUDIT\" in \"Reference\" text box",
+            "expected": "Field shows the entered value",
+            "assertion": null,
+            "assertValue": "",
+            "target": "role=textbox[name=\"Reference\"]",
+            "observed": "Entered \"REF-AUDIT\"",
+            "validation": "inferred",
+            "included": true,
+            "edited": false
+          },
+          {
+            "id": "tcs-d7be6422-71f6-4121-80ca-8d02c9415132",
+            "actionId": "d7be6422-71f6-4121-80ca-8d02c9415132",
+            "step": 3,
+            "action": "Enter \"widgets\" in \"Search inventory\" search box",
+            "expected": "Field shows the entered value",
+            "assertion": null,
+            "assertValue": "",
+            "target": "placeholder=\"Search inventory\"",
+            "observed": "Entered \"widgets\"",
+            "validation": "inferred",
+            "included": true,
+            "edited": false
+          },
+          {
+            "id": "tcs-1ebc6027-d683-4fe5-9ba1-a87c2f3f56e8",
+            "actionId": "1ebc6027-d683-4fe5-9ba1-a87c2f3f56e8",
+            "step": 4,
+            "action": "Enter \"Local test notes\" in \"Notes\" text box",
+            "expected": "Field shows the entered value",
+            "assertion": null,
+            "assertValue": "",
+            "target": "role=textbox[name=\"Notes\"]",
+            "observed": "Entered \"Local test notes\"",
+            "validation": "inferred",
+            "included": true,
+            "edited": false
+          },
+          {
+            "id": "tcs-c55a3cd7-da91-45d2-ad23-6c874aa006e5",
+            "actionId": "c55a3cd7-da91-45d2-ad23-6c874aa006e5",
+            "step": 5,
+            "action": "Check \"Priority\" checkbox",
+            "expected": "No visible change was seen. Describe what should happen.",
+            "assertion": null,
+            "assertValue": "",
+            "target": "role=checkbox[name=\"Priority\"]",
+            "observed": "Checked",
+            "validation": "inferred",
+            "included": true,
+            "edited": false
+          },
+          {
+            "id": "tcs-c35545c8-f3ce-486d-9cf8-1005ee6c9a34",
+            "actionId": "c35545c8-f3ce-486d-9cf8-1005ee6c9a34",
+            "step": 6,
+            "action": "Select \"Express\" radio option",
+            "expected": "No visible change was seen. Describe what should happen.",
+            "assertion": null,
+            "assertValue": "",
+            "target": "role=radio[name=\"Express\"]",
+            "observed": "Selected \"Express\"",
+            "validation": "inferred",
+            "included": true,
+            "edited": false
+          },
+          {
+            "id": "tcs-162ff852-ce0d-4913-8b79-f3719ace31b0",
+            "actionId": "162ff852-ce0d-4913-8b79-f3719ace31b0",
+            "step": 7,
+            "action": "Select \"West\" in \"Region\" dropdown",
+            "expected": "Field shows the entered value",
+            "assertion": null,
+            "assertValue": "",
+            "target": "role=combobox[name=\"Region\"]",
+            "observed": "Selected \"West\"",
+            "validation": "inferred",
+            "included": true,
+            "edited": false
+          },
+          {
+            "id": "tcs-192434aa-2705-4c56-82fb-4b237160ad44",
+            "actionId": "192434aa-2705-4c56-82fb-4b237160ad44",
+            "step": 8,
+            "action": "Click on \"Save draft\" button",
+            "expected": "No visible change was seen. Describe what should happen.",
+            "assertion": null,
+            "assertValue": "",
+            "target": "[data-cy=\"save-draft\"]",
+            "observed": "Clicked button \"Save draft\"",
+            "validation": "inferred",
+            "included": true,
+            "edited": false
+          },
+          {
+            "id": "tcs-7b13a1b7-0002-4149-9656-f45fb168410b",
+            "actionId": "7b13a1b7-0002-4149-9656-f45fb168410b",
+            "step": 9,
+            "action": "Click on \"Expand details\" button",
+            "expected": "No visible change was seen. Describe what should happen.",
+            "assertion": null,
+            "assertValue": "",
+            "target": "role=button[name=\"Expand details\"]",
+            "observed": "Clicked button \"Expand details\"",
+            "validation": "inferred",
+            "included": true,
+            "edited": false
+          },
+          {
+            "id": "tcs-1b4eaac0-de40-4269-b7e4-2037602972fb",
+            "actionId": "1b4eaac0-de40-4269-b7e4-2037602972fb",
+            "step": 10,
+            "action": "Click on \"Select premium plan\" button",
+            "expected": "No visible change was seen. Describe what should happen.",
+            "assertion": null,
+            "assertValue": "",
+            "target": "role=button[name=\"Select premium plan\"]",
+            "observed": "Clicked button \"Select premium plan\"",
+            "validation": "inferred",
+            "included": true,
+            "edited": false
+          },
+          {
+            "id": "tcs-682fd849-5101-444e-a918-e7ce482755a9",
+            "actionId": "682fd849-5101-444e-a918-e7ce482755a9",
+            "step": 11,
+            "action": "Enter \"Rich audit note\" in \"Rich note\" text box",
+            "expected": "Field shows the entered value",
+            "assertion": null,
+            "assertValue": "",
+            "target": "role=textbox[name=\"Rich note\"]",
+            "observed": "Entered \"Rich audit note\"",
+            "validation": "inferred",
+            "included": true,
+            "edited": false
+          },
+          {
+            "id": "tcs-7761d134-2bbd-4dac-89e5-316a6697a3ed",
+            "actionId": "7761d134-2bbd-4dac-89e5-316a6697a3ed",
+            "step": 12,
+            "action": "Click on \"Open dialog\" button",
+            "expected": "Dialog \"Confirm choice\" opens",
+            "assertion": "visible",
+            "assertValue": "",
+            "target": "#modal",
+            "observed": "dialog \"Confirm choice\" appeared",
+            "validation": "observed",
+            "included": true,
+            "edited": false
+          },
+          {
+            "id": "tcs-f33f1b99-87e2-4c73-a5af-4512e3fccc66",
+            "actionId": "f33f1b99-87e2-4c73-a5af-4512e3fccc66",
+            "step": 13,
+            "action": "Click on \"Confirm choice\" button",
+            "expected": "Dialog \"Confirm choice\" closes",
+            "assertion": "hidden",
+            "assertValue": "",
+            "target": "#modal",
+            "observed": "dialog \"Confirm choice\" went away",
+            "validation": "observed",
+            "included": true,
+            "edited": false
+          },
+          {
+            "id": "tcs-7b671b81-5c38-4c22-b5ce-09cfc3589ff3",
+            "actionId": "7b671b81-5c38-4c22-b5ce-09cfc3589ff3",
+            "step": 14,
+            "action": "Click on \"Choose city\" button",
+            "expected": "\"#menu\" shows 1 item",
+            "assertion": "count",
+            "assertValue": "1",
+            "target": "#menu > [role=\"listitem\"], #menu [role=\"option\"]",
+            "observed": "\"#menu\" went from 0 to 1 items",
+            "validation": "observed",
+            "included": true,
+            "edited": false
+          },
+          {
+            "id": "tcs-872cc048-2888-4829-a660-a0ad891a4348",
+            "actionId": "872cc048-2888-4829-a660-a0ad891a4348",
+            "step": 15,
+            "action": "Select \"Pune\" from search suggestions",
+            "expected": "No visible change was seen. Describe what should happen.",
+            "assertion": null,
+            "assertValue": "",
+            "target": "role=option[name=\"Pune\"]",
+            "observed": "Suggestion \"Pune\" selected",
+            "validation": "inferred",
+            "included": true,
+            "edited": false
+          }
+        ],
+        "status": "draft",
+        "generatedAt": 1797966024173,
+        "generatorVersion": 2
+      }
+    ]
+  },
+  "panelText": "B\nhramastra\nSet up\nRecord\nReview\n4\nExport\nExport\n\nChoose what you want to take with you. Tap a card to see formats and download.\n\nScan report\nIssues found by your latest audit\nTest script & steps\nPlaywright, HTML report, Markdown, JSON or CSV from your recording\nEXPORT SUMMARY\nEnvironment\nStaging\nOrigin\n127.0.0.1:51429\nDuration\n00:00\nActions · Checkpoints · Gaps\n15 · 0 · 0\n\nNo redundant steps found.\n\nReplay in browser\n\nGreen · 1.7s\n\n✓\nStep 1: Enter \"Audit Co\" in \"Customer\" text box\n✓\nStep 2: Enter \"REF-AUDIT\" in \"Reference\" text box\n✓\nStep 3: Enter \"widgets\" in \"Search inventory\" search box\n✓\nStep 4: Enter \"Local test notes\" in \"Notes\" text box\n✓\nStep 5: Check \"Priority\" checkbox\n✓\nStep 6: Select \"Express\" radio option\n✓\nStep 7: Select \"West\" in \"Region\" dropdown\n✓\nStep 8: Click on \"Save draft\" button\n✓\nStep 9: Click on \"Expand details\" button\n✓\nStep 10: Click on \"Select premium plan\" button\n✓\nStep 11: Enter \"Rich audit note\" in \"Rich note\" text box\n✓\nStep 12: Click on \"Open dialog\" button\n✓\nStep 13: Click on \"Confirm choice\" button\n✓\nStep 14: Click on \"Choose city\" button\n✓\nStep 15: Select \"Pune\" from search suggestions\n\nNo sensitive or personal values detected in the typed inputs.\n\nNo failed checkpoint or replay to report. A bug report appears here when one fails.\n\nThis device cannot run the on-device model. Names stay as recorded.\n\nFile format\nPlaywright (.spec.ts)\nReport (.html)\nTest Steps (.md)\nJSON (.json)\nCSV (.csv)\nExport\nbhramastra-session-6f3d8191.spec.ts\nCopy\nimport { test, expect, type Locator } from '@playwright/test';\nimport { existsSync, readFileSync } from 'node:fs';\n\nconst BASE_URL = process.env.BASE_URL ?? \"http://127.0.0.1:51429\";\n\n// Logged-in app? Save a session once, then pass it in:\n//   npx playwright codegen --channel=chrome --save-storage=auth.json <url>   (log in, close the window)\n//   Google and Microsoft may refuse a blank automated browser; --channel=chrome (installed Chrome) helps. Sign in yourself.\n//   AUTH_STATE_PATH=auth.json npx playwright test\nif (process.env.AUTH_STATE_PATH) test.use({ storageState: process.env.AUTH_STATE_PATH });\n\n// Recorded in a 606x772 window, en-US, Asia/Calcutta. Layout and number/date formats depend on these; override with VIEWPORT_WIDTH, VIEWPORT_HEIGHT, LOCALE, TIMEZONE.\ntest.use({ viewport: { width: Number(process.env.VIEWPORT_WIDTH ?? 606), height: Number(process.env.VIEWPORT_HEIGHT ?? 772) }, locale: process.env.LOCALE ?? \"en-US\", timezoneId: process.env.TIMEZONE ?? \"Asia/Calcutta\" });\n\n// A recorded dropdown option that is gone or renamed fails with the options that are there.\nconst selectRecorded = async (select: Locator, label: string) => {\n  await select.waitFor();\n  const options = (await select.locator('option').allTextContents()).map((t) => t.replace(/\\s+/g, ' ').trim());\n  const wanted = label.replace(/\\s+/g, ' ').trim();\n  const match = options.find((o) => o === wanted) ?? options.find((o) => o.toLowerCase() === wanted.toLowerCase());\n  if (match === undefined) throw new Error(`Dropdown option \"${label}\" is not in the list. Options now: ${options.slice(0, 25).join(' | ')}`);\n  await select.selectOption({ label: match });\n};\n\n// Data-driven: one run per row of DATA_FILE (.csv or .json). Columns are field names; an empty cell keeps the\n// recorded value. Without a file the test runs once with the recorded values.\nconst loadRows = (file: string | undefined): Record<string, string>[] => {\n  if (!file || !existsSync(file)) return [{}];\n  const text = readFileSync(file, 'utf8').replace(/^\\uFEFF/, '');\n  if (/\\.json$/i.test(file)) {\n    const rows = JSON.parse(text) as Record<string, unknown>[];\n    return Array.isArray(rows) && rows.length ? rows.map((r) => Object.fromEntries(Object.entries(r).filter(([, v]) => v !== null && v !== '').map(([k, v]) => [k.trim(), String(v)]))) : [{}];\n  }\n  const cells = (line: string) => {\n    const out: string[] = []; let cur = ''; let quoted = false;\n    for (let i = 0; i < line.length; i += 1) {\n      const ch = line[i];\n      if (quoted) { if (ch === '\"' && line[i + 1] === '\"') { cur += '\"'; i += 1; } else if (ch === '\"') quoted = false; else cur += ch; }\n      else if (ch === '\"') quoted = true; else if (ch === ',') { out.push(cur); cur = ''; } else cur += ch;\n    }\n    return [...out, cur];\n  };\n  const [header, ...lines] = text.split(/\\r?\\n/).filter((l) => l.trim());\n  if (!header) return [{}];\n  const keys = cells(header).map((k) => k.trim());\n  const rows = lines.map((l) => Object.fromEntries(cells(l).map((v, i) => [keys[i] ?? '', v] as const).filter(([k, v]) => k && v !== '')));\n  return rows.length ? rows : [{}];\n};\nconst DATA_ROWS = loadRows(process.env.DATA_FILE);\nconst pick = (row: Record<string, string>, column: string, recorded: string) => row[column] ?? recorded;\n\nfor (const [rowIndex, row] of DATA_ROWS.entries()) {\ntest(`Staging journey${DATA_ROWS.length > 1 ? ` (data row ${rowIndex + 1})` : ''}`, async ({ page }) => {\n  // Cookie or consent banners appear on some runs only: accept one whenever it shows. Set KEEP_BANNERS=1 to turn this off.\n  const dismissBanners = async (p: typeof page) => {\n    if (process.env.KEEP_BANNERS === '1') return;\n    const vendor = p.locator('#onetrust-accept-btn-handler, #CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll, #CybotCookiebotDialogBodyButtonAccept, #didomi-notice-agree-button, #truste-consent-button, .cc-allow, .cc-dismiss, .fc-cta-consent');\n    const named = p.locator('[id*=\"cookie\" i], [class*=\"cookie\" i], [id*=\"consent\" i], [class*=\"consent\" i], [aria-label*=\"cookie\" i], [aria-label*=\"consent\" i]').getByRole('button', { name: /accept|allow|agree|got it|okay|\\bok\\b|i understand|continue/i });\n    await p.addLocatorHandler(vendor.or(named).first(), async (banner) => { await banner.click({ timeout: 5000 }).catch(() => {}); }, { noWaitAfter: true }).catch(() => {});\n  };\n  await dismissBanners(page);\n  page.context().on('page', (p) => void dismissBanners(p));\n\n  await page.goto(`${BASE_URL}/`);\n\n  await test.step(\"Step 1: Enter \\\"Audit Co\\\" in \\\"Customer\\\" text box\", async () => {\n    await page.getByRole(\"textbox\", { name: \"Customer\", exact: true }).fill(pick(row, \"Customer\", \"Audit Co\"));\n  });\n  await test.step(\"Step 2: Enter \\\"REF-AUDIT\\\" in \\\"Reference\\\" text box\", async () => {\n    await page.getByRole(\"textbox\", { name: \"Reference\", exact: true }).fill(pick(row, \"Reference\", \"REF-AUDIT\"));\n  });\n  await test.step(\"Step 3: Enter \\\"widgets\\\" in \\\"Search inventory\\\" search box\", async () => {\n    await page.getByPlaceholder(\"Search inventory\", { exact: true }).fill(pick(row, \"Search inventory\", \"widgets\"));\n  });\n  await test.step(\"Step 4: Enter \\\"Local test notes\\\" in \\\"Notes\\\" text box\", async () => {\n    await page.getByRole(\"textbox\", { name: \"Notes\", exact: true }).fill(pick(row, \"Notes\", \"Local test notes\"));\n  });\n  await test.step(\"Step 5: Check \\\"Priority\\\" checkbox\", async () => {\n    await page.getByRole(\"checkbox\", { name: \"Priority\", exact: true }).check();\n  });\n  await test.step(\"Step 6: Select \\\"Express\\\" radio option\", async () => {\n    await page.getByRole(\"radio\", { name: \"Express\", exact: true }).click();\n  });\n  await test.step(\"Step 7: Select \\\"West\\\" in \\\"Region\\\" dropdown\", async () => {\n    await selectRecorded(page.getByRole(\"combobox\", { name: \"Region\", exact: true }), pick(row, \"Region\", \"West\"));\n  });\n  await test.step(\"Step 8: Click on \\\"Save draft\\\" button\", async () => {\n    await page.locator(\"[data-cy=\\\"save-draft\\\"]\").click();\n  });\n  await test.step(\"Step 9: Click on \\\"Expand details\\\" button\", async () => {\n    await page.getByRole(\"button\", { name: \"Expand details\", exact: true }).click();\n  });\n  await test.step(\"Step 10: Click on \\\"Select premium plan\\\" button\", async () => {\n    await page.getByRole(\"button\", { name: \"Select premium plan\", exact: true }).click();\n  });\n  await test.step(\"Step 11: Enter \\\"Rich audit note\\\" in \\\"Rich note\\\" text box\", async () => {\n    await page.getByRole(\"textbox\", { name: \"Rich note\", exact: true }).fill(pick(row, \"Rich note\", \"Rich audit note\"));\n  });\n  await test.step(\"Step 12: Click on \\\"Open dialog\\\" button\", async () => {\n    await page.getByRole(\"button\", { name: \"Open dialog\", exact: true }).click();\n  });\n  await test.step(\"Step 13: Click on \\\"Confirm choice\\\" button\", async () => {\n    await page.getByRole(\"button\", { name: \"Confirm choice\", exact: true }).click();\n  });\n  await test.step(\"Step 14: Click on \\\"Choose city\\\" button\", async () => {\n    await page.getByRole(\"button\", { name: \"Choose city\", exact: true }).click();\n  });\n  await test.step(\"Step 15: Select \\\"Pune\\\" from search suggestions\", async () => {\n    await page.getByRole(\"option\", { name: \"Pune\", exact: true }).click();\n  });\n});\n}\nDelete all data\n\nRemoves recordings, steps, checkpoints, scans, reports, metrics history and saved environments or page labels from every tab. Download what you need first.\n\nDelete all data…\nTest case drafted: 15 steps. Fix anything marked, then authorize it.\n15\nRecord\nReview\nExport\nRepository\nScan\nMetrics",
+  "result": {
+    "status": "passed",
+    "expectedStatus": "passed",
+    "durationMs": 4125,
+    "errors": []
+  }
+}

@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-22T19:49:29.850Z",
+  "suite": {
+    "id": "suite-2gq8110j",
+    "name": "Audit orders suite"
+  },
+  "run": {
+    "id": "e0dc4a16-56f3-4106-8495-1a9b4d3bcb11",
+    "startedAt": "2026-12-22T19:49:28.239Z",
+    "durationMs": 1610,
+    "baseUrl": "http://127.0.0.1:54264",
+    "outcome": "completed",
+    "summary": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "flaky": 0,
+      "skipped": 0
+    }
+  },
+  "coverage": {
+    "steps": 2,
+    "asserted": 1
+  },
+  "results": [
+    {
+      "testCaseId": "93089636-0346-4411-926e-afcb0d805d19",
+      "title": "Audit customer submits an order",
+      "status": "passed",
+      "attempts": 1,
+      "durationMs": 753,
+      "coverage": {
+        "asserted": 1,
+        "steps": 2
+      },
+      "steps": [
+        {
+          "title": "Step 1: Enter \"Audit Co\" in \"Customer\" text box",
+          "status": "passed",
+          "durationMs": 28,
+          "type": "action",
+          "action": "Enter \"Audit Co\" in \"Customer\" text box",
+          "data": "Audit Co",
+          "expected": "Field shows the entered value"
+        },
+        {
+          "title": "Step 2: Click on \"Submit order\" button",
+          "status": "passed",
+          "durationMs": 30,
+          "type": "action",
+          "action": "Click on \"Submit order\" button"
+        },
+        {
+          "title": "Step 3: Text contains: Order saved",
+          "status": "passed",
+          "durationMs": 5,
+          "type": "check",
+          "action": "Check the page",
+          "expected": "Message \"Order saved\" is shown",
+          "verify": "Text contains: Order saved"
+        },
+        {
+          "title": "Step 4: Text equals: Order saved",
+          "status": "passed",
+          "durationMs": 2,
+          "type": "check",
+          "action": "Check the page",
+          "expected": "Order saved",
+          "verify": "Text equals: Order saved"
+        },
+        {
+          "title": "Step 5: Enabled: Enabled",
+          "status": "passed",
+          "durationMs": 2,
+          "type": "check",
+          "action": "Check the page",
+          "expected": "Enabled",
+          "verify": "Enabled: Enabled"
+        },
+        {
+          "title": "Safety checks: no page error, no 5xx, no console error",
+          "status": "passed",
+          "durationMs": 575,
+          "type": "safety",
+          "action": "Watch the page while the test runs",
+          "expected": "No uncaught page error, no 5xx from the app, no console error",
+          "verify": "Nothing reported a problem"
+        }
+      ],
+      "artifacts": []
+    }
+  ]
+}

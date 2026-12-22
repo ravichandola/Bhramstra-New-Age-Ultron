@@ -1,0 +1,436 @@
+{
+  "environment": {
+    "browser": "161.0.8219.4",
+    "fixture": "http://127.0.0.1:51363",
+    "companion": {
+      "ok": true,
+      "protocolVersion": 1,
+      "status": "ready",
+      "capabilities": [
+        "table-checks",
+        "closed-shadow",
+        "pdf-checks",
+        "long-recordings",
+        "pointer-gestures",
+        "api-workbench"
+      ],
+      "allowedOrigins": [
+        "http://127.0.0.1:4174",
+        "http://localhost:4174"
+      ],
+      "allowPublicReadonly": false,
+      "buildId": "83687a721fcc",
+      "pid": 17067,
+      "busy": false
+    }
+  },
+  "groundTruth": [
+    "Edit beta only",
+    "Open cart"
+  ],
+  "mutation1": {
+    "text": "Replay in browser\n\nGreen · 1.1s\n\n✓\nStep 1: Click on \"Edit\" button\n✓\nStep 2: Click on \"Cart (1)\" button",
+    "events": [
+      {
+        "action": "edit",
+        "value": "beta"
+      },
+      {
+        "action": "cart",
+        "value": "opened"
+      }
+    ],
+    "visits": [
+      {
+        "path": "/",
+        "at": 1797965941496
+      },
+      {
+        "path": "/favicon.ico",
+        "at": 1797965942026
+      },
+      {
+        "path": "/",
+        "at": 1797965943648
+      }
+    ]
+  },
+  "mutation2": {
+    "text": "Replay in browser\n\nGreen · 1.0s\n\n✓\nStep 1: Click on \"Edit\" button\n✓\nStep 2: Click on \"Cart (1)\" button",
+    "events": [
+      {
+        "action": "edit",
+        "value": "beta"
+      },
+      {
+        "action": "cart",
+        "value": "opened"
+      }
+    ],
+    "visits": [
+      {
+        "path": "/",
+        "at": 1797965941496
+      },
+      {
+        "path": "/favicon.ico",
+        "at": 1797965942026
+      },
+      {
+        "path": "/",
+        "at": 1797965943648
+      },
+      {
+        "path": "/",
+        "at": 1797965944879
+      }
+    ]
+  },
+  "mutation3": {
+    "text": "Replay in browser\n\nGreen · 2.2s\n\n✓\nStep 1: Click on \"Edit\" button\n✓\nStep 2: Click on \"Cart (1)\" button",
+    "events": [
+      {
+        "action": "edit",
+        "value": "beta"
+      },
+      {
+        "action": "cart",
+        "value": "opened"
+      }
+    ],
+    "visits": [
+      {
+        "path": "/",
+        "at": 1797965941496
+      },
+      {
+        "path": "/favicon.ico",
+        "at": 1797965942026
+      },
+      {
+        "path": "/",
+        "at": 1797965943648
+      },
+      {
+        "path": "/",
+        "at": 1797965944879
+      },
+      {
+        "path": "/",
+        "at": 1797965946167
+      }
+    ]
+  },
+  "recording": {
+    "sessions": [
+      {
+        "id": "96a520f1-9a81-41c0-afc2-7adc94bcf948",
+        "targetId": "staging",
+        "targetLabel": "Staging",
+        "origin": "127.0.0.1:51363",
+        "baseUrl": "http://127.0.0.1:51363",
+        "entryRoute": "/",
+        "pages": [],
+        "status": "stopped",
+        "collector": "Stopped",
+        "startedAt": 1797965942442,
+        "stoppedAt": 1797965942543,
+        "segments": [
+          {
+            "id": "7456a612-ebeb-4d80-8ebb-a42bcd1de1bd",
+            "startedAt": 1797965942442,
+            "endedAt": 1797965942543
+          }
+        ],
+        "gaps": [],
+        "stepVitals": [
+          {
+            "stepId": "a8ef3ed0-aa21-4d04-89e0-657cb3a06d30",
+            "stepOrder": 1,
+            "stepLabel": "Click on \"Edit\" button",
+            "actionId": "a8ef3ed0-aa21-4d04-89e0-657cb3a06d30",
+            "pageUrl": "http://127.0.0.1:51363/",
+            "pagePathname": "/",
+            "navigationType": "navigate",
+            "settleWindowMs": 500,
+            "lcp": {
+              "attribution": {
+                "loadState": "complete",
+                "target": "body"
+              },
+              "name": "LCP",
+              "navigationType": "navigate",
+              "rating": "good",
+              "timestamp": 1797965942483,
+              "value": 520
+            },
+            "inp": {
+              "attribution": {
+                "eventType": "pointerdown",
+                "target": "button"
+              },
+              "name": "INP",
+              "navigationType": "navigate",
+              "rating": "good",
+              "timestamp": 1797965942498,
+              "value": 24
+            },
+            "cls": {
+              "name": "CLS",
+              "navigationType": "navigate",
+              "rating": "good",
+              "timestamp": 1797965941994,
+              "value": 0
+            },
+            "fcp": {
+              "attribution": {
+                "loadState": "complete"
+              },
+              "name": "FCP",
+              "navigationType": "navigate",
+              "rating": "good",
+              "timestamp": 1797965942013,
+              "value": 520
+            },
+            "ttfb": null,
+            "overallRating": "good",
+            "capturedAt": 1797965942486
+          },
+          {
+            "stepId": "5b3693db-2269-4fab-9a4f-b0407ff39d7d",
+            "stepOrder": 2,
+            "stepLabel": "Click on \"Cart (1)\" button",
+            "actionId": "5b3693db-2269-4fab-9a4f-b0407ff39d7d",
+            "pageUrl": "/",
+            "pagePathname": "/",
+            "navigationType": "spa-soft",
+            "settleWindowMs": 500,
+            "lcp": null,
+            "inp": null,
+            "cls": null,
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": null,
+            "capturedAt": 1797965942509
+          }
+        ],
+        "vitalsConfig": {
+          "settleWindowMs": 500,
+          "compareTolerancePct": 5,
+          "regressionThresholdPct": 10
+        },
+        "browserContext": {
+          "viewport": {
+            "width": 606,
+            "height": 772
+          },
+          "locale": "en-US",
+          "timezoneId": "Asia/Calcutta"
+        }
+      }
+    ],
+    "actions": [
+      {
+        "id": "5b3693db-2269-4fab-9a4f-b0407ff39d7d",
+        "sessionId": "96a520f1-9a81-41c0-afc2-7adc94bcf948",
+        "step": 2,
+        "kind": "click",
+        "elementType": "button",
+        "label": "Click on \"Cart (1)\" button",
+        "timestamp": 1797965942509,
+        "selector": "internal:role=button[name=/^\\s*(?:[(\\[]?\\d{1,3}\\+?[)\\]]?\\s+)?Cart(?:\\s+[(\\[]?\\d{1,3}\\+?[)\\]]?)?\\s*$/i]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "The name has a counter that changes with use; matched by its stable words",
+              "steps": [
+                {
+                  "counter": true,
+                  "kind": "role",
+                  "name": "Cart",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Matches text with a counter that changes with use",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Cart (1)",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "Matches text with a counter that changes with use",
+              "steps": [
+                {
+                  "kind": "text",
+                  "value": "Cart (1)"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-3",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "button:nth-of-type(3)"
+                }
+              ]
+            }
+          ],
+          "documentId": "88bc5497-550e-4989-8c53-588f388be9ac",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "internal:role=button[name=/^\\s*(?:[(\\[]?\\d{1,3}\\+?[)\\]]?\\s+)?Cart(?:\\s+[(\\[]?\\d{1,3}\\+?[)\\]]?)?\\s*$/i]",
+          "version": 1
+        },
+        "sourceTabId": 1909052958,
+        "sourceFrameId": 0,
+        "durationMs": 0,
+        "result": "Clicked button \"Cart (1)\""
+      },
+      {
+        "id": "a8ef3ed0-aa21-4d04-89e0-657cb3a06d30",
+        "sessionId": "96a520f1-9a81-41c0-afc2-7adc94bcf948",
+        "step": 1,
+        "kind": "click",
+        "elementType": "button",
+        "label": "Click on \"Edit\" button",
+        "timestamp": 1797965942486,
+        "selector": "[data-row-id=\"beta\"] >> role=button[name=\"Edit\"]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 2,
+              "reason": "Exact role and accessible name",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Edit",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-1",
+              "matchCount": 2,
+              "reason": "Exact visible text",
+              "steps": [
+                {
+                  "kind": "text",
+                  "value": "Edit"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "Scoped to a named container or stable row",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "[data-row-id=\"beta\"]"
+                },
+                {
+                  "kind": "role",
+                  "name": "Edit",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-3",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "tr:nth-of-type(2) > td:nth-of-type(2) > button"
+                }
+              ]
+            }
+          ],
+          "documentId": "88bc5497-550e-4989-8c53-588f388be9ac",
+          "frames": [],
+          "selectedId": "candidate-2",
+          "selector": "[data-row-id=\"beta\"] >> role=button[name=\"Edit\"]",
+          "version": 1
+        },
+        "sourceTabId": 1909052958,
+        "sourceFrameId": 0,
+        "durationMs": 0,
+        "result": "Clicked button \"Edit\""
+      }
+    ],
+    "checkpoints": [],
+    "testCases": [
+      {
+        "id": "96a520f1-9a81-41c0-afc2-7adc94bcf948",
+        "sessionId": "96a520f1-9a81-41c0-afc2-7adc94bcf948",
+        "title": "Staging: / journey",
+        "objective": "Confirm the recorded Staging journey behaves as observed.",
+        "preconditions": "App is reachable at http://127.0.0.1:51363; start from /.",
+        "steps": [
+          {
+            "id": "tcs-a8ef3ed0-aa21-4d04-89e0-657cb3a06d30",
+            "actionId": "a8ef3ed0-aa21-4d04-89e0-657cb3a06d30",
+            "step": 1,
+            "action": "Click on \"Edit\" button",
+            "expected": "No visible change was seen. Describe what should happen.",
+            "assertion": null,
+            "assertValue": "",
+            "target": "[data-row-id=\"beta\"] >> role=button[name=\"Edit\"]",
+            "observed": "Clicked button \"Edit\"",
+            "validation": "inferred",
+            "included": true,
+            "edited": false
+          },
+          {
+            "id": "tcs-5b3693db-2269-4fab-9a4f-b0407ff39d7d",
+            "actionId": "5b3693db-2269-4fab-9a4f-b0407ff39d7d",
+            "step": 2,
+            "action": "Click on \"Cart (1)\" button",
+            "expected": "No visible change was seen. Describe what should happen.",
+            "assertion": null,
+            "assertValue": "",
+            "target": "internal:role=button[name=/^\\s*(?:[(\\[]?\\d{1,3}\\+?[)\\]]?\\s+)?Cart(?:\\s+[(\\[]?\\d{1,3}\\+?[)\\]]?)?\\s*$/i]",
+            "observed": "Clicked button \"Cart (1)\"",
+            "validation": "inferred",
+            "included": true,
+            "edited": false
+          }
+        ],
+        "status": "draft",
+        "generatedAt": 1797965942556,
+        "generatorVersion": 2
+      }
+    ]
+  },
+  "panelText": "B\nhramastra\nSet up\nRecord\nReview\n4\nExport\nExport\n\nChoose what you want to take with you. Tap a card to see formats and download.\n\nScan report\nIssues found by your latest audit\nTest script & steps\nPlaywright, HTML report, Markdown, JSON or CSV from your recording\nEXPORT SUMMARY\nEnvironment\nStaging\nOrigin\n127.0.0.1:51363\nDuration\n00:00\nActions · Checkpoints · Gaps\n2 · 0 · 0\n\nNo redundant steps found.\n\nReplay in browser\n\nGreen · 2.2s\n\n✓\nStep 1: Click on \"Edit\" button\n✓\nStep 2: Click on \"Cart (1)\" button\n\nNo sensitive or personal values detected in the typed inputs.\n\nNo failed checkpoint or replay to report. A bug report appears here when one fails.\n\nThis device cannot run the on-device model. Names stay as recorded.\n\nFile format\nPlaywright (.spec.ts)\nReport (.html)\nTest Steps (.md)\nJSON (.json)\nCSV (.csv)\nExport\nbhramastra-session-96a520f1.spec.ts\nCopy\nimport { test, expect } from '@playwright/test';\n\nconst BASE_URL = process.env.BASE_URL ?? \"http://127.0.0.1:51363\";\n\n// Logged-in app? Save a session once, then pass it in:\n//   npx playwright codegen --channel=chrome --save-storage=auth.json <url>   (log in, close the window)\n//   Google and Microsoft may refuse a blank automated browser; --channel=chrome (installed Chrome) helps. Sign in yourself.\n//   AUTH_STATE_PATH=auth.json npx playwright test\nif (process.env.AUTH_STATE_PATH) test.use({ storageState: process.env.AUTH_STATE_PATH });\n\n// Recorded in a 606x772 window, en-US, Asia/Calcutta. Layout and number/date formats depend on these; override with VIEWPORT_WIDTH, VIEWPORT_HEIGHT, LOCALE, TIMEZONE.\ntest.use({ viewport: { width: Number(process.env.VIEWPORT_WIDTH ?? 606), height: Number(process.env.VIEWPORT_HEIGHT ?? 772) }, locale: process.env.LOCALE ?? \"en-US\", timezoneId: process.env.TIMEZONE ?? \"Asia/Calcutta\" });\n\ntest(\"Staging journey\", async ({ page }) => {\n  // Cookie or consent banners appear on some runs only: accept one whenever it shows. Set KEEP_BANNERS=1 to turn this off.\n  const dismissBanners = async (p: typeof page) => {\n    if (process.env.KEEP_BANNERS === '1') return;\n    const vendor = p.locator('#onetrust-accept-btn-handler, #CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll, #CybotCookiebotDialogBodyButtonAccept, #didomi-notice-agree-button, #truste-consent-button, .cc-allow, .cc-dismiss, .fc-cta-consent');\n    const named = p.locator('[id*=\"cookie\" i], [class*=\"cookie\" i], [id*=\"consent\" i], [class*=\"consent\" i], [aria-label*=\"cookie\" i], [aria-label*=\"consent\" i]').getByRole('button', { name: /accept|allow|agree|got it|okay|\\bok\\b|i understand|continue/i });\n    await p.addLocatorHandler(vendor.or(named).first(), async (banner) => { await banner.click({ timeout: 5000 }).catch(() => {}); }, { noWaitAfter: true }).catch(() => {});\n  };\n  await dismissBanners(page);\n  page.context().on('page', (p) => void dismissBanners(p));\n\n  await page.goto(`${BASE_URL}/`);\n\n  await test.step(\"Step 1: Click on \\\"Edit\\\" button\", async () => {\n    await page.locator(\"[data-row-id=\\\"beta\\\"]\").getByRole(\"button\", { name: \"Edit\", exact: true }).click();\n  });\n  await test.step(\"Step 2: Click on \\\"Cart (1)\\\" button\", async () => {\n    await page.getByRole(\"button\", { name: /^\\s*(?:[(\\[]?\\d{1,3}\\+?[)\\]]?\\s+)?Cart(?:\\s+[(\\[]?\\d{1,3}\\+?[)\\]]?)?\\s*$/i }).click();\n  });\n});\nDelete all data\n\nRemoves recordings, steps, checkpoints, scans, reports, metrics history and saved environments or page labels from every tab. Download what you need first.\n\nDelete all data…\n2\nRecord\nReview\nExport\nRepository\nScan\nMetrics",
+  "result": {
+    "status": "passed",
+    "expectedStatus": "passed",
+    "durationMs": 6780,
+    "errors": []
+  }
+}

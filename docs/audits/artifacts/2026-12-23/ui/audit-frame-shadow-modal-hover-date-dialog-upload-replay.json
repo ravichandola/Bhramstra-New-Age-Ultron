@@ -1,0 +1,1019 @@
+{
+  "environment": {
+    "browser": "161.0.8219.4",
+    "fixture": "http://127.0.0.1:52433",
+    "companion": {
+      "ok": true,
+      "protocolVersion": 1,
+      "status": "ready",
+      "capabilities": [
+        "table-checks",
+        "closed-shadow",
+        "pdf-checks",
+        "long-recordings",
+        "pointer-gestures",
+        "api-workbench"
+      ],
+      "allowedOrigins": [
+        "http://127.0.0.1:4174",
+        "http://localhost:4174"
+      ],
+      "allowPublicReadonly": false,
+      "buildId": "83687a721fcc",
+      "pid": 45092,
+      "busy": false
+    }
+  },
+  "groundTruth": [
+    "same-origin and cross-origin frame save",
+    "both shadow buttons",
+    "hover action",
+    "date",
+    "dialog accepted",
+    "upload name"
+  ],
+  "special-controls": {
+    "text": "Replay in browser\n\nGreen · 1.1s\n\n✓\nStep 1: Click on \"Frame save\" button (in iframe: Same origin)\n✓\nStep 2: Click on \"Other origin\" element\n✓\nStep 3: Click on \"Open shadow save\" button\n✓\nStep 4: Click on \"Closed shadow save\" button\n✓\nStep 5: Hover on \"Hover toolsReveal action\" menu\n✓\nStep 6: Click on \"Reveal action\" button\n✓\nStep 7: Enter \"2027-04-15\" in \"Ship date\" text box\n✓\nStep 8: Upload \"audit.txt\" to \"Attachment\" file input\n✓\nStep 9: Click on \"Ask confirmation\" button",
+    "events": [
+      {
+        "action": "frame",
+        "value": "clicked"
+      },
+      {
+        "action": "open",
+        "value": "saved"
+      },
+      {
+        "action": "closed",
+        "value": "saved"
+      },
+      {
+        "action": "hover",
+        "value": "revealed"
+      },
+      {
+        "action": "date",
+        "value": "2027-04-15"
+      },
+      {
+        "action": "confirm",
+        "value": "yes"
+      }
+    ],
+    "visits": [
+      {
+        "path": "/",
+        "at": 1797966640963
+      },
+      {
+        "path": "/favicon.ico",
+        "at": 1797966641080
+      },
+      {
+        "path": "/",
+        "at": 1797966642677
+      }
+    ]
+  },
+  "recording": {
+    "sessions": [
+      {
+        "id": "c12ba295-aec9-44f5-a1af-802986415eb6",
+        "targetId": "staging",
+        "targetLabel": "Staging",
+        "origin": "127.0.0.1:52433",
+        "baseUrl": "http://127.0.0.1:52433",
+        "entryRoute": "/",
+        "pages": [],
+        "status": "stopped",
+        "collector": "Stopped",
+        "startedAt": 1797966641550,
+        "stoppedAt": 1797966641810,
+        "segments": [
+          {
+            "id": "4abf6ce0-3f7e-4858-8d83-8cb684185f42",
+            "startedAt": 1797966641550,
+            "endedAt": 1797966641810
+          }
+        ],
+        "gaps": [],
+        "stepVitals": [
+          {
+            "stepId": "4af8a301-aa88-4ef0-8226-16e5a3af75e1",
+            "stepOrder": 1,
+            "stepLabel": "Click on \"Frame save\" button (in iframe: Same origin)",
+            "actionId": "4af8a301-aa88-4ef0-8226-16e5a3af75e1",
+            "pageUrl": "http://127.0.0.1:52433/",
+            "pagePathname": "/",
+            "navigationType": "navigate",
+            "settleWindowMs": 500,
+            "lcp": {
+              "attribution": {
+                "loadState": "complete",
+                "target": "body"
+              },
+              "name": "LCP",
+              "navigationType": "navigate",
+              "rating": "good",
+              "timestamp": 1797966641644,
+              "value": 88
+            },
+            "inp": null,
+            "cls": {
+              "name": "CLS",
+              "navigationType": "navigate",
+              "rating": "good",
+              "timestamp": 1797966641034,
+              "value": 0
+            },
+            "fcp": {
+              "attribution": {
+                "loadState": "complete"
+              },
+              "name": "FCP",
+              "navigationType": "navigate",
+              "rating": "good",
+              "timestamp": 1797966641048,
+              "value": 88
+            },
+            "ttfb": null,
+            "overallRating": "good",
+            "capturedAt": 1797966641619
+          },
+          {
+            "stepId": "55078666-4eef-4a58-bedc-e97f724f2790",
+            "stepOrder": 2,
+            "stepLabel": "Click on \"Other origin\" element",
+            "actionId": "55078666-4eef-4a58-bedc-e97f724f2790",
+            "pageUrl": "http://127.0.0.1:52433/",
+            "pagePathname": "/",
+            "navigationType": "spa-soft",
+            "settleWindowMs": 500,
+            "lcp": null,
+            "inp": {
+              "attribution": {
+                "eventType": "pointerdown",
+                "target": "iframe"
+              },
+              "name": "INP",
+              "navigationType": "spa-soft",
+              "rating": "good",
+              "timestamp": 1797966641649,
+              "value": 16
+            },
+            "cls": null,
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": "good",
+            "capturedAt": 1797966641646
+          },
+          {
+            "stepId": "f4b0cb80-256e-4fd5-a593-407f8afddac7",
+            "stepOrder": 3,
+            "stepLabel": "Click on \"Open shadow save\" button",
+            "actionId": "f4b0cb80-256e-4fd5-a593-407f8afddac7",
+            "pageUrl": "/",
+            "pagePathname": "/",
+            "navigationType": "spa-soft",
+            "settleWindowMs": 500,
+            "lcp": null,
+            "inp": null,
+            "cls": null,
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": null,
+            "capturedAt": 1797966641668
+          },
+          {
+            "stepId": "56d4a8c3-08ae-4fd3-a189-22a546fc81b7",
+            "stepOrder": 4,
+            "stepLabel": "Click on \"Closed shadow save\" button",
+            "actionId": "56d4a8c3-08ae-4fd3-a189-22a546fc81b7",
+            "pageUrl": "/",
+            "pagePathname": "/",
+            "navigationType": "spa-soft",
+            "settleWindowMs": 500,
+            "lcp": null,
+            "inp": null,
+            "cls": null,
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": null,
+            "capturedAt": 1797966641674
+          },
+          {
+            "stepId": "15bad8f0-8b93-4ef5-af32-82ba5857327c",
+            "stepOrder": 5,
+            "stepLabel": "Hover on \"Hover toolsReveal action\" menu",
+            "actionId": "15bad8f0-8b93-4ef5-af32-82ba5857327c",
+            "pageUrl": "/",
+            "pagePathname": "/",
+            "navigationType": "spa-soft",
+            "settleWindowMs": 500,
+            "lcp": null,
+            "inp": null,
+            "cls": null,
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": null,
+            "capturedAt": 1797966641717
+          },
+          {
+            "stepId": "bac4e067-ff55-49ef-86df-b244cf09ca44",
+            "stepOrder": 6,
+            "stepLabel": "Click on \"Reveal action\" button",
+            "actionId": "bac4e067-ff55-49ef-86df-b244cf09ca44",
+            "pageUrl": "/",
+            "pagePathname": "/",
+            "navigationType": "spa-soft",
+            "settleWindowMs": 500,
+            "lcp": null,
+            "inp": null,
+            "cls": null,
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": null,
+            "capturedAt": 1797966641718
+          },
+          {
+            "stepId": "8580aa4e-7989-4146-81cc-d7df60df7686",
+            "stepOrder": 7,
+            "stepLabel": "Enter \"2027-04-15\" in \"Ship date\" text box",
+            "actionId": "8580aa4e-7989-4146-81cc-d7df60df7686",
+            "pageUrl": "/",
+            "pagePathname": "/",
+            "navigationType": "spa-soft",
+            "settleWindowMs": 500,
+            "lcp": null,
+            "inp": null,
+            "cls": null,
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": null,
+            "capturedAt": 1797966641724
+          },
+          {
+            "stepId": "4f7f87c9-c3d8-4e9a-9f3d-a8d53587eed2",
+            "stepOrder": 8,
+            "stepLabel": "Upload \"audit.txt\" to \"Attachment\" file input",
+            "actionId": "4f7f87c9-c3d8-4e9a-9f3d-a8d53587eed2",
+            "pageUrl": "http://127.0.0.1:52433/",
+            "pagePathname": "/",
+            "navigationType": "spa-soft",
+            "settleWindowMs": 500,
+            "lcp": null,
+            "inp": {
+              "attribution": {
+                "eventType": "pointerdown",
+                "target": "button"
+              },
+              "name": "INP",
+              "navigationType": "spa-soft",
+              "rating": "good",
+              "timestamp": 1797966641733,
+              "value": 24
+            },
+            "cls": null,
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": "good",
+            "capturedAt": 1797966641732
+          },
+          {
+            "stepId": "61232c46-5360-410e-8ac8-ec6b9636f193",
+            "stepOrder": 9,
+            "stepLabel": "Click on \"Ask confirmation\" button",
+            "actionId": "61232c46-5360-410e-8ac8-ec6b9636f193",
+            "pageUrl": "/",
+            "pagePathname": "/",
+            "navigationType": "spa-soft",
+            "settleWindowMs": 500,
+            "lcp": null,
+            "inp": null,
+            "cls": null,
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": null,
+            "capturedAt": 1797966641768
+          }
+        ],
+        "vitalsConfig": {
+          "settleWindowMs": 500,
+          "compareTolerancePct": 5,
+          "regressionThresholdPct": 10
+        },
+        "browserContext": {
+          "viewport": {
+            "width": 580,
+            "height": 772
+          },
+          "locale": "en-US",
+          "timezoneId": "Asia/Calcutta"
+        }
+      }
+    ],
+    "actions": [
+      {
+        "id": "15bad8f0-8b93-4ef5-af32-82ba5857327c",
+        "sessionId": "c12ba295-aec9-44f5-a1af-802986415eb6",
+        "step": 5,
+        "kind": "hover",
+        "elementType": "menu",
+        "label": "Hover on \"Hover toolsReveal action\" menu",
+        "timestamp": 1797966641717,
+        "selector": "text=\"Hover toolsReveal action\"",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Exact visible text",
+              "steps": [
+                {
+                  "kind": "text",
+                  "value": "Hover toolsReveal action"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "div:nth-of-type(3)"
+                }
+              ]
+            }
+          ],
+          "documentId": "1dedae21-f0e3-4bd8-aff4-b769c59a5159",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "text=\"Hover toolsReveal action\"",
+          "version": 1
+        },
+        "sourceTabId": 1996069557,
+        "sourceFrameId": 0,
+        "durationMs": 0,
+        "result": "Hovered menu \"Hover toolsReveal action\""
+      },
+      {
+        "id": "4af8a301-aa88-4ef0-8226-16e5a3af75e1",
+        "sessionId": "c12ba295-aec9-44f5-a1af-802986415eb6",
+        "step": 1,
+        "kind": "click",
+        "elementType": "button",
+        "label": "Click on \"Frame save\" button (in iframe: Same origin)",
+        "frameLabel": "Same origin",
+        "frameSelector": "iframe[title=\"Same\\ origin\"]",
+        "timestamp": 1797966641619,
+        "selector": "role=button[name=\"Frame save\"]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Exact role and accessible name",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Frame save",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Exact visible text",
+              "steps": [
+                {
+                  "kind": "text",
+                  "value": "Frame save"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "button"
+                }
+              ]
+            }
+          ],
+          "documentId": "13be1e52-8a69-4da6-a3f8-1f04df829a11",
+          "frames": [
+            "iframe:nth-of-type(1)"
+          ],
+          "selectedId": "candidate-0",
+          "selector": "role=button[name=\"Frame save\"]",
+          "version": 1
+        },
+        "sourceTabId": 1996069557,
+        "sourceFrameId": 4,
+        "durationMs": 0,
+        "result": "Clicked button \"Frame save\""
+      },
+      {
+        "id": "4f7f87c9-c3d8-4e9a-9f3d-a8d53587eed2",
+        "sessionId": "c12ba295-aec9-44f5-a1af-802986415eb6",
+        "step": 8,
+        "kind": "input",
+        "elementType": "file",
+        "label": "Upload \"audit.txt\" to \"Attachment\" file input",
+        "timestamp": 1797966641732,
+        "selector": "label=\"Attachment\"",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Associated label",
+              "steps": [
+                {
+                  "kind": "label",
+                  "value": "Attachment"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "label:nth-of-type(7) > input"
+                }
+              ]
+            }
+          ],
+          "documentId": "1dedae21-f0e3-4bd8-aff4-b769c59a5159",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "label=\"Attachment\"",
+          "version": 1
+        },
+        "sourceTabId": 1996069557,
+        "sourceFrameId": 0,
+        "inputValue": "audit.txt",
+        "durationMs": 0,
+        "result": "Selected file \"audit.txt\""
+      },
+      {
+        "id": "55078666-4eef-4a58-bedc-e97f724f2790",
+        "sessionId": "c12ba295-aec9-44f5-a1af-802986415eb6",
+        "step": 2,
+        "kind": "click",
+        "elementType": "element",
+        "label": "Click on \"Other origin\" element",
+        "timestamp": 1797966641646,
+        "selector": "[title=\"Other\\ origin\"]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Exact title",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "[title=\"Other\\ origin\"]"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "iframe:nth-of-type(2)"
+                }
+              ]
+            }
+          ],
+          "documentId": "1dedae21-f0e3-4bd8-aff4-b769c59a5159",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "[title=\"Other\\ origin\"]",
+          "version": 1
+        },
+        "sourceTabId": 1996069557,
+        "sourceFrameId": 0,
+        "durationMs": 0,
+        "result": "Clicked element \"Other origin\"",
+        "inferred": {
+          "confidence": "unsure",
+          "signals": []
+        }
+      },
+      {
+        "id": "56d4a8c3-08ae-4fd3-a189-22a546fc81b7",
+        "sessionId": "c12ba295-aec9-44f5-a1af-802986415eb6",
+        "step": 4,
+        "kind": "click",
+        "elementType": "button",
+        "label": "Click on \"Closed shadow save\" button",
+        "timestamp": 1797966641674,
+        "selector": "role=button[name=\"Closed shadow save\"]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Exact role and accessible name",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Closed shadow save",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Exact visible text",
+              "steps": [
+                {
+                  "kind": "text",
+                  "value": "Closed shadow save"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "Scoped to a shadow host",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "#closed-host"
+                },
+                {
+                  "kind": "role",
+                  "name": "Closed shadow save",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-3",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "#closed-host"
+                },
+                {
+                  "kind": "css",
+                  "value": "button"
+                }
+              ]
+            }
+          ],
+          "closedShadow": true,
+          "documentId": "1dedae21-f0e3-4bd8-aff4-b769c59a5159",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "role=button[name=\"Closed shadow save\"]",
+          "version": 1
+        },
+        "sourceTabId": 1996069557,
+        "sourceFrameId": 0,
+        "durationMs": 0,
+        "result": "Clicked button \"Closed shadow save\""
+      },
+      {
+        "id": "61232c46-5360-410e-8ac8-ec6b9636f193",
+        "sessionId": "c12ba295-aec9-44f5-a1af-802986415eb6",
+        "step": 9,
+        "kind": "click",
+        "elementType": "button",
+        "label": "Click on \"Ask confirmation\" button",
+        "timestamp": 1797966641768,
+        "selector": "role=button[name=\"Ask confirmation\"]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Exact role and accessible name",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Ask confirmation",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Exact visible text",
+              "steps": [
+                {
+                  "kind": "text",
+                  "value": "Ask confirmation"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "button:nth-of-type(6)"
+                }
+              ]
+            }
+          ],
+          "documentId": "1dedae21-f0e3-4bd8-aff4-b769c59a5159",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "role=button[name=\"Ask confirmation\"]",
+          "version": 1
+        },
+        "sourceTabId": 1996069557,
+        "sourceFrameId": 0,
+        "durationMs": 0,
+        "result": "Clicked button \"Ask confirmation\"",
+        "dialogs": [
+          {
+            "accepted": true,
+            "message": "Continue order?",
+            "type": "confirm"
+          }
+        ]
+      },
+      {
+        "id": "8580aa4e-7989-4146-81cc-d7df60df7686",
+        "sessionId": "c12ba295-aec9-44f5-a1af-802986415eb6",
+        "step": 7,
+        "kind": "input",
+        "elementType": "text box",
+        "label": "Enter \"2027-04-15\" in \"Ship date\" text box",
+        "timestamp": 1797966641724,
+        "selector": "label=\"Ship date\"",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Associated label",
+              "steps": [
+                {
+                  "kind": "label",
+                  "value": "Ship date"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "label:nth-of-type(6) > input"
+                }
+              ]
+            }
+          ],
+          "documentId": "1dedae21-f0e3-4bd8-aff4-b769c59a5159",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "label=\"Ship date\"",
+          "version": 1
+        },
+        "sourceTabId": 1996069557,
+        "sourceFrameId": 0,
+        "inputValue": "2027-04-15",
+        "durationMs": 1,
+        "result": "Entered \"2027-04-15\""
+      },
+      {
+        "id": "bac4e067-ff55-49ef-86df-b244cf09ca44",
+        "sessionId": "c12ba295-aec9-44f5-a1af-802986415eb6",
+        "step": 6,
+        "kind": "click",
+        "elementType": "button",
+        "label": "Click on \"Reveal action\" button",
+        "timestamp": 1797966641718,
+        "selector": "role=button[name=\"Reveal action\"]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Exact role and accessible name",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Reveal action",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Exact visible text",
+              "steps": [
+                {
+                  "kind": "text",
+                  "value": "Reveal action"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "div:nth-of-type(3) > button"
+                }
+              ]
+            }
+          ],
+          "documentId": "1dedae21-f0e3-4bd8-aff4-b769c59a5159",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "role=button[name=\"Reveal action\"]",
+          "version": 1
+        },
+        "sourceTabId": 1996069557,
+        "sourceFrameId": 0,
+        "durationMs": 0,
+        "result": "Clicked button \"Reveal action\""
+      },
+      {
+        "id": "f4b0cb80-256e-4fd5-a593-407f8afddac7",
+        "sessionId": "c12ba295-aec9-44f5-a1af-802986415eb6",
+        "step": 3,
+        "kind": "click",
+        "elementType": "button",
+        "label": "Click on \"Open shadow save\" button",
+        "timestamp": 1797966641668,
+        "selector": "role=button[name=\"Open shadow save\"]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Exact role and accessible name",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Open shadow save",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Exact visible text",
+              "steps": [
+                {
+                  "kind": "text",
+                  "value": "Open shadow save"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "Scoped to a shadow host",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "#open-host"
+                },
+                {
+                  "kind": "role",
+                  "name": "Open shadow save",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-3",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "#open-host"
+                },
+                {
+                  "kind": "css",
+                  "value": "button"
+                }
+              ]
+            }
+          ],
+          "documentId": "1dedae21-f0e3-4bd8-aff4-b769c59a5159",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "role=button[name=\"Open shadow save\"]",
+          "version": 1
+        },
+        "sourceTabId": 1996069557,
+        "sourceFrameId": 0,
+        "durationMs": 0,
+        "result": "Clicked button \"Open shadow save\""
+      }
+    ],
+    "checkpoints": [],
+    "testCases": [
+      {
+        "id": "c12ba295-aec9-44f5-a1af-802986415eb6",
+        "sessionId": "c12ba295-aec9-44f5-a1af-802986415eb6",
+        "title": "Staging: / journey",
+        "objective": "Confirm the recorded Staging journey behaves as observed.",
+        "preconditions": "App is reachable at http://127.0.0.1:52433; start from /.",
+        "steps": [
+          {
+            "id": "tcs-4af8a301-aa88-4ef0-8226-16e5a3af75e1",
+            "actionId": "4af8a301-aa88-4ef0-8226-16e5a3af75e1",
+            "step": 1,
+            "action": "Click on \"Frame save\" button (in iframe: Same origin)",
+            "expected": "No visible change was seen. Describe what should happen.",
+            "assertion": null,
+            "assertValue": "",
+            "target": "role=button[name=\"Frame save\"]",
+            "frameSelector": "iframe[title=\"Same\\ origin\"]",
+            "observed": "Clicked button \"Frame save\"",
+            "validation": "inferred",
+            "included": true,
+            "edited": false
+          },
+          {
+            "id": "tcs-55078666-4eef-4a58-bedc-e97f724f2790",
+            "actionId": "55078666-4eef-4a58-bedc-e97f724f2790",
+            "step": 2,
+            "action": "Click on \"Other origin\" element",
+            "expected": "No visible change was seen. Describe what should happen.",
+            "assertion": null,
+            "assertValue": "",
+            "target": "[title=\"Other\\ origin\"]",
+            "observed": "Clicked element \"Other origin\"",
+            "validation": "inferred",
+            "included": true,
+            "edited": false,
+            "unsureClick": true,
+            "optional": true
+          },
+          {
+            "id": "tcs-f4b0cb80-256e-4fd5-a593-407f8afddac7",
+            "actionId": "f4b0cb80-256e-4fd5-a593-407f8afddac7",
+            "step": 3,
+            "action": "Click on \"Open shadow save\" button",
+            "expected": "No visible change was seen. Describe what should happen.",
+            "assertion": null,
+            "assertValue": "",
+            "target": "role=button[name=\"Open shadow save\"]",
+            "observed": "Clicked button \"Open shadow save\"",
+            "validation": "inferred",
+            "included": true,
+            "edited": false
+          },
+          {
+            "id": "tcs-56d4a8c3-08ae-4fd3-a189-22a546fc81b7",
+            "actionId": "56d4a8c3-08ae-4fd3-a189-22a546fc81b7",
+            "step": 4,
+            "action": "Click on \"Closed shadow save\" button",
+            "expected": "No visible change was seen. Describe what should happen.",
+            "assertion": null,
+            "assertValue": "",
+            "target": "role=button[name=\"Closed shadow save\"]",
+            "observed": "Clicked button \"Closed shadow save\"",
+            "validation": "inferred",
+            "included": true,
+            "edited": false
+          },
+          {
+            "id": "tcs-15bad8f0-8b93-4ef5-af32-82ba5857327c",
+            "actionId": "15bad8f0-8b93-4ef5-af32-82ba5857327c",
+            "step": 5,
+            "action": "Hover on \"Hover toolsReveal action\" menu",
+            "expected": "Hover on \"Hover toolsReveal action\" menu is visible",
+            "assertion": "visible",
+            "assertValue": "",
+            "target": "text=\"Hover toolsReveal action\"",
+            "observed": "Hovered menu \"Hover toolsReveal action\"",
+            "validation": "inferred",
+            "included": true,
+            "edited": false
+          },
+          {
+            "id": "tcs-bac4e067-ff55-49ef-86df-b244cf09ca44",
+            "actionId": "bac4e067-ff55-49ef-86df-b244cf09ca44",
+            "step": 6,
+            "action": "Click on \"Reveal action\" button",
+            "expected": "No visible change was seen. Describe what should happen.",
+            "assertion": null,
+            "assertValue": "",
+            "target": "role=button[name=\"Reveal action\"]",
+            "observed": "Clicked button \"Reveal action\"",
+            "validation": "inferred",
+            "included": true,
+            "edited": false
+          },
+          {
+            "id": "tcs-8580aa4e-7989-4146-81cc-d7df60df7686",
+            "actionId": "8580aa4e-7989-4146-81cc-d7df60df7686",
+            "step": 7,
+            "action": "Enter \"2027-04-15\" in \"Ship date\" text box",
+            "expected": "Field shows the entered value",
+            "assertion": null,
+            "assertValue": "",
+            "target": "label=\"Ship date\"",
+            "observed": "Entered \"2027-04-15\"",
+            "validation": "inferred",
+            "included": true,
+            "edited": false
+          },
+          {
+            "id": "tcs-4f7f87c9-c3d8-4e9a-9f3d-a8d53587eed2",
+            "actionId": "4f7f87c9-c3d8-4e9a-9f3d-a8d53587eed2",
+            "step": 8,
+            "action": "Upload \"audit.txt\" to \"Attachment\" file input",
+            "expected": "Field shows the entered value",
+            "assertion": null,
+            "assertValue": "",
+            "target": "label=\"Attachment\"",
+            "observed": "Selected file \"audit.txt\"",
+            "validation": "inferred",
+            "included": true,
+            "edited": false
+          },
+          {
+            "id": "tcs-61232c46-5360-410e-8ac8-ec6b9636f193",
+            "actionId": "61232c46-5360-410e-8ac8-ec6b9636f193",
+            "step": 9,
+            "action": "Click on \"Ask confirmation\" button",
+            "expected": "No visible change was seen. Describe what should happen.",
+            "assertion": null,
+            "assertValue": "",
+            "target": "role=button[name=\"Ask confirmation\"]",
+            "observed": "Clicked button \"Ask confirmation\"",
+            "validation": "inferred",
+            "included": true,
+            "edited": false
+          }
+        ],
+        "status": "draft",
+        "generatedAt": 1797966641822,
+        "generatorVersion": 2
+      }
+    ]
+  },
+  "panelText": "B\nhramastra\nSet up\nRecord\nReview\n4\nExport\nExport\n\nChoose what you want to take with you. Tap a card to see formats and download.\n\nScan report\nIssues found by your latest audit\nTest script & steps\nPlaywright, HTML report, Markdown, JSON or CSV from your recording\nEXPORT SUMMARY\nEnvironment\nStaging\nOrigin\n127.0.0.1:52433\nDuration\n00:00\nActions · Checkpoints · Gaps\n9 · 0 · 0\n\nNo redundant steps found.\n\nReplay in browser\n\nGreen · 1.1s\n\n✓\nStep 1: Click on \"Frame save\" button (in iframe: Same origin)\n✓\nStep 2: Click on \"Other origin\" element\n✓\nStep 3: Click on \"Open shadow save\" button\n✓\nStep 4: Click on \"Closed shadow save\" button\n✓\nStep 5: Hover on \"Hover toolsReveal action\" menu\n✓\nStep 6: Click on \"Reveal action\" button\n✓\nStep 7: Enter \"2027-04-15\" in \"Ship date\" text box\n✓\nStep 8: Upload \"audit.txt\" to \"Attachment\" file input\n✓\nStep 9: Click on \"Ask confirmation\" button\n\nNo sensitive or personal values detected in the typed inputs.\n\nNo failed checkpoint or replay to report. A bug report appears here when one fails.\n\nThis device cannot run the on-device model. Names stay as recorded.\n\nFile format\nPlaywright (.spec.ts)\nReport (.html)\nTest Steps (.md)\nJSON (.json)\nCSV (.csv)\nExport\nbhramastra-session-c12ba295.spec.ts\nCopy\nimport { test, expect, type Dialog } from '@playwright/test';\nimport { existsSync, readFileSync } from 'node:fs';\n\nconst BASE_URL = process.env.BASE_URL ?? \"http://127.0.0.1:52433\";\n\n// Runtime inputs (set as environment variables):\n//   UPLOAD_1: path(s) of the file(s) to upload, comma-separated (recorded: audit.txt)\n\n// Logged-in app? Save a session once, then pass it in:\n//   npx playwright codegen --channel=chrome --save-storage=auth.json <url>   (log in, close the window)\n//   Google and Microsoft may refuse a blank automated browser; --channel=chrome (installed Chrome) helps. Sign in yourself.\n//   AUTH_STATE_PATH=auth.json npx playwright test\nif (process.env.AUTH_STATE_PATH) test.use({ storageState: process.env.AUTH_STATE_PATH });\n\n// Recorded in a 580x772 window, en-US, Asia/Calcutta. Layout and number/date formats depend on these; override with VIEWPORT_WIDTH, VIEWPORT_HEIGHT, LOCALE, TIMEZONE.\ntest.use({ viewport: { width: Number(process.env.VIEWPORT_WIDTH ?? 580), height: Number(process.env.VIEWPORT_HEIGHT ?? 772) }, locale: process.env.LOCALE ?? \"en-US\", timezoneId: process.env.TIMEZONE ?? \"Asia/Calcutta\" });\n\n// Some steps are inside closed components. Playwright reaches only open ones, so this test opens them before any page script runs.\n// While it runs, page scripts can read inside those components too.\ntest.beforeEach(async ({ context }) => {\n  await context.addInitScript(() => {\n    const attach = Element.prototype.attachShadow;\n    Element.prototype.attachShadow = function (init) { return attach.call(this, { ...init, mode: 'open' }); };\n  });\n});\n\n// Data-driven: one run per row of DATA_FILE (.csv or .json). Columns are field names; an empty cell keeps the\n// recorded value. Without a file the test runs once with the recorded values.\nconst loadRows = (file: string | undefined): Record<string, string>[] => {\n  if (!file || !existsSync(file)) return [{}];\n  const text = readFileSync(file, 'utf8').replace(/^\\uFEFF/, '');\n  if (/\\.json$/i.test(file)) {\n    const rows = JSON.parse(text) as Record<string, unknown>[];\n    return Array.isArray(rows) && rows.length ? rows.map((r) => Object.fromEntries(Object.entries(r).filter(([, v]) => v !== null && v !== '').map(([k, v]) => [k.trim(), String(v)]))) : [{}];\n  }\n  const cells = (line: string) => {\n    const out: string[] = []; let cur = ''; let quoted = false;\n    for (let i = 0; i < line.length; i += 1) {\n      const ch = line[i];\n      if (quoted) { if (ch === '\"' && line[i + 1] === '\"') { cur += '\"'; i += 1; } else if (ch === '\"') quoted = false; else cur += ch; }\n      else if (ch === '\"') quoted = true; else if (ch === ',') { out.push(cur); cur = ''; } else cur += ch;\n    }\n    return [...out, cur];\n  };\n  const [header, ...lines] = text.split(/\\r?\\n/).filter((l) => l.trim());\n  if (!header) return [{}];\n  const keys = cells(header).map((k) => k.trim());\n  const rows = lines.map((l) => Object.fromEntries(cells(l).map((v, i) => [keys[i] ?? '', v] as const).filter(([k, v]) => k && v !== '')));\n  return rows.length ? rows : [{}];\n};\nconst DATA_ROWS = loadRows(process.env.DATA_FILE);\nconst pick = (row: Record<string, string>, column: string, recorded: string) => row[column] ?? recorded;\n\nfor (const [rowIndex, row] of DATA_ROWS.entries()) {\ntest(`Staging journey${DATA_ROWS.length > 1 ? ` (data row ${rowIndex + 1})` : ''}`, async ({ page }) => {\n  // Native dialogs are answered the way they were answered while recording; any other dialog is accepted.\n  const dialogPlan: { accept: boolean; promptText?: string }[] = [];\n  const onDialog = (d: Dialog) => {\n    const planned = dialogPlan.shift();\n    test.info().annotations.push({ type: 'dialog', description: `${d.type()}: ${d.message()}`.slice(0, 300) });\n    void (planned && !planned.accept ? d.dismiss() : d.accept(planned?.promptText)).catch(() => {});\n  };\n  page.on('dialog', onDialog);\n  page.context().on('page', (p) => p.on('dialog', onDialog));\n\n  // Cookie or consent banners appear on some runs only: accept one whenever it shows. Set KEEP_BANNERS=1 to turn this off.\n  const dismissBanners = async (p: typeof page) => {\n    if (process.env.KEEP_BANNERS === '1') return;\n    const vendor = p.locator('#onetrust-accept-btn-handler, #CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll, #CybotCookiebotDialogBodyButtonAccept, #didomi-notice-agree-button, #truste-consent-button, .cc-allow, .cc-dismiss, .fc-cta-consent');\n    const named = p.locator('[id*=\"cookie\" i], [class*=\"cookie\" i], [id*=\"consent\" i], [class*=\"consent\" i], [aria-label*=\"cookie\" i], [aria-label*=\"consent\" i]').getByRole('button', { name: /accept|allow|agree|got it|okay|\\bok\\b|i understand|continue/i });\n    await p.addLocatorHandler(vendor.or(named).first(), async (banner) => { await banner.click({ timeout: 5000 }).catch(() => {}); }, { noWaitAfter: true }).catch(() => {});\n  };\n  await dismissBanners(page);\n  page.context().on('page', (p) => void dismissBanners(p));\n\n  await page.goto(`${BASE_URL}/`);\n\n  await test.step(\"Step 1: Click on \\\"Frame save\\\" button (in iframe: Same origin)\", async () => {\n    await page.frameLocator(\"iframe:nth-of-type(1)\").getByRole(\"button\", { name: \"Frame save\", exact: true }).click();\n  });\n  await test.step(\"Step 2: Click on \\\"Other origin\\\" element\", async () => {\n    await page.locator(\"[title=\\\"Other\\\\ origin\\\"]\").click();\n  });\n  await test.step(\"Step 3: Click on \\\"Open shadow save\\\" button\", async () => {\n    await page.getByRole(\"button\", { name: \"Open shadow save\", exact: true }).click();\n  });\n  await test.step(\"Step 4: Click on \\\"Closed shadow save\\\" button\", async () => {\n    await page.getByRole(\"button\", { name: \"Closed shadow save\", exact: true }).click();\n  });\n  await test.step(\"Step 5: Hover on \\\"Hover toolsReveal action\\\" menu\", async () => {\n    await page.getByText(\"Hover toolsReveal action\", { exact: true }).hover();\n  });\n  await test.step(\"Step 6: Click on \\\"Reveal action\\\" button\", async () => {\n    await page.getByRole(\"button\", { name: \"Reveal action\", exact: true }).click();\n  });\n  await test.step(\"Step 7: Enter \\\"2027-04-15\\\" in \\\"Ship date\\\" text box\", async () => {\n    await page.getByLabel(\"Ship date\", { exact: true }).fill(pick(row, \"Ship date\", \"2027-04-15\"));\n  });\n  await test.step(\"Step 8: Upload \\\"audit.txt\\\" to \\\"Attachment\\\" file input\", async () => {\n    await page.getByLabel(\"Attachment\", { exact: true }).setInputFiles((process.env.UPLOAD_1 ?? '').split(',').filter(Boolean));\n  });\n  await test.step(\"Step 9: Click on \\\"Ask confirmation\\\" button\", async () => {\n    // This step opened a native dialog while recording: confirm \"Continue order?\"\n    dialogPlan.push({ accept: true });\n    await page.getByRole(\"button\", { name: \"Ask confirmation\", exact: true }).click();\n    await expect.poll(() => dialogPlan.length, { message: \"Expected the recorded dialog to appear: confirm \\\"Continue order?\\\"\", timeout: 10000 }).toBe(0);\n  });\n});\n}\nDelete all data\n\nRemoves recordings, steps, checkpoints, scans, reports, metrics history and saved environments or page labels from every tab. Download what you need first.\n\nDelete all data…\nTest case drafted: 9 steps. Fix anything marked, then authorize it.\n9\nRecord\nReview\nExport\nRepository\nScan\nMetrics",
+  "result": {
+    "status": "failed",
+    "expectedStatus": "passed",
+    "durationMs": 3097,
+    "errors": [
+      "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoHaveLength\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected length: \u001b[32m2\u001b[39m\nReceived length: \u001b[31m1\u001b[39m\nReceived array:  \u001b[31m[{\"action\": \"frame\", \"value\": \"clicked\"}]\u001b[39m"
+    ]
+  }
+}
