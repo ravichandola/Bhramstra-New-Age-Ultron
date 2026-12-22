@@ -13,6 +13,7 @@ import type { WorkspaceRole } from '../../domain/workspace';
 import { useFeedback } from '../../shared/feedback';
 import { H3, LoadError, Loading } from '../../shared/layout';
 import { message, useLoad } from '../../shared/useLoad';
+import { ApiRunsPanel } from './ApiRunsPanel';
 import { DataFileSection } from './DataFileSection';
 
 const EMPTY: SuiteDefinition = { format: 1, steps: [], data: null };
@@ -167,6 +168,8 @@ export function ApiSuiteEditor({ workspaceId, role, suite: initial, tree, onChan
         )}
         {dirty && <Pill tone="warning">Unsaved changes</Pill>}
       </div>
+
+      {!dirty && <ApiRunsPanel workspaceId={workspaceId} suite={suite} />}
 
       <section aria-labelledby="suite-history-title" className="flex flex-col gap-2">
         <h3 id="suite-history-title" className={H3}>Revision history</h3>
