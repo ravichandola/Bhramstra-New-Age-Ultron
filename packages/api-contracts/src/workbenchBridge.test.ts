@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BRIDGE_LIMITS, secretNameSchema, workbenchExecuteSchema, workbenchSecretSetupRequestSchema,
   workbenchSecretSetupResponseSchema, workbenchSecretStatusRequestSchema, workbenchSecretStatusResponseSchema, workbenchHelloRequestSchema, workbenchHelloResponseSchema,
-  workbenchPortReplySchema, workbenchPortRequestSchema,
+  workbenchPortReplySchema, workbenchPortRequestSchema, workbenchRunnersRequestSchema, workbenchRunnersResponseSchema,
 } from './workbenchBridge';
 
 const hello = {
@@ -189,3 +189,31 @@ describe('secret status and setup messages', () => {
   });
 });
 
+
+describe('runner choice and the runner list', () => {
+  const base = {
+    type: 'BHRAMASTRA_WORKBENCH_EXECUTE', version: 1, executionId: '3b241101-e2bb-4255-8caf-4136c566a962',
+    userId: '3b241101-e2bb-4255-8caf-4136c566a962', workspaceId: '3b241101-e2bb-4255-8caf-4136c566a962', variables: {},
+    definition: {
+      id: 'r', revision: 1, method: 'GET', url: 'http://127.0.0.1:1/echo', query: [], headers: [], auth: { type: 'none' },
+      body: { kind: 'none' },
+      settings: { followRedirects: false, maxRedirects: 0, timeouts: { connectMs: 1000, headersMs: 1000, totalMs: 1000 } },
+    },
+  };
+
+  it('accepts a request with or without a runner, and refuses a runner that does not exist', () => {
+    expect(workbenchExecuteSchema.safeParse(base).success).toBe(true);
+    expect(workbenchExecuteSchema.safeParse({ ...base, runner: 'companion', environmentId: 'env-1' }).success).toBe(true);
+    expect(workbenchExecuteSchema.safeParse({ ...base, runner: 'cloud' }).success).toBe(false);
+    expect(workbenchExecuteSchema.safeParse({ ...base, environmentId: '' }).success).toBe(false);
+  });
+
+  it('describes the runner list', () => {
+    expect(workbenchRunnersRequestSchema.safeParse({ type: 'BHRAMASTRA_WORKBENCH_RUNNERS', version: 1 }).success).toBe(true);
+    expect(workbenchRunnersRequestSchema.safeParse({ type: 'BHRAMASTRA_WORKBENCH_RUNNERS', version: 1, userId: 'x' }).success).toBe(false);
+    expect(workbenchRunnersResponseSchema.safeParse({
+      type: 'BHRAMASTRA_WORKBENCH_RUNNERS_RESULT', version: 1,
+      runners: [{ runner: 'browser', state: 'ready' }, { runner: 'companion', state: 'unavailable' }],
+    }).success).toBe(true);
+  });
+});

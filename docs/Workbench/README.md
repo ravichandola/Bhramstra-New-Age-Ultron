@@ -188,6 +188,15 @@ timings and the runner. A response body is stored only when the workspace allows
 Uploading the body bytes to Storage is behind a port (`HistoryBodyUploader`) that has no real implementation yet, so the tick stays off
 until the Storage bucket and the extension-to-Console hand-off of kept bytes are added. Migration `20270103090000_api_history.sql`
 must be applied first.
+## Send from this computer
+
+When the Bhramastra companion is running, a **Send from** choice appears beside Send. **This computer** sends with Node
+instead of the browser: any header (including Host and Cookie), a cookie jar per environment, every redirect hop,
+HTTP/2 and DNS, TCP, TLS, first-byte and transfer time. **Compare runners** shows what each can do. You still approve
+each address in the extension, and the companion refuses anything else, redirects included. If the companion stops
+mid-send you see a tool error, not an API error. Secrets from the operating system keyring are not available yet
+(see [spike S5](./spikes/s5-keyring.md)), so a request that needs a secret is not sent from this computer.
+Details: [Companion](../companion.md#api-workbench-the-computer-runner).
 
 ## The plan in one view
 

@@ -15,10 +15,12 @@ export function installDependencies(rootDir, dir) {
   const version = require('playwright/package.json').version;
   // Generated PDF checks import it, and the companion reports `pdf-checks` only when it resolves.
   const pdfjs = JSON.parse(readFileSync(join(rootDir, 'package.json'), 'utf8')).dependencies['pdfjs-dist'];
+  // The Computer runner of the API Workbench sends with undici; the companion bundle keeps it as an import.
+  const undici = JSON.parse(readFileSync(join(rootDir, 'packages/api-node/package.json'), 'utf8')).dependencies.undici;
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     join(dir, 'package.json'),
-    `${JSON.stringify({ name: 'bhramastra-companion', private: true, type: 'module', dependencies: { playwright: version, '@playwright/test': version, 'pdfjs-dist': pdfjs } }, null, 2)}\n`
+    `${JSON.stringify({ name: 'bhramastra-companion', private: true, type: 'module', dependencies: { playwright: version, '@playwright/test': version, 'pdfjs-dist': pdfjs, undici } }, null, 2)}\n`
   );
   execFileSync('npm', ['install', '--omit=dev', '--omit=optional', '--ignore-scripts', '--no-audit', '--no-fund'], {
     cwd: dir,
