@@ -600,4 +600,41 @@ describe('Workbench request editor', () => {
       expect(send.send).not.toHaveBeenCalled();
     });
   });
+
+  describe('UX polish controls', () => {
+    it('promotes the starter parameter row continuously on typing and hides zero count badges', async () => {
+      const user = userEvent.setup();
+      window.localStorage.removeItem('bhramastra:wb:response-layout');
+      render(<Harness send={fakeSend()} />);
+
+      expect(screen.getByRole('tab', { name: 'Params' })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: 'Headers' })).toBeInTheDocument();
+
+      await user.type(screen.getByRole('textbox', { name: 'New Parameter name' }), 'limit');
+      expect(screen.getByRole('textbox', { name: 'Parameter 1 name' })).toHaveValue('limit');
+      expect(screen.queryByRole('textbox', { name: 'Parameter 2 name' })).not.toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: 'Params 1' })).toBeInTheDocument();
+    });
+
+    it('renders a keyboard-resizable split handle in right-split mode and resets on double-click', async () => {
+      const user = userEvent.setup();
+      window.localStorage.setItem('bhramastra:wb:response-layout', 'right');
+      window.localStorage.removeItem('bhramastra:wb:split-ratio');
+      render(<Harness send={fakeSend()} />);
+
+      const sep = screen.getByRole('separator', { name: 'Resize request and response panes' });
+      expect(sep).toHaveAttribute('aria-valuenow', '58');
+      sep.focus();
+      await user.keyboard('{ArrowRight}');
+      expect(sep).toHaveAttribute('aria-valuenow', '60');
+      await user.keyboard('{End}');
+      expect(sep).toHaveAttribute('aria-valuenow', '72');
+      await user.keyboard('{Home}');
+      expect(sep).toHaveAttribute('aria-valuenow', '38');
+      await user.dblClick(sep);
+      expect(sep).toHaveAttribute('aria-valuenow', '58');
+      window.localStorage.removeItem('bhramastra:wb:response-layout');
+      window.localStorage.removeItem('bhramastra:wb:split-ratio');
+    });
+  });
 });

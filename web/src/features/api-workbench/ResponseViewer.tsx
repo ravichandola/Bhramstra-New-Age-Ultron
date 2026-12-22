@@ -163,7 +163,7 @@ type ViewMode = 'pretty' | 'raw' | 'headers' | 'redirects' | 'timing' | 'tests' 
  * single 46px header with response views and status, elapsed-time, and size pills.
  * When `embedded` is false (standalone unit tests), returns null until a send completes.
  */
-export function ResponseViewer({ send, curl, sentBody, embedded = false, onQuickSend, layout = 'bottom', onToggleLayout, checks = null, keptBody = null }: {
+export function ResponseViewer({ send, curl, sentBody, embedded = false, layout = 'bottom', onToggleLayout, checks = null, keptBody = null }: {
   send: WorkbenchSend;
   /** The body as bytes when it was kept completely; never rendered, only downloaded. */
   keptBody?: KeptBody | null;
@@ -228,12 +228,10 @@ export function ResponseViewer({ send, curl, sentBody, embedded = false, onQuick
     >
       <h2 id="workbench-response-title" className="sr-only">Response</h2>
 
-      {/* Sleek 44px Postman-style Response Header */}
-      <div className="flex min-h-[44px] flex-none flex-wrap items-center justify-between gap-2 border-b border-wb-line bg-wb-panel/70 px-4 py-1.5">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-wb-dim">Response</span>
-          <span className="h-3.5 w-px bg-wb-line-strong" aria-hidden="true" />
-          <div className="flex flex-wrap items-center gap-1">
+      {/* Single-line 44px Segmented Response Header */}
+      <div className="flex h-[44px] flex-none flex-nowrap items-center justify-between gap-2 border-b border-wb-line bg-wb-panel/75 px-3">
+        <div className="wb-scroll flex min-w-0 items-center overflow-x-auto">
+          <div className="wb-segmented inline-flex flex-none items-center gap-0.5 rounded-lg p-0.5">
             {(['pretty', 'raw', 'headers', 'redirects', 'timing', 'tests', 'request', 'curl'] as ViewMode[]).map((tab) => {
               if (tab === 'curl' && !curl) return null;
               if (tab === 'request' && !showRequestTab) return null;
@@ -251,7 +249,7 @@ export function ResponseViewer({ send, curl, sentBody, embedded = false, onQuick
                   type="button"
                   aria-pressed={active}
                   onClick={() => setMode(tab)}
-                  className="rounded-md border-0 bg-transparent px-2.5 py-1 text-[12px] font-medium text-wb-muted transition hover:text-wb-text aria-[pressed=true]:bg-wb-elevated aria-[pressed=true]:text-wb-text"
+                  className="whitespace-nowrap rounded-md border-0 bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-wb-muted transition hover:text-wb-text aria-[pressed=true]:bg-wb-elevated aria-[pressed=true]:text-wb-text"
                 >
                   {label}
                 </button>
@@ -260,11 +258,11 @@ export function ResponseViewer({ send, curl, sentBody, embedded = false, onQuick
           </div>
         </div>
 
-        <div className="flex flex-none items-center gap-2 font-mono text-[11px]">
+        <div className="flex flex-none items-center gap-1.5 font-mono text-[11px]">
           {hasResponse && result?.outcome === 'response' && (
             <>
               <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-semibold ${
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 font-semibold ${
                   isOk
                     ? 'border-wb-method-get/25 bg-wb-method-get/12 text-wb-method-get'
                     : 'border-wb-method-delete/25 bg-wb-method-delete/12 text-wb-method-delete'
@@ -277,11 +275,11 @@ export function ResponseViewer({ send, curl, sentBody, embedded = false, onQuick
                 Status {result.status}
               </span>
               {elapsedMs !== null && (
-                <span title="Console elapsed time" className="hidden rounded-full border border-wb-line bg-wb-elevated px-2 py-0.5 text-wb-muted sm:inline">
+                <span title="Console elapsed time" className="hidden whitespace-nowrap rounded-full border border-wb-line bg-wb-elevated px-2 py-0.5 text-wb-muted sm:inline">
                   {elapsedMs} ms
                 </span>
               )}
-              <span className="hidden rounded-full border border-wb-line bg-wb-elevated px-2 py-0.5 text-wb-muted sm:inline">
+              <span className="hidden whitespace-nowrap rounded-full border border-wb-line bg-wb-elevated px-2 py-0.5 text-wb-muted sm:inline">
                 {formatBytesCompact(byteLength(state.body))}
               </span>
               {keptBody?.bytes && keptBody.complete && <button
@@ -293,7 +291,7 @@ export function ResponseViewer({ send, curl, sentBody, embedded = false, onQuick
               >
                 <Download size={14} aria-hidden="true" />
               </button>}
-              {keptBody && keptBodyNotice(keptBody) && <span className="rounded-full border border-wb-line bg-wb-elevated px-2 py-0.5 text-wb-muted">{keptBodyNotice(keptBody)}</span>}
+              {keptBody && keptBodyNotice(keptBody) && <span className="whitespace-nowrap rounded-full border border-wb-line bg-wb-elevated px-2 py-0.5 text-wb-muted">{keptBodyNotice(keptBody)}</span>}
               {canDownloadText && <button
                 type="button"
                 aria-label="Download response text"
@@ -321,10 +319,9 @@ export function ResponseViewer({ send, curl, sentBody, embedded = false, onQuick
               onClick={onToggleLayout}
               aria-label={layout === 'bottom' ? 'Move response to right pane' : 'Move response below request'}
               title={layout === 'bottom' ? 'Dock response to right' : 'Dock response below request'}
-              className="hidden items-center gap-1.5 rounded-md border border-wb-line bg-wb-elevated px-2 py-1 font-sans text-[11px] font-medium text-wb-muted transition hover:border-wb-line-strong hover:text-wb-text lg:inline-flex"
+              className="hidden size-7 items-center justify-center rounded-md border border-wb-line bg-wb-elevated text-wb-muted transition hover:border-wb-line-strong hover:text-wb-text lg:inline-flex"
             >
               {layout === 'bottom' ? <Columns2 size={13} aria-hidden="true" /> : <Rows2 size={13} aria-hidden="true" />}
-              <span>{layout === 'bottom' ? 'Right' : 'Bottom'}</span>
             </button>
           )}
         </div>
@@ -409,24 +406,31 @@ export function ResponseViewer({ send, curl, sentBody, embedded = false, onQuick
             </pre>
           </div>
         ) : !hasResponse ? (
-          <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-wb-line bg-wb-obsidian/45 p-6 text-center">
-            <div className="wb-glass-bar mb-4 flex size-12 items-center justify-center rounded-2xl border border-wb-line bg-wb-elevated">
+          <div className="relative flex flex-1 flex-col items-center justify-center p-6 text-center">
+            <div className="wb-empty-halo pointer-events-none absolute size-64 rounded-full" aria-hidden="true" />
+            <div className="wb-glass-bar relative mb-4 flex size-12 items-center justify-center rounded-2xl border border-wb-line-strong/70 bg-wb-elevated">
               <Zap size={20} className="text-wb-accent-end" aria-hidden="true" />
             </div>
-            <p className="m-0 text-[14px] font-semibold text-wb-text">No response yet</p>
-            <p className="m-0 mt-1 text-[12px] text-wb-dim">
-              Hit <strong className="text-wb-muted">Send</strong> or press{' '}
-              <kbd className="rounded border border-wb-line bg-wb-elevated px-1.5 py-0.5 font-mono text-[10px] text-wb-muted">⌘ + Enter</kbd>
+            <p className="relative m-0 text-[14px] font-semibold text-wb-text">No response yet</p>
+            <p className="relative m-0 mt-1 text-[12px] text-wb-dim">
+              Press{' '}
+              <kbd className="rounded border border-wb-line bg-wb-elevated px-1.5 py-0.5 font-mono text-[10px] text-wb-muted">⌘↵</kbd>{' '}
+              or click <strong className="text-wb-muted">Send</strong> to run this request
             </p>
-            {onQuickSend && send.available && (
-              <button
-                type="button"
-                onClick={onQuickSend}
-                className="mt-5 rounded-full border border-wb-line bg-wb-elevated px-4 py-1.5 text-[11.5px] font-medium text-wb-text transition hover:bg-wb-hover"
-              >
-                Send current request
-              </button>
-            )}
+            <div className="relative mt-5 flex flex-wrap items-center justify-center gap-3 text-[11px] text-wb-dim">
+              <span className="inline-flex items-center gap-1.5">
+                <kbd className="rounded border border-wb-line bg-wb-elevated px-1.5 py-0.5 font-mono text-[10px] text-wb-muted">⌘K</kbd>
+                Search
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <kbd className="rounded border border-wb-line bg-wb-elevated px-1.5 py-0.5 font-mono text-[10px] text-wb-muted">⌘T</kbd>
+                New tab
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <kbd className="rounded border border-wb-line bg-wb-elevated px-1.5 py-0.5 font-mono text-[10px] text-wb-muted">⌘S</kbd>
+                Save
+              </span>
+            </div>
           </div>
         ) : result?.outcome !== 'response' ? (
           <>
