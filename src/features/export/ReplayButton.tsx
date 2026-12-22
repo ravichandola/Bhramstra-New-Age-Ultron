@@ -1,6 +1,6 @@
 import { CheckCircle2, Loader2, Play, XCircle } from 'lucide-react';
 import { useState } from 'react';
-import { Button } from '@bhramastra/ui';
+import { Button, Note } from '@bhramastra/ui';
 import { cancelReplay, ReplayCancelledError, replaySession } from '../../services/replayService';
 import { selectReplayFor, useReplayStore } from '../../store/useReplayStore';
 import type { ActionItem, CheckpointItem, RecordingSession } from '../../types/session';
@@ -15,6 +15,9 @@ export function ReplayButton({ session, actions, checkpoints }: {
   const setResult = useReplayStore((state) => state.setResult);
   const [error, setError] = useState('');
   const [cancelled, setCancelled] = useState('');
+  // An If condition decides which steps run; it does not check the outcome.
+  const conditions = new Set(actions.filter((a) => a.decides).map((a) => a.id));
+  const outcomeChecks = checkpoints.filter((c) => !conditions.has(c.id)).length;
 
   const run = async () => {
     if (running) return;
@@ -57,6 +60,11 @@ export function ReplayButton({ session, actions, checkpoints }: {
             {result.passed ? <CheckCircle2 size={14} aria-hidden="true" /> : <XCircle size={14} aria-hidden="true" />}
             {result.passed ? 'Green' : 'Failed'} · {(result.durationMs / 1000).toFixed(1)}s
           </p>
+          {result.passed && outcomeChecks === 0 && (
+            <Note icon data-testid="replay-no-checks" className="text-[12px]">
+              Actions ran; nothing checked the outcome. Add a checkpoint so a refused or wrong result fails.
+            </Note>
+          )}
           <ul className="m-0 flex list-none flex-col gap-1 p-0">
             {result.steps.map((step, i) => (
               <li key={i} className="flex items-start gap-1.5 text-muted [overflow-wrap:anywhere]">

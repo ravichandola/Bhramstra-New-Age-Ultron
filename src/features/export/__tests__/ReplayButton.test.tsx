@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReplayResult } from '../../../scan/messages';
 import { useReplayStore } from '../../../store/useReplayStore';
-import type { RecordingSession } from '../../../types/session';
+import type { ActionItem, CheckpointItem, RecordingSession } from '../../../types/session';
 
 const replaySession = vi.fn<() => Promise<ReplayResult>>();
 const cancelReplay = vi.fn(async () => {});
@@ -56,5 +56,44 @@ describe('ReplayButton', () => {
 
     expect(await screen.findByTestId('replay-error')).toHaveTextContent('Replay needs the local companion.');
     expect(screen.queryByTestId('replay-cancelled')).not.toBeInTheDocument();
+  });
+
+  const green: ReplayResult = { passed: true, durationMs: 900, steps: [{ title: 'Step 1: Click on "Submit order" button', status: 'passed' }] };
+  const check = { id: 'cp1', sessionId: 's1', kind: 'text_equals', selector: '#outcome', expectedValue: 'Order saved', actualValue: 'Order saved', status: 'pass', createdAt: 2 } as CheckpointItem;
+  const condition = { ...check, id: 'if-1' } as CheckpointItem;
+  const conditionStep = { id: 'if-1', sessionId: 's1', step: 1, kind: 'checkpoint', elementType: 'checkpoint', label: 'If', selector: '#x', timestamp: 1, durationMs: 0, result: 'Passed', decides: 'branch1' } as ActionItem;
+
+  it('says when a Green replay checked nothing about the outcome', async () => {
+    replaySession.mockResolvedValueOnce(green);
+    render(<ReplayButton session={session} actions={[]} checkpoints={[]} />);
+
+    await userEvent.click(screen.getByTestId('replay-btn'));
+
+    expect(await screen.findByTestId('replay-result')).toHaveTextContent('Green');
+    expect(screen.getByTestId('replay-no-checks')).toHaveTextContent('nothing checked the outcome');
+  });
+
+  it('does not count an If condition as a check of the outcome', async () => {
+    replaySession.mockResolvedValueOnce(green);
+    render(<ReplayButton session={session} actions={[conditionStep]} checkpoints={[condition]} />);
+
+    await userEvent.click(screen.getByTestId('replay-btn'));
+
+    expect(await screen.findByTestId('replay-no-checks')).toBeInTheDocument();
+  });
+
+  it('says nothing extra when a check ran, or when the replay failed', async () => {
+    replaySession.mockResolvedValueOnce(green);
+    const { unmount } = render(<ReplayButton session={session} actions={[]} checkpoints={[check]} />);
+    await userEvent.click(screen.getByTestId('replay-btn'));
+    expect(await screen.findByTestId('replay-result')).toHaveTextContent('Green');
+    expect(screen.queryByTestId('replay-no-checks')).not.toBeInTheDocument();
+    unmount();
+
+    replaySession.mockResolvedValueOnce({ ...green, passed: false, error: 'Timeout' });
+    render(<ReplayButton session={session} actions={[]} checkpoints={[]} />);
+    await userEvent.click(screen.getByTestId('replay-btn'));
+    expect(await screen.findByTestId('replay-result')).toHaveTextContent('Failed');
+    expect(screen.queryByTestId('replay-no-checks')).not.toBeInTheDocument();
   });
 });
