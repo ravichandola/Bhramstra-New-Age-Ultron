@@ -255,6 +255,28 @@ revisions are immutable and approval pins one. See [plan 11](../plans/workbench/
 **Consequences.** Migration `20270101090000_api_suites.sql` must be applied before the page works. A revision that is
 approved and later has a request deleted stays approved; the runner (plan 12) must treat a missing request as a failed step.
 
+## ADR-022: Postgres is the run queue, with a fenced lease and an unknown outcome for writes
+
+**Context.** Plan 12 runs suites in the cloud and on the Computer, survives restarts and must never repeat a write whose
+outcome is not known. See [plan 12](../plans/workbench/12-runs-worker-and-schedules.md) and [ADR-004](#adr-004-postgres-is-the-queue).
+**Decision.**
+- `api_jobs` is claimed with `for update skip locked`, a 60 s lease and `attempt` as a fencing token. Every worker write
+  (heartbeat, record, finish) must carry the current attempt on an unexpired lease, or it is rejected. After 3 lost leases
+  the run fails with the verdict needs attention. Cloud functions are granted to the service role only; local ones check the
+  job owner.
+- The runner records `pending` with `sent = true` the moment `onSent` fires. After a restart, a `pending` and sent step is
+  `unknown` for a write and failed for a read; it is never sent again. A read that never left may be tried once more.
+  Verdict ranking: cancelled, needs attention, failed, passed.
+- Schedules are "every N minutes" (5 to 10,080), not cron: a cron expression cannot be checked for a 5 minute minimum
+  without a parser in the database. `api_schedule_tick` runs due schedules once and moves to the first slot after now.
+- Values extracted by earlier steps are in worker memory only (they can be credentials), so a resumed run continues
+  with later steps lacking them, which fail as missing variables rather than guess.
+- Events and rows hold ids, statuses, timings and hashes; a database check refuses event data with keys like body, headers, token.
+- Steps are keyed by data row too (`row_index`), which the plan's key did not have. `api_artifacts` is created with
+  `if not exists` because plan 15 may create the same table.
+**Consequences.** Migration `20270107090000_api_runs.sql` must be applied before merging. The cloud gateway (plan 09) must
+supply the request loader and transport to the worker.
+
 ## ADR-023: The CLI is a pack reader with its own small loop, and CI results are a redacted summary
 
 **Context.** Plan 13 runs approved suites in CI. Plan 12's suite runner was not available when the CLI was built.

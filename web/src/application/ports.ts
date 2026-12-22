@@ -15,6 +15,7 @@ import type { HistoryBodyRef, OpenedHistoryEntry, ShareHistoryInput, SharedHisto
 import type { DomainProof, HostedSecret, UsageDay } from '../domain/hostedAdmin';
 import type { EnvironmentSaveInput, EnvironmentSaveOutcome, EnvironmentSummary, OpenedEnvironment } from '../domain/environments';
 import type { OpenedRequest, RevisionSummary, SaveOutcome, SavedFolder, SavedTree } from '../domain/savedRequests';
+import type { ApiRun, ApiRunComparison, ApiRunDetail, ApiRunEvent, ApiRunRunner } from '../domain/apiRuns';
 import type { ApiSuiteRevision, ApiSuiteSaveOutcome, ApiSuiteSummary, OpenedApiSuite } from '../domain/apiSuites';
 import type { CoverageRow, EvidenceLink, KeptOperation } from '../domain/evidence';
 import type { ReusableBlock } from '../shared-kernel/testCases';
@@ -310,6 +311,17 @@ export interface ApiSuiteRepository {
   revisions(workspaceId: string, id: string, before?: number): Promise<ApiSuiteRevision[]>;
 }
 
+/** Runs of API suites: start, follow, cancel and compare. Progress is read with `eventsAfter` so a reload resumes. */
+export interface ApiRunRepository {
+  /** The same idempotency key from the same person returns the run that already exists (`deduplicated`). */
+  start(workspaceId: string, input: { suiteId: string; revision: number; environmentId?: string; runner: ApiRunRunner; idempotencyKey: string }): Promise<ApiRun & { deduplicated: boolean }>;
+  list(workspaceId: string, suiteId?: string, before?: string): Promise<ApiRun[]>;
+  open(workspaceId: string, runId: string): Promise<ApiRunDetail>;
+  eventsAfter(workspaceId: string, runId: string, afterSeq: number): Promise<{ run: ApiRun; events: ApiRunEvent[] }>;
+  cancel(workspaceId: string, runId: string): Promise<ApiRun>;
+  compare(workspaceId: string, runId: string): Promise<ApiRunComparison>;
+}
+
 export interface EnvironmentRepository {
   list(workspaceId: string): Promise<EnvironmentSummary[]>;
   get(workspaceId: string, id: string, revision?: number): Promise<OpenedEnvironment>;
@@ -366,6 +378,7 @@ export interface Services {
   evidenceSource?: EvidenceExchangeSource;
   environments?: EnvironmentRepository;
   apiSuites?: ApiSuiteRepository;
+  apiRuns?: ApiRunRepository;
   history?: HistoryRepository;
   /** Not wired yet: sharing a body needs the Storage bucket. Without it the body option stays off. */
   historyBodies?: HistoryBodyUploader;
