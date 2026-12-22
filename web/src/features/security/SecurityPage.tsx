@@ -1,10 +1,24 @@
-import { Badge, Button, Card, Field, Input, KpiTile, Note } from '@bhramastra/ui';
-import { useEffect, useState, type FormEvent } from 'react';
+import { Badge, Button, Card, Field, Input, Note } from '@bhramastra/ui';
+import {
+  Code2,
+  Database,
+  Globe,
+  KeyRound,
+  Lock,
+  RefreshCw,
+  ScrollText,
+  Server,
+  ShieldAlert,
+  ShieldCheck,
+  Users,
+  type LucideIcon,
+} from 'lucide-react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { ScreenProps } from '../../application/screen';
 import type { AccountSecurity, MfaStatus, WorkspaceSecurityStatus } from '../../application/security';
 import { useServices } from '../../application/services';
 import { ROLE_LABEL } from '../../domain/workspace';
-import { GRID2, H2, HEAD, LineItem, LoadError, Loading, PageHead, ROW } from '../../shared/layout';
+import { H2, Loading, PageHead, ROW } from '../../shared/layout';
 
 /** Normalizes Supabase TOTP SVG payloads safely without double-prefixing or breaking on `#` colours. */
 export function safeQrImageSrc(qrCode: string): string | null {
@@ -23,7 +37,6 @@ export function safeQrImageSrc(qrCode: string): string | null {
 const SAFE_ERROR =
   'Account security could not be loaded or updated. Try again. If verification keeps failing, contact your administrator.';
 
-/** A timeout gives recovery controls without claiming a pending provider operation succeeded. */
 function bounded<T>(operation: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
   return Promise.race([
@@ -44,6 +57,94 @@ function assuranceTone(assurance: MfaStatus['assurance']): 'success' | 'warning'
   if (assurance === 'aal2') return 'success';
   if (assurance === 'aal1') return 'warning';
   return 'neutral';
+}
+
+function IconChip({ icon: Icon, tone = 'neutral' }: { icon: LucideIcon; tone?: 'accent' | 'neutral' | 'danger' | 'success' | 'warning' }) {
+  const colors: Record<typeof tone, string> = {
+    accent: 'border-accent/25 bg-accent/10 text-accent-text',
+    danger: 'border-danger/25 bg-danger/10 text-danger',
+    success: 'border-success/25 bg-success/10 text-success',
+    warning: 'border-warning/25 bg-warning/10 text-warning',
+    neutral: 'border-line bg-bg text-muted',
+  };
+  return (
+    <span className={`inline-flex size-9 shrink-0 items-center justify-center rounded-[10px] border ${colors[tone]}`} aria-hidden="true">
+      <Icon size={17} />
+    </span>
+  );
+}
+
+function SectionHead({
+  id,
+  icon,
+  tone = 'neutral',
+  title,
+  badge,
+}: {
+  id: string;
+  icon: LucideIcon;
+  tone?: 'accent' | 'neutral' | 'danger' | 'success' | 'warning';
+  title: string;
+  badge?: ReactNode;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <div className="flex min-w-0 items-center gap-3">
+        <IconChip icon={icon} tone={tone} />
+        <h2 id={id} className={H2}>{title}</h2>
+      </div>
+      {badge}
+    </div>
+  );
+}
+
+function StatTile({
+  icon,
+  tone = 'neutral',
+  value,
+  label,
+  hint,
+}: {
+  icon: LucideIcon;
+  tone?: 'accent' | 'neutral' | 'danger' | 'success' | 'warning';
+  value: ReactNode;
+  label: string;
+  hint: string;
+}) {
+  return (
+    <Card size="compact">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[12.5px] font-medium text-muted">{label}</span>
+        <IconChip icon={icon} tone={tone} />
+      </div>
+      <div className="flex flex-col gap-0.5">
+        <span className="font-[family-name:var(--font-brand)] text-[30px] font-bold leading-none tabular-nums text-text">
+          {value}
+        </span>
+        <span className="text-[12px] text-muted">{hint}</span>
+      </div>
+    </Card>
+  );
+}
+
+function InfoPanel({
+  title,
+  detail,
+  badge,
+}: {
+  title: ReactNode;
+  detail: ReactNode;
+  badge?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5 rounded-[var(--radius-card)] border border-line bg-bg/60 p-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[13.5px] font-semibold text-text">{title}</span>
+        {badge}
+      </div>
+      <p className="m-0 text-[12.5px] leading-[1.55] text-muted">{detail}</p>
+    </div>
+  );
 }
 
 function MfaPanel({
@@ -112,7 +213,6 @@ function MfaPanel({
     setVerified(false);
     try {
       await bounded(service.verify(factorId, code));
-      // A successful challenge is still followed by a fresh provider status read.
       setEnrollment(undefined);
       const refreshed = await bounded(service.status());
       setStatus(refreshed);
@@ -129,76 +229,91 @@ function MfaPanel({
   const qrSrc = enrollment ? safeQrImageSrc(enrollment.qrCode) : null;
 
   return (
-    <Card as="section" aria-labelledby="h-mfa">
-      <div className={HEAD}>
-        <h2 id="h-mfa" className={H2}>Authenticator and session</h2>
-        {status ? (
-          <Badge tone={assuranceTone(status.assurance)} mono>{status.assurance.toUpperCase()}</Badge>
-        ) : !service ? (
-          <Badge tone="neutral">Unavailable</Badge>
-        ) : null}
-      </div>
+    <Card as="section" aria-labelledby="h-mfa" className="h-full">
+      <SectionHead
+        id="h-mfa"
+        icon={KeyRound}
+        tone={status?.assurance === 'aal2' ? 'success' : status?.assurance === 'aal1' ? 'warning' : 'neutral'}
+        title="Authenticator and session"
+        badge={
+          status ? (
+            <Badge tone={assuranceTone(status.assurance)} mono>{status.assurance.toUpperCase()}</Badge>
+          ) : !service ? (
+            <Badge tone="neutral">Unavailable</Badge>
+          ) : null
+        }
+      />
 
       {!service ? (
-        <Note>Account security is unavailable. No provider connection is configured for this screen.</Note>
+        <div className="rounded-[var(--radius-card)] border border-line bg-bg/60 p-3.5">
+          <Note icon>Account security is unavailable. No provider connection is configured for this screen.</Note>
+        </div>
       ) : (
         <>
           {loading && <Loading>Checking your account security…</Loading>}
           {error && (
-            <LoadError
-              what="account security"
-              error={SAFE_ERROR}
-              onRetry={() => setReload((n) => n + 1)}
-            />
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-card)] border border-danger/35 bg-danger/5 px-3.5 py-3">
+              <Note tone="error" icon live="assertive">{SAFE_ERROR}</Note>
+              <Button size="small" variant="ghost" disabled={busy} onClick={() => setReload((n) => n + 1)}>
+                <RefreshCw size={14} aria-hidden="true" />
+                Retry
+              </Button>
+            </div>
           )}
           {status && (
-            <LineItem
-              title={
-                <>
-                  Session assurance:{' '}
-                  <span>{assuranceLabel(status.assurance)}</span>
-                </>
-              }
-              detail={`${status.factors.length} verified authenticator${status.factors.length === 1 ? '' : 's'}. Session assurance does not grant workspace permissions or prove a recent action challenge.`}
-            >
-              {!enrollment && status.factors.length === 0 && (
-                <Button variant="primary" disabled={busy || loading} onClick={() => void enroll()}>
-                  Set up authenticator
-                </Button>
-              )}
-            </LineItem>
+            <div className="flex flex-col gap-3 rounded-[var(--radius-card)] border border-line bg-bg/60 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="m-0 text-[14px] font-semibold text-text">
+                    {assuranceLabel(status.assurance)}
+                  </p>
+                  <p className="m-0 mt-0.5 text-[12.5px] text-muted">
+                    {status.factors.length} verified authenticator{status.factors.length === 1 ? '' : 's'}. Session assurance alone does not grant workspace permissions.
+                  </p>
+                </div>
+                {!enrollment && status.factors.length === 0 && (
+                  <Button variant="primary" size="small" disabled={busy || loading} onClick={() => void enroll()}>
+                    Set up authenticator
+                  </Button>
+                )}
+              </div>
+            </div>
           )}
           {enrollment && (
-            <div className="flex flex-col items-start gap-3 rounded-[var(--radius-card)] border border-line bg-bg p-4">
-              <p className="m-0 text-[13px] text-muted">
-                Scan this QR code with your authenticator app, or enter the setup key manually. Keep the setup key private.
-              </p>
-              {qrSrc ? (
-                <div className="rounded-[var(--radius-card)] border border-line bg-card p-3">
-                  <img
-                    width="200"
-                    height="200"
-                    className="block rounded-lg"
-                    alt="Authenticator enrollment QR code"
-                    src={qrSrc}
+            <div className="flex flex-col gap-4 rounded-[var(--radius-card)] border border-accent/25 bg-bg/60 p-4 sm:flex-row sm:items-start">
+              <div className="shrink-0">
+                {qrSrc ? (
+                  <div className="rounded-[var(--radius-card)] border border-line bg-card p-2.5">
+                    <img
+                      width="168"
+                      height="168"
+                      className="block rounded-md"
+                      alt="Authenticator enrollment QR code"
+                      src={qrSrc}
+                    />
+                  </div>
+                ) : (
+                  <Note tone="error" icon>
+                    The QR code could not be displayed. Enter the setup key manually.
+                  </Note>
+                )}
+              </div>
+              <div className="flex min-w-0 flex-1 flex-col gap-3">
+                <p className="m-0 text-[13px] leading-[1.5] text-muted">
+                  Scan this QR code with your authenticator app, or copy the setup key below. Keep the key private.
+                </p>
+                <Field label="Authenticator setup key" id="mfa-setup-key">
+                  <Input
+                    readOnly
+                    value={enrollment.secret}
+                    autoComplete="off"
+                    className="font-mono text-[12.5px]"
                   />
-                </div>
-              ) : (
-                <Note tone="error">
-                  The QR code could not be displayed. Enter the setup key below manually in your authenticator app.
-                </Note>
-              )}
-              <Field label="Authenticator setup key" id="mfa-setup-key" className="w-full max-w-sm">
-                <Input
-                  readOnly
-                  value={enrollment.secret}
-                  autoComplete="off"
-                  className="font-mono text-[13px]"
-                />
-              </Field>
-              <p className="m-0 text-[12.5px] text-muted">
-                Setup is incomplete until a code is verified. Leaving this screen clears the displayed key; an unfinished factor may need administrator cleanup.
-              </p>
+                </Field>
+                <p className="m-0 text-[12px] text-muted">
+                  Leaving this screen clears the displayed key. Setup completes only after a valid 6-digit code is verified.
+                </p>
+              </div>
             </div>
           )}
           {(enrollment || (status?.factors.length ?? 0) > 0) && (
@@ -221,25 +336,29 @@ function MfaPanel({
             </form>
           )}
           {verified && (
-            <Note tone="success" live="polite">
-              Authenticator code verified. Sensitive actions still require their own authorization.
-            </Note>
+            <div className="rounded-[var(--radius-card)] border border-success/30 bg-success/5 px-3.5 py-2.5">
+              <Note tone="success" icon live="polite">
+                Authenticator code verified. Sensitive actions still require their own authorization.
+              </Note>
+            </div>
           )}
         </>
       )}
 
-      <p className="m-0 border-t border-line/70 pt-3 text-[12.5px] text-muted">
-        Lost your authenticator? Contact your administrator for recovery. Factor removal and recovery are unavailable until an audited recovery process is configured.
+      <p className="m-0 mt-auto border-t border-line/70 pt-3 text-[12px] text-muted">
+        Lost your authenticator? Contact your administrator for recovery. Factor removal stays unavailable until audited recovery is configured.
       </p>
     </Card>
   );
 }
 
-function GateRow({
+function GateTile({
+  icon,
   title,
   enabled,
   detail,
 }: {
+  icon: LucideIcon;
   title: string;
   enabled?: boolean;
   detail: string;
@@ -247,9 +366,21 @@ function GateRow({
   const statusText = enabled === undefined ? 'Unverified' : enabled ? 'Enabled by server policy' : 'Disabled';
   const tone = enabled === undefined ? 'warning' : enabled ? 'success' : 'neutral';
   return (
-    <LineItem title={`${title}: ${statusText}`} detail={detail}>
-      <Badge tone={tone} size="small">{enabled === undefined ? 'Pending' : enabled ? 'Enabled' : 'Disabled'}</Badge>
-    </LineItem>
+    <div className="flex flex-col gap-2 rounded-[var(--radius-card)] border border-line bg-bg/60 p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <IconChip icon={icon} tone={enabled ? 'success' : 'neutral'} />
+          <span className="text-[14px] font-semibold text-text" aria-hidden="true">
+            {title}
+          </span>
+          <span className="sr-only">{`${title}: ${statusText}`}</span>
+        </div>
+        <Badge tone={tone} size="small">
+          {enabled === undefined ? 'Pending' : enabled ? 'Enabled' : 'Disabled'}
+        </Badge>
+      </div>
+      <p className="m-0 text-[12.5px] leading-[1.55] text-muted">{detail}</p>
+    </div>
   );
 }
 
@@ -298,49 +429,85 @@ export function SecurityPage({ workspace, me, go }: ScreenProps) {
         </Badge>
       </PageHead>
 
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-4">
-        <KpiTile
+      {(!workspaceSecurity || gateError) && (
+        <Card variant="danger" className="px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <IconChip icon={ShieldAlert} tone="danger" />
+              <div className="min-w-0">
+                <p className="m-0 text-[13.5px] font-semibold text-text">
+                  Workspace policy status is unavailable.
+                </p>
+                <p className="m-0 text-[12.5px] text-muted">
+                  Execution permissions have not been verified. Restricted actions remain closed.
+                </p>
+              </div>
+            </div>
+            {workspaceSecurity && (
+              <Button variant="ghost" size="small" onClick={() => setGateReload((n) => n + 1)}>
+                <RefreshCw size={14} aria-hidden="true" />
+                Retry workspace status
+              </Button>
+            )}
+          </div>
+        </Card>
+      )}
+
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-4">
+        <StatTile
+          icon={KeyRound}
+          tone={mfaStatus?.assurance === 'aal2' ? 'success' : 'warning'}
           value={mfaStatus ? mfaStatus.assurance.toUpperCase() : '–'}
           label="Session assurance"
-          hint={mfaStatus ? (mfaStatus.assurance === 'aal2' ? 'Verified TOTP session' : 'Single-factor session') : 'Provider status pending'}
+          hint={mfaStatus ? (mfaStatus.assurance === 'aal2' ? 'Verified TOTP session' : 'Single-factor sign-in') : 'Provider pending'}
         />
-        <KpiTile
+        <StatTile
+          icon={ShieldCheck}
+          tone={mfaStatus && mfaStatus.factors.length > 0 ? 'success' : 'neutral'}
           value={mfaStatus ? mfaStatus.factors.length : '–'}
           label="Verified authenticators"
-          hint="TOTP factors on this account"
+          hint="TOTP factors enrolled"
         />
-        <KpiTile
+        <StatTile
+          icon={Lock}
+          tone={currentGates ? 'accent' : 'neutral'}
           value={currentGates ? `v${currentGates.policyVersion}` : '–'}
           label="Policy version"
-          hint="Reported by server RPC"
+          hint={currentGates ? 'Active server policy' : 'Awaiting server RPC'}
         />
-        <KpiTile
+        <StatTile
+          icon={Server}
+          tone={enabledGatesCount ? 'success' : 'neutral'}
           value={enabledGatesCount !== undefined ? `${enabledGatesCount} / 4` : '–'}
           label="Release gates active"
-          hint="Pilot gates remain closed"
+          hint="Pilot gates fail closed"
         />
       </div>
 
-      <div className={GRID2}>
+      <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-2">
         <MfaPanel key={me.id} service={accountSecurity} onStatus={setMfaStatus} />
 
-        <Card as="section" aria-labelledby="h-access">
-          <div className={HEAD}>
-            <h2 id="h-access" className={H2}>Workspace access</h2>
-            <Badge tone="accent">{ROLE_LABEL[workspace.role]}</Badge>
-          </div>
-          <LineItem
-            title={`Your current role: ${ROLE_LABEL[workspace.role]}`}
-            detail="Roles shown here come from workspace membership. The server must authorize each action. Membership in another workspace grants no access here."
+        <Card as="section" aria-labelledby="h-access" className="h-full">
+          <SectionHead
+            id="h-access"
+            icon={Users}
+            tone="accent"
+            title="Workspace access"
+            badge={<Badge tone="accent">{ROLE_LABEL[workspace.role]}</Badge>}
           />
-          <LineItem
-            title="Approved requests and managed credentials"
-            detail="This request changed after approval. Ask a reviewer to approve the new version before using the staging credential. Managed execution remains unavailable until approval and destination enforcement are validated."
-          >
-            <Badge tone="warning" size="small">Review required</Badge>
-          </LineItem>
+          <div className="flex flex-col gap-3">
+            <InfoPanel
+              title={`Your current role: ${ROLE_LABEL[workspace.role]}`}
+              detail="Roles come from verified workspace membership. The server authorizes every action; access in another workspace grants no permission here."
+            />
+            <InfoPanel
+              title="Managed credential approval"
+              badge={<Badge tone="warning" size="small">Review required</Badge>}
+              detail="Any edit to a request invalidates prior approval. A reviewer must approve the new revision before a managed credential can be used."
+            />
+          </div>
           {(workspace.role === 'owner' || workspace.role === 'admin') && (
-            <div className="pt-1">
+            <div className="mt-auto border-t border-line/70 pt-3">
               <Button size="small" variant="ghost" onClick={() => go('members')}>
                 Manage access and permissions
               </Button>
@@ -350,93 +517,100 @@ export function SecurityPage({ workspace, me, go }: ScreenProps) {
       </div>
 
       <Card as="section" aria-labelledby="h-gates">
-        <div className={HEAD}>
-          <h2 id="h-gates" className={H2}>Release requirements</h2>
-          <Badge tone="neutral" size="small">Fail-closed</Badge>
-        </div>
-        <Note>
+        <SectionHead
+          id="h-gates"
+          icon={ShieldCheck}
+          tone="neutral"
+          title="Release requirements"
+          badge={<Badge tone="neutral" size="small">Fail-closed</Badge>}
+        />
+        <Note icon>
           These are outstanding release requirements, not a live deployment health check. Configuration alone does not verify enforcement.
         </Note>
-        {!workspaceSecurity || gateError ? (
-          <Note tone="error">
-            <span className="flex flex-wrap items-center justify-between gap-3">
-              <span>Workspace policy status is unavailable. Execution permissions have not been verified.</span>
-              {workspaceSecurity && (
-                <Button variant="ghost" size="small" onClick={() => setGateReload((n) => n + 1)}>
-                  Retry workspace status
-                </Button>
-              )}
-            </span>
-          </Note>
-        ) : !currentGates ? (
+        {workspaceSecurity && !gateError && !currentGates && (
           <Loading>Loading workspace policy…</Loading>
-        ) : null}
-
-        <GateRow
-          title="Shared execution"
-          enabled={currentGates?.sharedExecution}
-          detail="Unavailable for the security pilot until durable policy, queue rechecks, secret binding and evidence controls pass validation."
-        />
-        <GateRow
-          title="Production execution"
-          enabled={currentGates?.productionExecution}
-          detail="Unavailable until independent approval, scoped production grants and recent MFA enforcement are configured and validated."
-        />
-        <GateRow
-          title="Enterprise SSO"
-          enabled={currentGates?.sso}
-          detail="Unavailable until a provider, organization binding, recovery route and offboarding process are configured and tested. A matching email domain grants no membership."
-        />
-        <GateRow
-          title="Untrusted hosted scripts"
-          enabled={currentGates?.untrustedScripts}
-          detail="Unavailable until an independently reviewed isolation runtime and operation broker are verified. Script-dependent imported checks must remain blocked."
-        />
-        <LineItem
-          title="Encryption and deletion evidence"
+        )}
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <GateTile
+            icon={Server}
+            title="Shared execution"
+            enabled={currentGates?.sharedExecution}
+            detail="Disabled until durable policy, queue rechecks, secret binding and evidence controls pass validation."
+          />
+          <GateTile
+            icon={Lock}
+            title="Production execution"
+            enabled={currentGates?.productionExecution}
+            detail="Disabled until independent approval, scoped production grants and fresh MFA enforcement are verified."
+          />
+          <GateTile
+            icon={Globe}
+            title="Enterprise SSO"
+            enabled={currentGates?.sso}
+            detail="Disabled until provider binding, recovery and offboarding pass testing. A matching email domain grants no membership."
+          />
+          <GateTile
+            icon={Code2}
+            title="Untrusted hosted scripts"
+            enabled={currentGates?.untrustedScripts}
+            detail="Disabled until an isolated runtime and operation broker pass independent review. Imported script checks stay blocked."
+          />
+        </div>
+        <InfoPanel
+          title={
+            <span className="inline-flex items-center gap-2">
+              <Database size={14} aria-hidden="true" className="text-muted" />
+              Encryption and deletion evidence
+            </span>
+          }
+          badge={<Badge tone="warning" size="small">Staging pending</Badge>}
           detail="Provider encryption, backup expiry, restore and deletion replay require staging evidence. No deletion schedule is activated by this screen."
-        >
-          <Badge tone="warning" size="small">Staging pending</Badge>
-        </LineItem>
+        />
       </Card>
 
-      <div className={GRID2}>
-        <Card as="section" aria-labelledby="h-creds">
-          <div className={HEAD}>
-            <h2 id="h-creds" className={H2}>Credentials and destinations</h2>
-            <Badge tone="neutral" size="small">Protected</Badge>
+      <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-2">
+        <Card as="section" aria-labelledby="h-creds" className="h-full">
+          <SectionHead
+            id="h-creds"
+            icon={Lock}
+            tone="accent"
+            title="Credentials and destinations"
+            badge={<Badge tone="neutral" size="small">Protected</Badge>}
+          />
+          <div className="flex flex-col gap-3">
+            <InfoPanel
+              title="Secrets (metadata only)"
+              badge={<Badge tone="accent" size="small">No reveal</Badge>}
+              detail="Shows environment, name, status, rotation and usage only. No reveal or copy-value control exists in the browser; changes require fresh action-bound MFA."
+            />
+            <InfoPanel
+              title="Environments and runners"
+              badge={<Badge tone="accent" size="small">HTTPS only</Badge>}
+              detail="Cloud mode allows only approved public HTTPS targets with pinned DNS and no redirects. Private targets use a paired local runner with single-use tickets."
+            />
           </div>
-          <LineItem
-            title="Secrets (metadata only)"
-            detail="Lists environment, secret name, status, rotation timestamp and usage only. No reveal or copy-value control exists in the browser. Managed credential changes require fresh action-bound MFA."
-          >
-            <Badge tone="accent" size="small">No reveal</Badge>
-          </LineItem>
-          <LineItem
-            title="Environments and runners"
-            detail="Cloud mode allows only approved public HTTPS targets with pinned DNS resolution and no redirects. Private targets require a paired local runner with single-use tickets; no silent cloud fallback is permitted."
-          >
-            <Badge tone="accent" size="small">HTTPS only</Badge>
-          </LineItem>
         </Card>
 
-        <Card as="section" aria-labelledby="h-lifecycle">
-          <div className={HEAD}>
-            <h2 id="h-lifecycle" className={H2}>Audit, findings and data lifecycle</h2>
-            <Badge tone="neutral" size="small">Draft policy</Badge>
+        <Card as="section" aria-labelledby="h-lifecycle" className="h-full">
+          <SectionHead
+            id="h-lifecycle"
+            icon={ScrollText}
+            tone="neutral"
+            title="Audit, findings and data lifecycle"
+            badge={<Badge tone="neutral" size="small">Draft policy</Badge>}
+          />
+          <div className="flex flex-col gap-3">
+            <InfoPanel
+              title="Security audit and secret findings"
+              badge={<Badge tone="success" size="small">Append-only</Badge>}
+              detail="Logs actor, action, opaque ID, outcome, reason code and request ID without raw URLs, headers, bodies or secrets. Scan findings store location and class only."
+            />
+            <InfoPanel
+              title="Proposed retention schedule"
+              badge={<Badge tone="neutral" size="small" mono>30d / 7d / 90d</Badge>}
+              detail="30 days sanitized run metadata, 7 days approved sanitized artifacts, 90 days audit events. Raw body retention is off by default; backups cannot promise instant deletion."
+            />
           </div>
-          <LineItem
-            title="Security audit and secret findings"
-            detail="Append-only security events record actor, action, opaque object ID, outcome, reason code and request ID without raw URLs, headers, bodies or secrets. Secret scan findings record field location and class only."
-          >
-            <Badge tone="success" size="small">Append-only</Badge>
-          </LineItem>
-          <LineItem
-            title="Proposed retention schedule"
-            detail="30 days sanitized run metadata, 7 days approved sanitized artifacts, 90 days audit events. Raw payload persistence is disabled by default. Offline device copies and provider backups cannot be promised immediate deletion."
-          >
-            <Badge tone="neutral" size="small" mono>30d / 7d / 90d</Badge>
-          </LineItem>
         </Card>
       </div>
     </>
