@@ -1,4 +1,11 @@
 export { OAUTH_LIMITS, oauth2ValuesSchema, oauthClientAuthSchema, oauthGrantSchema } from './oauth2.ts';
+export { classifyImportedScripts, createAgentTicketVerifier } from './agentTicket.ts';
+export type {
+  AgentTicket,
+  AgentTicketContext,
+  ImportedScriptAssessment,
+  TicketVerificationResult,
+} from './agentTicket.ts';
 export { canEnforceSsoOnly, evaluateSsoAccess, validateSsoCallbackUrl } from './ssoPolicy.ts';
 export type {
   SsoBinding,
