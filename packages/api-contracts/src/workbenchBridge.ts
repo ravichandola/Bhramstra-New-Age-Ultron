@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { allowedHostPatternSchema } from './allowedHosts.ts';
 import { executionEventSchema } from './execution.ts';
 import { oauth2ValuesSchema } from './oauth2.ts';
 import { requestDefinitionSchema } from './request.ts';
@@ -31,6 +32,8 @@ export const BRIDGE_LIMITS = {
   variables: 100,
   variableChars: 64 * 1024,
   bodyChars: 2 * 1024 * 1024,
+  attachmentBytes: 25 * 1024 * 1024,
+  attachmentMaxBase64Chars: Math.ceil((25 * 1024 * 1024) / 3) * 4,
   connectMs: 10_000,
   headersMs: 60_000,
   totalMs: 120_000,
@@ -159,8 +162,34 @@ export type WorkbenchSecretStatusResponse = z.infer<typeof workbenchSecretStatus
 export type WorkbenchSecretSetupRequest = z.infer<typeof workbenchSecretSetupRequestSchema>;
 export type WorkbenchSecretSetupResponse = z.infer<typeof workbenchSecretSetupResponseSchema>;
 const row = <T extends { key: string; value: string }>(field: z.ZodType<T>) => z.array(field).max(limits.rows);
+const mimeHeader = z.string().trim().min(1).max(limits.keyChars).refine((v) => /^[\t\x20-\x7e\x80-\xff]*$/.test(v));
+const partKey = z.string().trim().min(1).max(limits.keyChars).refine((v) => !/[\r\n\0]/.test(v));
 
-/** A request definition narrowed to what the browser runner accepts over the bridge: secret references only, no files. */
+/** Exact decoded byte count for a validated RFC 4648 base64 string (padding required). */
+export function base64ByteLength(value: string): number {
+  if (value.length === 0) return 0;
+  const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
+  return (value.length / 4) * 3 - padding;
+}
+
+const bridgeMultipartPartSchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('text'),
+    key: z.string().max(limits.keyChars),
+    value: z.string().max(limits.valueChars),
+    enabled: z.boolean(),
+    contentType: mimeHeader.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('file'),
+    key: partKey,
+    fileRef: partKey,
+    enabled: z.boolean(),
+    contentType: mimeHeader.optional(),
+  }),
+]);
+
+/** A request definition narrowed to what the browser runner accepts over the bridge: secret references and file metadata only (no bytes). */
 export const bridgeDefinitionSchema = requestDefinitionSchema.extend({
   url: requestDefinitionSchema.shape.url.max(limits.urlChars),
   query: row(requestDefinitionSchema.shape.query.element.extend({
@@ -172,11 +201,13 @@ export const bridgeDefinitionSchema = requestDefinitionSchema.extend({
   auth: bridgeAuthSchema,
   body: z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('none') }),
-    z.strictObject({ kind: z.literal('raw'), mime: z.string().trim().min(1).max(limits.keyChars), text: z.string().max(limits.bodyChars) }),
+    z.strictObject({ kind: z.literal('raw'), mime: mimeHeader, text: z.string().max(limits.bodyChars) }),
     z.strictObject({
       kind: z.literal('urlencoded'),
       fields: row(z.strictObject({ key: z.string().max(limits.keyChars), value: z.string().max(limits.valueChars), enabled: z.boolean() })),
     }),
+    z.strictObject({ kind: z.literal('multipart'), parts: z.array(bridgeMultipartPartSchema).max(limits.rows) }),
+    z.strictObject({ kind: z.literal('binary'), fileRef: partKey, contentType: mimeHeader.optional() }),
   ]),
   settings: requestDefinitionSchema.shape.settings.extend({
     timeouts: z.strictObject({
@@ -185,6 +216,16 @@ export const bridgeDefinitionSchema = requestDefinitionSchema.extend({
       totalMs: z.int().positive().max(limits.totalMs),
     }),
   }),
+});
+
+/** File bytes carried over the JSON execute port for one send only; never stored in saved requests or history. */
+export const workbenchAttachmentSchema = z.strictObject({
+  /** Index into `definition.body.parts` for multipart, or `0` for binary. */
+  partIndex: z.int().nonnegative().max(limits.rows - 1),
+  fileName: partKey,
+  contentType: mimeHeader,
+  size: z.int().nonnegative().max(limits.attachmentBytes),
+  dataBase64: z.string().max(limits.attachmentMaxBase64Chars).regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/),
 });
 
 const execution = { version: z.int().positive(), executionId: z.uuid() };
@@ -198,6 +239,40 @@ export const workbenchExecuteSchema = z.strictObject({
   workspaceId: z.uuid(),
   definition: bridgeDefinitionSchema,
   variables,
+  attachments: z.array(workbenchAttachmentSchema).max(limits.rows).optional(),
+  /** Optional admin-set host allowlist from the active shared environment (narrows, never widens destination approval). */
+  allowedHosts: z.array(allowedHostPatternSchema).max(limits.rows).optional(),
+}).superRefine((msg, ctx) => {
+  const { attachments, definition } = msg;
+  if (!attachments || attachments.length === 0) return;
+  const seen = new Set<number>();
+  let total = 0;
+  for (let i = 0; i < attachments.length; i++) {
+    const att = attachments[i]!;
+    if (seen.has(att.partIndex)) {
+      ctx.addIssue({ code: 'custom', path: ['attachments', i, 'partIndex'], message: 'Duplicate attachment part index.' });
+    }
+    seen.add(att.partIndex);
+    if (base64ByteLength(att.dataBase64) !== att.size) {
+      ctx.addIssue({ code: 'custom', path: ['attachments', i, 'size'], message: 'Attachment size does not match encoded bytes.' });
+    }
+    total += att.size;
+    if (definition.body.kind === 'binary') {
+      if (att.partIndex !== 0) {
+        ctx.addIssue({ code: 'custom', path: ['attachments', i, 'partIndex'], message: 'Binary attachment must use part index 0.' });
+      }
+    } else if (definition.body.kind === 'multipart') {
+      const target = definition.body.parts[att.partIndex];
+      if (!target || target.kind !== 'file' || !target.enabled) {
+        ctx.addIssue({ code: 'custom', path: ['attachments', i, 'partIndex'], message: 'Attachment must match an enabled file part.' });
+      }
+    } else {
+      ctx.addIssue({ code: 'custom', path: ['attachments', i], message: 'Attachments require a multipart or binary body.' });
+    }
+  }
+  if (total > limits.attachmentBytes) {
+    ctx.addIssue({ code: 'custom', path: ['attachments'], message: 'Attachments exceed the 25 MB limit.' });
+  }
 });
 
 export const workbenchCancelSchema = z.strictObject({ type: z.literal('BHRAMASTRA_WORKBENCH_CANCEL'), ...execution });
@@ -238,6 +313,7 @@ export const workbenchPortReplySchema = z.discriminatedUnion('type', [
 ]);
 
 export type BridgeDefinition = z.infer<typeof bridgeDefinitionSchema>;
+export type WorkbenchAttachment = z.infer<typeof workbenchAttachmentSchema>;
 export type WorkbenchExecute = z.infer<typeof workbenchExecuteSchema>;
 export type WorkbenchPortRequest = z.infer<typeof workbenchPortRequestSchema>;
 export type WorkbenchPortReply = z.infer<typeof workbenchPortReplySchema>;

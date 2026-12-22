@@ -15,8 +15,12 @@ function setup(fetchRequest = vi.fn<typeof fetch>().mockResolvedValue(new Respon
   const transport = createBrowserTransport({ isApproved: (candidate) => candidate === url, fetchRequest });
   const controller = new AbortController();
   const onSent = vi.fn();
-  function send(input = request, timeouts = deadlines) {
-    return transport.send(input, { signal: controller.signal, deadlines: timeouts, onSent });
+  function send(
+    input = request,
+    timeouts = deadlines,
+    attachments?: Parameters<ReturnType<typeof createBrowserTransport>['send']>[1]['attachments'],
+  ) {
+    return transport.send(input, { signal: controller.signal, deadlines: timeouts, onSent, attachments });
   }
   return { fetchRequest, controller, onSent, send };
 }
@@ -72,15 +76,86 @@ describe('Workbench browser Fetch transport', () => {
     expect(explicitType.headers.get('Content-Type')).toBe('application/custom');
   });
 
-  it.each<[string, Partial<TransportRequest>]>([
+  it('sends multipart text and file parts with Fetch-generated boundary and omits caller Content-Type', async () => {
+    const { send, fetchRequest } = setup();
+    const bytes = new Uint8Array([0x41, 0x42, 0x43]);
+    const multipart: TransportRequest = {
+      ...request,
+      headers: [['Content-Type', 'multipart/form-data']],
+      body: {
+        kind: 'multipart',
+        parts: [
+          { kind: 'text', key: 'tag', value: 'first' },
+          { kind: 'text', key: 'meta', value: '{"ok":true}', contentType: 'application/json' },
+          { kind: 'file', key: 'doc', fileRef: 'sample.bin', contentType: 'application/octet-stream' },
+        ],
+      },
+    };
+    await send(multipart, deadlines, [
+      { partIndex: 2, fileName: 'sample.bin', contentType: 'application/octet-stream', bytes },
+    ]);
+    const outgoing = fetchRequest.mock.calls[0]?.[0];
+    if (!(outgoing instanceof Request)) throw new Error('Expected a native Request');
+    expect(outgoing.headers.get('Content-Type')).toMatch(/^multipart\/form-data; boundary=/);
+    const parsed = await outgoing.formData();
+    expect(parsed.get('tag')).toBe('first');
+    const meta = parsed.get('meta');
+    expect(meta).toBeInstanceOf(Blob);
+    expect((meta as Blob).type).toBe('application/json');
+    expect(await (meta as Blob).text()).toBe('{"ok":true}');
+    const file = parsed.get('doc');
+    expect(file).toBeInstanceOf(File);
+    expect((file as File).name).toBe('sample.bin');
+    expect((file as File).type).toBe('application/octet-stream');
+    expect(new Uint8Array(await (file as File).arrayBuffer())).toEqual(bytes);
+  });
+
+  it('prefers compiled part and binary contentType over attachment fallback type', async () => {
+    const { send, fetchRequest } = setup();
+    const bytes = new Uint8Array([1, 2]);
+    await send(
+      { ...request, headers: [], body: { kind: 'binary', fileRef: 'a.pdf', contentType: 'application/pdf' } },
+      deadlines,
+      [{ partIndex: 0, fileName: 'a.pdf', contentType: '{{mime}}', bytes }],
+    );
+    const outgoing = fetchRequest.mock.calls[0]?.[0] as Request;
+    expect(outgoing.headers.get('Content-Type')).toBe('application/pdf');
+  });
+
+  it('sends a binary file body with its content type and respects an explicit header', async () => {
+    const { send, fetchRequest } = setup();
+    const bytes = new Uint8Array([0x00, 0xff, 0x7f]);
+    const binary: TransportRequest = { ...request, headers: [], body: { kind: 'binary', fileRef: 'raw.bin' } };
+    await send(binary, deadlines, [{ partIndex: 0, fileName: 'raw.bin', contentType: 'application/pdf', bytes }]);
+    await send({ ...binary, headers: [['Content-Type', 'application/custom']] }, deadlines, [
+      { partIndex: 0, fileName: 'raw.bin', contentType: 'application/pdf', bytes },
+    ]);
+    const [defaultReq, customReq] = fetchRequest.mock.calls.map(([outgoing]) => outgoing) as [Request, Request];
+    expect(defaultReq.headers.get('Content-Type')).toBe('application/pdf');
+    expect(new Uint8Array(await defaultReq.arrayBuffer())).toEqual(bytes);
+    expect(customReq.headers.get('Content-Type')).toBe('application/custom');
+  });
+
+  it.each<[string, Partial<TransportRequest>, string?]>([
     ['destination_denied', { url: 'https://other.example.test/echo' }],
     ['unsupported_request', { method: 'GET' }],
-    ['unsupported_body', { body: { kind: 'binary', fileRef: 'sample.dat' } }],
-    ['unsupported_body', { body: { kind: 'multipart', parts: [] } }],
+    ['missing_file', { body: { kind: 'binary', fileRef: 'sample.dat' } }, 'sample.dat'],
+    ['missing_file', { body: { kind: 'multipart', parts: [{ kind: 'file', key: 'doc', fileRef: 'sample.dat' }] } }, 'doc'],
     ['request_body_too_large', { body: { kind: 'raw', mime: 'text/plain', text: 'é'.repeat(1024 * 1024 + 1) } }],
-  ])('refuses invalid or unsupported requests before Fetch (%s)', async (code, overrides) => {
+  ])('refuses invalid or unsupported requests before Fetch (%s)', async (code, overrides, name) => {
     const { send, fetchRequest, onSent } = setup();
-    await expect(send({ ...request, ...overrides })).resolves.toEqual({ outcome: 'config_error', code });
+    const expected = name ? { outcome: 'config_error', code, name } : { outcome: 'config_error', code };
+    await expect(send({ ...request, ...overrides })).resolves.toEqual(expected);
+    expect(onSent).not.toHaveBeenCalled();
+    expect(fetchRequest).not.toHaveBeenCalled();
+  });
+
+  it('refuses attachments over 25 MB before Fetch with body_too_large', async () => {
+    const { send, fetchRequest, onSent } = setup();
+    const binary: TransportRequest = { ...request, headers: [], body: { kind: 'binary', fileRef: 'huge.bin' } };
+    await expect(send(binary, deadlines, [
+      { partIndex: 0, fileName: 'huge.bin', contentType: 'application/octet-stream', bytes: new Uint8Array(25 * 1024 * 1024 + 1) },
+    ])).resolves.toEqual({ outcome: 'config_error', code: 'body_too_large' });
     expect(onSent).not.toHaveBeenCalled();
     expect(fetchRequest).not.toHaveBeenCalled();
   });

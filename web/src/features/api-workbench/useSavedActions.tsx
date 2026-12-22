@@ -1,16 +1,35 @@
+import { toPostmanCollection, type PostmanExportFolder, type PostmanExportRequest } from '@bhramastra/api-core';
 import { useState, type ReactNode } from 'react';
 import { useServices } from '../../application/services';
-import { containsRequest, copyName, folderOptions, requestCount } from '../../domain/savedRequests';
+import { containsRequest, copyName, folderOptions, requestCount, type FolderNode, type OpenedRequest, type SavedTree } from '../../domain/savedRequests';
 import { useFeedback } from '../../shared/feedback';
 import { message } from '../../shared/useLoad';
+import { downloadJsonFile, ExportCollectionDrawer, exportFileName } from './ExportCollectionDrawer';
 import { MoveDrawer, NameDrawer } from './NameDrawer';
 import type { PanelAction } from './SavedRequestsPanel';
-import type { RequestDocument } from './useRequestDocument';
+
+export interface SavedActionsDocument {
+  tree: { data: SavedTree | null; reload: () => void | Promise<void> };
+  opened: OpenedRequest | null;
+  detach: (requestId?: string) => void;
+  patchOpened: (patch: Partial<Pick<OpenedRequest, 'name' | 'folderId'>>, requestId?: string) => void;
+}
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** Runs what a row's menu asks for: a drawer for names and moves, a confirmation for deletes. */
-export function useSavedActions(workspaceId: string, doc: RequestDocument): { run: (action: PanelAction) => void; dialog: ReactNode } {
+function collectSubtree(node: FolderNode): { folders: PostmanExportFolder[]; requestIds: Array<{ id: string; folderId: string; name: string }> } {
+  const folders: PostmanExportFolder[] = [{ id: node.id, parentId: node.parentId, name: node.name }];
+  const requestIds = node.requests.map((r) => ({ id: r.id, folderId: r.folderId, name: r.name }));
+  for (const child of node.folders) {
+    const sub = collectSubtree(child);
+    folders.push(...sub.folders);
+    requestIds.push(...sub.requestIds);
+  }
+  return { folders, requestIds };
+}
+
+/** Runs what a row's menu asks for: a drawer for names, moves, and exports; a confirmation for deletes. */
+export function useSavedActions(workspaceId: string, doc: SavedActionsDocument): { run: (action: PanelAction) => void; dialog: ReactNode } {
   const { savedRequests } = useServices();
   const { confirm, toast } = useFeedback();
   const [pending, setPending] = useState<PanelAction | null>(null);
@@ -43,9 +62,8 @@ export function useSavedActions(workspaceId: string, doc: RequestDocument): { ru
       if (!ok) return;
       await attempt(async () => {
         await savedRequests.remove(workspaceId, request.id);
-        if (doc.opened?.id !== request.id) return 'Deleted';
-        doc.detach();
-        return 'Deleted. Your draft is still open, unsaved.';
+        doc.detach(request.id);
+        return doc.opened?.id === request.id ? 'Deleted. Your draft is still open, unsaved.' : 'Deleted';
       });
       return;
     }
@@ -61,8 +79,12 @@ export function useSavedActions(workspaceId: string, doc: RequestDocument): { ru
       if (!ok) return;
       await attempt(async () => {
         await savedRequests.deleteFolder(workspaceId, folder.id);
+        const walkDetach = (node: FolderNode) => {
+          for (const r of node.requests) doc.detach(r.id);
+          for (const child of node.folders) walkDetach(child);
+        };
+        walkDetach(folder);
         if (doc.opened && containsRequest(folder, doc.opened.id)) {
-          doc.detach();
           return 'Deleted. Your draft is still open, unsaved.';
         }
         return 'Deleted';
@@ -98,6 +120,39 @@ export function useSavedActions(workspaceId: string, doc: RequestDocument): { ru
         onSubmit={(name) => void attempt(async () => { await savedRequests.renameFolder(workspaceId, folder.id, name); })}
       />
     );
+  } else if (pending?.kind === 'export-folder') {
+    const folder = pending.folder;
+    const total = requestCount(folder);
+    dialog = (
+      <ExportCollectionDrawer
+        folderName={folder.name}
+        requestCount={total}
+        busy={busy}
+        onClose={close}
+        onExport={(format) => void attempt(async () => {
+          const { folders, requestIds } = collectSubtree(folder);
+          const loaded: PostmanExportRequest[] = [];
+          let skipped = 0;
+          for (const entry of requestIds) {
+            const full = await savedRequests.open(workspaceId, entry.id);
+            if (!full.content) {
+              skipped += 1;
+              continue;
+            }
+            loaded.push({ id: full.id, folderId: entry.folderId, name: entry.name, content: full.content });
+          }
+          if (loaded.length === 0) {
+            throw new Error('None of the requests in this folder can be exported by this Console.');
+          }
+          const exported = toPostmanCollection({ name: folder.name, rootFolderId: folder.id, folders, requests: loaded });
+          downloadJsonFile(exportFileName(folder.name, format), exported);
+          if (skipped > 0) {
+            return `Exported ${plural(loaded.length, 'request', 'requests')}; skipped ${skipped} saved by a newer Console.`;
+          }
+          return `Exported ${plural(loaded.length, 'request', 'requests')} as Postman v2.1 JSON.`;
+        })}
+      />
+    );
   } else if (pending?.kind === 'rename-request') {
     const { request } = pending;
     dialog = (
@@ -105,7 +160,7 @@ export function useSavedActions(workspaceId: string, doc: RequestDocument): { ru
         title="Rename request" label="Name" initial={request.name} confirm="Rename" busy={busy} onClose={close}
         onSubmit={(name) => void attempt(async () => {
           await savedRequests.rename(workspaceId, request.id, name);
-          if (doc.opened?.id === request.id) doc.patchOpened({ name });
+          doc.patchOpened({ name }, request.id);
         })}
       />
     );
@@ -125,7 +180,7 @@ export function useSavedActions(workspaceId: string, doc: RequestDocument): { ru
         folders={folderOptions(tree)} currentId={request.folderId} busy={busy} onClose={close}
         onSubmit={(folderId) => void attempt(async () => {
           await savedRequests.move(workspaceId, request.id, folderId);
-          if (doc.opened?.id === request.id) doc.patchOpened({ folderId });
+          doc.patchOpened({ folderId }, request.id);
           return 'Moved';
         })}
       />

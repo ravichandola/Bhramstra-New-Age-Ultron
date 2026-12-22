@@ -1,13 +1,29 @@
+import type { AuthProfile } from '@bhramastra/api-contracts';
 import { Field, Input, Select } from '@bhramastra/ui';
-import { Ban, Info, KeyRound, Lock, LockKeyhole, ShieldCheck, Tag, Users, type LucideIcon } from 'lucide-react';
+import { Ban, Info, KeyRound, Layers, Lock, LockKeyhole, ShieldCheck, Tag, Users, type LucideIcon } from 'lucide-react';
 import { useId } from 'react';
-import { authForType, type DraftAuth } from './draftRequest';
+import { authForType, describeAuth, bridgeAuthToDraft, type DraftAuth } from './draftRequest';
 
-const LABELS: Record<DraftAuth['type'], string> = { none: 'None', bearer: 'Bearer token', api_key: 'API key', basic: 'Basic', oauth2: 'OAuth 2.0' };
-const ICONS: Record<DraftAuth['type'], LucideIcon> = { none: Ban, bearer: Lock, api_key: KeyRound, basic: Users, oauth2: ShieldCheck };
+const LABELS: Record<DraftAuth['type'], string> = {
+  none: 'None',
+  bearer: 'Bearer token',
+  api_key: 'API key',
+  basic: 'Basic',
+  oauth2: 'OAuth 2.0',
+  profile: 'Use profile…',
+};
+const ICONS: Record<DraftAuth['type'], LucideIcon> = {
+  none: Ban,
+  bearer: Lock,
+  api_key: KeyRound,
+  basic: Users,
+  oauth2: ShieldCheck,
+  profile: Layers,
+};
 
 function explain(auth: DraftAuth): string {
   if (auth.type === 'none') return 'This request is sent without credentials.';
+  if (auth.type === 'profile') return 'Reuse a named auth profile from the active shared environment. Runs can swap the profile without editing this request.';
   if (auth.type === 'oauth2') {
     return auth.grant === 'client_credentials'
       ? 'The extension gets an access token with the client ID and secret, and adds it as a Bearer token when you send.'
@@ -74,14 +90,22 @@ function OAuthFields({ auth, onChange }: { auth: OAuthAuth; onChange: (auth: Dra
  * secret's name only: the value is typed once in an extension window, so it is never in this page, in a saved
  * request or in the activity log.
  */
-export function AuthSection({ auth, onChange, status, token }: {
+export function AuthSection({ auth, onChange, authProfiles, status, token }: {
   auth: DraftAuth;
   onChange: (auth: DraftAuth) => void;
+  /** Named auth profiles from the active shared environment (for "Use profile…"). */
+  authProfiles?: Readonly<Record<string, AuthProfile>>;
   /** Where the secret stands for the destination, with the button that sets it. */
   status?: React.ReactNode;
   /** OAuth 2.0 only: the token's state and its Get token and Clear buttons. */
   token?: React.ReactNode;
 }) {
+  const isConcrete = auth.type !== 'none' && auth.type !== 'profile';
+  const profileNames = Object.keys(authProfiles ?? {}).sort((a, b) => a.localeCompare(b));
+  const selectedProfile = auth.type === 'profile' && auth.name && authProfiles && Object.hasOwn(authProfiles, auth.name)
+    ? authProfiles[auth.name]!
+    : null;
+  const profileMissing = auth.type === 'profile' && auth.name !== '' && !selectedProfile;
   const secretLabel = auth.type === 'oauth2' ? 'Client secret name' : auth.type === 'basic' ? 'Password secret name' : auth.type === 'api_key' ? 'API key secret name' : 'Token secret name';
   const secretNoun = auth.type === 'oauth2' ? 'client secret' : auth.type === 'basic' ? 'password' : auth.type === 'api_key' ? 'API key' : 'token';
   const secretExample = auth.type === 'oauth2' ? 'client_secret' : auth.type === 'api_key' ? 'api_key' : auth.type === 'basic' ? 'password' : 'token';
@@ -103,7 +127,7 @@ export function AuthSection({ auth, onChange, status, token }: {
         role="radiogroup"
         aria-label="Type"
         aria-describedby={explainId}
-        className="grid grid-cols-2 gap-1.5 rounded-2xl border border-wb-line bg-wb-panel p-1.5 sm:grid-cols-5"
+        className="grid grid-cols-2 gap-1.5 rounded-2xl border border-wb-line bg-wb-panel p-1.5 sm:grid-cols-6"
       >
         {(Object.keys(LABELS) as DraftAuth['type'][]).map((type) => {
           const Icon = ICONS[type];
@@ -131,7 +155,57 @@ export function AuthSection({ auth, onChange, status, token }: {
         <span>{explain(auth)}</span>
       </p>
 
-      {auth.type !== 'none' && (
+      {auth.type === 'profile' && (
+        <>
+          <div className={CARD}>
+            <Field
+              label="Auth profile"
+              hint={profileNames.length === 0
+                ? 'No auth profiles are defined on the active shared environment yet.'
+                : 'Select a named profile from the active shared environment. Secret values are set in the extension.'}
+            >
+              <Select
+                aria-label="Auth profile"
+                value={auth.name}
+                onChange={(event) => onChange({ type: 'profile', name: event.target.value })}
+              >
+                <option value="">Choose a profile…</option>
+                {profileMissing && <option value={auth.name}>{auth.name} (not in active environment)</option>}
+                {profileNames.map((name) => {
+                  const cfg = authProfiles![name]!;
+                  return (
+                    <option key={name} value={name}>
+                      {name} ({cfg.type})
+                    </option>
+                  );
+                })}
+              </Select>
+            </Field>
+            {profileMissing && (
+              <p role="alert" className="m-0 rounded-lg border border-wb-method-delete/30 bg-wb-method-delete/10 px-3 py-2 text-[12px] text-wb-method-delete">
+                Auth profile &quot;{auth.name}&quot; was not found in the active environment. Switch environments or choose another profile before sending.
+              </p>
+            )}
+            {selectedProfile && (
+              <p className="m-0 rounded-lg border border-wb-line bg-wb-obsidian px-3 py-2 text-[12.5px] text-wb-muted">
+                Resolves to: <span className="text-wb-text">{describeAuth(bridgeAuthToDraft(selectedProfile)) ?? 'None'}</span>
+              </p>
+            )}
+          </div>
+          {status && (
+            <div className={CARD}>
+              <div className="flex items-center gap-2.5 text-[14px] font-semibold text-wb-text">
+                <LockKeyhole size={16} aria-hidden="true" className="text-wb-accent-soft" />
+                <span>Secret value</span>
+              </div>
+              <div className="overflow-hidden rounded-xl border border-wb-line bg-wb-obsidian">{status}</div>
+            </div>
+          )}
+          {token}
+        </>
+      )}
+
+      {isConcrete && (
         <>
           <div className={CARD}>
             {auth.type === 'api_key' && (

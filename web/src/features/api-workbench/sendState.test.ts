@@ -59,8 +59,11 @@ describe('send state', () => {
     expect(CONNECTING.timings).toEqual({});
   });
 
-  it('ignores events it does not show', () => {
-    expect(nextSendState(CONNECTING, ev('redirect', { status: 302, url: 'https://api.test', hop: 1 }))).toBe(CONNECTING);
+  it('records redirect hops without changing the active phase', () => {
+    const hop = { status: 302 as const, url: 'https://api.test/next', hop: 1, methodAfter: 'GET', droppedHeaders: ['Authorization'] };
+    const next = nextSendState(CONNECTING, ev('redirect', hop));
+    expect(next.phase).toBe('connecting');
+    expect(next.redirects).toEqual([hop]);
   });
 
   it('notes a renewed OAuth token without listing it as a missing variable', () => {

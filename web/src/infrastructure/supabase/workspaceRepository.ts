@@ -50,10 +50,10 @@ export function supabaseWorkspaceRepository(db: ClientProvider): WorkspaceReposi
 
     async activity(workspaceId, limit = 200) {
       const rows = check(
-        await db().from('activity_log').select('id, kind, message, actor_id, created_at')
+        await db().from('activity_log').select('id, kind, message, actor_id, created_at, detail')
           .eq('workspace_id', workspaceId).order('created_at', { ascending: false }).limit(limit),
-      ) as Array<{ id: number; kind: LogEntry['kind']; message: string; actor_id: string | null; created_at: string }>;
-      return (rows ?? []).map((r) => ({ id: r.id, kind: r.kind, message: r.message, actorId: r.actor_id, createdAt: r.created_at }));
+      ) as Array<{ id: number; kind: LogEntry['kind']; message: string; actor_id: string | null; created_at: string; detail?: Record<string, unknown> }>;
+      return (rows ?? []).map((r) => ({ id: r.id, kind: r.kind, message: r.message, actorId: r.actor_id, createdAt: r.created_at, ...(r.detail ? { detail: r.detail } : {}) }));
     },
   };
 }

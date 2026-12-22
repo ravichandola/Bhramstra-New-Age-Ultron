@@ -1,8 +1,31 @@
-import { ArrowRight, Check, ChevronDown, Copy, Loader2 } from 'lucide-react';
+import type { AuthProfile, EnvironmentKind } from '@bhramastra/api-contracts';
+import { isUrlAllowedByHosts } from '@bhramastra/api-contracts';
+import { checkResponse, compileRequest, isCredentialName, type CheckReport } from '@bhramastra/api-core';
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '@bhramastra/ui';
+import { ArrowRight, Check, ChevronDown, Copy, Loader2, MoreVertical, Paperclip, Terminal, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { rowsToSpecs, testErrors } from '../../domain/requestTests';
+import { displayValue, type RunVariables } from '../../domain/runVariables';
 import { nextRowId } from './draftContent';
-import { cloneDraft, draftOrigin, draftRequest, METHODS, previewDraft, resolveOAuth, secretNameOf, type Draft, type Preview, type RowGroup } from './draftRequest';
+import { RequestTestsEditor } from './RequestTestsEditor';
+import {
+  buildSentBodySummary,
+  cloneDraft,
+  draftOrigin,
+  draftRequest,
+  encodeDraftAttachments,
+  METHODS,
+  previewDraft,
+  resolveDraftAuth,
+  resolveOAuth,
+  secretNameOf,
+  type Draft,
+  type Preview,
+  type RowGroup,
+  type SentBodySummary,
+} from './draftRequest';
 import { AuthSection } from './AuthSection';
+import { MultipartPartsEditor } from './MultipartPartsEditor';
 import { RequestRows } from './RequestRows';
 import { SecretStatus, SECRET_MESSAGE } from './SecretStatus';
 import { OAuthTokenStatus, OAUTH_MESSAGE } from './OAuthTokenStatus';
@@ -16,9 +39,9 @@ import { isBusy } from './sendState';
 import { SendProgress } from './SendProgress';
 import type { WorkbenchSend } from './useWorkbenchSend';
 import { profileVariableMap, type VariableProfile } from './variableProfiles';
-import { buildCurlCommand, methodTextClass, prettyJson, resolveInlineUrl } from './workbenchFormat';
+import { buildCurlCommand, formatBytesCompact, methodTextClass, prettyJson, resolveInlineUrl, type CurlShell } from './workbenchFormat';
 
-type RequestTab = 'params' | 'auth' | 'headers' | 'body' | 'variables' | 'preview';
+type RequestTab = 'params' | 'auth' | 'headers' | 'body' | 'variables' | 'tests' | 'settings' | 'preview';
 type ResponseLayout = 'bottom' | 'right';
 
 const LAYOUT_KEY = 'bhramastra:wb:response-layout';
@@ -45,6 +68,8 @@ const TABS: Array<{ id: RequestTab; label: string }> = [
   { id: 'headers', label: 'Headers' },
   { id: 'body', label: 'Body' },
   { id: 'variables', label: 'Variables' },
+  { id: 'tests', label: 'Tests' },
+  { id: 'settings', label: 'Settings' },
   { id: 'preview', label: 'Preview' },
 ];
 
@@ -74,27 +99,49 @@ async function copyTextSafe(text: string): Promise<boolean> {
 }
 
 /** Split-pane Obsidian IDE matching the mockup: Floating Request Bar + Single-tab Builder | Full-height Response Viewer. */
-export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, toolbar, readOnly = false, activeProfile, onUpdateProfileVariable, onOpenProfiles }: {
+export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl, secrets, toolbar, readOnly = false, requestKey, activeProfile, sharedEnvVars, authProfiles, allowedHosts, environmentKind, environmentName, onUpdateProfileVariable, onOpenProfiles, runVariables, onChecked, onClearRunVariables }: {
   draft: Draft;
   onChange: (draft: Draft) => void;
   send?: WorkbenchSend;
   /** Called with an isolated snapshot of the draft right before a send starts. */
   onSendStarted?: (sentDraft: Draft) => void;
+  /** Optional notification hook called after copying cURL from the editor. */
+  onCopyCurl?: (shell: CurlShell, ok: boolean) => void;
   /** Asks the extension which secrets are set. Without it, authentication can be edited but not sent. */
   secrets?: WorkbenchSecrets;
   toolbar?: ReactNode;
   /** True when the opened request cannot be read by this Console and must stay read-only. */
   readOnly?: boolean;
+  /** Identifies the currently open request so stale sent-body summaries clear on switch. */
+  requestKey?: string;
   activeProfile?: VariableProfile | null;
+  /** Plain variables from the active shared environment (lowest precedence beneath local profile and draft). */
+  sharedEnvVars?: Record<string, string>;
+  /** Named auth profiles from the active shared environment. */
+  authProfiles?: Readonly<Record<string, AuthProfile>>;
+  /** Admin-configured host allowlist from the active shared environment. */
+  allowedHosts?: string[];
+  environmentKind?: EnvironmentKind;
+  environmentName?: string;
   onUpdateProfileVariable?: (name: string, nextValue: string) => void;
   onOpenProfiles?: () => void;
+  /** Values taken from earlier responses (memory only). They fill `{{name}}` at Send, below what the person typed. */
+  runVariables?: RunVariables;
+  /** Called once per finished Send with what its extractions found. */
+  onChecked?: (result: { variables: Record<string, string>; secretNames: ReadonlySet<string>; from: string }) => void;
+  onClearRunVariables?: () => void;
 }) {
   const tabsId = useId();
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [sentBody, setSentBody] = useState<SentBodySummary | null>(null);
   const [activeTab, setActiveTab] = useState<RequestTab>('params');
   const [responseLayout, setResponseLayout] = useState<ResponseLayout>(readLayout);
   const [bodyFormatError, setBodyFormatError] = useState<string | null>(null);
   const [copiedCurl, setCopiedCurl] = useState(false);
+  const [checks, setChecks] = useState<CheckReport | null>(null);
+  // The checks of the draft Send started with, so editing while it runs does not change what is checked.
+  const sentChecksRef = useRef<{ tests: ReturnType<typeof rowsToSpecs>; from: string } | null>(null);
+  const checkedStateRef = useRef<unknown>(null);
 
   const toggleResponseLayout = () => {
     setResponseLayout((current) => {
@@ -111,6 +158,14 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
     setBodyFormatError(null);
   }, [draft]);
 
+  useEffect(() => {
+    setSentBody(null);
+  }, [requestKey]);
+
+  useEffect(() => {
+    if (send?.state.phase === 'idle') setSentBody(null);
+  }, [send?.state.phase]);
+
   useEffect(() => () => {
     if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
   }, []);
@@ -119,13 +174,23 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
   const [blocked, setBlocked] = useState<string | null>(null);
   useEffect(() => setBlocked(null), [draft]);
 
-  const secretName = secretNameOf(draft.auth);
+  const effectiveAuth = useMemo(() => resolveDraftAuth(draft.auth, authProfiles), [draft.auth, authProfiles]);
+  const secretName = effectiveAuth ? secretNameOf(effectiveAuth) : null;
 
   const change = (patch: Partial<Draft>) => onChange({ ...draft, ...patch });
 
   const add = (group: RowGroup) => {
     const row = { id: nextRowId(draft), key: '', value: '', enabled: true };
     change({ [group]: [...draft[group], row] });
+  };
+
+  const addMultipartPart = () => {
+    change({
+      multipartParts: [
+        ...draft.multipartParts,
+        { id: nextRowId(draft), kind: 'text', key: '', value: '', fileRef: '', contentType: '', enabled: true },
+      ],
+    });
   };
 
   const upsertVariable = (name: string, nextValue: string) => {
@@ -141,18 +206,36 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
     }
   };
 
-  const profileVars = useMemo(() => profileVariableMap(activeProfile), [activeProfile]);
+  const profileVars = useMemo(() => {
+    const merged: Record<string, string> = {};
+    if (sharedEnvVars) {
+      for (const [k, v] of Object.entries(sharedEnvVars)) {
+        if (!isCredentialName(k)) merged[k] = v;
+      }
+    }
+    const local = profileVariableMap(activeProfile);
+    for (const [k, v] of Object.entries(local)) {
+      if (!isCredentialName(k)) merged[k] = v;
+    }
+    return merged;
+  }, [sharedEnvVars, activeProfile]);
+  // What Send fills `{{name}}` with: profile values, then values kept from earlier responses. Never shown in a preview.
+  const sendVars = useMemo(() => {
+    const merged = { ...profileVars };
+    for (const variable of Object.values(runVariables ?? {})) merged[variable.name] = variable.value;
+    return merged;
+  }, [profileVars, runVariables]);
   const origin = draftOrigin(draft, profileVars);
-  const oauthTarget = useMemo(() => resolveOAuth(draft, profileVars), [draft, profileVars]);
+  const oauthTarget = useMemo(() => resolveOAuth(draft, profileVars, authProfiles), [draft, profileVars, authProfiles]);
   // The client secret belongs to the token address, not the API's.
-  const secretOrigin = draft.auth.type === 'oauth2' ? oauthTarget?.tokenOrigin ?? null : origin;
+  const secretOrigin = effectiveAuth?.type === 'oauth2' ? oauthTarget?.tokenOrigin ?? null : origin;
   const secretCheck = useSecretCheck(secrets, secretOrigin, secretName);
   const oauth = useOAuthStatus(secrets, oauthTarget);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (readOnly) return;
-    setPreview(previewDraft(draft, profileVars));
+    setPreview(previewDraft(draft, profileVars, authProfiles));
     setActiveTab('preview');
   };
 
@@ -164,16 +247,31 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
     if (readOnly) return;
     setBlocked(null);
     const started = draft;
-    const checked = previewDraft(draft, profileVars);
+    const checked = previewDraft(draft, sendVars, authProfiles);
     setPreview(checked);
     if ('error' in checked) {
       setActiveTab('preview');
       return;
     }
+    const problems = testErrors(draft.tests, draft.extractions);
+    if (problems.size > 0) {
+      setBlocked(`Fix the checks before sending: ${[...problems.values()][0]}`);
+      setActiveTab('tests');
+      return;
+    }
     // A secret that is not set stops the send here, naming it, before anything is opened or sent.
-    const stop = (message: string) => { setBlocked(message); setActiveTab('auth'); };
-    const target = resolveOAuth(draft, profileVars);
-    const secretAddress = draft.auth.type === 'oauth2' ? target?.tokenOrigin ?? null : checked.origin;
+    const stop = (message: string, tab: RequestTab = 'auth') => { setBlocked(message); setActiveTab(tab); };
+    let encoded: Awaited<ReturnType<typeof encodeDraftAttachments>>;
+    try {
+      encoded = await encodeDraftAttachments(draft);
+    } catch {
+      if (draftRef.current !== started) return;
+      return stop('Could not read one of the selected files. Choose it again.', 'body');
+    }
+    if (draftRef.current !== started) return;
+    if ('error' in encoded) return stop(encoded.error, 'body');
+    const target = resolveOAuth(draft, profileVars, authProfiles);
+    const secretAddress = effectiveAuth?.type === 'oauth2' ? target?.tokenOrigin ?? null : checked.origin;
     if (secretName && secretAddress) {
       const found = secrets ? await secrets.status(secretAddress, [secretName]) : null;
       if (draftRef.current !== started) return;
@@ -189,12 +287,52 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
       if (found.status === 'incompatible') return stop(OAUTH_MESSAGE.incompatible);
       if (found.status === 'ready' && found.token === 'none') return stop('Get a token under Authentication before sending.');
     }
-    const built = draftRequest(draft, profileVars);
+    const built = draftRequest(draft, sendVars, authProfiles);
     if (!('error' in built) && send?.available && !send.busy) {
+      if (allowedHosts && allowedHosts.length > 0) {
+        const compiled = compileRequest(built.definition, { profile: 'native', scopes: { local: built.variables } });
+        const targetUrl = compiled.ok ? compiled.request.url : resolvedInline;
+        if (!isUrlAllowedByHosts(targetUrl, allowedHosts)) {
+          setBlocked(`Host not allowed by ${environmentName ? `"${environmentName}"` : 'this environment'} (${allowedHosts.join(', ')}). Nothing was sent.`);
+          return;
+        }
+      }
+      const payload = {
+        ...built,
+        ...(encoded.attachments.length > 0 ? { attachments: encoded.attachments } : {}),
+        ...(allowedHosts && allowedHosts.length > 0 ? { allowedHosts } : {}),
+      };
       // Call send first and snapshot only when the send actually starts (handles rapid back-to-back calls).
-      if (send.send(built) !== false) onSendStarted?.(cloneDraft(started));
+      if (send.send(payload) !== false) {
+        sentChecksRef.current = { tests: rowsToSpecs(started.tests, started.extractions), from: `${started.method} ${checked.origin}` };
+        setChecks(null);
+        setSentBody(buildSentBodySummary(started, profileVars));
+        onSendStarted?.(cloneDraft(started));
+      }
     }
   };
+
+  // After a Send finishes with a response, run the checks it started with and keep what the extractions found.
+  useEffect(() => {
+    const state = send?.state;
+    if (!state || state.phase !== 'done' || state.result?.outcome !== 'response') return;
+    if (checkedStateRef.current === state) return;
+    checkedStateRef.current = state;
+    const sent = sentChecksRef.current;
+    if (!sent || (sent.tests.assertions.length === 0 && sent.tests.extractions.length === 0)) { setChecks(null); return; }
+    const sentVars = sendVars;
+    const report = checkResponse({
+      assertions: sent.tests.assertions,
+      extractions: sent.tests.extractions,
+      response: { status: state.result.status, headers: state.headers, body: state.body, truncated: state.result.truncated, elapsedMs: send.elapsedMs },
+      resolve: (name) => sentVars[name],
+    });
+    setChecks(report);
+    if (Object.keys(report.variables).length > 0) {
+      onChecked?.({ variables: report.variables, secretNames: new Set(report.extractions.filter((e) => e.secret).map((e) => e.name)), from: sent.from });
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- run once per finished send
+  }, [send?.state, send?.elapsedMs]);
 
   const onEditorKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!readOnly && (event.metaKey || event.ctrlKey) && event.key === 'Enter' && send?.available && !send.busy) {
@@ -204,21 +342,25 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
   };
 
   const resolvedInline = useMemo(() => resolveInlineUrl(draft, profileVars), [draft, profileVars]);
-  const curlCommand = useMemo(() => buildCurlCommand(draft, profileVars), [draft, profileVars]);
+  const curlCommand = useMemo(() => buildCurlCommand(draft, profileVars, 'posix', authProfiles), [draft, profileVars, authProfiles]);
   const bodyLineCount = useMemo(() => Math.max(1, draft.text.split('\n').length), [draft.text]);
 
   const counts: Partial<Record<RequestTab, number>> = {
     params: draft.query.filter((r) => r.enabled && r.key.trim()).length,
     headers: draft.headers.filter((r) => r.enabled && r.key.trim()).length,
     variables: draft.variables.filter((r) => r.key.trim()).length,
+    tests: draft.tests.length + draft.extractions.length,
   };
 
-  const handleCopyCurl = async () => {
-    if (await copyTextSafe(curlCommand)) {
+  const handleCopyCurl = async (shell: CurlShell = 'posix') => {
+    const command = shell === 'posix' ? curlCommand : buildCurlCommand(draft, profileVars, shell, authProfiles);
+    const ok = await copyTextSafe(command);
+    if (ok) {
       setCopiedCurl(true);
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
       copyTimerRef.current = window.setTimeout(() => setCopiedCurl(false), 1800);
     }
+    onCopyCurl?.(shell, ok);
   };
 
   const handlePrettifyBody = () => {
@@ -305,11 +447,28 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
                   type="button"
                   aria-label={copiedCurl ? 'Copied cURL' : 'Copy cURL'}
                   title={copiedCurl ? 'Copied cURL' : 'Copy cURL command'}
-                  onClick={() => void handleCopyCurl()}
+                  onClick={() => void handleCopyCurl('posix')}
                   className="flex size-9 items-center justify-center rounded-xl border border-transparent bg-transparent text-wb-muted transition hover:border-wb-line-strong hover:bg-wb-hover hover:text-wb-text"
                 >
                   {copiedCurl ? <Check size={15} className="text-wb-method-get" aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
                 </button>
+                <Menu>
+                  <MenuTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label="Request options"
+                      title="Request options"
+                      className="flex size-9 items-center justify-center rounded-xl border border-transparent bg-transparent text-wb-muted transition hover:border-wb-line-strong hover:bg-wb-hover hover:text-wb-text"
+                    >
+                      <MoreVertical size={15} aria-hidden="true" />
+                    </button>
+                  </MenuTrigger>
+                  <MenuContent>
+                    <MenuItem icon={Terminal} onSelect={() => void handleCopyCurl('posix')}>Copy as cURL (POSIX / Bash)</MenuItem>
+                    <MenuItem icon={Terminal} onSelect={() => void handleCopyCurl('powershell')}>Copy as cURL (PowerShell)</MenuItem>
+                    <MenuItem icon={Terminal} onSelect={() => void handleCopyCurl('cmd')}>Copy as cURL (cmd.exe)</MenuItem>
+                  </MenuContent>
+                </Menu>
 
                 {send?.busy ? (
                   <button
@@ -360,6 +519,11 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
               </span>
             </div>
 
+            {environmentKind === 'production' && (
+              <p role="status" className="m-0 mt-2 rounded-lg border border-wb-method-delete/30 bg-wb-method-delete/10 px-3 py-1.5 text-[12px] text-wb-method-delete">
+                Sending against production environment{environmentName ? ` "${environmentName}"` : ''}. Double-check the method and payload.
+              </p>
+            )}
             {blocked && <p role="alert" className="m-0 mt-2 rounded-lg border border-wb-method-delete/30 bg-wb-method-delete/10 px-3 py-1.5 text-[12px] text-wb-method-delete">{blocked}</p>}
             {send && <div className="mt-2 px-1"><SendProgress send={send} /></div>}
             </fieldset>
@@ -406,7 +570,7 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
                   {tab.id === 'auth' && draft.auth.type !== 'none' && (
                     <span className="size-1.5 rounded-full bg-wb-accent" aria-hidden="true" />
                   )}
-                  {tab.id === 'body' && draft.bodyKind === 'raw' && (
+                  {tab.id === 'body' && draft.bodyKind !== 'none' && (
                     <span className="size-1.5 rounded-full bg-wb-accent" aria-hidden="true" />
                   )}
                 </button>
@@ -428,7 +592,13 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
             )}
 
             {activeTab === 'auth' && (
-              <AuthSection auth={draft.auth} onChange={(auth) => change({ auth })} status={secretName ? <SecretStatus name={secretName} origin={secretOrigin} check={secretCheck} secrets={secrets} /> : undefined} token={draft.auth.type === 'oauth2' ? <OAuthTokenStatus target={oauthTarget} check={oauth.check} secrets={secrets} refresh={oauth.refresh} /> : undefined} />
+              <AuthSection
+                auth={draft.auth}
+                onChange={(auth) => change({ auth })}
+                authProfiles={authProfiles}
+                status={secretName ? <SecretStatus name={secretName} origin={secretOrigin} check={secretCheck} secrets={secrets} /> : undefined}
+                token={effectiveAuth?.type === 'oauth2' ? <OAuthTokenStatus target={oauthTarget} check={oauth.check} secrets={secrets} refresh={oauth.refresh} /> : undefined}
+              />
             )}
 
             {activeTab === 'headers' && (
@@ -443,20 +613,30 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
                     <select
                       id="wb-body-format"
                       value={draft.bodyKind}
-                      onChange={(event) => change({ bodyKind: event.target.value === 'raw' ? 'raw' : 'none' })}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        const nextKind: Draft['bodyKind'] = value === 'raw' || value === 'multipart' || value === 'binary' ? value : 'none';
+                        change({ bodyKind: nextKind });
+                      }}
                       className="rounded-lg border border-wb-line bg-wb-panel px-2.5 py-1 text-[12px] text-wb-text outline-none focus:border-wb-accent/55"
                     >
                       <option value="none" className="bg-wb-panel">No body</option>
                       <option value="raw" className="bg-wb-panel">Raw text</option>
+                      <option value="multipart" className="bg-wb-panel">Multipart form</option>
+                      <option value="binary" className="bg-wb-panel">Binary file</option>
                     </select>
-                    {draft.bodyKind === 'raw' && (
+                    {(draft.bodyKind === 'raw' || draft.bodyKind === 'binary') && (
                       <input
                         type="text"
                         aria-label="Content type"
-                        value={draft.mime}
-                        onChange={(event) => change({ mime: event.target.value })}
-                        placeholder="application/json"
-                        className="w-44 rounded-lg border border-wb-line bg-wb-panel px-2.5 py-1 font-mono text-[11.5px] text-wb-muted outline-none focus:border-wb-accent/55 focus:text-wb-text"
+                        value={draft.bodyKind === 'raw' ? draft.mime : draft.binaryContentType}
+                        onChange={(event) => (
+                          draft.bodyKind === 'raw'
+                            ? change({ mime: event.target.value })
+                            : change({ binaryContentType: event.target.value })
+                        )}
+                        placeholder={draft.bodyKind === 'raw' ? 'application/json' : 'application/octet-stream'}
+                        className="w-48 rounded-lg border border-wb-line bg-wb-panel px-2.5 py-1 font-mono text-[11.5px] text-wb-muted outline-none focus:border-wb-accent/55 focus:text-wb-text"
                       />
                     )}
                   </div>
@@ -500,9 +680,70 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
                       className="wb-scroll min-w-0 flex-1 resize-none border-0 bg-transparent p-3 font-mono text-[12px] leading-6 text-syntax-string outline-none placeholder:text-wb-dim"
                     />
                   </div>
+                ) : draft.bodyKind === 'multipart' ? (
+                  <MultipartPartsEditor
+                    parts={draft.multipartParts}
+                    disabled={readOnly}
+                    onChange={(multipartParts) => change({ multipartParts })}
+                    onAdd={addMultipartPart}
+                  />
+                ) : draft.bodyKind === 'binary' ? (
+                  <div className="flex flex-col gap-3 rounded-xl border border-wb-line bg-wb-panel/70 p-4">
+                    <p className="m-0 text-[11.5px] text-wb-dim">
+                      Files stay in this browser tab only and are never saved with the request (max 25 MB).
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className={`inline-flex items-center gap-1.5 rounded-lg border border-wb-line bg-wb-elevated px-3 py-1.5 text-[12px] font-medium text-wb-text transition focus-within:ring-1 focus-within:ring-wb-accent/45 ${readOnly ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:bg-wb-hover'}`}>
+                        <Paperclip size={13} aria-hidden="true" className="text-wb-muted" />
+                        <span>{draft.binaryFile ? 'Change file…' : 'Choose file…'}</span>
+                        <input
+                          type="file"
+                          aria-label={draft.binaryFile ? 'Change file… (binary body)' : 'Choose file… (binary body)'}
+                          className="sr-only"
+                          onChange={(event) => {
+                            const picked = event.target.files?.[0];
+                            event.target.value = '';
+                            if (!picked) return;
+                            change({
+                              binaryFile: picked,
+                              binaryFileRef: picked.name,
+                              binaryContentType: draft.binaryContentType || picked.type || 'application/octet-stream',
+                            });
+                          }}
+                        />
+                      </label>
+                      {draft.binaryFile ? (
+                        <span className="inline-flex min-w-0 items-center gap-1.5 rounded-lg bg-wb-obsidian/70 px-2.5 py-1 font-mono text-[11.5px] text-wb-text">
+                          <span className="max-w-[16rem] truncate">{draft.binaryFile.name}</span>
+                          <span className="flex-none text-wb-dim">({formatBytesCompact(draft.binaryFile.size)})</span>
+                          <button
+                            type="button"
+                            aria-label="Clear binary file"
+                            onClick={() => change({ binaryFile: undefined })}
+                            className="flex size-4 items-center justify-center rounded border-0 bg-transparent p-0 text-wb-dim hover:text-wb-text"
+                          >
+                            <X size={12} aria-hidden="true" />
+                          </button>
+                        </span>
+                      ) : draft.binaryFileRef ? (
+                        <span className="font-mono text-[11.5px] text-wb-dim">Hint: {draft.binaryFileRef}</span>
+                      ) : null}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label htmlFor="wb-binary-file-hint" className="text-[11.5px] text-wb-muted">File name hint</label>
+                      <input
+                        id="wb-binary-file-hint"
+                        type="text"
+                        value={draft.binaryFileRef}
+                        placeholder="payload.bin"
+                        onChange={(event) => change({ binaryFileRef: event.target.value })}
+                        className="w-56 rounded-lg border border-wb-line bg-wb-obsidian/60 px-2.5 py-1 font-mono text-[11.5px] text-wb-text outline-none placeholder:text-wb-dim focus:border-wb-accent/55"
+                      />
+                    </div>
+                  </div>
                 ) : (
                   <div className="rounded-xl border border-dashed border-wb-line py-12 text-center text-[12px] text-wb-dim">
-                    Select <strong className="text-wb-muted">Raw text</strong> to compose a request payload.
+                    Select <strong className="text-wb-muted">Raw text</strong>, <strong className="text-wb-muted">Multipart form</strong> or <strong className="text-wb-muted">Binary file</strong> to compose a request payload.
                   </div>
                 )}
               </div>
@@ -514,6 +755,24 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
                   Use <code className="rounded bg-wb-elevated px-1 py-0.5 font-mono text-wb-accent-soft">{'{{name}}'}</code> anywhere. Request draft variables override active Profile values.
                 </p>
                 <RequestRows title="Draft variables" item="Variable" rows={draft.variables} toggleRows={false} onChange={(variables) => change({ variables })} onAdd={() => add('variables')} />
+                {runVariables && Object.keys(runVariables).length > 0 && (
+                  <div className="rounded-xl border border-wb-line bg-wb-panel/65 p-3">
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-wb-dim">From earlier responses (this page only)</span>
+                      {onClearRunVariables && (
+                        <button type="button" onClick={onClearRunVariables} className="border-0 bg-transparent p-0 text-[11.5px] font-medium text-wb-accent-soft hover:underline">Clear</button>
+                      )}
+                    </div>
+                    <div className="flex flex-col gap-1 font-mono text-[11.5px]">
+                      {Object.values(runVariables).map((variable) => (
+                        <div key={variable.name} className="flex items-center justify-between gap-3 rounded-lg bg-wb-obsidian/70 px-2.5 py-1.5">
+                          <span className="text-syntax-key">{`{{${variable.name}}}`}</span>
+                          <span className="min-w-0 truncate text-wb-muted">{displayValue(variable)} <span className="text-wb-dim">from {variable.from}</span></span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 {activeProfile && (
                   <div className="rounded-xl border border-wb-line bg-wb-panel/65 p-3">
                     <div className="mb-2 flex items-center justify-between gap-2">
@@ -541,6 +800,68 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
                     </div>
                   </div>
                 )}
+              </div>
+            )}
+
+            {activeTab === 'tests' && (
+              <RequestTestsEditor
+                tests={draft.tests}
+                extractions={draft.extractions}
+                readOnly={readOnly}
+                onChange={(next) => change(next)}
+              />
+            )}
+
+            {activeTab === 'settings' && (
+              <div className="flex flex-col gap-3 rounded-xl border border-wb-line bg-wb-panel/70 p-4">
+                <label className="flex items-center gap-2.5 text-[12.5px] font-medium text-wb-text">
+                  <input
+                    type="checkbox"
+                    checked={draft.followRedirects}
+                    onChange={(event) => {
+                      const next = event.target.checked;
+                      change({
+                        followRedirects: next,
+                        maxRedirects: next && draft.maxRedirects === 0 ? 10 : draft.maxRedirects,
+                      });
+                    }}
+                  />
+                  <span>Follow redirects</span>
+                </label>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <label htmlFor="wb-max-redirects" className="text-[12px] text-wb-muted">Max redirects (0–20)</label>
+                  <input
+                    id="wb-max-redirects"
+                    type="number"
+                    min={0}
+                    max={20}
+                    disabled={!draft.followRedirects}
+                    value={draft.maxRedirects}
+                    onChange={(event) => {
+                      const raw = Number(event.target.value);
+                      const clamped = Number.isFinite(raw) ? Math.min(Math.max(Math.trunc(raw), 0), 20) : 0;
+                      change({ maxRedirects: clamped });
+                    }}
+                    className="w-20 rounded-lg border border-wb-line bg-wb-obsidian/60 px-2.5 py-1 font-mono text-[12px] text-wb-text outline-none focus:border-wb-accent/55 disabled:opacity-50"
+                  />
+                </div>
+
+                <label className="flex items-center gap-2.5 text-[12px] text-wb-muted">
+                  <input
+                    type="checkbox"
+                    disabled={!draft.followRedirects}
+                    checked={draft.allowDowngrade}
+                    onChange={(event) => change({ allowDowngrade: event.target.checked })}
+                  />
+                  <span>Allow HTTPS → HTTP redirect downgrade</span>
+                </label>
+
+                <p className="m-0 text-[11.5px] text-wb-dim">
+                  Cross-origin redirects drop Authorization, Cookie and credential-named headers, and each hop requires
+                  destination approval. Browser Fetch hides redirect headers, so redirect following runs on the
+                  Companion and Cloud runners (Spike S3; no extra Chrome permission added).
+                </p>
               </div>
             )}
 
@@ -575,7 +896,7 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
                         </>
                       )}
                       <dt className="text-wb-dim">Body</dt>
-                      <dd className="m-0 font-mono text-wb-muted">{preview.bodyBytes === null ? 'None' : `${preview.bodyBytes} bytes`}</dd>
+                      <dd className="m-0 font-mono text-wb-muted">{preview.bodySummary ?? (preview.bodyBytes === null ? 'None' : `${preview.bodyBytes} bytes`)}</dd>
                     </dl>
                   </div>
                 )}
@@ -595,10 +916,12 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, secrets, t
             <ResponseViewer
               send={send}
               curl={curlCommand}
+              sentBody={sentBody}
               embedded
               layout={responseLayout}
               onToggleLayout={toggleResponseLayout}
               onQuickSend={readOnly ? undefined : () => void sendDraft()}
+              checks={checks}
             />
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center bg-wb-panel/40 p-6 text-center text-[12px] text-wb-dim">

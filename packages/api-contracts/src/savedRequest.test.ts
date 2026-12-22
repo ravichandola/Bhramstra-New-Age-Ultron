@@ -27,13 +27,28 @@ describe('saved request content', () => {
     expect(ok(content({ definition: { ...definition, revision: 1 } }))).toBe(false);
   });
 
-  it('rejects anything that could hold a secret or a file', () => {
+  it('accepts multipart and binary metadata while rejecting file bytes or extra keys', () => {
     const withDefinition = (patch: object) => ok(content({ definition: { ...definition, ...patch } }));
     expect(withDefinition({ auth: { type: 'bearer', values: { token: { secret: 'token' } } } })).toBe(true);
     expect(withDefinition({ auth: { type: 'bearer', values: { token: 'eyJhbGciOi' } } })).toBe(false);
     expect(withDefinition({ auth: { type: 'bearer', values: { token: { secret: 'T' } } } })).toBe(false);
-    expect(withDefinition({ body: { kind: 'multipart', parts: [] } })).toBe(false);
-    expect(withDefinition({ body: { kind: 'binary', fileRef: 'f' } })).toBe(false);
+    expect(withDefinition({
+      body: {
+        kind: 'multipart',
+        parts: [
+          { kind: 'text', key: 'note', value: 'hi', enabled: true, contentType: 'text/plain' },
+          { kind: 'file', key: 'doc', fileRef: 'paper.pdf', enabled: true, contentType: 'application/pdf' },
+        ],
+      },
+    })).toBe(true);
+    expect(withDefinition({ body: { kind: 'binary', fileRef: 'paper.pdf', contentType: 'application/pdf' } })).toBe(true);
+    expect(withDefinition({
+      body: { kind: 'multipart', parts: [{ kind: 'file', key: 'doc', fileRef: 'paper.pdf', enabled: true, value: 'bytes' }] },
+    })).toBe(false);
+    expect(withDefinition({
+      body: { kind: 'binary', fileRef: 'paper.pdf', dataBase64: 'YWJj' },
+    })).toBe(false);
+    expect(ok(content({ attachments: [] }))).toBe(false);
   });
 
   it('limits and checks variables', () => {
@@ -64,5 +79,27 @@ describe('saved request name', () => {
     expect(savedRequestNameSchema.safeParse('   ').success).toBe(false);
     expect(savedRequestNameSchema.safeParse('x'.repeat(200)).success).toBe(true);
     expect(savedRequestNameSchema.safeParse('x'.repeat(201)).success).toBe(false);
+  });
+});
+
+describe('saved checks', () => {
+  const base = () => ({
+    format: 1,
+    definition: {
+      method: 'GET', url: 'https://api.test/x', query: [], headers: [], auth: { type: 'none' }, body: { kind: 'none' },
+      settings: { followRedirects: false, maxRedirects: 0, timeouts: { connectMs: 5_000, headersMs: 15_000, totalMs: 30_000 } },
+    },
+    variables: [],
+  });
+  it('old content without checks still parses and keeps its keys', () => {
+    const parsed = savedRequestContentSchema.safeParse(base());
+    expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
+    if (parsed.success) expect(Object.keys(parsed.data)).not.toContain('assertions');
+  });
+  it('accepts checks and extractions and refuses extras', () => {
+    const withChecks = { ...base(), assertions: [{ type: 'status', op: 'eq', value: 200 }], extractions: [{ name: 'token', from: 'jsonPath', expr: '$.access_token' }] };
+    expect(savedRequestContentSchema.safeParse(withChecks).success).toBe(true);
+    expect(savedRequestContentSchema.safeParse({ ...withChecks, tests: [] }).success).toBe(false);
+    expect(savedRequestContentSchema.safeParse({ ...base(), assertions: [{ type: 'status', op: 'eq', value: 20 }] }).success).toBe(false);
   });
 });

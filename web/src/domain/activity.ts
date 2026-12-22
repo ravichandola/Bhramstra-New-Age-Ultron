@@ -4,6 +4,8 @@ export interface LogEntry {
   message: string;
   actorId: string | null;
   createdAt: string;
+  /** Structured metadata (IDs, revision numbers, changed fields, event name). Never contains request content. */
+  detail?: Record<string, unknown>;
 }
 
 function csvCell(value: string): string {

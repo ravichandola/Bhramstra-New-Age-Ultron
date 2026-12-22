@@ -1,12 +1,26 @@
 import { Button } from '@bhramastra/ui';
-import { Check, Copy, Plus, Trash2, X } from 'lucide-react';
+import { Check, Copy, Plus, Share2, Trash2, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
+import type { EnvironmentSaveInput, EnvironmentSaveOutcome, EnvironmentSummary, OpenedEnvironment } from '../../domain/environments';
+import { SharedEnvironmentsSection } from './SharedEnvironmentsSection';
 import { nextProfileRowId, type VariableProfile } from './variableProfiles';
 import type { RequestRow } from './RequestRows';
 
+export interface SharedEnvironmentsModalProps {
+  list: EnvironmentSummary[];
+  activeId: string | null;
+  canManageHosts: boolean;
+  canManageAuthProfiles?: boolean;
+  loading: boolean;
+  onSelect: (id: string | null) => void;
+  onLoad: (id: string) => Promise<OpenedEnvironment>;
+  onSave: (input: EnvironmentSaveInput) => Promise<EnvironmentSaveOutcome>;
+  onDelete: (id: string) => Promise<void>;
+  onShareProfile: (profile: VariableProfile) => Promise<boolean>;
+}
+
 /**
- * Obsidian modal for managing reusable Variable Profiles (equivalent to Postman Environments).
- * Stored per workspace in localStorage so switching profiles never dirties saved requests.
+ * Obsidian modal for managing local Variable Profiles and shared workspace Environments.
  */
 export function ProfilesManagerModal({
   open,
@@ -19,6 +33,7 @@ export function ProfilesManagerModal({
   onDuplicate,
   onDelete,
   onChangeVariables,
+  shared,
 }: {
   open: boolean;
   profiles: VariableProfile[];
@@ -30,6 +45,7 @@ export function ProfilesManagerModal({
   onDuplicate: (id: string) => VariableProfile | null;
   onDelete: (id: string) => void;
   onChangeVariables: (id: string, variables: RequestRow[]) => void;
+  shared?: SharedEnvironmentsModalProps;
 }) {
   const titleId = useId();
   const nameErrorId = useId();
@@ -45,6 +61,7 @@ export function ProfilesManagerModal({
   const [nameDraft, setNameDraft] = useState<string>('');
   const [nameError, setNameError] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [section, setSection] = useState<'local' | 'shared'>('local');
 
   const selected = profiles.find((p) => p.id === selectedId) ?? profiles[0] ?? null;
   const pendingDelete = confirmDeleteId ? profiles.find((p) => p.id === confirmDeleteId) ?? null : null;
@@ -142,9 +159,13 @@ export function ProfilesManagerModal({
       {/* Modal Header */}
       <div className="flex items-center justify-between gap-3 border-b border-wb-line px-5 py-3.5">
         <div>
-          <h1 id={titleId} className="m-0 text-[15px] font-semibold text-wb-text">Profiles</h1>
+          <h1 id={titleId} className="m-0 text-[15px] font-semibold text-wb-text">
+            {shared ? 'Environments & Profiles' : 'Profiles'}
+          </h1>
           <p className="m-0 mt-0.5 text-[11.5px] text-wb-dim">
-            Reusable variable sets shared across requests in this browser. Switch profiles without modifying saved requests.
+            {shared
+              ? 'Manage shared workspace environments with allowed hosts, or local profiles kept on this computer.'
+              : 'Reusable variable sets shared across requests in this browser. Switch profiles without modifying saved requests.'}
           </p>
         </div>
         <button
@@ -157,7 +178,43 @@ export function ProfilesManagerModal({
         </button>
       </div>
 
-      {/* Body: Left profile list + Right variable editor */}
+      {shared && (
+        <div className="flex items-center gap-1 border-b border-wb-line bg-wb-panel/70 px-5 py-2">
+          <button
+            type="button"
+            aria-pressed={section === 'shared'}
+            onClick={() => setSection('shared')}
+            className="rounded-lg border-0 bg-transparent px-3 py-1 text-[12px] font-medium text-wb-muted transition hover:text-wb-text aria-[pressed=true]:bg-wb-elevated aria-[pressed=true]:text-wb-text"
+          >
+            Shared ({shared.list.length})
+          </button>
+          <button
+            type="button"
+            aria-pressed={section === 'local'}
+            onClick={() => setSection('local')}
+            className="rounded-lg border-0 bg-transparent px-3 py-1 text-[12px] font-medium text-wb-muted transition hover:text-wb-text aria-[pressed=true]:bg-wb-elevated aria-[pressed=true]:text-wb-text"
+          >
+            On this computer ({profiles.length})
+          </button>
+        </div>
+      )}
+
+      {shared && section === 'shared' ? (
+        <div className="wb-scroll max-h-[68vh] overflow-y-auto">
+          <SharedEnvironmentsSection
+            list={shared.list}
+            activeId={shared.activeId}
+            canManageHosts={shared.canManageHosts}
+            canManageAuthProfiles={shared.canManageAuthProfiles}
+            loading={shared.loading}
+            onSelect={shared.onSelect}
+            onLoad={shared.onLoad}
+            onSave={shared.onSave}
+            onDelete={shared.onDelete}
+          />
+        </div>
+      ) : (
+      /* Body: Left profile list + Right variable editor */
       <div className="grid min-h-[360px] max-h-[68vh] grid-cols-1 md:grid-cols-[220px_minmax(0,1fr)]">
         {/* Left Profile List */}
         <div className="flex flex-col border-b border-wb-line bg-wb-obsidian/55 p-3 md:border-b-0 md:border-r">
@@ -257,6 +314,16 @@ export function ProfilesManagerModal({
                       {activeId === selected.id && <Check size={12} aria-hidden="true" />}
                       {activeId === selected.id ? 'Active' : 'Set active'}
                     </button>
+                    {shared && (
+                      <button
+                        type="button"
+                        onClick={() => void shared.onShareProfile(selected).then((ok) => { if (ok) setSection('shared'); })}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-wb-line bg-wb-elevated px-2.5 py-1.5 text-[11.5px] font-medium text-wb-text transition hover:bg-wb-hover"
+                      >
+                        <Share2 size={12} aria-hidden="true" />
+                        Share this profile
+                      </button>
+                    )}
                     <button
                       type="button"
                       aria-label="Duplicate profile"
@@ -358,6 +425,7 @@ export function ProfilesManagerModal({
           )}
         </div>
       </div>
+      )}
       {/* Nested top-layer confirm dialog so it stays above the native Profiles modal */}
       <dialog
         ref={confirmDialogRef}

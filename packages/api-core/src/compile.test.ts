@@ -89,15 +89,17 @@ describe('compileRequest', () => {
     [{
       kind: 'multipart',
       parts: [
-        { kind: 'text', key: 'caption', value: '{{text}}', enabled: true },
-        { kind: 'file', key: 'file', fileRef: '{{opaque}}', enabled: true },
+        { kind: 'text', key: 'caption', value: '{{text}}', enabled: true, contentType: '{{mime}}' },
+        { kind: 'text', key: 'caption', value: 'second', enabled: true },
+        { kind: 'file', key: 'file', fileRef: '{{opaque}}', enabled: true, contentType: 'application/pdf' },
         { kind: 'file', key: '{{missing}}', fileRef: 'other.txt', enabled: false },
       ],
     }, { kind: 'multipart', parts: [
-      { kind: 'text', key: 'caption', value: 'a + b' },
-      { kind: 'file', key: 'file', fileRef: '{{opaque}}' },
+      { kind: 'text', key: 'caption', value: 'a + b', contentType: 'text/plain' },
+      { kind: 'text', key: 'caption', value: 'second' },
+      { kind: 'file', key: 'file', fileRef: '{{opaque}}', contentType: 'application/pdf' },
     ] }],
-    [{ kind: 'binary', fileRef: '{{opaque}}' }, { kind: 'binary', fileRef: '{{opaque}}' }],
+    [{ kind: 'binary', fileRef: '{{opaque}}', contentType: '{{mime}}' }, { kind: 'binary', fileRef: '{{opaque}}', contentType: 'text/plain' }],
   ])('compiles body %o (WB-REQ-02)', (body, expected) => {
     const result = compileRequest({ ...definition, method: 'POST', body }, {
       scopes: { local: { text: 'a + b', mime: 'text/plain' } },

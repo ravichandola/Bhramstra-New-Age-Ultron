@@ -32,8 +32,25 @@ such as `token`: use Authentication and a secret for that.
 **Send** runs the draft in the extension's browser runner and shows the status, headers and a text preview of the
 body. The **Recent** list records the request snapshot that was sent (not whatever is open when the response arrives) and reopens all of its fields as an unsaved draft. The first send to a new address opens a window of the extension that asks the person to allow it; the choice is
 kept for that account until it is removed under **Approved API destinations** in the extension's account menu.
-Requests go without the browser's cookies, with text or form bodies only; redirects are not followed. Companion and
-cloud transports, and imports, are pending.
+Requests go without the browser's cookies, with text, form, multipart or binary bodies; redirects are not followed. Companion and
+cloud transports are pending.
+
+**Multipart and binary request bodies.** Under **Body**, choose **Multipart form** (ordered text and file parts, repeated names
+allowed) or **Binary file** (one file). Text parts accept `{{var}}` and follow the same credential-name rule as headers and
+query parameters. Picked files stay in the current browser tab only (up to 25 MB total) and are sent through the extension bridge
+without ever being saved to Supabase, history or logs; Fetch generates the multipart boundary on Send, and the response pane's
+**Request** tab shows part names, types and sizes without file bytes. Saved requests keep only part names, file name hints and
+content types, so a teammate who opens a request with file parts sees **Choose file…** and picks their own file before sending.
+Apply `20261230090000_api_saved_request_bodies.sql` before saving multipart or binary requests.
+
+**Redirects and cookie jar.** Under **Settings**, you can configure **Follow redirects**, **Max redirects** (0–20) and
+**Allow HTTPS → HTTP redirect downgrade**. The shared engine ([redirects.ts](../../packages/api-core/src/redirects.ts))
+applies RFC 9110 method transitions (301/302 POST → GET, 303 → GET, 307/308 preserved), drops `Authorization`, `Cookie`
+and credential-named headers on cross-origin hops, and checks destination approval on every hop. The **Redirects** tab
+in the response pane lists every hop and dropped header. The **Cookies** drawer manages session-only cookies per
+profile (masked until revealed, never saved to Supabase). Browser Fetch hides redirect and `Set-Cookie` headers and
+drops custom `Cookie` headers today, so live redirect following and cookie-jar support are deferred to the Companion
+and Cloud runners under [Spike S3](./spikes/s3-cookies.md) (Option B: no extra Chrome permission added).
 
 The response's **Timing** tab shows the browser runner's wait for visible headers and the Console's separate elapsed
 time. Phases the runner cannot measure, such as DNS, TCP, TLS, time to first byte and body transfer, show **Unavailable**.
@@ -49,6 +66,18 @@ only: they are never written to disk and are gone when you close the browser, so
 (authorization code) or the next Send gets a new token (client credentials). **Tokens on this computer** in the
 extension lists them without values, with Remove. The password grant is not supported yet. Token addresses must be
 `https:`. Apply `20261229090000_api_saved_request_oauth.sql` before saving OAuth 2.0 requests.
+
+**Tests and kept values.** Under **Tests** a request can hold checks on the response (status, header, JSON value, JSON
+Schema, response time, body text) and values to keep for later requests (for example a token from a login). They are saved
+with the request. After **Send**, the response's **Tests** tab shows each check as Passed, Failed or **Not checked**; a check
+that cannot run (the body was cut off, it is not JSON, a variable is not set, the pattern could be slow) is never counted as
+passed, and the summary then says some checks could not run. Kept values are used as `{{name}}` in the next Send, below what
+you typed. They live in the page's memory only: they are gone when you reload, sign out or switch workspace, and a credential
+(a name or source such as `token`, `Set-Cookie`) is shown masked and masked if the API echoes it. The extension hides
+credential headers, so take a token from the body, not from a header. A check cannot hold a pasted credential or compare a
+credential header's value; use a `{{variable}}`. JSON Schema supports the common keywords, not `$ref`. Apply
+`20261231120000_api_saved_request_assertions.sql` before saving a request with checks. See the
+[plan](../plans/workbench/10-assertions-and-extraction.md).
 
 **Authentication and secrets.** A request can use Bearer, API key (header or query) or Basic authentication. Under
 **Authentication** you choose the type and the *name* of the secret (for example `token`); the value is never typed in
@@ -71,11 +100,65 @@ become `{{baseUrl}}`. Relative servers resolve against the document URL for **Fe
 relative servers need an absolute `baseUrl` before sending. New OpenAPI requests use names like `POST /pet`; tags and
 Postman folders become folders (up to 5 nested levels under the target collection). Bearer, API key, and Basic schemes
 map to secret names only. OAuth 2.0 client credentials and authorization code schemes import as OAuth 2.0 with their token and sign-in URLs and the scopes the operation needs; fill in the `client_id` variable and set the client secret. Other OAuth 2.0 flows import as a Bearer slot with a warning to supply an access token from the provider. Client secret values in a Postman collection are never imported.
-Example tokens, passwords, and credential-named headers, query params, variables, and JSON body string fields are
-cleared before previewing. Nothing is saved until you confirm the preview; matching requests already in the target
+Example tokens, passwords, and credential-named headers, query params, variables, multipart text fields, and JSON body string fields are
+cleared before previewing. OpenAPI `multipart/form-data` / `application/octet-stream` and Postman `formdata` / `file` bodies
+import as multipart or binary requests with empty file slots (basename hint only, never local paths). Nothing is saved until you confirm the preview; matching requests already in the target
 collection default to skipped so re-importing does not overwrite edits. Fetching a spec URL uses the extension bridge
 when connected (after origin approval, avoiding CORS) or a bounded no-cookie browser fetch otherwise. Each Send forwards
 only the variables actually referenced by the request.
+
+**Exporting requests.** From the request bar's **Copy cURL** button, **Request options** menu, or Command Palette, copy
+the open request as a cURL command for **POSIX / Bash**, **PowerShell**, or **cmd.exe**. Secret references become
+environment variable placeholders (`$TOKEN`, `$env:TOKEN`, `%TOKEN%`) with a leading comment listing what to set; secret
+values are never emitted. From any collection or folder menu, choose **Export…** to download a **Postman Collection v2.1**
+JSON file with nested folders, repeated headers, query params, bodies, and empty `{{variable}}` placeholders for secrets.
+
+**Tabs and drafts.** Open up to 20 requests in tabs. Opening a saved request focuses its tab instead of replacing your
+edits, and closing a dirty tab asks before discarding. Unsaved tabs, active selection, and response status summaries
+are saved in this browser per user and workspace (debounced in `localStorage`, overflowing to `indexedDB` above 256 KiB);
+secret values, file bytes, and response bodies are never stored. Reloading brings them back with a dismissible notice,
+detaches any request deleted elsewhere as an unsaved copy, and flags any request with a newer revision so saving opens
+the conflict view without auto-merging. Shortcuts: `⌘/Ctrl+T` new tab, `⌘/Ctrl+W` close tab, `Ctrl+Tab` /
+`Ctrl+Shift+Tab` switch tabs, and arrow keys inside the tab list.
+
+**Shared environments and allowed hosts.** Open the profile switcher in the header to pick a **Shared environment**
+(workspace-wide, revisioned with conflict handling) alongside local **On this computer** profiles. Precedence is:
+request variable with a value, then local profile, then shared environment; credential-named variables never take plain
+values from a profile or shared environment (use `{secret: name}` slots and set values in the extension). Admins and
+owners control each environment's **Runner** and **Allowed hosts** (exact host or `*.domain`, optional `:port`, never
+bare `*`). The Console blocks sends outside the list and the extension enforces `host_not_allowed` before prompting for
+destination approval (narrowing, never widening approval). Production environments show a warning banner on Send.
+Choose **Share this profile** on a local profile to promote it into a shared environment (credential values are dropped).
+Apply `20261231100000_api_environments.sql` before using shared environments.
+
+To manage saved auth profiles, open **Environments & Profiles → Shared**, select an environment,
+and use **Auth profiles**. Owners and admins can add or remove profiles and save the environment. Enter the slot
+name from the local secret store to reference a credential. Apply `20261231110000_api_environment_auth_profiles.sql`
+before enabling profile editing.
+
+**Auth profiles and run overrides.** Shared environments can store named **auth profiles** (up to 20, 32 KiB total,
+managed by owners and admins under `secret_ref.write`) holding secret slots only — never secret values and never nested
+profile references. In a request's **Authentication** tab, choose **Use profile…** to reference a profile by name
+(`{ type: 'profile', values: { name } }`); the Console resolves it against the active shared environment before sending
+over the unchanged v1 browser bridge, while `packages/api-core` supports one-shot run `overrides` (`authOverride`,
+`variablesOverride`, `extraHeaders`), mutable secret redaction (`createRedactor().addSecret(...)`), runner capability
+flags (`cookieHeader`, `rawCapture`, `concurrentSends`), and in-process-only raw capture via `runner.executeRaw(...)`.
+Apply `20261231110000_api_environment_auth_profiles.sql` before using environment auth profiles or saving profile-backed
+requests. See [ADR-018](./09-decision-log.md#adr-018-auth-profiles-live-in-environments-and-raw-capture-is-in-process-only).
+
+**Roles and activity log.** Apply `20261231090000_api_roles_and_activity.sql` to enforce the Workbench role matrix
+(`private.api_role_allows`, mirrored in `packages/api-contracts/src/workbenchRoles.ts`) and write structured
+`workbench.*` activity entries (IDs, names, revisions and changed field lists only — never URLs, headers, bodies or
+variable values).
+
+| Action | Tester | Reviewer | Admin / Owner |
+| --- | --- | --- | --- |
+| Run & edit requests (`request.run`, `request.write`) | Yes | Yes | Yes |
+| Edit shared environment values (`environment.write`) | Yes | Yes | Yes |
+| Author suites (`suite.write`) | Yes | Yes | Yes |
+| Approve suites (`suite.approve`) | No | Yes | Yes |
+| Change runner & allowed hosts (`environment.hosts`) | No | No | Yes |
+| Change Workbench settings & secret refs (`settings.write`, `secret_ref.write`) | No | No | Yes |
 
 **Saved requests.** The panel beside the editor lists collections, folders and requests. Save (Cmd or Ctrl+S) makes the
 next revision; **Save as…** makes a new request; **History** lists every revision and restores one into the editor as
