@@ -4,7 +4,7 @@ import type { Services } from '../../application/ports';
 import type { ScreenProps } from '../../application/screen';
 import type { AccountSecurity, WorkspaceSecurity, WorkspaceSecurityStatus } from '../../application/security';
 import { ServicesProvider } from '../../application/services';
-import { SecurityPage } from './SecurityPage';
+import { safeQrImageSrc, SecurityPage } from './SecurityPage';
 
 const props: ScreenProps = {
   workspace: { id: 'alpha', name: 'Alpha', role: 'tester', memberCount: 2 },
@@ -76,6 +76,16 @@ describe('Security Center', () => {
     expect(input).toHaveValue('');
     expect(document.body.innerHTML).not.toContain('synthetic-secret-error-marker');
     expect(screen.queryByText(/Authenticator code verified/)).toBeNull();
+  });
+
+  it('normalizes Supabase SVG QR data URIs without double-prefixing or unsafe schemes', () => {
+    const rawSvg = '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="#000"/></svg>';
+    expect(safeQrImageSrc(rawSvg)).toBe(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(rawSvg)}`);
+    expect(safeQrImageSrc(`data:image/svg+xml;utf-8,${rawSvg}`)).toBe(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(rawSvg)}`);
+    expect(safeQrImageSrc(`data:image/svg+xml;utf-8,${encodeURIComponent(rawSvg)}`)).toBe(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(rawSvg)}`);
+    expect(safeQrImageSrc('data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=')).toBe('data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=');
+    expect(safeQrImageSrc('https://evil.example/qr.svg')).toBeNull();
+    expect(safeQrImageSrc('javascript:alert(1)')).toBeNull();
   });
 
   it('offers a retry after provider failure and does not infer MFA from sign-in', async () => {

@@ -6,6 +6,20 @@ import { useServices } from '../../application/services';
 import { ROLE_LABEL } from '../../domain/workspace';
 import { H2, LineItem, Loading, PageHead } from '../../shared/layout';
 
+/** Normalizes Supabase TOTP SVG payloads safely without double-prefixing or breaking on `#` colours. */
+export function safeQrImageSrc(qrCode: string): string | null {
+  const trimmed = qrCode.trim();
+  if (!trimmed) return null;
+  if (/^data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) return trimmed;
+  if (/^data:image\/svg\+xml(?:;(?:charset=)?utf-8)?,/i.test(trimmed)) {
+    const payload = trimmed.slice(trimmed.indexOf(',') + 1);
+    const svg = /^\s*<svg[\s>]/i.test(payload) ? encodeURIComponent(payload) : payload;
+    return `data:image/svg+xml;charset=utf-8,${svg}`;
+  }
+  if (/^<svg[\s>]/i.test(trimmed)) return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(trimmed)}`;
+  return null;
+}
+
 const SAFE_ERROR = 'Account security could not be loaded or updated. Try again. If verification keeps failing, contact your administrator.';
 
 /** A timeout gives recovery controls without claiming a pending provider operation succeeded. */
@@ -70,12 +84,17 @@ function MfaPanel({ service }: { service?: AccountSecurity }) {
         <p className="m-0 text-muted">{status.factors.length} verified authenticator{status.factors.length === 1 ? '' : 's'}. Session assurance does not grant workspace permissions or prove a recent action challenge.</p>
         {!enrollment && status.factors.length === 0 && <Button disabled={busy || loading} onClick={() => void enroll()}>Set up authenticator</Button>}
       </>}
-      {enrollment && <div className="flex flex-col items-start gap-3">
-        <p className="m-0">Scan this QR code with your authenticator app, or enter the setup key manually. Keep the setup key private.</p>
-        <img width="200" height="200" alt="Authenticator enrollment QR code" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(enrollment.qrCode)}`} />
-        <Field label="Authenticator setup key"><Input readOnly value={enrollment.secret} autoComplete="off" /></Field>
-        <p className="m-0 text-muted">Setup is incomplete until a code is verified. Leaving this screen clears the displayed key; an unfinished factor may need administrator cleanup.</p>
-      </div>}
+      {enrollment && (() => {
+        const qrSrc = safeQrImageSrc(enrollment.qrCode);
+        return <div className="flex flex-col items-start gap-3">
+          <p className="m-0">Scan this QR code with your authenticator app, or enter the setup key manually. Keep the setup key private.</p>
+          {qrSrc
+            ? <img width="200" height="200" alt="Authenticator enrollment QR code" src={qrSrc} />
+            : <Note tone="error">The QR code could not be displayed. Enter the setup key below manually in your authenticator app.</Note>}
+          <Field label="Authenticator setup key"><Input readOnly value={enrollment.secret} autoComplete="off" /></Field>
+          <p className="m-0 text-muted">Setup is incomplete until a code is verified. Leaving this screen clears the displayed key; an unfinished factor may need administrator cleanup.</p>
+        </div>;
+      })()}
       {(enrollment || (status?.factors.length ?? 0) > 0) && <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => void verify(e)}>
         <Field label="Six-digit authenticator code"><Input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} required /></Field>
         <Button type="submit" disabled={busy || !/^\d{6}$/.test(code)}>{busy ? 'Verifying…' : 'Verify authenticator'}</Button>
