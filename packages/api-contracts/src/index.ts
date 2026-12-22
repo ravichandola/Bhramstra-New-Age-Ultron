@@ -1,4 +1,12 @@
 export { OAUTH_LIMITS, oauth2ValuesSchema, oauthClientAuthSchema, oauthGrantSchema } from './oauth2.ts';
+export { canEnforceSsoOnly, evaluateSsoAccess, validateSsoCallbackUrl } from './ssoPolicy.ts';
+export type {
+  SsoBinding,
+  SsoConfigState,
+  SsoConfiguration,
+  SsoDecision,
+  SsoIdentityClaim,
+} from './ssoPolicy.ts';
 export { SECURITY_ACTIONS } from './security.ts';
 export type { SecurityAction, SecurityDecision } from './security.ts';
 export type { OAuthClientAuth, OAuthGrant } from './oauth2.ts';
