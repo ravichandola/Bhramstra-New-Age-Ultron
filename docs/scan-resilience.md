@@ -23,8 +23,11 @@ Field `ScanRequest.resilience`, CLI `--faults`. Per page, up to 3 first-party GE
 | New uncaught exception or rejection | FAIL `fault-exception` |
 | 50% or more of visible text gone and no error message (90% or more is High) | FAIL `fault-content-loss` |
 | Error message shown, or content kept and nothing thrown | PASS `fault-handled` |
+| The page never made the call while it was set to fail | Not tested: coverage note `resilience_skipped`, no PASS |
 
-The content comparison needs at least 200 characters of normal text. Failures behind a POST cannot be tested, because Deep never sends writes. Code: `faultEvaluator.ts`, `faultLoop.ts`, `server/scan/faultInjection.ts`, `browserFaultPass.ts`.
+A faulted load waits as long for a late call as the normal visit did (up to about 2.5 seconds more), then counts how many
+requests were really answered with the fault. Without one, the same page with nothing broken would look usable, so the
+result is a coverage note, not a pass. The content comparison needs at least 200 characters of normal text. Failures behind a POST cannot be tested, because Deep never sends writes. Code: `faultEvaluator.ts`, `faultLoop.ts`, `server/scan/faultInjection.ts`, `browserFaultPass.ts`.
 
 ## Slow network and CPU
 

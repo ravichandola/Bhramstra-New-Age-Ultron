@@ -63,7 +63,7 @@ Unsure steps become optional steps in Review until someone keeps them. Locators 
 
 ## Typed values and sharing
 
-The recorder keeps up to 100,000 characters of a non-sensitive typed value locally so replay can use it. Longer values are cut and a capture gap is reported. Step labels show a short preview. Inputs classified as sensitive use parameter references instead of recording the secret as normal text.
+The recorder keeps up to 100,000 characters of a non-sensitive typed value locally so replay can use it. Longer values are cut and a capture gap is reported. Step labels show a short preview. Inputs classified as sensitive use parameter references instead of recording the secret as normal text. A field counts as sensitive by its type (password, one-time code, card autocomplete), by a whole word in its name or id such as `pin`, `otp`, `card` or `password` (`user_pin`, `cardNumber`), or by an unambiguous compound name such as `newpassword`, `clientsecret`, `apitoken`, `otpcode` or `userpin`. Words that only contain a short trap, like `shipping_city`, `pincode`, `discard` or `spotprice`, are ordinary fields and are replayed with their value.
 
 ```mermaid
 flowchart LR

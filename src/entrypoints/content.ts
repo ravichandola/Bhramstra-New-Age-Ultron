@@ -7,6 +7,7 @@ import { composedTargets, findClickable, insideClosedRoots, pointIn } from '../c
 import { collectHoverRules, hoverTriggerFor, type HoverRule } from '../content/hoverReveal';
 import { createInferredClicks, looksLikeControl } from '../content/inferredClick';
 import { isNoiseClick, pickPlainTarget } from '../content/plainClick';
+import { isSensitiveFieldName } from '../content/sensitiveField';
 import { isTrusted } from '../content/trusted';
 import { RECORDER_PREFS_KEY, parseRecorderPrefs, readRecorderPrefs, unsureClicksOn } from '../shared/recorderPrefs';
 import { createPressTracker, OPTION_LIKE } from '../content/pressTracker';
@@ -162,16 +163,15 @@ export default defineContentScript({
 
     function isSensitiveInput(el: Element): boolean {
       if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
-        const hints = ['name', 'id', 'aria-label', 'data-testid', 'data-placeholder'].map((key) => el.getAttribute(key) ?? '').join(' ').toLowerCase();
-        return editingHost(el) === el && /(password|passcode|otp|\bpin\b|cvv|cvc|card|ssn|secret|token)/.test(hints);
+        const hints = ['name', 'id', 'aria-label', 'data-testid', 'data-placeholder'].map((key) => el.getAttribute(key) ?? '');
+        return editingHost(el) === el && isSensitiveFieldName(...hints);
       }
       if (el instanceof HTMLInputElement) {
         if (el.type === 'password') return true;
         const ac = (el.autocomplete || '').toLowerCase();
         if (ac === 'one-time-code' || ac.startsWith('cc-')) return true;
       }
-      const hint = `${el.name || ''} ${el.id || ''}`.toLowerCase();
-      return /(otp|pin|cvv|cvc|card|credit|ssn|secret|token)/.test(hint);
+      return isSensitiveFieldName(el.name || '', el.id || '');
     }
 
     const locatorDocumentId = crypto.randomUUID();

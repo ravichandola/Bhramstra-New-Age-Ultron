@@ -144,7 +144,7 @@ pnpm scan:companion
 
 ## API Workbench: the Computer runner
 
-The companion can send API Workbench requests from this computer (`/v1/api/*`). It uses Node's undici, so it can send any header (Host, Cookie), follows redirects hop by hop, keeps a cookie jar per environment, uses HTTP/2 and reports DNS, TCP, TLS, first-byte and transfer time. The browser runner cannot do these things; the runner picker in the Console shows both side by side before Send.
+The companion can send API Workbench requests from this computer (`/v1/api/*`). It uses Node's undici, so it can send any header (Host, Cookie), follows redirects hop by hop, keeps a cookie jar per environment (requests sent at the same time queue their cookie writes, so none is lost), uses HTTP/2 and reports DNS, TCP, TLS, first-byte and transfer time. The browser runner cannot do these things; the runner picker in the Console shows both side by side before Send.
 
 | Route | Use |
 | --- | --- |

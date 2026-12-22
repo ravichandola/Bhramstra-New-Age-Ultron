@@ -20,6 +20,8 @@ const SETTLE_MS = 800;
 const DISCOVERY_WAIT_MS = 2500;
 /** Budget left for the faulted loads that follow; discovery never eats into it. */
 const RESERVE_MS = 8000;
+/** Margin left for the final DOM probe when a faulted load itself waits for a late call. */
+const FAULT_PROBE_RESERVE_MS = 1000;
 /** Pages that get a baseline load here (the in-browser scan has no baseline from the crawl). */
 export const BROWSER_FAULT_MAX_PAGES = 5;
 
@@ -118,16 +120,23 @@ async function loadFaultedInTab(
   candidate: FaultCandidate,
   baseline: FaultBaseline,
   key: string,
-  kind: FaultKind
+  kind: FaultKind,
+  isCancelled: () => boolean
 ): Promise<FaultLoad> {
   const { transport } = deps;
   const seen: Array<FaultException & { key: string }> = [];
   const pageOrigin = originOf(candidate.navigateUrl);
+  let faultedRequests = 0;
+  let lastFaultAt: number | null = null;
 
   const onPaused = (params: unknown) => {
     const p = params as { requestId?: string; request?: { url?: string; method?: string } };
     if (!p.requestId) return;
     const matches = p.request?.method === 'GET' && endpointKey(p.request.url ?? '') === key;
+    if (matches) {
+      faultedRequests += 1;
+      lastFaultAt = Date.now();
+    }
     if (!matches) {
       void trySend(transport, 'Fetch.continueRequest', { requestId: p.requestId });
     } else if (kind === 'network_error') {
@@ -155,20 +164,32 @@ async function loadFaultedInTab(
         { urlPattern: pattern, resourceType: 'Fetch', requestStage: 'Request' },
       ],
     });
-    if (!enabled) return { faulted: null, newExceptions: [] };
+    if (!enabled) return { faulted: null, newExceptions: [], faultedRequests };
 
     const outcome = await deps.loadTab(candidate.navigateUrl, Math.min(LOAD_MS, Math.max(800, deps.deadlineAt - Date.now())));
-    if (outcome !== 'loaded') return { faulted: null, newExceptions: [] };
+    if (outcome !== 'loaded') return { faulted: null, newExceptions: [], faultedRequests };
     await sleep(Math.min(SETTLE_MS, deps.deadlineAt - Date.now()));
+    if (faultedRequests === 0 && !isCancelled()) {
+      // The baseline waited for a late API call; without the same wait the page is judged before the fault happens.
+      const spare = deps.deadlineAt - Date.now() - FAULT_PROBE_RESERVE_MS;
+      const until = Date.now() + Math.min(DISCOVERY_WAIT_MS, Math.max(0, spare));
+      while (faultedRequests === 0 && Date.now() < until && !isCancelled()) await sleep(200);
+    }
+    if (lastFaultAt !== null && !isCancelled()) {
+      // Ensure a full settle window after the fault fired, even when it arrived near the end of the initial wait.
+      const settleLeft = SETTLE_MS - (Date.now() - lastFaultAt);
+      const budgetLeft = deps.deadlineAt - Date.now();
+      if (settleLeft > 0 && budgetLeft > 0) await sleep(Math.min(settleLeft, budgetLeft));
+    }
     const faulted = await probeTab(deps.tabId);
 
     const fresh = new Map<string, FaultException>();
     for (const e of seen) {
       if (!baseline.baselineExceptionKeys.has(e.key) && !fresh.has(e.key)) fresh.set(e.key, { errorClass: e.errorClass, where: e.where });
     }
-    return { faulted, newExceptions: [...fresh.values()] };
+    return { faulted, newExceptions: [...fresh.values()], faultedRequests };
   } catch {
-    return { faulted: null, newExceptions: [] };
+    return { faulted: null, newExceptions: [], faultedRequests };
   } finally {
     transport.off('Fetch.requestPaused', onPaused);
     transport.off('Runtime.exceptionThrown', onException);
@@ -185,6 +206,6 @@ export function runBrowserFaultPass(
     ...opts,
     candidates: opts.candidates.slice(0, BROWSER_FAULT_MAX_PAGES),
     baselineFor: (candidate) => baselineInTab(deps, candidate),
-    loadFaulted: (candidate, baseline, key, kind) => loadFaultedInTab(deps, candidate, baseline, key, kind),
+    loadFaulted: (candidate, baseline, key, kind) => loadFaultedInTab(deps, candidate, baseline, key, kind, opts.isCancelled),
   });
 }

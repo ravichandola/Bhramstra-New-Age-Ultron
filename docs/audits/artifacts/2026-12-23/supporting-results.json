@@ -1,0 +1,1291 @@
+
+> bhramastra@0.1.0 test:e2e /Users/ravichandola/Bhramastra
+> playwright test e2e/export-replay.spec.ts e2e/table-checks-recording.spec.ts e2e/table-checks-live.spec.ts e2e/pdf-checks-live.spec.ts e2e/pdf-viewer-recording.spec.ts e2e/other-site-replay.spec.ts e2e/regression-suite.spec.ts --workers\=2 --reporter\=json --output\=docs/audits/artifacts/2026-12-23/supporting
+
+{
+  "config": {
+    "argv": [
+      "/opt/homebrew/Cellar/node/25.2.1/bin/node",
+      "/Users/ravichandola/Bhramastra/node_modules/playwright/cli.js",
+      "test",
+      "e2e/export-replay.spec.ts",
+      "e2e/table-checks-recording.spec.ts",
+      "e2e/table-checks-live.spec.ts",
+      "e2e/pdf-checks-live.spec.ts",
+      "e2e/pdf-viewer-recording.spec.ts",
+      "e2e/other-site-replay.spec.ts",
+      "e2e/regression-suite.spec.ts",
+      "--workers=2",
+      "--reporter=json",
+      "--output=docs/audits/artifacts/2026-12-23/supporting"
+    ],
+    "configFile": "/Users/ravichandola/Bhramastra/playwright.config.ts",
+    "rootDir": "/Users/ravichandola/Bhramastra/e2e",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 2
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/Users/ravichandola/Bhramastra/docs/audits/artifacts/2026-12-23/supporting",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 2
+        },
+        "id": "",
+        "name": "",
+        "testDir": "/Users/ravichandola/Bhramastra/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "filteredProjects": [
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "/Users/ravichandola/Bhramastra/docs/audits/artifacts/2026-12-23/supporting",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 2
+        },
+        "name": "",
+        "testDir": "/Users/ravichandola/Bhramastra/e2e",
+        "snapshotDir": "/Users/ravichandola/Bhramastra/e2e",
+        "testIgnore": [],
+        "testMatch": "**/*.@(spec|test).?(c|m)[jt]s?(x)",
+        "timeout": 30000,
+        "use": {
+          "headless": false
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "webServer": [],
+        "__projectId": ""
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "json"
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "default",
+    "updateSourceMethod": "patch",
+    "version": "1.66.1",
+    "workers": 2,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "export-replay.spec.ts",
+      "file": "export-replay.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "exported spec with click + URL/text/visible checkpoints passes in a real browser",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1741,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T18:46:40.774Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "dc6fc91fe8c4235f20a0-c88175d98787c3104c3f",
+          "file": "export-replay.spec.ts",
+          "line": 93,
+          "column": 1
+        },
+        {
+          "title": "exported spec fails when a checkpoint no longer holds (assertions are real)",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 6048,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T18:46:42.533Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "dc6fc91fe8c4235f20a0-be1ec10f063353101101",
+          "file": "export-replay.spec.ts",
+          "line": 104,
+          "column": 1
+        },
+        {
+          "title": "exported spec replays dblclick, right-click, upload, click-navigation and new tab",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1120,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T18:46:48.582Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "dc6fc91fe8c4235f20a0-cea528fd0f8ea55cb946",
+          "file": "export-replay.spec.ts",
+          "line": 114,
+          "column": 1
+        },
+        {
+          "title": "exported spec returns to the original tab after working in a popup",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 17122,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T18:46:49.703Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "dc6fc91fe8c4235f20a0-2cb87bedd6d48a866ccc",
+          "file": "export-replay.spec.ts",
+          "line": 147,
+          "column": 1
+        },
+        {
+          "title": "companion /v1/replays runs the journey and reports green / red with step results",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 6836,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T18:47:06.827Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "dc6fc91fe8c4235f20a0-919a43db9f3c4bd3799e",
+          "file": "export-replay.spec.ts",
+          "line": 169,
+          "column": 1
+        },
+        {
+          "title": "exported enabled / hidden / text-contains checkpoints pass, and fail when the page disagrees",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 25175,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T18:47:13.665Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "dc6fc91fe8c4235f20a0-e673aa26a94aec8b1613",
+          "file": "export-replay.spec.ts",
+          "line": 203,
+          "column": 1
+        },
+        {
+          "title": "companion replays local dev origins without an allow-list but refuses public and metadata hosts",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 828,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T18:47:38.843Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "dc6fc91fe8c4235f20a0-330d03c94e7c5a2fbd34",
+          "file": "export-replay.spec.ts",
+          "line": 241,
+          "column": 1
+        },
+        {
+          "title": "a regression spec heals a changed test id through another recorded locator, and says so",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 16338,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T18:47:39.673Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "dc6fc91fe8c4235f20a0-81e9e3149f5d097be7c0",
+          "file": "export-replay.spec.ts",
+          "line": 287,
+          "column": 1
+        },
+        {
+          "title": "a regression spec with no working fallback still fails on the changed element",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 90000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 46483,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T18:47:56.012Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "dc6fc91fe8c4235f20a0-2ed767109d231e07ce37",
+          "file": "export-replay.spec.ts",
+          "line": 297,
+          "column": 1
+        },
+        {
+          "title": "Enter in a search box waits for late suggestions",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 9065,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T18:48:42.498Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "dc6fc91fe8c4235f20a0-9119f6018a37b5ebe7fe",
+          "file": "export-replay.spec.ts",
+          "line": 320,
+          "column": 1
+        },
+        {
+          "title": "a password box on an ordinary page is not reported as an expired login; a sign-in page is",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 92103,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T18:48:51.565Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "dc6fc91fe8c4235f20a0-3e5f3f821202d646509d",
+          "file": "export-replay.spec.ts",
+          "line": 338,
+          "column": 1
+        },
+        {
+          "title": "a step inside a closed component replays by role and name, and only because the spec opens it",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 17147,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T18:50:23.670Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "dc6fc91fe8c4235f20a0-aec4a8436c8ae06f49a8",
+          "file": "export-replay.spec.ts",
+          "line": 359,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "other-site-replay.spec.ts",
+      "file": "other-site-replay.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "a recording that goes to another site and back replays and passes",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 120000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 1,
+                  "status": "passed",
+                  "duration": 12306,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T18:50:40.114Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "8f1bbe09ac235c8ccd38-374b02997726c0f5ed10",
+          "file": "other-site-replay.spec.ts",
+          "line": 45,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "pdf-checks-live.spec.ts",
+      "file": "pdf-checks-live.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "PDF checks: the exported helper reads inline, attached and blob PDFs, and the panel evaluator agrees",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 120000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 3,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 5361,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T18:50:41.094Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "0a395802fdaa84b923f6-dcef8615a44b433d265f",
+          "file": "pdf-checks-live.spec.ts",
+          "line": 34,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "pdf-viewer-recording.spec.ts",
+      "file": "pdf-viewer-recording.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "record: a pdf.js style viewer records as a page, and a PDF check is added from a chosen file",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 3,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 8049,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T18:50:46.473Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "dc9d164db9d9a391bade-469a3f245b554f0ba415",
+          "file": "pdf-viewer-recording.spec.ts",
+          "line": 50,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "regression-suite.spec.ts",
+      "file": "regression-suite.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "pass, fail and flaky tests run in one Playwright run and are reported separately",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 1,
+                  "status": "passed",
+                  "duration": 19609,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T18:46:40.931Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "39a237fe41f9622a0431-f68e6b9a7a3e38962bde",
+          "file": "regression-suite.spec.ts",
+          "line": 90,
+          "column": 1
+        },
+        {
+          "title": "a 300-step test case that takes over 60 s runs to the end, because its time budget grows with its length",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 1,
+                  "status": "passed",
+                  "duration": 161433,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T18:47:00.559Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "39a237fe41f9622a0431-b85dd261a2bc4952be41",
+          "file": "regression-suite.spec.ts",
+          "line": 153,
+          "column": 1
+        },
+        {
+          "title": "failure screenshots hide password fields",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 1,
+                  "status": "passed",
+                  "duration": 11450,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T18:49:41.993Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "39a237fe41f9622a0431-6b08c6c8c80e2eca0ef1",
+          "file": "regression-suite.spec.ts",
+          "line": 170,
+          "column": 1
+        },
+        {
+          "title": "a base URL override points every test at another address",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 1,
+                  "status": "passed",
+                  "duration": 1259,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T18:49:53.524Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "39a237fe41f9622a0431-9089d758632633ec923c",
+          "file": "regression-suite.spec.ts",
+          "line": 195,
+          "column": 1
+        },
+        {
+          "title": "Stop ends a long run, marks the rest skipped and frees the lock",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 1,
+                  "status": "passed",
+                  "duration": 4326,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T18:49:54.784Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "39a237fe41f9622a0431-3482d131059ade40c60b",
+          "file": "regression-suite.spec.ts",
+          "line": 202,
+          "column": 1
+        }
+      ],
+      "suites": [
+        {
+          "title": "a suite behind a login",
+          "file": "regression-suite.spec.ts",
+          "line": 222,
+          "column": 6,
+          "specs": [
+            {
+              "title": "signs in once, saves the login with mode 0600 and reuses it on the next run",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/Users/ravichandola/Bhramastra/e2e/regression-suite.spec.ts",
+                        "line": 222,
+                        "column": 6
+                      }
+                    }
+                  ],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 1,
+                      "parallelIndex": 1,
+                      "status": "passed",
+                      "duration": 3640,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-22T18:49:59.112Z",
+                      "annotations": [
+                        {
+                          "type": "serial",
+                          "location": {
+                            "file": "/Users/ravichandola/Bhramastra/e2e/regression-suite.spec.ts",
+                            "line": 222,
+                            "column": 6
+                          }
+                        }
+                      ],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "39a237fe41f9622a0431-3e3d0575532508570521",
+              "file": "regression-suite.spec.ts",
+              "line": 233,
+              "column": 3
+            },
+            {
+              "title": "an expired login is refreshed with the credentials, or fails clearly without them",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/Users/ravichandola/Bhramastra/e2e/regression-suite.spec.ts",
+                        "line": 222,
+                        "column": 6
+                      }
+                    }
+                  ],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 1,
+                      "parallelIndex": 1,
+                      "status": "passed",
+                      "duration": 2578,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-22T18:50:02.753Z",
+                      "annotations": [
+                        {
+                          "type": "serial",
+                          "location": {
+                            "file": "/Users/ravichandola/Bhramastra/e2e/regression-suite.spec.ts",
+                            "line": 222,
+                            "column": 6
+                          }
+                        }
+                      ],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "39a237fe41f9622a0431-9d7ba282622b8bea9d52",
+              "file": "regression-suite.spec.ts",
+              "line": 250,
+              "column": 3
+            },
+            {
+              "title": "a provider that refuses the automated sign-in fails with what to do",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/Users/ravichandola/Bhramastra/e2e/regression-suite.spec.ts",
+                        "line": 222,
+                        "column": 6
+                      }
+                    }
+                  ],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 1,
+                      "parallelIndex": 1,
+                      "status": "passed",
+                      "duration": 915,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-22T18:50:05.333Z",
+                      "annotations": [
+                        {
+                          "type": "serial",
+                          "location": {
+                            "file": "/Users/ravichandola/Bhramastra/e2e/regression-suite.spec.ts",
+                            "line": 222,
+                            "column": 6
+                          }
+                        }
+                      ],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "39a237fe41f9622a0431-0ff5e850cf7928d7c715",
+              "file": "regression-suite.spec.ts",
+              "line": 265,
+              "column": 3
+            },
+            {
+              "title": "a login that ends in the middle of the run is reported as an expired login, not an app bug",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 120000,
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/Users/ravichandola/Bhramastra/e2e/regression-suite.spec.ts",
+                        "line": 222,
+                        "column": 6
+                      }
+                    }
+                  ],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 1,
+                      "parallelIndex": 1,
+                      "status": "passed",
+                      "duration": 31858,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-22T18:50:06.249Z",
+                      "annotations": [
+                        {
+                          "type": "serial",
+                          "location": {
+                            "file": "/Users/ravichandola/Bhramastra/e2e/regression-suite.spec.ts",
+                            "line": 222,
+                            "column": 6
+                          }
+                        }
+                      ],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "39a237fe41f9622a0431-fa81dfda69583a7a1356",
+              "file": "regression-suite.spec.ts",
+              "line": 276,
+              "column": 3
+            },
+            {
+              "title": "the password never reaches events, the run folder or the saved login",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "/Users/ravichandola/Bhramastra/e2e/regression-suite.spec.ts",
+                        "line": 222,
+                        "column": 6
+                      }
+                    }
+                  ],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 1,
+                      "parallelIndex": 1,
+                      "status": "passed",
+                      "duration": 1665,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "startTime": "2026-12-22T18:50:38.109Z",
+                      "annotations": [
+                        {
+                          "type": "serial",
+                          "location": {
+                            "file": "/Users/ravichandola/Bhramastra/e2e/regression-suite.spec.ts",
+                            "line": 222,
+                            "column": 6
+                          }
+                        }
+                      ],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "expected"
+                }
+              ],
+              "id": "39a237fe41f9622a0431-1d7aad79c6e49f9ec971",
+              "file": "regression-suite.spec.ts",
+              "line": 286,
+              "column": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "table-checks-live.spec.ts",
+      "file": "table-checks-live.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "table checks: the live evaluation and the exported helper agree on every table shape",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 1,
+                  "status": "passed",
+                  "duration": 83916,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T18:50:52.461Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "fb3265e598d3c418e57a-82d80ad6f3feb06cb162",
+          "file": "table-checks-live.spec.ts",
+          "line": 135,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "table-checks-recording.spec.ts",
+      "file": "table-checks-recording.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "record: pick a table in the page, check it from the panel, and find the check in the exported spec",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 3,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 5243,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T18:50:54.530Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "b2c60c979cdda5a2fee3-a8c1dd0849e7a861723c",
+          "file": "table-checks-recording.spec.ts",
+          "line": 45,
+          "column": 1
+        },
+        {
+          "title": "record: pick a table on the AG Grid demo page",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [
+                {
+                  "type": "skip",
+                  "description": "Needs the network; set BHRAMASTRA_DEMO_SITES=1 to run.",
+                  "location": {
+                    "file": "/Users/ravichandola/Bhramastra/e2e/table-checks-recording.spec.ts",
+                    "line": 141,
+                    "column": 10
+                  }
+                }
+              ],
+              "expectedStatus": "skipped",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 3,
+                  "parallelIndex": 0,
+                  "status": "skipped",
+                  "duration": 1,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T18:50:59.775Z",
+                  "annotations": [
+                    {
+                      "type": "skip",
+                      "description": "Needs the network; set BHRAMASTRA_DEMO_SITES=1 to run.",
+                      "location": {
+                        "file": "/Users/ravichandola/Bhramastra/e2e/table-checks-recording.spec.ts",
+                        "line": 141,
+                        "column": 10
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "skipped"
+            }
+          ],
+          "id": "b2c60c979cdda5a2fee3-038ac803fbd2e7a415f7",
+          "file": "table-checks-recording.spec.ts",
+          "line": 140,
+          "column": 3
+        },
+        {
+          "title": "record: pick a table on the Ant Design demo page",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 180000,
+              "annotations": [
+                {
+                  "type": "skip",
+                  "description": "Needs the network; set BHRAMASTRA_DEMO_SITES=1 to run.",
+                  "location": {
+                    "file": "/Users/ravichandola/Bhramastra/e2e/table-checks-recording.spec.ts",
+                    "line": 141,
+                    "column": 10
+                  }
+                }
+              ],
+              "expectedStatus": "skipped",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 3,
+                  "parallelIndex": 0,
+                  "status": "skipped",
+                  "duration": 0,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T18:50:59.779Z",
+                  "annotations": [
+                    {
+                      "type": "skip",
+                      "description": "Needs the network; set BHRAMASTRA_DEMO_SITES=1 to run.",
+                      "location": {
+                        "file": "/Users/ravichandola/Bhramastra/e2e/table-checks-recording.spec.ts",
+                        "line": 141,
+                        "column": 10
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "skipped"
+            }
+          ],
+          "id": "b2c60c979cdda5a2fee3-db0a8f7f5de1ee1fca1a",
+          "file": "table-checks-recording.spec.ts",
+          "line": 140,
+          "column": 3
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-22T18:46:39.959Z",
+    "duration": 336444.68899999995,
+    "expected": 27,
+    "skipped": 2,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}

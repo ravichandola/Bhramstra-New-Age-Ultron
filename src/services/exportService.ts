@@ -16,6 +16,7 @@ import { captureLines, dynamicDataHelperLines, findCaptures, signupValues, value
 import { basicAuthLines, isBasicAuthStep } from '../shared/basicAuth';
 import { historyNavigationOfLabel } from '../shared/historyNavigation';
 import { brandFooter, brandHeader, escapeHtml, htmlDocument } from '../exporters/brandHtml';
+import { ROW_NAME_HEADER } from '../testdata/columns';
 import type {
   ActionItem,
   CheckpointItem,
@@ -621,36 +622,87 @@ export function dataTemplateCsv(columns: readonly DataColumn[]): string {
   return `${columns.map((c) => cell(c.column)).join(',')}\n${columns.map((c) => cell(c.recorded)).join(',')}\n`;
 }
 
-/** Reads the data file at run time. Generated into data-driven specs. */
-const dataRowLines = (file: string | undefined): string[] => [
-  '// Data-driven: one run per row of DATA_FILE (.csv or .json). Columns are field names; an empty cell keeps the',
-  '// recorded value. Without a file the test runs once with the recorded values.',
-  'const loadRows = (file: string | undefined): Record<string, string>[] => {',
-  '  if (!file || !existsSync(file)) return [{}];',
-  "  const text = readFileSync(file, 'utf8').replace(/^\\uFEFF/, '');",
-  "  if (/\\.json$/i.test(file)) {",
-  '    const rows = JSON.parse(text) as Record<string, unknown>[];',
-  "    return Array.isArray(rows) && rows.length ? rows.map((r) => Object.fromEntries(Object.entries(r).filter(([, v]) => v !== null && v !== '').map(([k, v]) => [k.trim(), String(v)]))) : [{}];",
-  '  }',
-  '  const cells = (line: string) => {',
-  "    const out: string[] = []; let cur = ''; let quoted = false;",
-  '    for (let i = 0; i < line.length; i += 1) {',
-  '      const ch = line[i];',
-  `      if (quoted) { if (ch === '"' && line[i + 1] === '"') { cur += '"'; i += 1; } else if (ch === '"') quoted = false; else cur += ch; }`,
-  `      else if (ch === '"') quoted = true; else if (ch === ',') { out.push(cur); cur = ''; } else cur += ch;`,
-  '    }',
-  '    return [...out, cur];',
-  '  };',
-  '  const [header, ...lines] = text.split(/\\r?\\n/).filter((l) => l.trim());',
-  '  if (!header) return [{}];',
-  '  const keys = cells(header).map((k) => k.trim());',
-  "  const rows = lines.map((l) => Object.fromEntries(cells(l).map((v, i) => [keys[i] ?? '', v] as const).filter(([k, v]) => k && v !== '')));",
-  '  return rows.length ? rows : [{}];',
-  '};',
-  `const DATA_ROWS = loadRows(process.env.DATA_FILE${file ? ` ?? ${JSON.stringify(file)}` : ''});`,
-  'const pick = (row: Record<string, string>, column: string, recorded: string) => row[column] ?? recorded;',
-  '',
-];
+
+/**
+ * The data-file reader of a data-driven spec, for these column names. It reads a table the way the panel's paste does.
+ * The text lives in the function so bundles that never export a spec (the ci-suites function) leave it out.
+ */
+export function dataRowLines(file: string | undefined, columns: readonly string[]): string[] {
+  const loader = String.raw`// Data-driven: one run per row of DATA_FILE (.csv or .json). Columns are field names, matched ignoring case and
+// extra spaces; an empty cell keeps the recorded value. Without a file the test runs once with the recorded values.
+const columnKey = (header: string) => header.trim().replace(/\s+/g, ' ').toLowerCase();
+const csvRows = (text: string): string[][] => {
+  const rows: string[][] = []; let row: string[] = []; let cell = ''; let quoted = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"' && text[i + 1] === '"') { cell += '"'; i += 1; } else if (ch === '"') quoted = false; else cell += ch;
+    } else if (ch === '"' && cell === '') quoted = true;
+    else if (ch === ',') { row.push(cell); cell = ''; }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i += 1;
+      rows.push([...row, cell]); row = []; cell = '';
+    } else cell += ch;
+  }
+  if (cell !== '' || row.length > 0) rows.push([...row, cell]);
+  return rows.filter((r) => r.some((c) => c.trim() !== ''));
+};
+const loadRows = (file: string | undefined, columns: readonly string[]): Record<string, string>[] => {
+  if (!file || !existsSync(file)) return [{}];
+  const text = readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
+  const byKey = new Map(columns.map((c) => [columnKey(c), c]));
+  const unknown = new Set<string>();
+  const checkHeader = (names: readonly string[]) => {
+    const seen = new Set<string>();
+    for (const raw of names) {
+      const key = columnKey(raw);
+      if (!key) continue;
+      const column = byKey.get(key);
+      if (column) {
+        if (seen.has(column)) throw new Error(file + ': duplicate column ' + JSON.stringify(raw.trim()) + ' (matches ' + JSON.stringify(column) + ').');
+        seen.add(column);
+      } else if (!ROW_NAME.test(key)) unknown.add(raw.trim());
+    }
+    // A misspelt column would quietly replay the recorded value and pass, so it stops the run instead.
+    if (unknown.size) throw new Error(file + ': no field is called ' + [...unknown].map((n) => JSON.stringify(n)).join(', ') + '. Columns: ' + columns.join(', ') + '.');
+  };
+  let records: Record<string, unknown>[];
+  if (/\.json$/i.test(file)) {
+    const parsed: unknown = JSON.parse(text);
+    if (!Array.isArray(parsed)) throw new Error(file + ' must hold a JSON list of rows, one object per row.');
+    records = parsed.map((r, i) => {
+      if (!r || typeof r !== 'object' || Array.isArray(r)) throw new Error(file + ': row ' + (i + 1) + ' must be a JSON object.');
+      const record = r as Record<string, unknown>;
+      checkHeader(Object.keys(record));
+      return record;
+    });
+  } else {
+    const [header, ...body] = csvRows(text);
+    if (!header) return [{}];
+    checkHeader(header);
+    records = body.map((cells, r) => {
+      if (cells.length > header.length) throw new Error(file + ': row ' + (r + 1) + ' has ' + cells.length + ' cells, but the header has ' + header.length + '.');
+      return Object.fromEntries(header.map((name, i) => [name, cells[i] ?? '']));
+    });
+  }
+  const rows = records.map((record) => {
+    const row: Record<string, string> = {};
+    for (const [name, value] of Object.entries(record)) {
+      const column = byKey.get(columnKey(name));
+      if (column && value !== null && value !== undefined && value !== '') row[column] = String(value);
+    }
+    return row;
+  });
+  return rows.length ? rows : [{}];
+};`;
+  return [
+    `const ROW_NAME = /${ROW_NAME_HEADER.source}/;`,
+    ...loader.split('\n'),
+    `const DATA_ROWS = loadRows(process.env.DATA_FILE${file ? ` ?? ${JSON.stringify(file)}` : ''}, ${JSON.stringify(columns)});`,
+    'const pick = (row: Record<string, string>, column: string, recorded: string) => row[column] ?? recorded;',
+    '',
+  ];
+}
 
 /** "Skip", "Not now", "Maybe later": dismissing an interstitial (tour, survey, offer, app-install prompt) that some runs never show. */
 const INTERSTITIAL_DISMISS = /^Click on "(skip|skip for now|skip tour|later|maybe later|not now|no,? thanks|no thank you|remind me later|ask me later)"/i;
@@ -1218,7 +1270,7 @@ export function buildPlaywrightSpec(
     ...(hasEnter ? suggestionLines() : []),
     ...(signIn.size > 0 ? signInHelperLines() : []),
     ...testDataLines(session, data),
-    ...(driven ? dataRowLines(options.dataDriven?.file) : []),
+    ...(driven ? dataRowLines(options.dataDriven?.file, [...columns.values()].map((c) => c.column)) : []),
     ...(regression ? evidenceHooks(actions) : []),
     ...gapWarningLines(session, ''),
     ...(session.aiSummary ? [`// ${session.aiSummary.summary.replace(/\s+/g, ' ')}`] : []),

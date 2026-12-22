@@ -1,0 +1,1323 @@
+{
+  "environment": {
+    "browser": "161.0.8219.4",
+    "fixture": "http://127.0.0.1:52444",
+    "companion": {
+      "ok": true,
+      "protocolVersion": 1,
+      "status": "ready",
+      "capabilities": [
+        "table-checks",
+        "closed-shadow",
+        "pdf-checks",
+        "long-recordings",
+        "pointer-gestures",
+        "api-workbench"
+      ],
+      "allowedOrigins": [
+        "http://127.0.0.1:4174",
+        "http://localhost:4174"
+      ],
+      "allowPublicReadonly": false,
+      "buildId": "83687a721fcc",
+      "pid": 45351,
+      "busy": false
+    }
+  },
+  "groundTruth": [
+    "Three recorded clicks; reorder, edit and delete via Review; select an alternate unique locator in All steps"
+  ],
+  "reviewAfter": {
+    "sessions": [
+      {
+        "id": "9576d57a-d9e3-4fcf-9d4d-2d7ffb912d26",
+        "targetId": "staging",
+        "targetLabel": "Staging",
+        "origin": "127.0.0.1:52444",
+        "baseUrl": "http://127.0.0.1:52444",
+        "entryRoute": "/",
+        "pages": [],
+        "status": "stopped",
+        "collector": "Stopped",
+        "startedAt": 1797966645184,
+        "stoppedAt": 1797966645311,
+        "segments": [
+          {
+            "id": "df8ec8a0-712d-4380-89fb-9b7f7c2b07f2",
+            "startedAt": 1797966645184,
+            "endedAt": 1797966645311
+          }
+        ],
+        "gaps": [],
+        "stepVitals": [
+          {
+            "stepId": "96594386-2ae7-4e01-9df8-178c43cf0fd5",
+            "stepOrder": 1,
+            "stepLabel": "Click on \"Save draft\" button",
+            "actionId": "96594386-2ae7-4e01-9df8-178c43cf0fd5",
+            "pageUrl": "http://127.0.0.1:52444/",
+            "pagePathname": "/",
+            "navigationType": "navigate",
+            "settleWindowMs": 500,
+            "lcp": {
+              "attribution": {
+                "loadState": "complete",
+                "target": "body"
+              },
+              "name": "LCP",
+              "navigationType": "navigate",
+              "rating": "good",
+              "timestamp": 1797966645234,
+              "value": 352
+            },
+            "inp": {
+              "attribution": {
+                "eventType": "pointerdown",
+                "target": "button"
+              },
+              "name": "INP",
+              "navigationType": "navigate",
+              "rating": "good",
+              "timestamp": 1797966645249,
+              "value": 16
+            },
+            "cls": {
+              "name": "CLS",
+              "navigationType": "navigate",
+              "rating": "good",
+              "timestamp": 1797966644639,
+              "value": 0
+            },
+            "fcp": {
+              "attribution": {
+                "loadState": "complete"
+              },
+              "name": "FCP",
+              "navigationType": "navigate",
+              "rating": "good",
+              "timestamp": 1797966644645,
+              "value": 352
+            },
+            "ttfb": null,
+            "overallRating": "good",
+            "capturedAt": 1797966645237
+          },
+          {
+            "stepId": "0777ac51-4cf4-4abd-bdeb-8516f0f0910c",
+            "stepOrder": 2,
+            "stepLabel": "Click on \"Submit order\" button",
+            "actionId": "0777ac51-4cf4-4abd-bdeb-8516f0f0910c",
+            "pageUrl": "http://127.0.0.1:52444/",
+            "pagePathname": "/",
+            "navigationType": "spa-soft",
+            "settleWindowMs": 500,
+            "lcp": null,
+            "inp": {
+              "attribution": {
+                "eventType": "pointerdown",
+                "target": "#submit"
+              },
+              "name": "INP",
+              "navigationType": "spa-soft",
+              "rating": "good",
+              "timestamp": 1797966645273,
+              "value": 24
+            },
+            "cls": null,
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": "good",
+            "capturedAt": 1797966645259
+          },
+          {
+            "stepId": "325b3bca-7a56-4e66-8686-87c079213575",
+            "stepOrder": 3,
+            "stepLabel": "Click on \"Cart (1)\" button",
+            "actionId": "325b3bca-7a56-4e66-8686-87c079213575",
+            "pageUrl": "/",
+            "pagePathname": "/",
+            "navigationType": "spa-soft",
+            "settleWindowMs": 500,
+            "lcp": null,
+            "inp": null,
+            "cls": null,
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": null,
+            "capturedAt": 1797966645277
+          }
+        ],
+        "vitalsConfig": {
+          "settleWindowMs": 500,
+          "compareTolerancePct": 5,
+          "regressionThresholdPct": 10
+        },
+        "browserContext": {
+          "viewport": {
+            "width": 606,
+            "height": 772
+          },
+          "locale": "en-US",
+          "timezoneId": "Asia/Calcutta"
+        }
+      }
+    ],
+    "actions": [
+      {
+        "id": "0777ac51-4cf4-4abd-bdeb-8516f0f0910c",
+        "sessionId": "9576d57a-d9e3-4fcf-9d4d-2d7ffb912d26",
+        "step": 2,
+        "kind": "click",
+        "elementType": "button",
+        "label": "Click on \"Submit order\" button",
+        "timestamp": 1797966645259,
+        "selector": "role=button[name=\"Submit order\"]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Exact role and accessible name",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Submit order",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Exact visible text",
+              "steps": [
+                {
+                  "kind": "text",
+                  "value": "Submit order"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "Stable element ID",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "#submit"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-3",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "#submit"
+                }
+              ]
+            }
+          ],
+          "documentId": "856a6790-a46b-4206-913a-5a54fb7df9d1",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "role=button[name=\"Submit order\"]",
+          "version": 1
+        },
+        "sourceTabId": 1325269115,
+        "sourceFrameId": 0,
+        "durationMs": 0,
+        "result": "Clicked button \"Submit order\"",
+        "outcome": {
+          "appeared": [
+            {
+              "role": "alert",
+              "selector": "#outcome",
+              "text": "Order saved"
+            }
+          ],
+          "disappeared": [
+            {
+              "role": "alert",
+              "selector": "#outcome",
+              "text": "Not submitted"
+            }
+          ]
+        }
+      },
+      {
+        "id": "325b3bca-7a56-4e66-8686-87c079213575",
+        "sessionId": "9576d57a-d9e3-4fcf-9d4d-2d7ffb912d26",
+        "step": 3,
+        "kind": "click",
+        "elementType": "button",
+        "label": "Click on \"Cart (1)\" button",
+        "timestamp": 1797966645277,
+        "selector": "internal:role=button[name=/^\\s*(?:[(\\[]?\\d{1,3}\\+?[)\\]]?\\s+)?Cart(?:\\s+[(\\[]?\\d{1,3}\\+?[)\\]]?)?\\s*$/i]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "The name has a counter that changes with use; matched by its stable words",
+              "steps": [
+                {
+                  "counter": true,
+                  "kind": "role",
+                  "name": "Cart",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Matches text with a counter that changes with use",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Cart (1)",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "Matches text with a counter that changes with use",
+              "steps": [
+                {
+                  "kind": "text",
+                  "value": "Cart (1)"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-3",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "button:nth-of-type(3)"
+                }
+              ]
+            }
+          ],
+          "documentId": "856a6790-a46b-4206-913a-5a54fb7df9d1",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "internal:role=button[name=/^\\s*(?:[(\\[]?\\d{1,3}\\+?[)\\]]?\\s+)?Cart(?:\\s+[(\\[]?\\d{1,3}\\+?[)\\]]?)?\\s*$/i]",
+          "version": 1
+        },
+        "sourceTabId": 1325269115,
+        "sourceFrameId": 0,
+        "durationMs": 0,
+        "result": "Clicked button \"Cart (1)\""
+      },
+      {
+        "id": "96594386-2ae7-4e01-9df8-178c43cf0fd5",
+        "sessionId": "9576d57a-d9e3-4fcf-9d4d-2d7ffb912d26",
+        "step": 1,
+        "kind": "click",
+        "elementType": "button",
+        "label": "Click on \"Save draft\" button",
+        "timestamp": 1797966645237,
+        "selector": "[data-cy=\"save-draft\"]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Explicit test attribute",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "[data-cy=\"save-draft\"]"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Exact role and accessible name",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Save draft",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "Exact visible text",
+              "steps": [
+                {
+                  "kind": "text",
+                  "value": "Save draft"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-3",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "body > button:nth-of-type(1)"
+                }
+              ]
+            }
+          ],
+          "documentId": "856a6790-a46b-4206-913a-5a54fb7df9d1",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "[data-cy=\"save-draft\"]",
+          "version": 1
+        },
+        "sourceTabId": 1325269115,
+        "sourceFrameId": 0,
+        "durationMs": 0,
+        "result": "Clicked button \"Save draft\""
+      }
+    ],
+    "checkpoints": [],
+    "testCases": [
+      {
+        "id": "9576d57a-d9e3-4fcf-9d4d-2d7ffb912d26",
+        "sessionId": "9576d57a-d9e3-4fcf-9d4d-2d7ffb912d26",
+        "title": "Staging: / journey",
+        "objective": "Confirm the recorded Staging journey behaves as observed.",
+        "preconditions": "App is reachable at http://127.0.0.1:52444; start from /.",
+        "steps": [
+          {
+            "id": "tcs-0777ac51-4cf4-4abd-bdeb-8516f0f0910c",
+            "actionId": "0777ac51-4cf4-4abd-bdeb-8516f0f0910c",
+            "step": 1,
+            "action": "Submit the audit order",
+            "expected": "The intended order is saved",
+            "assertion": "text_contains",
+            "assertValue": "Order saved",
+            "target": "#outcome",
+            "observed": "alert \"Order saved\" appeared; alert \"Not submitted\" went away",
+            "validation": "observed",
+            "included": true,
+            "edited": true
+          },
+          {
+            "id": "tcs-96594386-2ae7-4e01-9df8-178c43cf0fd5",
+            "actionId": "96594386-2ae7-4e01-9df8-178c43cf0fd5",
+            "step": 2,
+            "action": "Click on \"Save draft\" button",
+            "expected": "No visible change was seen. Describe what should happen.",
+            "assertion": null,
+            "assertValue": "",
+            "target": "[data-cy=\"save-draft\"]",
+            "observed": "Clicked button \"Save draft\"",
+            "validation": "inferred",
+            "included": true,
+            "edited": false
+          }
+        ],
+        "status": "draft",
+        "generatedAt": 1797966645321,
+        "generatorVersion": 2,
+        "restructured": true
+      }
+    ]
+  },
+  "locatorAlternatives": [
+    "Explicit test attribute · 1 matches",
+    "Exact role and accessible name · 1 matches",
+    "Exact visible text · 1 matches",
+    "DOM position fallback; review after layout changes · 1 matches"
+  ],
+  "locatorAfter": {
+    "sessions": [
+      {
+        "id": "9576d57a-d9e3-4fcf-9d4d-2d7ffb912d26",
+        "targetId": "staging",
+        "targetLabel": "Staging",
+        "origin": "127.0.0.1:52444",
+        "baseUrl": "http://127.0.0.1:52444",
+        "entryRoute": "/",
+        "pages": [],
+        "status": "stopped",
+        "collector": "Stopped",
+        "startedAt": 1797966645184,
+        "stoppedAt": 1797966645311,
+        "segments": [
+          {
+            "id": "df8ec8a0-712d-4380-89fb-9b7f7c2b07f2",
+            "startedAt": 1797966645184,
+            "endedAt": 1797966645311
+          }
+        ],
+        "gaps": [],
+        "stepVitals": [
+          {
+            "stepId": "96594386-2ae7-4e01-9df8-178c43cf0fd5",
+            "stepOrder": 1,
+            "stepLabel": "Click on \"Save draft\" button",
+            "actionId": "96594386-2ae7-4e01-9df8-178c43cf0fd5",
+            "pageUrl": "http://127.0.0.1:52444/",
+            "pagePathname": "/",
+            "navigationType": "navigate",
+            "settleWindowMs": 500,
+            "lcp": {
+              "attribution": {
+                "loadState": "complete",
+                "target": "body"
+              },
+              "name": "LCP",
+              "navigationType": "navigate",
+              "rating": "good",
+              "timestamp": 1797966645234,
+              "value": 352
+            },
+            "inp": {
+              "attribution": {
+                "eventType": "pointerdown",
+                "target": "button"
+              },
+              "name": "INP",
+              "navigationType": "navigate",
+              "rating": "good",
+              "timestamp": 1797966645249,
+              "value": 16
+            },
+            "cls": {
+              "name": "CLS",
+              "navigationType": "navigate",
+              "rating": "good",
+              "timestamp": 1797966644639,
+              "value": 0
+            },
+            "fcp": {
+              "attribution": {
+                "loadState": "complete"
+              },
+              "name": "FCP",
+              "navigationType": "navigate",
+              "rating": "good",
+              "timestamp": 1797966644645,
+              "value": 352
+            },
+            "ttfb": null,
+            "overallRating": "good",
+            "capturedAt": 1797966645237
+          },
+          {
+            "stepId": "0777ac51-4cf4-4abd-bdeb-8516f0f0910c",
+            "stepOrder": 2,
+            "stepLabel": "Click on \"Submit order\" button",
+            "actionId": "0777ac51-4cf4-4abd-bdeb-8516f0f0910c",
+            "pageUrl": "http://127.0.0.1:52444/",
+            "pagePathname": "/",
+            "navigationType": "spa-soft",
+            "settleWindowMs": 500,
+            "lcp": null,
+            "inp": {
+              "attribution": {
+                "eventType": "pointerdown",
+                "target": "#submit"
+              },
+              "name": "INP",
+              "navigationType": "spa-soft",
+              "rating": "good",
+              "timestamp": 1797966645273,
+              "value": 24
+            },
+            "cls": null,
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": "good",
+            "capturedAt": 1797966645259
+          },
+          {
+            "stepId": "325b3bca-7a56-4e66-8686-87c079213575",
+            "stepOrder": 3,
+            "stepLabel": "Click on \"Cart (1)\" button",
+            "actionId": "325b3bca-7a56-4e66-8686-87c079213575",
+            "pageUrl": "/",
+            "pagePathname": "/",
+            "navigationType": "spa-soft",
+            "settleWindowMs": 500,
+            "lcp": null,
+            "inp": null,
+            "cls": null,
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": null,
+            "capturedAt": 1797966645277
+          }
+        ],
+        "vitalsConfig": {
+          "settleWindowMs": 500,
+          "compareTolerancePct": 5,
+          "regressionThresholdPct": 10
+        },
+        "browserContext": {
+          "viewport": {
+            "width": 606,
+            "height": 772
+          },
+          "locale": "en-US",
+          "timezoneId": "Asia/Calcutta"
+        }
+      }
+    ],
+    "actions": [
+      {
+        "id": "0777ac51-4cf4-4abd-bdeb-8516f0f0910c",
+        "sessionId": "9576d57a-d9e3-4fcf-9d4d-2d7ffb912d26",
+        "step": 2,
+        "kind": "click",
+        "elementType": "button",
+        "label": "Click on \"Submit order\" button",
+        "timestamp": 1797966645259,
+        "selector": "role=button[name=\"Submit order\"]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Exact role and accessible name",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Submit order",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Exact visible text",
+              "steps": [
+                {
+                  "kind": "text",
+                  "value": "Submit order"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "Stable element ID",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "#submit"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-3",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "#submit"
+                }
+              ]
+            }
+          ],
+          "documentId": "856a6790-a46b-4206-913a-5a54fb7df9d1",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "role=button[name=\"Submit order\"]",
+          "version": 1
+        },
+        "sourceTabId": 1325269115,
+        "sourceFrameId": 0,
+        "durationMs": 0,
+        "result": "Clicked button \"Submit order\"",
+        "outcome": {
+          "appeared": [
+            {
+              "role": "alert",
+              "selector": "#outcome",
+              "text": "Order saved"
+            }
+          ],
+          "disappeared": [
+            {
+              "role": "alert",
+              "selector": "#outcome",
+              "text": "Not submitted"
+            }
+          ]
+        }
+      },
+      {
+        "id": "325b3bca-7a56-4e66-8686-87c079213575",
+        "sessionId": "9576d57a-d9e3-4fcf-9d4d-2d7ffb912d26",
+        "step": 3,
+        "kind": "click",
+        "elementType": "button",
+        "label": "Click on \"Cart (1)\" button",
+        "timestamp": 1797966645277,
+        "selector": "internal:role=button[name=/^\\s*(?:[(\\[]?\\d{1,3}\\+?[)\\]]?\\s+)?Cart(?:\\s+[(\\[]?\\d{1,3}\\+?[)\\]]?)?\\s*$/i]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "The name has a counter that changes with use; matched by its stable words",
+              "steps": [
+                {
+                  "counter": true,
+                  "kind": "role",
+                  "name": "Cart",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Matches text with a counter that changes with use",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Cart (1)",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "Matches text with a counter that changes with use",
+              "steps": [
+                {
+                  "kind": "text",
+                  "value": "Cart (1)"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-3",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "button:nth-of-type(3)"
+                }
+              ]
+            }
+          ],
+          "documentId": "856a6790-a46b-4206-913a-5a54fb7df9d1",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "internal:role=button[name=/^\\s*(?:[(\\[]?\\d{1,3}\\+?[)\\]]?\\s+)?Cart(?:\\s+[(\\[]?\\d{1,3}\\+?[)\\]]?)?\\s*$/i]",
+          "version": 1
+        },
+        "sourceTabId": 1325269115,
+        "sourceFrameId": 0,
+        "durationMs": 0,
+        "result": "Clicked button \"Cart (1)\""
+      },
+      {
+        "id": "96594386-2ae7-4e01-9df8-178c43cf0fd5",
+        "sessionId": "9576d57a-d9e3-4fcf-9d4d-2d7ffb912d26",
+        "step": 1,
+        "kind": "click",
+        "elementType": "button",
+        "label": "Click on \"Save draft\" button",
+        "timestamp": 1797966645237,
+        "selector": "[data-cy=\"save-draft\"]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Explicit test attribute",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "[data-cy=\"save-draft\"]"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Exact role and accessible name",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Save draft",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "Exact visible text",
+              "steps": [
+                {
+                  "kind": "text",
+                  "value": "Save draft"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-3",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "body > button:nth-of-type(1)"
+                }
+              ]
+            }
+          ],
+          "documentId": "856a6790-a46b-4206-913a-5a54fb7df9d1",
+          "frames": [],
+          "selectedId": "candidate-2",
+          "selector": "[data-cy=\"save-draft\"]",
+          "version": 1
+        },
+        "sourceTabId": 1325269115,
+        "sourceFrameId": 0,
+        "durationMs": 0,
+        "result": "Clicked button \"Save draft\""
+      }
+    ],
+    "checkpoints": [],
+    "testCases": [
+      {
+        "id": "9576d57a-d9e3-4fcf-9d4d-2d7ffb912d26",
+        "sessionId": "9576d57a-d9e3-4fcf-9d4d-2d7ffb912d26",
+        "title": "Staging: / journey",
+        "objective": "Confirm the recorded Staging journey behaves as observed.",
+        "preconditions": "App is reachable at http://127.0.0.1:52444; start from /.",
+        "steps": [
+          {
+            "id": "tcs-0777ac51-4cf4-4abd-bdeb-8516f0f0910c",
+            "actionId": "0777ac51-4cf4-4abd-bdeb-8516f0f0910c",
+            "step": 1,
+            "action": "Submit the audit order",
+            "expected": "The intended order is saved",
+            "assertion": "text_contains",
+            "assertValue": "Order saved",
+            "target": "#outcome",
+            "observed": "alert \"Order saved\" appeared; alert \"Not submitted\" went away",
+            "validation": "observed",
+            "included": true,
+            "edited": true
+          },
+          {
+            "id": "tcs-96594386-2ae7-4e01-9df8-178c43cf0fd5",
+            "actionId": "96594386-2ae7-4e01-9df8-178c43cf0fd5",
+            "step": 2,
+            "action": "Click on \"Save draft\" button",
+            "expected": "No visible change was seen. Describe what should happen.",
+            "assertion": null,
+            "assertValue": "",
+            "target": "[data-cy=\"save-draft\"]",
+            "observed": "Clicked button \"Save draft\"",
+            "validation": "inferred",
+            "included": true,
+            "edited": false
+          }
+        ],
+        "status": "draft",
+        "generatedAt": 1797966645321,
+        "generatorVersion": 2,
+        "restructured": true
+      }
+    ]
+  },
+  "after-review-edits": {
+    "text": "Replay in browser\n\nGreen · 0.9s\n\n✓\nStep 1: Click on \"Save draft\" button\n✓\nStep 2: Click on \"Submit order\" button\n✓\nStep 3: Click on \"Cart (1)\" button",
+    "events": [
+      {
+        "action": "draft",
+        "value": "saved"
+      },
+      {
+        "action": "submit",
+        "value": "saved"
+      },
+      {
+        "action": "cart",
+        "value": "opened"
+      }
+    ],
+    "visits": [
+      {
+        "path": "/",
+        "at": 1797966644300
+      },
+      {
+        "path": "/favicon.ico",
+        "at": 1797966644663
+      },
+      {
+        "path": "/",
+        "at": 1797966650186
+      }
+    ]
+  },
+  "replayAfterReviewEdits": "Replay in browser\n\nGreen · 0.9s\n\n✓\nStep 1: Click on \"Save draft\" button\n✓\nStep 2: Click on \"Submit order\" button\n✓\nStep 3: Click on \"Cart (1)\" button",
+  "recording": {
+    "sessions": [
+      {
+        "id": "9576d57a-d9e3-4fcf-9d4d-2d7ffb912d26",
+        "targetId": "staging",
+        "targetLabel": "Staging",
+        "origin": "127.0.0.1:52444",
+        "baseUrl": "http://127.0.0.1:52444",
+        "entryRoute": "/",
+        "pages": [],
+        "status": "stopped",
+        "collector": "Stopped",
+        "startedAt": 1797966645184,
+        "stoppedAt": 1797966645311,
+        "segments": [
+          {
+            "id": "df8ec8a0-712d-4380-89fb-9b7f7c2b07f2",
+            "startedAt": 1797966645184,
+            "endedAt": 1797966645311
+          }
+        ],
+        "gaps": [],
+        "stepVitals": [
+          {
+            "stepId": "96594386-2ae7-4e01-9df8-178c43cf0fd5",
+            "stepOrder": 1,
+            "stepLabel": "Click on \"Save draft\" button",
+            "actionId": "96594386-2ae7-4e01-9df8-178c43cf0fd5",
+            "pageUrl": "http://127.0.0.1:52444/",
+            "pagePathname": "/",
+            "navigationType": "navigate",
+            "settleWindowMs": 500,
+            "lcp": {
+              "attribution": {
+                "loadState": "complete",
+                "target": "body"
+              },
+              "name": "LCP",
+              "navigationType": "navigate",
+              "rating": "good",
+              "timestamp": 1797966645234,
+              "value": 352
+            },
+            "inp": {
+              "attribution": {
+                "eventType": "pointerdown",
+                "target": "button"
+              },
+              "name": "INP",
+              "navigationType": "navigate",
+              "rating": "good",
+              "timestamp": 1797966645249,
+              "value": 16
+            },
+            "cls": {
+              "name": "CLS",
+              "navigationType": "navigate",
+              "rating": "good",
+              "timestamp": 1797966644639,
+              "value": 0
+            },
+            "fcp": {
+              "attribution": {
+                "loadState": "complete"
+              },
+              "name": "FCP",
+              "navigationType": "navigate",
+              "rating": "good",
+              "timestamp": 1797966644645,
+              "value": 352
+            },
+            "ttfb": null,
+            "overallRating": "good",
+            "capturedAt": 1797966645237
+          },
+          {
+            "stepId": "0777ac51-4cf4-4abd-bdeb-8516f0f0910c",
+            "stepOrder": 2,
+            "stepLabel": "Click on \"Submit order\" button",
+            "actionId": "0777ac51-4cf4-4abd-bdeb-8516f0f0910c",
+            "pageUrl": "http://127.0.0.1:52444/",
+            "pagePathname": "/",
+            "navigationType": "spa-soft",
+            "settleWindowMs": 500,
+            "lcp": null,
+            "inp": {
+              "attribution": {
+                "eventType": "pointerdown",
+                "target": "#submit"
+              },
+              "name": "INP",
+              "navigationType": "spa-soft",
+              "rating": "good",
+              "timestamp": 1797966645273,
+              "value": 24
+            },
+            "cls": null,
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": "good",
+            "capturedAt": 1797966645259
+          },
+          {
+            "stepId": "325b3bca-7a56-4e66-8686-87c079213575",
+            "stepOrder": 3,
+            "stepLabel": "Click on \"Cart (1)\" button",
+            "actionId": "325b3bca-7a56-4e66-8686-87c079213575",
+            "pageUrl": "/",
+            "pagePathname": "/",
+            "navigationType": "spa-soft",
+            "settleWindowMs": 500,
+            "lcp": null,
+            "inp": null,
+            "cls": null,
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": null,
+            "capturedAt": 1797966645277
+          }
+        ],
+        "vitalsConfig": {
+          "settleWindowMs": 500,
+          "compareTolerancePct": 5,
+          "regressionThresholdPct": 10
+        },
+        "browserContext": {
+          "viewport": {
+            "width": 606,
+            "height": 772
+          },
+          "locale": "en-US",
+          "timezoneId": "Asia/Calcutta"
+        }
+      }
+    ],
+    "actions": [
+      {
+        "id": "0777ac51-4cf4-4abd-bdeb-8516f0f0910c",
+        "sessionId": "9576d57a-d9e3-4fcf-9d4d-2d7ffb912d26",
+        "step": 2,
+        "kind": "click",
+        "elementType": "button",
+        "label": "Click on \"Submit order\" button",
+        "timestamp": 1797966645259,
+        "selector": "role=button[name=\"Submit order\"]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Exact role and accessible name",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Submit order",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Exact visible text",
+              "steps": [
+                {
+                  "kind": "text",
+                  "value": "Submit order"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "Stable element ID",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "#submit"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-3",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "#submit"
+                }
+              ]
+            }
+          ],
+          "documentId": "856a6790-a46b-4206-913a-5a54fb7df9d1",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "role=button[name=\"Submit order\"]",
+          "version": 1
+        },
+        "sourceTabId": 1325269115,
+        "sourceFrameId": 0,
+        "durationMs": 0,
+        "result": "Clicked button \"Submit order\"",
+        "outcome": {
+          "appeared": [
+            {
+              "role": "alert",
+              "selector": "#outcome",
+              "text": "Order saved"
+            }
+          ],
+          "disappeared": [
+            {
+              "role": "alert",
+              "selector": "#outcome",
+              "text": "Not submitted"
+            }
+          ]
+        }
+      },
+      {
+        "id": "325b3bca-7a56-4e66-8686-87c079213575",
+        "sessionId": "9576d57a-d9e3-4fcf-9d4d-2d7ffb912d26",
+        "step": 3,
+        "kind": "click",
+        "elementType": "button",
+        "label": "Click on \"Cart (1)\" button",
+        "timestamp": 1797966645277,
+        "selector": "internal:role=button[name=/^\\s*(?:[(\\[]?\\d{1,3}\\+?[)\\]]?\\s+)?Cart(?:\\s+[(\\[]?\\d{1,3}\\+?[)\\]]?)?\\s*$/i]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "The name has a counter that changes with use; matched by its stable words",
+              "steps": [
+                {
+                  "counter": true,
+                  "kind": "role",
+                  "name": "Cart",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Matches text with a counter that changes with use",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Cart (1)",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "Matches text with a counter that changes with use",
+              "steps": [
+                {
+                  "kind": "text",
+                  "value": "Cart (1)"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-3",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "button:nth-of-type(3)"
+                }
+              ]
+            }
+          ],
+          "documentId": "856a6790-a46b-4206-913a-5a54fb7df9d1",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "internal:role=button[name=/^\\s*(?:[(\\[]?\\d{1,3}\\+?[)\\]]?\\s+)?Cart(?:\\s+[(\\[]?\\d{1,3}\\+?[)\\]]?)?\\s*$/i]",
+          "version": 1
+        },
+        "sourceTabId": 1325269115,
+        "sourceFrameId": 0,
+        "durationMs": 0,
+        "result": "Clicked button \"Cart (1)\""
+      },
+      {
+        "id": "96594386-2ae7-4e01-9df8-178c43cf0fd5",
+        "sessionId": "9576d57a-d9e3-4fcf-9d4d-2d7ffb912d26",
+        "step": 1,
+        "kind": "click",
+        "elementType": "button",
+        "label": "Click on \"Save draft\" button",
+        "timestamp": 1797966645237,
+        "selector": "[data-cy=\"save-draft\"]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Explicit test attribute",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "[data-cy=\"save-draft\"]"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Exact role and accessible name",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Save draft",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "Exact visible text",
+              "steps": [
+                {
+                  "kind": "text",
+                  "value": "Save draft"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-3",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "body > button:nth-of-type(1)"
+                }
+              ]
+            }
+          ],
+          "documentId": "856a6790-a46b-4206-913a-5a54fb7df9d1",
+          "frames": [],
+          "selectedId": "candidate-2",
+          "selector": "[data-cy=\"save-draft\"]",
+          "version": 1
+        },
+        "sourceTabId": 1325269115,
+        "sourceFrameId": 0,
+        "durationMs": 0,
+        "result": "Clicked button \"Save draft\""
+      }
+    ],
+    "checkpoints": [],
+    "testCases": [
+      {
+        "id": "9576d57a-d9e3-4fcf-9d4d-2d7ffb912d26",
+        "sessionId": "9576d57a-d9e3-4fcf-9d4d-2d7ffb912d26",
+        "title": "Staging: / journey",
+        "objective": "Confirm the recorded Staging journey behaves as observed.",
+        "preconditions": "App is reachable at http://127.0.0.1:52444; start from /.",
+        "steps": [
+          {
+            "id": "tcs-0777ac51-4cf4-4abd-bdeb-8516f0f0910c",
+            "actionId": "0777ac51-4cf4-4abd-bdeb-8516f0f0910c",
+            "step": 1,
+            "action": "Submit the audit order",
+            "expected": "The intended order is saved",
+            "assertion": "text_contains",
+            "assertValue": "Order saved",
+            "target": "#outcome",
+            "observed": "alert \"Order saved\" appeared; alert \"Not submitted\" went away",
+            "validation": "observed",
+            "included": true,
+            "edited": true
+          },
+          {
+            "id": "tcs-96594386-2ae7-4e01-9df8-178c43cf0fd5",
+            "actionId": "96594386-2ae7-4e01-9df8-178c43cf0fd5",
+            "step": 2,
+            "action": "Click on \"Save draft\" button",
+            "expected": "No visible change was seen. Describe what should happen.",
+            "assertion": null,
+            "assertValue": "",
+            "target": "[data-cy=\"save-draft\"]",
+            "observed": "Clicked button \"Save draft\"",
+            "validation": "inferred",
+            "included": true,
+            "edited": false
+          }
+        ],
+        "status": "draft",
+        "generatedAt": 1797966645321,
+        "generatorVersion": 2,
+        "restructured": true
+      }
+    ]
+  },
+  "panelText": "B\nhramastra\nSet up\nRecord\nReview\n4\nExport\nExport\n\nChoose what you want to take with you. Tap a card to see formats and download.\n\nScan report\nIssues found by your latest audit\nTest script & steps\nPlaywright, HTML report, Markdown, JSON or CSV from your recording\nEXPORT SUMMARY\nEnvironment\nStaging\nOrigin\n127.0.0.1:52444\nDuration\n00:00\nActions · Checkpoints · Gaps\n3 · 0 · 0\n\nNo redundant steps found.\n\nReplay in browser\n\nGreen · 0.9s\n\n✓\nStep 1: Click on \"Save draft\" button\n✓\nStep 2: Click on \"Submit order\" button\n✓\nStep 3: Click on \"Cart (1)\" button\n\nNo sensitive or personal values detected in the typed inputs.\n\nNo failed checkpoint or replay to report. A bug report appears here when one fails.\n\nThis device cannot run the on-device model. Names stay as recorded.\n\nFile format\nPlaywright (.spec.ts)\nReport (.html)\nTest Steps (.md)\nJSON (.json)\nCSV (.csv)\nExport\nbhramastra-session-9576d57a.spec.ts\nCopy\nimport { test, expect } from '@playwright/test';\n\nconst BASE_URL = process.env.BASE_URL ?? \"http://127.0.0.1:52444\";\n\n// Logged-in app? Save a session once, then pass it in:\n//   npx playwright codegen --channel=chrome --save-storage=auth.json <url>   (log in, close the window)\n//   Google and Microsoft may refuse a blank automated browser; --channel=chrome (installed Chrome) helps. Sign in yourself.\n//   AUTH_STATE_PATH=auth.json npx playwright test\nif (process.env.AUTH_STATE_PATH) test.use({ storageState: process.env.AUTH_STATE_PATH });\n\n// Recorded in a 606x772 window, en-US, Asia/Calcutta. Layout and number/date formats depend on these; override with VIEWPORT_WIDTH, VIEWPORT_HEIGHT, LOCALE, TIMEZONE.\ntest.use({ viewport: { width: Number(process.env.VIEWPORT_WIDTH ?? 606), height: Number(process.env.VIEWPORT_HEIGHT ?? 772) }, locale: process.env.LOCALE ?? \"en-US\", timezoneId: process.env.TIMEZONE ?? \"Asia/Calcutta\" });\n\ntest(\"Staging journey\", async ({ page }) => {\n  // Cookie or consent banners appear on some runs only: accept one whenever it shows. Set KEEP_BANNERS=1 to turn this off.\n  const dismissBanners = async (p: typeof page) => {\n    if (process.env.KEEP_BANNERS === '1') return;\n    const vendor = p.locator('#onetrust-accept-btn-handler, #CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll, #CybotCookiebotDialogBodyButtonAccept, #didomi-notice-agree-button, #truste-consent-button, .cc-allow, .cc-dismiss, .fc-cta-consent');\n    const named = p.locator('[id*=\"cookie\" i], [class*=\"cookie\" i], [id*=\"consent\" i], [class*=\"consent\" i], [aria-label*=\"cookie\" i], [aria-label*=\"consent\" i]').getByRole('button', { name: /accept|allow|agree|got it|okay|\\bok\\b|i understand|continue/i });\n    await p.addLocatorHandler(vendor.or(named).first(), async (banner) => { await banner.click({ timeout: 5000 }).catch(() => {}); }, { noWaitAfter: true }).catch(() => {});\n  };\n  await dismissBanners(page);\n  page.context().on('page', (p) => void dismissBanners(p));\n\n  await page.goto(`${BASE_URL}/`);\n\n  await test.step(\"Step 1: Click on \\\"Save draft\\\" button\", async () => {\n    await page.getByText(\"Save draft\", { exact: true }).click();\n  });\n  await test.step(\"Step 2: Click on \\\"Submit order\\\" button\", async () => {\n    await page.getByRole(\"button\", { name: \"Submit order\", exact: true }).click();\n  });\n  await test.step(\"Step 3: Click on \\\"Cart (1)\\\" button\", async () => {\n    await page.getByRole(\"button\", { name: /^\\s*(?:[(\\[]?\\d{1,3}\\+?[)\\]]?\\s+)?Cart(?:\\s+[(\\[]?\\d{1,3}\\+?[)\\]]?)?\\s*$/i }).click();\n  });\n});\nDelete all data\n\nRemoves recordings, steps, checkpoints, scans, reports, metrics history and saved environments or page labels from every tab. Download what you need first.\n\nDelete all data…\n3\nRecord\nReview\nExport\nRepository\nScan\nMetrics",
+  "result": {
+    "status": "passed",
+    "expectedStatus": "passed",
+    "durationMs": 6932,
+    "errors": []
+  }
+}

@@ -1,0 +1,259 @@
+{
+  "environment": {
+    "browser": "161.0.8219.4",
+    "fixture": "http://127.0.0.1:51442",
+    "companion": {
+      "ok": true,
+      "protocolVersion": 1,
+      "status": "ready",
+      "capabilities": [
+        "table-checks",
+        "closed-shadow",
+        "pdf-checks",
+        "long-recordings",
+        "pointer-gestures",
+        "api-workbench"
+      ],
+      "allowedOrigins": [
+        "http://127.0.0.1:4174",
+        "http://localhost:4174"
+      ],
+      "allowPublicReadonly": false,
+      "buildId": "83687a721fcc",
+      "pid": 17067,
+      "busy": false
+    }
+  },
+  "groundTruth": [
+    "Cancel while Submit is waiting; no order should be submitted afterwards"
+  ],
+  "cancel": {
+    "text": "Replay in browser\n\nGreen · 5.3s\n\n✓\nStep 1: Click on \"Submit order\" button",
+    "events": [
+      {
+        "action": "submit",
+        "value": "saved"
+      }
+    ]
+  },
+  "recording": {
+    "sessions": [
+      {
+        "id": "9f022443-73da-4a91-a44f-ac9656b99a13",
+        "targetId": "staging",
+        "targetLabel": "Staging",
+        "origin": "127.0.0.1:51442",
+        "baseUrl": "http://127.0.0.1:51442",
+        "entryRoute": "/",
+        "pages": [],
+        "status": "stopped",
+        "collector": "Stopped",
+        "startedAt": 1797966027537,
+        "stoppedAt": 1797966027639,
+        "segments": [
+          {
+            "id": "42a22534-a220-4bc3-98e3-3f468e006180",
+            "startedAt": 1797966027537,
+            "endedAt": 1797966027639
+          }
+        ],
+        "gaps": [],
+        "stepVitals": [
+          {
+            "stepId": "2bacb1b7-61e1-44ea-abb4-4372df0e7ffc",
+            "stepOrder": 1,
+            "stepLabel": "Click on \"Submit order\" button",
+            "actionId": "2bacb1b7-61e1-44ea-abb4-4372df0e7ffc",
+            "pageUrl": "http://127.0.0.1:51442/",
+            "pagePathname": "/",
+            "navigationType": "navigate",
+            "settleWindowMs": 500,
+            "lcp": {
+              "attribution": {
+                "loadState": "complete",
+                "target": "body"
+              },
+              "name": "LCP",
+              "navigationType": "navigate",
+              "rating": "good",
+              "timestamp": 1797966027587,
+              "value": 84
+            },
+            "inp": {
+              "attribution": {
+                "eventType": "pointerdown",
+                "target": "#submit"
+              },
+              "name": "INP",
+              "navigationType": "navigate",
+              "rating": "good",
+              "timestamp": 1797966027635,
+              "value": 56
+            },
+            "cls": {
+              "name": "CLS",
+              "navigationType": "navigate",
+              "rating": "good",
+              "timestamp": 1797966026845,
+              "value": 0
+            },
+            "fcp": {
+              "attribution": {
+                "loadState": "complete"
+              },
+              "name": "FCP",
+              "navigationType": "navigate",
+              "rating": "good",
+              "timestamp": 1797966026848,
+              "value": 84
+            },
+            "ttfb": null,
+            "overallRating": "good",
+            "capturedAt": 1797966027590
+          }
+        ],
+        "vitalsConfig": {
+          "settleWindowMs": 500,
+          "compareTolerancePct": 5,
+          "regressionThresholdPct": 10
+        },
+        "browserContext": {
+          "viewport": {
+            "width": 606,
+            "height": 772
+          },
+          "locale": "en-US",
+          "timezoneId": "Asia/Calcutta"
+        }
+      }
+    ],
+    "actions": [
+      {
+        "id": "2bacb1b7-61e1-44ea-abb4-4372df0e7ffc",
+        "sessionId": "9f022443-73da-4a91-a44f-ac9656b99a13",
+        "step": 1,
+        "kind": "click",
+        "elementType": "button",
+        "label": "Click on \"Submit order\" button",
+        "timestamp": 1797966027590,
+        "selector": "role=button[name=\"Submit order\"]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Exact role and accessible name",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Submit order",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Exact visible text",
+              "steps": [
+                {
+                  "kind": "text",
+                  "value": "Submit order"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "Stable element ID",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "#submit"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-3",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "#submit"
+                }
+              ]
+            }
+          ],
+          "documentId": "c9b923a7-e251-4a83-8204-ec6161bd390d",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "role=button[name=\"Submit order\"]",
+          "version": 1
+        },
+        "sourceTabId": 1643236263,
+        "sourceFrameId": 0,
+        "durationMs": 0,
+        "result": "Clicked button \"Submit order\"",
+        "outcome": {
+          "appeared": [
+            {
+              "role": "alert",
+              "selector": "#outcome",
+              "text": "Order saved"
+            }
+          ],
+          "disappeared": [
+            {
+              "role": "alert",
+              "selector": "#outcome",
+              "text": "Not submitted"
+            }
+          ]
+        }
+      }
+    ],
+    "checkpoints": [],
+    "testCases": [
+      {
+        "id": "9f022443-73da-4a91-a44f-ac9656b99a13",
+        "sessionId": "9f022443-73da-4a91-a44f-ac9656b99a13",
+        "title": "Staging: / journey",
+        "objective": "Confirm the recorded Staging journey behaves as observed.",
+        "preconditions": "App is reachable at http://127.0.0.1:51442; start from /.",
+        "steps": [
+          {
+            "id": "tcs-2bacb1b7-61e1-44ea-abb4-4372df0e7ffc",
+            "actionId": "2bacb1b7-61e1-44ea-abb4-4372df0e7ffc",
+            "step": 1,
+            "action": "Click on \"Submit order\" button",
+            "expected": "Message \"Order saved\" is shown",
+            "assertion": "text_contains",
+            "assertValue": "Order saved",
+            "target": "#outcome",
+            "observed": "alert \"Order saved\" appeared; alert \"Not submitted\" went away",
+            "validation": "observed",
+            "included": true,
+            "edited": false
+          }
+        ],
+        "status": "draft",
+        "generatedAt": 1797966027646,
+        "generatorVersion": 2
+      }
+    ]
+  },
+  "panelText": "B\nhramastra\nSet up\nRecord\nReview\n4\nExport\nExport\n\nChoose what you want to take with you. Tap a card to see formats and download.\n\nScan report\nIssues found by your latest audit\nTest script & steps\nPlaywright, HTML report, Markdown, JSON or CSV from your recording\nEXPORT SUMMARY\nEnvironment\nStaging\nOrigin\n127.0.0.1:51442\nDuration\n00:00\nActions · Checkpoints · Gaps\n1 · 0 · 0\n\nNo redundant steps found.\n\nReplay in browser\n\nGreen · 5.3s\n\n✓\nStep 1: Click on \"Submit order\" button\n\nNo sensitive or personal values detected in the typed inputs.\n\nNo failed checkpoint or replay to report. A bug report appears here when one fails.\n\nThis device cannot run the on-device model. Names stay as recorded.\n\nFile format\nPlaywright (.spec.ts)\nReport (.html)\nTest Steps (.md)\nJSON (.json)\nCSV (.csv)\nExport\nbhramastra-session-9f022443.spec.ts\nCopy\nimport { test, expect } from '@playwright/test';\n\nconst BASE_URL = process.env.BASE_URL ?? \"http://127.0.0.1:51442\";\n\n// Logged-in app? Save a session once, then pass it in:\n//   npx playwright codegen --channel=chrome --save-storage=auth.json <url>   (log in, close the window)\n//   Google and Microsoft may refuse a blank automated browser; --channel=chrome (installed Chrome) helps. Sign in yourself.\n//   AUTH_STATE_PATH=auth.json npx playwright test\nif (process.env.AUTH_STATE_PATH) test.use({ storageState: process.env.AUTH_STATE_PATH });\n\n// Recorded in a 606x772 window, en-US, Asia/Calcutta. Layout and number/date formats depend on these; override with VIEWPORT_WIDTH, VIEWPORT_HEIGHT, LOCALE, TIMEZONE.\ntest.use({ viewport: { width: Number(process.env.VIEWPORT_WIDTH ?? 606), height: Number(process.env.VIEWPORT_HEIGHT ?? 772) }, locale: process.env.LOCALE ?? \"en-US\", timezoneId: process.env.TIMEZONE ?? \"Asia/Calcutta\" });\n\ntest(\"Staging journey\", async ({ page }) => {\n  // Cookie or consent banners appear on some runs only: accept one whenever it shows. Set KEEP_BANNERS=1 to turn this off.\n  const dismissBanners = async (p: typeof page) => {\n    if (process.env.KEEP_BANNERS === '1') return;\n    const vendor = p.locator('#onetrust-accept-btn-handler, #CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll, #CybotCookiebotDialogBodyButtonAccept, #didomi-notice-agree-button, #truste-consent-button, .cc-allow, .cc-dismiss, .fc-cta-consent');\n    const named = p.locator('[id*=\"cookie\" i], [class*=\"cookie\" i], [id*=\"consent\" i], [class*=\"consent\" i], [aria-label*=\"cookie\" i], [aria-label*=\"consent\" i]').getByRole('button', { name: /accept|allow|agree|got it|okay|\\bok\\b|i understand|continue/i });\n    await p.addLocatorHandler(vendor.or(named).first(), async (banner) => { await banner.click({ timeout: 5000 }).catch(() => {}); }, { noWaitAfter: true }).catch(() => {});\n  };\n  await dismissBanners(page);\n  page.context().on('page', (p) => void dismissBanners(p));\n\n  await page.goto(`${BASE_URL}/`);\n\n  await test.step(\"Step 1: Click on \\\"Submit order\\\" button\", async () => {\n    await page.getByRole(\"button\", { name: \"Submit order\", exact: true }).click();\n  });\n});\nDelete all data\n\nRemoves recordings, steps, checkpoints, scans, reports, metrics history and saved environments or page labels from every tab. Download what you need first.\n\nDelete all data…\n1\nRecord\nReview\nExport\nRepository\nScan\nMetrics",
+  "result": {
+    "status": "failed",
+    "expectedStatus": "passed",
+    "durationMs": 6907,
+    "errors": [
+      "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mnot\u001b[2m.\u001b[22mtoContain\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // indexOf\u001b[22m\n\nExpected substring: not \u001b[32m\"Green\"\u001b[39m\nReceived string:        \u001b[31m\"Replay in browser\u001b[39m\n\u001b[31m\u001b[39m\n\u001b[31m\u001b[7mGreen\u001b[27m · 5.3s\u001b[39m\n\u001b[31m\u001b[39m\n\u001b[31m✓\u001b[39m\n\u001b[31mStep 1: Click on \\\"Submit order\\\" button\"\u001b[39m"
+    ]
+  }
+}

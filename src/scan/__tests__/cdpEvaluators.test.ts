@@ -183,6 +183,15 @@ describe('network', () => {
     expect(r.outcomes[0]).toMatchObject({ severity: 'medium' });
   });
 
+  it('does not call a stream slow for staying open: server-sent events, event streams and media', () => {
+    const r = evalNet([
+      resp({ url: 'https://app.example.com/live', type: 'EventSource', mimeType: 'text/event-stream', durationMs: 30_000 }),
+      resp({ url: 'https://app.example.com/feed', type: 'Fetch', mimeType: 'text/event-stream; charset=utf-8', durationMs: 30_000 }),
+      resp({ url: 'https://app.example.com/clip.mp4', type: 'Media', mimeType: 'video/mp4', status: 206, durationMs: 30_000 }),
+    ]);
+    expect(r.outcomes.map((o) => o.status)).toEqual(['PASS']);
+  });
+
   it('ignores cached, failed and already-compressed small responses', () => {
     const r = evalNet([
       resp({ encodedBytes: 5_000_000, fromCache: true }),

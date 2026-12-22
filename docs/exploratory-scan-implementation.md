@@ -188,7 +188,7 @@ Alongside the DOM and HTTP checks, Deep reads what Chrome itself knows about eac
 | --- | --- | --- |
 | Performance budgets (`performance`) | DOM size, event listener count, unused JavaScript and CSS, and Cumulative Layout Shift with the element that shifted most | `PERFORMANCE_BUDGET` |
 | Browser-reported issues (`browser-issues`) | CSP violations, mixed content, cookie and CORS problems, deprecations | `BROWSER_ISSUE` |
-| Network and security headers (`network`) | Missing CSP, `X-Content-Type-Options`, clickjacking protection, and HSTS on HTTPS; heavy, uncompressed, uncached or slow responses | `SECURITY_HEADER`, `NETWORK_BUDGET` |
+| Network and security headers (`network`) | Missing CSP, `X-Content-Type-Options`, clickjacking protection, and HSTS on HTTPS; heavy, uncompressed, uncached or slow responses (streams such as server-sent events, WebSockets and media are left out of the slow-request check) | `SECURITY_HEADER`, `NETWORK_BUDGET` |
 | Accessibility (`accessibility`) | Unnamed buttons and links, images without alt text, empty or skipped headings, duplicate landmarks | `A11Y_VIOLATION` |
 
 Console errors and uncaught exceptions (including unhandled promise rejections) are always on. They report the script location as `at /path/app.js:12:5` and never the page's message text.
@@ -215,7 +215,7 @@ After the normal crawl, Deep reloads each page once per first-party GET API call
 | Most of the visible content disappeared and no error message appeared | Issue: content lost when an API fails (High if 90% or more is gone) |
 | An error message appeared, or the page was unaffected | Passed |
 
-Failures are simulated inside the browser, so nothing faulted reaches the site and Deep stays read-only. Findings name the API path, for example `When GET /api/products returns HTTP 500: possible problem, uncaught TypeError at /assets/app.js:12:5`; page text is never reported. Treat every FAIL as a possible problem worth checking by hand, not a confirmed bug: the rules are heuristics and cannot tell whether the failing call matters to real users. At most 3 APIs per page and 18 page loads per run are tried, and the report says when the budget cut the pass short.
+Failures are simulated inside the browser, so nothing faulted reaches the site and Deep stays read-only. Findings name the API path, for example `When GET /api/products returns HTTP 500: possible problem, uncaught TypeError at /assets/app.js:12:5`; page text is never reported. Treat every FAIL as a possible problem worth checking by hand, not a confirmed bug: the rules are heuristics and cannot tell whether the failing call matters to real users. At most 3 APIs per page and 18 page loads per run are tried, and the report says when the budget cut the pass short. If the page never calls an API while it is set to fail, the report says so under Coverage instead of passing it. Reports from before this rule counted those as passes, so a newer report can show fewer passed checks for the same site.
 
 It works in both runtimes: the in-browser scan injects the faults through CDP `Fetch`, answering each matching request itself so nothing faulted reaches the server. Failures behind a POST (checkout, for example) cannot be tested, because Deep never sends writes. See the [rules](./scan-resilience.md#api-failures) for the rules and their limits.
 

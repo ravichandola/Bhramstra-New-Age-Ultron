@@ -1,0 +1,393 @@
+{
+  "environment": {
+    "browser": "161.0.8219.4",
+    "fixture": "http://127.0.0.1:51390",
+    "companion": {
+      "ok": true,
+      "protocolVersion": 1,
+      "status": "ready",
+      "capabilities": [
+        "table-checks",
+        "closed-shadow",
+        "pdf-checks",
+        "long-recordings",
+        "pointer-gestures",
+        "api-workbench"
+      ],
+      "allowedOrigins": [
+        "http://127.0.0.1:4174",
+        "http://localhost:4174"
+      ],
+      "allowPublicReadonly": false,
+      "buildId": "83687a721fcc",
+      "pid": 17067,
+      "busy": false
+    }
+  },
+  "groundTruth": [
+    "Actual Order saved must not satisfy expected Order LOST"
+  ],
+  "wrong-check": {
+    "text": "Replay in browser\n\nFailed · 6.0s\n\n✓\nStep 1: Click on \"Submit order\" button\n✗\nStep 2: Text equals: Order LOST\nError: expect(locator).toHaveText(expected) failed\n\nLocator:  getByText('Order saved', { exact: true })\nExpected: \"Order LOST\"\nReceived: \"Order saved\"\nTimeout:  5000ms\n\nCall log:\n  - Expect \"toHaveText\" getByText('Order saved', { exact: true }) with timeout 5000ms\n  - waiting for getByText('Order saved', { exact: true })\n    14 × locator resolved to <p id=\"outcome\" role=\"status\">Order saved</p>\n       - unexpected value \"Order saved\"\n",
+    "events": [
+      {
+        "action": "submit",
+        "value": "saved"
+      }
+    ],
+    "visits": [
+      {
+        "path": "/",
+        "at": 1797965951560
+      },
+      {
+        "path": "/favicon.ico",
+        "at": 1797965952015
+      },
+      {
+        "path": "/",
+        "at": 1797965953569
+      }
+    ]
+  },
+  "recording": {
+    "sessions": [
+      {
+        "id": "e85df438-f47b-4694-89f4-98338d7588f3",
+        "targetId": "staging",
+        "targetLabel": "Staging",
+        "origin": "127.0.0.1:51390",
+        "baseUrl": "http://127.0.0.1:51390",
+        "entryRoute": "/",
+        "pages": [],
+        "status": "stopped",
+        "collector": "Stopped",
+        "startedAt": 1797965952365,
+        "stoppedAt": 1797965952601,
+        "segments": [
+          {
+            "id": "6b52b982-4391-4f2d-a27e-55f77e7d403f",
+            "startedAt": 1797965952365,
+            "endedAt": 1797965952601
+          }
+        ],
+        "gaps": [],
+        "stepVitals": [
+          {
+            "stepId": "02e69138-2dd6-4c4f-be42-3c447d379e2e",
+            "stepOrder": 1,
+            "stepLabel": "Click on \"Submit order\" button",
+            "actionId": "02e69138-2dd6-4c4f-be42-3c447d379e2e",
+            "pageUrl": "http://127.0.0.1:51390/",
+            "pagePathname": "/",
+            "navigationType": "navigate",
+            "settleWindowMs": 500,
+            "lcp": {
+              "attribution": {
+                "loadState": "complete",
+                "target": "body"
+              },
+              "name": "LCP",
+              "navigationType": "navigate",
+              "rating": "good",
+              "timestamp": 1797965952425,
+              "value": 60
+            },
+            "inp": {
+              "attribution": {
+                "eventType": "pointerdown",
+                "target": "#submit"
+              },
+              "name": "INP",
+              "navigationType": "navigate",
+              "rating": "good",
+              "timestamp": 1797965952439,
+              "value": 24
+            },
+            "cls": {
+              "name": "CLS",
+              "navigationType": "navigate",
+              "rating": "good",
+              "timestamp": 1797965951967,
+              "value": 0
+            },
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": "good",
+            "capturedAt": 1797965952427
+          }
+        ],
+        "vitalsConfig": {
+          "settleWindowMs": 500,
+          "compareTolerancePct": 5,
+          "regressionThresholdPct": 10
+        },
+        "browserContext": {
+          "viewport": {
+            "width": 500,
+            "height": 772
+          },
+          "locale": "en-US",
+          "timezoneId": "Asia/Calcutta"
+        }
+      }
+    ],
+    "actions": [
+      {
+        "id": "02e69138-2dd6-4c4f-be42-3c447d379e2e",
+        "sessionId": "e85df438-f47b-4694-89f4-98338d7588f3",
+        "step": 1,
+        "kind": "click",
+        "elementType": "button",
+        "label": "Click on \"Submit order\" button",
+        "timestamp": 1797965952427,
+        "selector": "role=button[name=\"Submit order\"]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "Exact role and accessible name",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Submit order",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Exact visible text",
+              "steps": [
+                {
+                  "kind": "text",
+                  "value": "Submit order"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "Stable element ID",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "#submit"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-3",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "#submit"
+                }
+              ]
+            }
+          ],
+          "documentId": "a731d8f1-f76c-43c3-9bb7-76fc9e5d9b0e",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "role=button[name=\"Submit order\"]",
+          "version": 1
+        },
+        "sourceTabId": 1960024256,
+        "sourceFrameId": 0,
+        "durationMs": 0,
+        "result": "Clicked button \"Submit order\"",
+        "outcome": {
+          "appeared": [
+            {
+              "role": "alert",
+              "selector": "#outcome",
+              "text": "Order saved"
+            }
+          ],
+          "disappeared": [
+            {
+              "role": "alert",
+              "selector": "#outcome",
+              "text": "Not submitted"
+            }
+          ]
+        }
+      },
+      {
+        "id": "d651d1b6-2eb3-45ca-a11c-fb60c9173fab",
+        "sessionId": "e85df438-f47b-4694-89f4-98338d7588f3",
+        "step": 2,
+        "kind": "checkpoint",
+        "label": "Text equals: Order LOST",
+        "timestamp": 1797965952549,
+        "selector": "text=\"Order saved\"",
+        "locator": {
+          "version": 1,
+          "selector": "text=\"Order saved\"",
+          "candidates": [
+            {
+              "id": "candidate-0",
+              "steps": [
+                {
+                  "kind": "text",
+                  "value": "Order saved"
+                }
+              ],
+              "matchCount": 1,
+              "fragile": false,
+              "reason": "Exact visible text"
+            },
+            {
+              "id": "candidate-1",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "#outcome"
+                }
+              ],
+              "matchCount": 1,
+              "fragile": false,
+              "reason": "Stable element ID"
+            },
+            {
+              "id": "candidate-2",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "#outcome"
+                }
+              ],
+              "matchCount": 1,
+              "fragile": true,
+              "reason": "DOM position fallback; review after layout changes"
+            }
+          ],
+          "selectedId": "candidate-0",
+          "frames": [],
+          "documentId": "a731d8f1-f76c-43c3-9bb7-76fc9e5d9b0e"
+        },
+        "sourceTabId": 1960024256,
+        "sourceFrameId": 0,
+        "durationMs": 0,
+        "result": "Failed",
+        "verified": false
+      }
+    ],
+    "checkpoints": [
+      {
+        "id": "2e1b7b52-3f89-4f88-9289-465b78be06cf",
+        "sessionId": "e85df438-f47b-4694-89f4-98338d7588f3",
+        "kind": "text_equals",
+        "selector": "text=\"Order saved\"",
+        "locator": {
+          "version": 1,
+          "selector": "text=\"Order saved\"",
+          "candidates": [
+            {
+              "id": "candidate-0",
+              "steps": [
+                {
+                  "kind": "text",
+                  "value": "Order saved"
+                }
+              ],
+              "matchCount": 1,
+              "fragile": false,
+              "reason": "Exact visible text"
+            },
+            {
+              "id": "candidate-1",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "#outcome"
+                }
+              ],
+              "matchCount": 1,
+              "fragile": false,
+              "reason": "Stable element ID"
+            },
+            {
+              "id": "candidate-2",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "#outcome"
+                }
+              ],
+              "matchCount": 1,
+              "fragile": true,
+              "reason": "DOM position fallback; review after layout changes"
+            }
+          ],
+          "selectedId": "candidate-0",
+          "frames": [],
+          "documentId": "a731d8f1-f76c-43c3-9bb7-76fc9e5d9b0e"
+        },
+        "sourceTabId": 1960024256,
+        "sourceFrameId": 0,
+        "expectedValue": "Order LOST",
+        "actualValue": "Order saved",
+        "status": "fail",
+        "createdAt": 1797965952549
+      }
+    ],
+    "testCases": [
+      {
+        "id": "e85df438-f47b-4694-89f4-98338d7588f3",
+        "sessionId": "e85df438-f47b-4694-89f4-98338d7588f3",
+        "title": "Staging: / journey",
+        "objective": "Confirm the recorded Staging journey behaves as observed.",
+        "preconditions": "App is reachable at http://127.0.0.1:51390; start from /.",
+        "steps": [
+          {
+            "id": "tcs-02e69138-2dd6-4c4f-be42-3c447d379e2e",
+            "actionId": "02e69138-2dd6-4c4f-be42-3c447d379e2e",
+            "step": 1,
+            "action": "Click on \"Submit order\" button",
+            "expected": "Message \"Order saved\" is shown",
+            "assertion": "text_contains",
+            "assertValue": "Order saved",
+            "target": "#outcome",
+            "observed": "alert \"Order saved\" appeared; alert \"Not submitted\" went away",
+            "validation": "observed",
+            "included": true,
+            "edited": false
+          },
+          {
+            "id": "tcs-d651d1b6-2eb3-45ca-a11c-fb60c9173fab",
+            "actionId": "d651d1b6-2eb3-45ca-a11c-fb60c9173fab",
+            "step": 2,
+            "action": "Verify text equals",
+            "expected": "Order LOST",
+            "assertion": "text_equals",
+            "assertValue": "Order LOST",
+            "target": "text=\"Order saved\"",
+            "observed": "Order saved",
+            "validation": "failed",
+            "included": true,
+            "edited": false
+          }
+        ],
+        "status": "draft",
+        "generatedAt": 1797965952609,
+        "generatorVersion": 2
+      }
+    ]
+  },
+  "panelText": "B\nhramastra\nSet up\nRecord\nReview\n4\nExport\nExport\n\nChoose what you want to take with you. Tap a card to see formats and download.\n\nScan report\nIssues found by your latest audit\nTest script & steps\nPlaywright, HTML report, Markdown, JSON or CSV from your recording\nEXPORT SUMMARY\nEnvironment\nStaging\nOrigin\n127.0.0.1:51390\nDuration\n00:00\nActions · Checkpoints · Gaps\n2 · 1 · 0\n\nNo redundant steps found.\n\nReplay in browser\n\nFailed · 6.0s\n\n✓\nStep 1: Click on \"Submit order\" button\n✗\nStep 2: Text equals: Order LOST\nError: expect(locator).toHaveText(expected) failed\n\nLocator:  getByText('Order saved', { exact: true })\nExpected: \"Order LOST\"\nReceived: \"Order saved\"\nTimeout:  5000ms\n\nCall log:\n  - Expect \"toHaveText\" getByText('Order saved', { exact: true }) with timeout 5000ms\n  - waiting for getByText('Order saved', { exact: true })\n    14 × locator resolved to <p id=\"outcome\" role=\"status\">Order saved</p>\n       - unexpected value \"Order saved\"\n\n\nNo sensitive or personal values detected in the typed inputs.\n\nFailure to report\nCheckpoint failed: element `text=\"Order saved\"` shows \"Order LOST\"\nExport\nbhramastra-bug-e85df438.md\nCopy\n# element `text=\"Order saved\"` shows \"Order LOST\" (found: Order saved)\n\n## Environment\n- **App:** Staging (127.0.0.1:51390)\n- **Browser:** Chrome 161\n- **Reported:** 2026-12-22\n\n## Steps to reproduce\n1. Open http://127.0.0.1:51390/\n2. Click on \"Submit order\" button\n3. Text equals: Order LOST\n\n## Expected result\nElement `text=\"Order saved\"` shows \"Order LOST\".\n\n## Actual result\nOrder saved.\n\n## Details\n- Failing locator: `page.getByText(\"Order saved\", { exact: true })`\n\nThis device cannot run the on-device model. Names stay as recorded.\n\nFile format\nPlaywright (.spec.ts)\nReport (.html)\nTest Steps (.md)\nJSON (.json)\nCSV (.csv)\nExport\nbhramastra-session-e85df438.spec.ts\nCopy\nimport { test, expect } from '@playwright/test';\n\nconst BASE_URL = process.env.BASE_URL ?? \"http://127.0.0.1:51390\";\n\n// Logged-in app? Save a session once, then pass it in:\n//   npx playwright codegen --channel=chrome --save-storage=auth.json <url>   (log in, close the window)\n//   Google and Microsoft may refuse a blank automated browser; --channel=chrome (installed Chrome) helps. Sign in yourself.\n//   AUTH_STATE_PATH=auth.json npx playwright test\nif (process.env.AUTH_STATE_PATH) test.use({ storageState: process.env.AUTH_STATE_PATH });\n\n// Recorded in a 500x772 window, en-US, Asia/Calcutta. Layout and number/date formats depend on these; override with VIEWPORT_WIDTH, VIEWPORT_HEIGHT, LOCALE, TIMEZONE.\ntest.use({ viewport: { width: Number(process.env.VIEWPORT_WIDTH ?? 500), height: Number(process.env.VIEWPORT_HEIGHT ?? 772) }, locale: process.env.LOCALE ?? \"en-US\", timezoneId: process.env.TIMEZONE ?? \"Asia/Calcutta\" });\n\ntest(\"Staging journey\", async ({ page }) => {\n  // Cookie or consent banners appear on some runs only: accept one whenever it shows. Set KEEP_BANNERS=1 to turn this off.\n  const dismissBanners = async (p: typeof page) => {\n    if (process.env.KEEP_BANNERS === '1') return;\n    const vendor = p.locator('#onetrust-accept-btn-handler, #CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll, #CybotCookiebotDialogBodyButtonAccept, #didomi-notice-agree-button, #truste-consent-button, .cc-allow, .cc-dismiss, .fc-cta-consent');\n    const named = p.locator('[id*=\"cookie\" i], [class*=\"cookie\" i], [id*=\"consent\" i], [class*=\"consent\" i], [aria-label*=\"cookie\" i], [aria-label*=\"consent\" i]').getByRole('button', { name: /accept|allow|agree|got it|okay|\\bok\\b|i understand|continue/i });\n    await p.addLocatorHandler(vendor.or(named).first(), async (banner) => { await banner.click({ timeout: 5000 }).catch(() => {}); }, { noWaitAfter: true }).catch(() => {});\n  };\n  await dismissBanners(page);\n  page.context().on('page', (p) => void dismissBanners(p));\n\n  await page.goto(`${BASE_URL}/`);\n\n  await test.step(\"Step 1: Click on \\\"Submit order\\\" button\", async () => {\n    await page.getByRole(\"button\", { name: \"Submit order\", exact: true }).click();\n  });\n  await test.step(\"Step 2: Text equals: Order LOST\", async () => {\n    // NOTE: this checkpoint FAILED when recorded (Order saved).\n    await expect(page.getByText(\"Order saved\", { exact: true })).toHaveText(\"Order LOST\");\n  });\n});\nDelete all data\n\nRemoves recordings, steps, checkpoints, scans, reports, metrics history and saved environments or page labels from every tab. Download what you need first.\n\nDelete all data…\n2\nRecord\nReview\nExport\nRepository\nScan\nMetrics",
+  "result": {
+    "status": "passed",
+    "expectedStatus": "passed",
+    "durationMs": 8130,
+    "errors": []
+  }
+}

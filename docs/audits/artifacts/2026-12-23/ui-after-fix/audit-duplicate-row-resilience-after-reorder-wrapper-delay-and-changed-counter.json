@@ -1,0 +1,430 @@
+{
+  "environment": {
+    "browser": "161.0.8219.4",
+    "fixture": "http://127.0.0.1:58520",
+    "companion": {
+      "ok": true,
+      "protocolVersion": 1,
+      "status": "ready",
+      "capabilities": [
+        "table-checks",
+        "closed-shadow",
+        "pdf-checks",
+        "long-recordings",
+        "pointer-gestures",
+        "api-workbench"
+      ],
+      "allowedOrigins": [
+        "http://127.0.0.1:4174",
+        "http://localhost:4174"
+      ],
+      "allowPublicReadonly": false,
+      "buildId": "d1bc7495a0ba",
+      "pid": 50387,
+      "busy": false
+    }
+  },
+  "groundTruth": [
+    "Edit beta only",
+    "Open cart"
+  ],
+  "mutation1-ms": 1341,
+  "mutation1": {
+    "text": "Replay in browser\n\nGreen · 0.9s\n\nActions ran; nothing checked the outcome. Add a checkpoint so a refused or wrong result fails.\n\n✓\nStep 1: Click on \"Edit\" button\n✓\nStep 2: Click on \"Cart (1)\" button",
+    "events": [
+      {
+        "action": "edit",
+        "value": "beta"
+      },
+      {
+        "action": "cart",
+        "value": "opened"
+      }
+    ],
+    "visits": [
+      {
+        "path": "/",
+        "at": 1797972135221
+      },
+      {
+        "path": "/favicon.ico",
+        "at": 1797972135726
+      },
+      {
+        "path": "/",
+        "at": 1797972137095
+      }
+    ]
+  },
+  "mutation2-ms": 1309,
+  "mutation2": {
+    "text": "Replay in browser\n\nGreen · 0.9s\n\nActions ran; nothing checked the outcome. Add a checkpoint so a refused or wrong result fails.\n\n✓\nStep 1: Click on \"Edit\" button\n✓\nStep 2: Click on \"Cart (1)\" button",
+    "events": [
+      {
+        "action": "edit",
+        "value": "beta"
+      },
+      {
+        "action": "cart",
+        "value": "opened"
+      }
+    ],
+    "visits": [
+      {
+        "path": "/",
+        "at": 1797972135221
+      },
+      {
+        "path": "/favicon.ico",
+        "at": 1797972135726
+      },
+      {
+        "path": "/",
+        "at": 1797972137095
+      },
+      {
+        "path": "/",
+        "at": 1797972138444
+      }
+    ]
+  },
+  "mutation3-ms": 3331,
+  "mutation3": {
+    "text": "Replay in browser\n\nGreen · 2.2s\n\nActions ran; nothing checked the outcome. Add a checkpoint so a refused or wrong result fails.\n\n✓\nStep 1: Click on \"Edit\" button\n✓\nStep 2: Click on \"Cart (1)\" button",
+    "events": [
+      {
+        "action": "edit",
+        "value": "beta"
+      },
+      {
+        "action": "cart",
+        "value": "opened"
+      }
+    ],
+    "visits": [
+      {
+        "path": "/",
+        "at": 1797972135221
+      },
+      {
+        "path": "/favicon.ico",
+        "at": 1797972135726
+      },
+      {
+        "path": "/",
+        "at": 1797972137095
+      },
+      {
+        "path": "/",
+        "at": 1797972138444
+      },
+      {
+        "path": "/",
+        "at": 1797972139835
+      }
+    ]
+  },
+  "recording": {
+    "sessions": [
+      {
+        "id": "01b7c45b-3dc5-4266-b995-9d854ea79476",
+        "targetId": "staging",
+        "targetLabel": "Staging",
+        "origin": "127.0.0.1:58520",
+        "baseUrl": "http://127.0.0.1:58520",
+        "entryRoute": "/",
+        "pages": [],
+        "status": "stopped",
+        "collector": "Stopped",
+        "startedAt": 1797972136081,
+        "stoppedAt": 1797972136191,
+        "segments": [
+          {
+            "id": "0181dc01-3934-4863-b8fa-1c458d2cd1f8",
+            "startedAt": 1797972136081,
+            "endedAt": 1797972136191
+          }
+        ],
+        "gaps": [],
+        "stepVitals": [
+          {
+            "stepId": "96e7daf8-c07c-4f0d-87d2-d18989add86b",
+            "stepOrder": 1,
+            "stepLabel": "Click on \"Edit\" button",
+            "actionId": "96e7daf8-c07c-4f0d-87d2-d18989add86b",
+            "pageUrl": "http://127.0.0.1:58520/",
+            "pagePathname": "/",
+            "navigationType": "navigate",
+            "settleWindowMs": 500,
+            "lcp": {
+              "attribution": {
+                "loadState": "complete",
+                "target": "body"
+              },
+              "name": "LCP",
+              "navigationType": "navigate",
+              "rating": "good",
+              "timestamp": 1797972136132,
+              "value": 60
+            },
+            "inp": {
+              "attribution": {
+                "eventType": "pointerdown",
+                "target": "button"
+              },
+              "name": "INP",
+              "navigationType": "navigate",
+              "rating": "good",
+              "timestamp": 1797972136147,
+              "value": 16
+            },
+            "cls": {
+              "name": "CLS",
+              "navigationType": "navigate",
+              "rating": "good",
+              "timestamp": 1797972135674,
+              "value": 0
+            },
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": "good",
+            "capturedAt": 1797972136135
+          },
+          {
+            "stepId": "54de0e30-b172-426b-8170-55dd8b50ebfe",
+            "stepOrder": 2,
+            "stepLabel": "Click on \"Cart (1)\" button",
+            "actionId": "54de0e30-b172-426b-8170-55dd8b50ebfe",
+            "pageUrl": "/",
+            "pagePathname": "/",
+            "navigationType": "spa-soft",
+            "settleWindowMs": 500,
+            "lcp": null,
+            "inp": null,
+            "cls": null,
+            "fcp": null,
+            "ttfb": null,
+            "overallRating": null,
+            "capturedAt": 1797972136157
+          }
+        ],
+        "vitalsConfig": {
+          "settleWindowMs": 500,
+          "compareTolerancePct": 5,
+          "regressionThresholdPct": 10
+        },
+        "browserContext": {
+          "viewport": {
+            "width": 500,
+            "height": 772
+          },
+          "locale": "en-US",
+          "timezoneId": "Asia/Calcutta"
+        }
+      }
+    ],
+    "actions": [
+      {
+        "id": "54de0e30-b172-426b-8170-55dd8b50ebfe",
+        "sessionId": "01b7c45b-3dc5-4266-b995-9d854ea79476",
+        "step": 2,
+        "kind": "click",
+        "elementType": "button",
+        "label": "Click on \"Cart (1)\" button",
+        "timestamp": 1797972136157,
+        "selector": "internal:role=button[name=/^\\s*(?:[(\\[]?\\d{1,3}\\+?[)\\]]?\\s+)?Cart(?:\\s+[(\\[]?\\d{1,3}\\+?[)\\]]?)?\\s*$/i]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 1,
+              "reason": "The name has a counter that changes with use; matched by its stable words",
+              "steps": [
+                {
+                  "counter": true,
+                  "kind": "role",
+                  "name": "Cart",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-1",
+              "matchCount": 1,
+              "reason": "Matches text with a counter that changes with use",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Cart (1)",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "Matches text with a counter that changes with use",
+              "steps": [
+                {
+                  "kind": "text",
+                  "value": "Cart (1)"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-3",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "button:nth-of-type(3)"
+                }
+              ]
+            }
+          ],
+          "documentId": "f5768390-0259-41af-8147-3ac07699d081",
+          "frames": [],
+          "selectedId": "candidate-0",
+          "selector": "internal:role=button[name=/^\\s*(?:[(\\[]?\\d{1,3}\\+?[)\\]]?\\s+)?Cart(?:\\s+[(\\[]?\\d{1,3}\\+?[)\\]]?)?\\s*$/i]",
+          "version": 1
+        },
+        "sourceTabId": 1320096798,
+        "sourceFrameId": 0,
+        "durationMs": 0,
+        "result": "Clicked button \"Cart (1)\""
+      },
+      {
+        "id": "96e7daf8-c07c-4f0d-87d2-d18989add86b",
+        "sessionId": "01b7c45b-3dc5-4266-b995-9d854ea79476",
+        "step": 1,
+        "kind": "click",
+        "elementType": "button",
+        "label": "Click on \"Edit\" button",
+        "timestamp": 1797972136135,
+        "selector": "[data-row-id=\"beta\"] >> role=button[name=\"Edit\"]",
+        "locator": {
+          "candidates": [
+            {
+              "fragile": false,
+              "id": "candidate-0",
+              "matchCount": 2,
+              "reason": "Exact role and accessible name",
+              "steps": [
+                {
+                  "kind": "role",
+                  "name": "Edit",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-1",
+              "matchCount": 2,
+              "reason": "Exact visible text",
+              "steps": [
+                {
+                  "kind": "text",
+                  "value": "Edit"
+                }
+              ]
+            },
+            {
+              "fragile": false,
+              "id": "candidate-2",
+              "matchCount": 1,
+              "reason": "Scoped to a named container or stable row",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "[data-row-id=\"beta\"]"
+                },
+                {
+                  "kind": "role",
+                  "name": "Edit",
+                  "role": "button"
+                }
+              ]
+            },
+            {
+              "fragile": true,
+              "id": "candidate-3",
+              "matchCount": 1,
+              "reason": "DOM position fallback; review after layout changes",
+              "steps": [
+                {
+                  "kind": "css",
+                  "value": "tr:nth-of-type(2) > td:nth-of-type(2) > button"
+                }
+              ]
+            }
+          ],
+          "documentId": "f5768390-0259-41af-8147-3ac07699d081",
+          "frames": [],
+          "selectedId": "candidate-2",
+          "selector": "[data-row-id=\"beta\"] >> role=button[name=\"Edit\"]",
+          "version": 1
+        },
+        "sourceTabId": 1320096798,
+        "sourceFrameId": 0,
+        "durationMs": 0,
+        "result": "Clicked button \"Edit\""
+      }
+    ],
+    "checkpoints": [],
+    "testCases": [
+      {
+        "id": "01b7c45b-3dc5-4266-b995-9d854ea79476",
+        "sessionId": "01b7c45b-3dc5-4266-b995-9d854ea79476",
+        "title": "Staging: / journey",
+        "objective": "Confirm the recorded Staging journey behaves as observed.",
+        "preconditions": "App is reachable at http://127.0.0.1:58520; start from /.",
+        "steps": [
+          {
+            "id": "tcs-96e7daf8-c07c-4f0d-87d2-d18989add86b",
+            "actionId": "96e7daf8-c07c-4f0d-87d2-d18989add86b",
+            "step": 1,
+            "action": "Click on \"Edit\" button",
+            "expected": "No visible change was seen. Describe what should happen.",
+            "assertion": null,
+            "assertValue": "",
+            "target": "[data-row-id=\"beta\"] >> role=button[name=\"Edit\"]",
+            "observed": "Clicked button \"Edit\"",
+            "validation": "inferred",
+            "included": true,
+            "edited": false
+          },
+          {
+            "id": "tcs-54de0e30-b172-426b-8170-55dd8b50ebfe",
+            "actionId": "54de0e30-b172-426b-8170-55dd8b50ebfe",
+            "step": 2,
+            "action": "Click on \"Cart (1)\" button",
+            "expected": "No visible change was seen. Describe what should happen.",
+            "assertion": null,
+            "assertValue": "",
+            "target": "internal:role=button[name=/^\\s*(?:[(\\[]?\\d{1,3}\\+?[)\\]]?\\s+)?Cart(?:\\s+[(\\[]?\\d{1,3}\\+?[)\\]]?)?\\s*$/i]",
+            "observed": "Clicked button \"Cart (1)\"",
+            "validation": "inferred",
+            "included": true,
+            "edited": false
+          }
+        ],
+        "status": "draft",
+        "generatedAt": 1797972136202,
+        "generatorVersion": 2
+      }
+    ]
+  },
+  "panelText": "B\nhramastra\nSet up\nRecord\nReview\n4\nExport\nExport\n\nChoose what you want to take with you. Tap a card to see formats and download.\n\nScan report\nIssues found by your latest audit\nTest script & steps\nPlaywright, HTML report, Markdown, JSON or CSV from your recording\nEXPORT SUMMARY\nEnvironment\nStaging\nOrigin\n127.0.0.1:58520\nDuration\n00:00\nActions · Checkpoints · Gaps\n2 · 0 · 0\n\nNo redundant steps found.\n\nReplay and the Playwright file run the test case from Review (2 steps). The other formats describe the recording.\n\nReplay in browser\n\nGreen · 2.2s\n\nActions ran; nothing checked the outcome. Add a checkpoint so a refused or wrong result fails.\n\n✓\nStep 1: Click on \"Edit\" button\n✓\nStep 2: Click on \"Cart (1)\" button\n\nNo sensitive or personal values detected in the typed inputs.\n\nNo failed checkpoint or replay to report. A bug report appears here when one fails.\n\nThis device cannot run the on-device model. Names stay as recorded.\n\nFile format\nPlaywright (.spec.ts)\nReport (.html)\nTest Steps (.md)\nJSON (.json)\nCSV (.csv)\nExport\nbhramastra-session-01b7c45b.spec.ts\nCopy\n// Test case: Staging: / journey\n// NOT AUTHORIZED (status: draft)\n// Expected results were captured from the behavior seen while recording; they were reviewed by a person.\n// No automated check for these steps; verify by hand:\n//   Step 1: No visible change was seen. Describe what should happen.\n//   Step 2: No visible change was seen. Describe what should happen.\n\nimport { test, expect } from '@playwright/test';\n\nconst BASE_URL = process.env.BASE_URL ?? \"http://127.0.0.1:58520\";\n\n// Logged-in app? Save a session once, then pass it in:\n//   npx playwright codegen --channel=chrome --save-storage=auth.json <url>   (log in, close the window)\n//   Google and Microsoft may refuse a blank automated browser; --channel=chrome (installed Chrome) helps. Sign in yourself.\n//   AUTH_STATE_PATH=auth.json npx playwright test\nif (process.env.AUTH_STATE_PATH) test.use({ storageState: process.env.AUTH_STATE_PATH });\n\n// Recorded in a 500x772 window, en-US, Asia/Calcutta. Layout and number/date formats depend on these; override with VIEWPORT_WIDTH, VIEWPORT_HEIGHT, LOCALE, TIMEZONE.\ntest.use({ viewport: { width: Number(process.env.VIEWPORT_WIDTH ?? 500), height: Number(process.env.VIEWPORT_HEIGHT ?? 772) }, locale: process.env.LOCALE ?? \"en-US\", timezoneId: process.env.TIMEZONE ?? \"Asia/Calcutta\" });\n\ntest(\"Staging journey\", async ({ page }) => {\n  // Cookie or consent banners appear on some runs only: accept one whenever it shows. Set KEEP_BANNERS=1 to turn this off.\n  const dismissBanners = async (p: typeof page) => {\n    if (process.env.KEEP_BANNERS === '1') return;\n    const vendor = p.locator('#onetrust-accept-btn-handler, #CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll, #CybotCookiebotDialogBodyButtonAccept, #didomi-notice-agree-button, #truste-consent-button, .cc-allow, .cc-dismiss, .fc-cta-consent');\n    const named = p.locator('[id*=\"cookie\" i], [class*=\"cookie\" i], [id*=\"consent\" i], [class*=\"consent\" i], [aria-label*=\"cookie\" i], [aria-label*=\"consent\" i]').getByRole('button', { name: /accept|allow|agree|got it|okay|\\bok\\b|i understand|continue/i });\n    await p.addLocatorHandler(vendor.or(named).first(), async (banner) => { await banner.click({ timeout: 5000 }).catch(() => {}); }, { noWaitAfter: true }).catch(() => {});\n  };\n  await dismissBanners(page);\n  page.context().on('page', (p) => void dismissBanners(p));\n\n  await page.goto(`${BASE_URL}/`);\n\n  await test.step(\"Step 1: Click on \\\"Edit\\\" button\", async () => {\n    await page.locator(\"[data-row-id=\\\"beta\\\"]\").getByRole(\"button\", { name: \"Edit\", exact: true }).click();\n  });\n  await test.step(\"Step 2: Click on \\\"Cart (1)\\\" button\", async () => {\n    await page.getByRole(\"button\", { name: /^\\s*(?:[(\\[]?\\d{1,3}\\+?[)\\]]?\\s+)?Cart(?:\\s+[(\\[]?\\d{1,3}\\+?[)\\]]?)?\\s*$/i }).click();\n  });\n});\nDelete all data\n\nRemoves recordings, steps, checkpoints, scans, reports, metrics history and saved environments or page labels from every tab. Download what you need first.\n\nDelete all data…\n2\nRecord\nReview\nExport\nRepository\nScan\nMetrics",
+  "result": {
+    "status": "passed",
+    "expectedStatus": "passed",
+    "durationMs": 7720,
+    "errors": []
+  }
+}

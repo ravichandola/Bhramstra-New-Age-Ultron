@@ -1,0 +1,550 @@
+
+> bhramastra@0.1.0 test:e2e /Users/ravichandola/Bhramastra
+> playwright test e2e/recorder-audit.spec.ts --workers\=1 --reporter\=json --output\=docs/audits/artifacts/2026-12-23/audit-final-runner
+
+{
+  "config": {
+    "argv": [
+      "/opt/homebrew/Cellar/node/25.2.1/bin/node",
+      "/Users/ravichandola/Bhramastra/node_modules/playwright/cli.js",
+      "test",
+      "e2e/recorder-audit.spec.ts",
+      "--workers=1",
+      "--reporter=json",
+      "--output=docs/audits/artifacts/2026-12-23/audit-final-runner"
+    ],
+    "configFile": "/Users/ravichandola/Bhramastra/playwright.config.ts",
+    "rootDir": "/Users/ravichandola/Bhramastra/e2e",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/Users/ravichandola/Bhramastra/docs/audits/artifacts/2026-12-23/audit-final-runner",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "/Users/ravichandola/Bhramastra/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "filteredProjects": [
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "/Users/ravichandola/Bhramastra/docs/audits/artifacts/2026-12-23/audit-final-runner",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "name": "",
+        "testDir": "/Users/ravichandola/Bhramastra/e2e",
+        "snapshotDir": "/Users/ravichandola/Bhramastra/e2e",
+        "testIgnore": [],
+        "testMatch": "**/*.@(spec|test).?(c|m)[jt]s?(x)",
+        "timeout": 30000,
+        "use": {
+          "headless": false
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "webServer": [],
+        "__projectId": ""
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "json"
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "default",
+    "updateSourceMethod": "patch",
+    "version": "1.66.1",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "recorder-audit.spec.ts",
+      "file": "recorder-audit.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "audit lifecycle checkpoints saved case and three UI replays",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 13974,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T18:58:46.962Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "7e015647afa9630f224f-42d3b0f9aa89d766b8a4",
+          "file": "recorder-audit.spec.ts",
+          "line": 98,
+          "column": 1
+        },
+        {
+          "title": "audit duplicate row resilience after reorder wrapper delay and changed counter",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 6875,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T18:59:00.948Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "7e015647afa9630f224f-fc6cba57ba813ecab33e",
+          "file": "recorder-audit.spec.ts",
+          "line": 170,
+          "column": 1
+        },
+        {
+          "title": "audit action only green when business outcome fails",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3213,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T18:59:07.825Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "7e015647afa9630f224f-e0ee5449343d49178715",
+          "file": "recorder-audit.spec.ts",
+          "line": 185,
+          "column": 1
+        },
+        {
+          "title": "audit intentionally wrong checkpoint fails in panel replay",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 8227,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T18:59:11.049Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "7e015647afa9630f224f-1f9c62ec08acb2f6ee4a",
+          "file": "recorder-audit.spec.ts",
+          "line": 195,
+          "column": 1
+        },
+        {
+          "title": "audit missing recorded target produces failure",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 62791,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T18:59:19.283Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "7e015647afa9630f224f-03be9e81b742d28b5f45",
+          "file": "recorder-audit.spec.ts",
+          "line": 204,
+          "column": 1
+        },
+        {
+          "title": "audit form controls custom widgets and dynamic id replay",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 4228,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T19:00:22.076Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "7e015647afa9630f224f-5248b0c43e8068275f56",
+          "file": "recorder-audit.spec.ts",
+          "line": 217,
+          "column": 1
+        },
+        {
+          "title": "audit cancel short replay before its business action",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 7248,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mnot\u001b[2m.\u001b[22mtoContain\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // indexOf\u001b[22m\n\nExpected substring: not \u001b[32m\"Green\"\u001b[39m\nReceived string:        \u001b[31m\"Replay in browser\u001b[39m\n\u001b[31m\u001b[39m\n\u001b[31m\u001b[7mGreen\u001b[27m · 5.3s\u001b[39m\n\u001b[31m\u001b[39m\n\u001b[31m✓\u001b[39m\n\u001b[31mStep 1: Click on \\\"Submit order\\\" button\"\u001b[39m",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mnot\u001b[2m.\u001b[22mtoContain\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // indexOf\u001b[22m\n\nExpected substring: not \u001b[32m\"Green\"\u001b[39m\nReceived string:        \u001b[31m\"Replay in browser\u001b[39m\n\u001b[31m\u001b[39m\n\u001b[31m\u001b[7mGreen\u001b[27m · 5.3s\u001b[39m\n\u001b[31m\u001b[39m\n\u001b[31m✓\u001b[39m\n\u001b[31mStep 1: Click on \\\"Submit order\\\" button\"\u001b[39m\n    at /Users/ravichandola/Bhramastra/e2e/recorder-audit.spec.ts:251:20",
+                    "location": {
+                      "file": "/Users/ravichandola/Bhramastra/e2e/recorder-audit.spec.ts",
+                      "column": 20,
+                      "line": 251
+                    },
+                    "snippet": " \u001b[90m 249 |\u001b[39m   \u001b[36mconst\u001b[39m text \u001b[33m=\u001b[39m \u001b[36mawait\u001b[39m panel\u001b[33m.\u001b[39mgetByTestId(\u001b[32m'replay-section'\u001b[39m)\u001b[33m.\u001b[39minnerText()\u001b[33m;\u001b[39m\n \u001b[90m 250 |\u001b[39m   facts\u001b[33m.\u001b[39mcancel \u001b[33m=\u001b[39m { text\u001b[33m,\u001b[39m events\u001b[33m:\u001b[39m [\u001b[33m...\u001b[39mappServer\u001b[33m.\u001b[39mevents] }\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 251 |\u001b[39m   expect(text)\u001b[33m.\u001b[39mnot\u001b[33m.\u001b[39mtoContain(\u001b[32m'Green'\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m     |\u001b[39m                    \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 252 |\u001b[39m   expect(appServer\u001b[33m.\u001b[39mevents)\u001b[33m.\u001b[39mnot\u001b[33m.\u001b[39mtoContainEqual({ action\u001b[33m:\u001b[39m \u001b[32m'submit'\u001b[39m\u001b[33m,\u001b[39m value\u001b[33m:\u001b[39m \u001b[32m'saved'\u001b[39m })\u001b[33m;\u001b[39m\n \u001b[90m 253 |\u001b[39m })\u001b[33m;\u001b[39m\n \u001b[90m 254 |\u001b[39m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/Users/ravichandola/Bhramastra/e2e/recorder-audit.spec.ts",
+                        "column": 20,
+                        "line": 251
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mnot\u001b[2m.\u001b[22mtoContain\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // indexOf\u001b[22m\n\nExpected substring: not \u001b[32m\"Green\"\u001b[39m\nReceived string:        \u001b[31m\"Replay in browser\u001b[39m\n\u001b[31m\u001b[39m\n\u001b[31m\u001b[7mGreen\u001b[27m · 5.3s\u001b[39m\n\u001b[31m\u001b[39m\n\u001b[31m✓\u001b[39m\n\u001b[31mStep 1: Click on \\\"Submit order\\\" button\"\u001b[39m\n\n  249 |   const text = await panel.getByTestId('replay-section').innerText();\n  250 |   facts.cancel = { text, events: [...appServer.events] };\n> 251 |   expect(text).not.toContain('Green');\n      |                    ^\n  252 |   expect(appServer.events).not.toContainEqual({ action: 'submit', value: 'saved' });\n  253 | });\n  254 |\n    at /Users/ravichandola/Bhramastra/e2e/recorder-audit.spec.ts:251:20"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T19:00:26.306Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/Users/ravichandola/Bhramastra/docs/audits/artifacts/2026-12-23/audit-final-runner/recorder-audit-audit-cance-4f95d--before-its-business-action/error-context.md"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/Users/ravichandola/Bhramastra/e2e/recorder-audit.spec.ts",
+                    "column": 20,
+                    "line": 251
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "7e015647afa9630f224f-a905e352de42fc1fd2aa",
+          "file": "recorder-audit.spec.ts",
+          "line": 241,
+          "column": 1
+        },
+        {
+          "title": "audit frame shadow modal hover date dialog upload replay",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 3926,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoHaveLength\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected length: \u001b[32m2\u001b[39m\nReceived length: \u001b[31m1\u001b[39m\nReceived array:  \u001b[31m[{\"action\": \"frame\", \"value\": \"clicked\"}]\u001b[39m",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoHaveLength\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected length: \u001b[32m2\u001b[39m\nReceived length: \u001b[31m1\u001b[39m\nReceived array:  \u001b[31m[{\"action\": \"frame\", \"value\": \"clicked\"}]\u001b[39m\n    at /Users/ravichandola/Bhramastra/e2e/recorder-audit.spec.ts:274:62",
+                    "location": {
+                      "file": "/Users/ravichandola/Bhramastra/e2e/recorder-audit.spec.ts",
+                      "column": 62,
+                      "line": 274
+                    },
+                    "snippet": " \u001b[90m 272 |\u001b[39m   \u001b[36mconst\u001b[39m text \u001b[33m=\u001b[39m \u001b[36mawait\u001b[39m replay(\u001b[32m'special-controls'\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m 273 |\u001b[39m   expect(text)\u001b[33m.\u001b[39mtoContain(\u001b[32m'Green'\u001b[39m)\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 274 |\u001b[39m   expect(appServer\u001b[33m.\u001b[39mevents\u001b[33m.\u001b[39mfilter(e \u001b[33m=>\u001b[39m e\u001b[33m.\u001b[39maction \u001b[33m===\u001b[39m \u001b[32m'frame'\u001b[39m))\u001b[33m.\u001b[39mtoHaveLength(\u001b[35m2\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m     |\u001b[39m                                                              \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 275 |\u001b[39m   \u001b[36mfor\u001b[39m (\u001b[36mconst\u001b[39m [action\u001b[33m,\u001b[39mvalue] \u001b[36mof\u001b[39m [[\u001b[32m'open'\u001b[39m\u001b[33m,\u001b[39m\u001b[32m'saved'\u001b[39m]\u001b[33m,\u001b[39m[\u001b[32m'closed'\u001b[39m\u001b[33m,\u001b[39m\u001b[32m'saved'\u001b[39m]\u001b[33m,\u001b[39m[\u001b[32m'hover'\u001b[39m\u001b[33m,\u001b[39m\u001b[32m'revealed'\u001b[39m]\u001b[33m,\u001b[39m[\u001b[32m'date'\u001b[39m\u001b[33m,\u001b[39m\u001b[32m'2027-04-15'\u001b[39m]\u001b[33m,\u001b[39m[\u001b[32m'confirm'\u001b[39m\u001b[33m,\u001b[39m\u001b[32m'yes'\u001b[39m]\u001b[33m,\u001b[39m[\u001b[32m'upload'\u001b[39m\u001b[33m,\u001b[39m\u001b[32m'audit.txt'\u001b[39m]]) expect(appServer\u001b[33m.\u001b[39mevents\u001b[33m,\u001b[39m action)\u001b[33m.\u001b[39mtoContainEqual({ action\u001b[33m,\u001b[39m value })\u001b[33m;\u001b[39m\n \u001b[90m 276 |\u001b[39m })\u001b[33m;\u001b[39m\n \u001b[90m 277 |\u001b[39m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/Users/ravichandola/Bhramastra/e2e/recorder-audit.spec.ts",
+                        "column": 62,
+                        "line": 274
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoHaveLength\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected length: \u001b[32m2\u001b[39m\nReceived length: \u001b[31m1\u001b[39m\nReceived array:  \u001b[31m[{\"action\": \"frame\", \"value\": \"clicked\"}]\u001b[39m\n\n  272 |   const text = await replay('special-controls');\n  273 |   expect(text).toContain('Green');\n> 274 |   expect(appServer.events.filter(e => e.action === 'frame')).toHaveLength(2);\n      |                                                              ^\n  275 |   for (const [action,value] of [['open','saved'],['closed','saved'],['hover','revealed'],['date','2027-04-15'],['confirm','yes'],['upload','audit.txt']]) expect(appServer.events, action).toContainEqual({ action, value });\n  276 | });\n  277 |\n    at /Users/ravichandola/Bhramastra/e2e/recorder-audit.spec.ts:274:62"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T19:00:34.121Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/Users/ravichandola/Bhramastra/docs/audits/artifacts/2026-12-23/audit-final-runner/recorder-audit-audit-frame-3dd34-r-date-dialog-upload-replay/error-context.md"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/Users/ravichandola/Bhramastra/e2e/recorder-audit.spec.ts",
+                    "column": 62,
+                    "line": 274
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "7e015647afa9630f224f-cd3c31740875303d611f",
+          "file": "recorder-audit.spec.ts",
+          "line": 255,
+          "column": 1
+        },
+        {
+          "title": "audit review edit reorder delete and locator alternative persistence",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 6694,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T19:00:38.499Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "7e015647afa9630f224f-49eb8ae1bdc9b96466dc",
+          "file": "recorder-audit.spec.ts",
+          "line": 278,
+          "column": 1
+        },
+        {
+          "title": "audit successful live checkpoint versus failed replay and HTML report",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 240000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 7740,
+                  "error": {
+                    "message": "Error: locator.click: Error: strict mode violation: getByTestId('export-download-btn') resolved to 2 elements:\n    1) <button type=\"button\" data-testid=\"export-download-btn\" class=\"theme-surface inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-btn)] bg-accent px-3 text-[13px] font-semibold text-accent-ink hover:opacity-95 disabled:opacity-45\">…</button> aka getByTestId('bug-report').getByTestId('export-download-btn')\n    2) <button type=\"button\" data-testid=\"export-download-btn\" class=\"theme-surface inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-btn)] bg-accent px-3 text-[13px] font-semibold text-accent-ink hover:opacity-95 disabled:opacity-45\">…</button> aka getByTestId('export-download-btn').nth(1)\n\nCall log:\n\u001b[2m  - waiting for getByTestId('export-download-btn')\u001b[22m\n",
+                    "stack": "Error: locator.click: Error: strict mode violation: getByTestId('export-download-btn') resolved to 2 elements:\n    1) <button type=\"button\" data-testid=\"export-download-btn\" class=\"theme-surface inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-btn)] bg-accent px-3 text-[13px] font-semibold text-accent-ink hover:opacity-95 disabled:opacity-45\">…</button> aka getByTestId('bug-report').getByTestId('export-download-btn')\n    2) <button type=\"button\" data-testid=\"export-download-btn\" class=\"theme-surface inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-btn)] bg-accent px-3 text-[13px] font-semibold text-accent-ink hover:opacity-95 disabled:opacity-45\">…</button> aka getByTestId('export-download-btn').nth(1)\n\nCall log:\n\u001b[2m  - waiting for getByTestId('export-download-btn')\u001b[22m\n\n    at /Users/ravichandola/Bhramastra/e2e/recorder-audit.spec.ts:321:50",
+                    "location": {
+                      "file": "/Users/ravichandola/Bhramastra/e2e/recorder-audit.spec.ts",
+                      "column": 50,
+                      "line": 321
+                    },
+                    "snippet": " \u001b[90m 319 |\u001b[39m   writeFileSync(\u001b[32m`${ROOT}/live-check-versus-replay-report.html`\u001b[39m\u001b[33m,\u001b[39m html)\u001b[33m;\u001b[39m\n \u001b[90m 320 |\u001b[39m   \u001b[36mconst\u001b[39m downloading \u001b[33m=\u001b[39m panel\u001b[33m.\u001b[39mwaitForEvent(\u001b[32m'download'\u001b[39m)\u001b[33m;\u001b[39m\n\u001b[31m\u001b[1m>\u001b[22m\u001b[39m\u001b[90m 321 |\u001b[39m   \u001b[36mawait\u001b[39m panel\u001b[33m.\u001b[39mgetByTestId(\u001b[32m'export-download-btn'\u001b[39m)\u001b[33m.\u001b[39mclick()\u001b[33m;\u001b[39m\n \u001b[90m     |\u001b[39m                                                  \u001b[31m\u001b[1m^\u001b[22m\u001b[39m\n \u001b[90m 322 |\u001b[39m   \u001b[36mconst\u001b[39m download \u001b[33m=\u001b[39m \u001b[36mawait\u001b[39m downloading\u001b[33m;\u001b[39m\n \u001b[90m 323 |\u001b[39m   \u001b[36mawait\u001b[39m download\u001b[33m.\u001b[39msaveAs(\u001b[32m`${ROOT}/downloaded-live-check-versus-replay-report.html`\u001b[39m)\u001b[33m;\u001b[39m\n \u001b[90m 324 |\u001b[39m   facts\u001b[33m.\u001b[39mhtmlReport \u001b[33m=\u001b[39m { containsFailed\u001b[33m:\u001b[39m \u001b[35m/Failed/\u001b[39m\u001b[33m.\u001b[39mtest(html)\u001b[33m,\u001b[39m containsReplay\u001b[33m:\u001b[39m \u001b[35m/replay/i\u001b[39m\u001b[33m.\u001b[39mtest(html)\u001b[33m,\u001b[39m containsLivePassed\u001b[33m:\u001b[39m \u001b[35m/Passed|Pass|Checked/\u001b[39m\u001b[33m.\u001b[39mtest(html)\u001b[33m,\u001b[39m htmlPath\u001b[33m:\u001b[39m \u001b[32m'live-check-versus-replay-report.html'\u001b[39m }\u001b[33m;\u001b[39m"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/Users/ravichandola/Bhramastra/e2e/recorder-audit.spec.ts",
+                        "column": 50,
+                        "line": 321
+                      },
+                      "message": "Error: locator.click: Error: strict mode violation: getByTestId('export-download-btn') resolved to 2 elements:\n    1) <button type=\"button\" data-testid=\"export-download-btn\" class=\"theme-surface inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-btn)] bg-accent px-3 text-[13px] font-semibold text-accent-ink hover:opacity-95 disabled:opacity-45\">…</button> aka getByTestId('bug-report').getByTestId('export-download-btn')\n    2) <button type=\"button\" data-testid=\"export-download-btn\" class=\"theme-surface inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-btn)] bg-accent px-3 text-[13px] font-semibold text-accent-ink hover:opacity-95 disabled:opacity-45\">…</button> aka getByTestId('export-download-btn').nth(1)\n\nCall log:\n\u001b[2m  - waiting for getByTestId('export-download-btn')\u001b[22m\n\n\n  319 |   writeFileSync(`${ROOT}/live-check-versus-replay-report.html`, html);\n  320 |   const downloading = panel.waitForEvent('download');\n> 321 |   await panel.getByTestId('export-download-btn').click();\n      |                                                  ^\n  322 |   const download = await downloading;\n  323 |   await download.saveAs(`${ROOT}/downloaded-live-check-versus-replay-report.html`);\n  324 |   facts.htmlReport = { containsFailed: /Failed/.test(html), containsReplay: /replay/i.test(html), containsLivePassed: /Passed|Pass|Checked/.test(html), htmlPath: 'live-check-versus-replay-report.html' };\n    at /Users/ravichandola/Bhramastra/e2e/recorder-audit.spec.ts:321:50"
+                    },
+                    {
+                      "location": {
+                        "file": "/Users/ravichandola/Bhramastra/e2e/recorder-audit.spec.ts",
+                        "column": 29,
+                        "line": 320
+                      },
+                      "message": "Error: page.waitForEvent: Target page, context or browser has been closed\n=========================== logs ===========================\nwaiting for event \"download\"\n============================================================\n\n  318 |   const html = await panel.getByTestId('export-preview').last().locator('code').innerText();\n  319 |   writeFileSync(`${ROOT}/live-check-versus-replay-report.html`, html);\n> 320 |   const downloading = panel.waitForEvent('download');\n      |                             ^\n  321 |   await panel.getByTestId('export-download-btn').click();\n  322 |   const download = await downloading;\n  323 |   await download.saveAs(`${ROOT}/downloaded-live-check-versus-replay-report.html`);\n    at /Users/ravichandola/Bhramastra/e2e/recorder-audit.spec.ts:320:29"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-22T19:00:45.206Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/Users/ravichandola/Bhramastra/docs/audits/artifacts/2026-12-23/audit-final-runner/recorder-audit-audit-succe-396bd-iled-replay-and-HTML-report/error-context.md"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/Users/ravichandola/Bhramastra/e2e/recorder-audit.spec.ts",
+                    "column": 50,
+                    "line": 321
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "7e015647afa9630f224f-56d46bb902b3d9843e20",
+          "file": "recorder-audit.spec.ts",
+          "line": 311,
+          "column": 1
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-12-22T18:58:46.217Z",
+    "duration": 126799.01699999999,
+    "expected": 7,
+    "skipped": 0,
+    "unexpected": 3,
+    "flaky": 0
+  }
+}
+ ELIFECYCLE  Command failed with exit code 1.
