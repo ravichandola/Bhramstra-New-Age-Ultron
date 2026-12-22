@@ -40,7 +40,7 @@ import (OpenAPI, Postman, cURL), saved requests with revisions and conflicts, va
 | 06 | [Roles and the activity log](./06-roles-and-activity-log.md) | WB-ACC-02, 03 | M | R1 | none |
 | 07 | [Auth profiles and run overrides](./07-auth-profiles-and-overrides.md) | WB-EXT-01, 02, 03, 07, 09 | L | R1 | 05 |
 | 08 | [Companion runner](./08-companion-runner.md) | WB-EXE-01, 03, 04, 06 (Digest, mTLS later) | L | R1 | 02 |
-| 09 | [Cloud gateway and destination guard](./09-cloud-gateway.md) | WB-EXE-08, WB-ADM-04 | L | R1 | 08 |
+| 09 | [Cloud gateway and destination guard](./09-cloud-gateway.md) | WB-EXE-08, WB-ADM-04 | L | R1 | 08 (code part built, see its Status) |
 | 10 | [Assertions and extraction](./10-assertions-and-extraction.md) | WB-AST-01 to 04 | L | R2 | none |
 | 11 | [Suites, data rows and approval](./11-suites-and-approval.md) | WB-RUN-01, 02 | L | R2 | 10, 05 |
 | 12 | [Runs, worker queue and schedules](./12-runs-worker-and-schedules.md) | WB-RUN-03 to 06, NFR-REL-02 | L | R2 | 11, 09 |
