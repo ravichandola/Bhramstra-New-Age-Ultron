@@ -419,7 +419,7 @@ d: &d [*c,*c,*c,*c,*c,*c,*c,*c,*c,*c]
     expect(serialized).not.toContain('987654');
   });
 
-  it('handles Swagger 2.0 basePath without leading slash and multipart formData as manual', () => {
+  it('handles Swagger 2.0 basePath without leading slash and imports multipart formData', () => {
     const result = parseOpenApiImport(JSON.stringify({
       swagger: '2.0',
       info: { title: 'SW2' },
@@ -430,7 +430,10 @@ d: &d [*c,*c,*c,*c,*c,*c,*c,*c,*c,*c]
         '/upload': {
           post: {
             summary: 'Upload',
-            parameters: [{ in: 'formData', name: 'label', type: 'string' }],
+            parameters: [
+              { in: 'formData', name: 'label', type: 'string' },
+              { in: 'formData', name: 'doc', type: 'file', required: true },
+            ],
           },
         },
       },
@@ -439,6 +442,105 @@ d: &d [*c,*c,*c,*c,*c,*c,*c,*c,*c,*c]
     if (!result.ok) return;
     const item = result.plan.items[0]!;
     expect(item.content.variables).toEqual([{ key: 'baseUrl', value: 'https://sw2.test/v2' }]);
-    expect(item.status).toBe('manual');
+    expect(item.content.definition.body).toEqual({
+      kind: 'multipart',
+      parts: [
+        { kind: 'text', key: 'label', value: '', enabled: true },
+        { kind: 'file', key: 'doc', fileRef: 'doc', enabled: true },
+      ],
+    });
+    expect(item.status).toBe('warning');
+  });
+
+  it('imports OpenAPI 3.0 multipart/form-data and octet-stream bodies while redacting sensitive text fields', () => {
+    const result = parseOpenApiImport(JSON.stringify({
+      openapi: '3.0.3',
+      info: { title: 'Uploads' },
+      servers: [{ url: 'https://uploads.test' }],
+      paths: {
+        '/multi': {
+          post: {
+            requestBody: {
+              content: {
+                'multipart/form-data': {
+                  schema: {
+                    type: 'object',
+                    required: ['file'],
+                    properties: {
+                      file: { type: 'string', format: 'binary' },
+                      note: { type: 'string', example: 'invoice' },
+                      api_key: { type: 'string', example: 'leaked-openapi-key' },
+                    },
+                  },
+                  encoding: { file: { contentType: 'application/pdf' } },
+                },
+              },
+            },
+          },
+        },
+        '/raw': {
+          put: {
+            requestBody: {
+              content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } },
+            },
+          },
+        },
+      },
+    }));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const multi = result.plan.items.find((i) => i.url.endsWith('/multi'))!;
+    expect(multi.content.definition.body).toEqual({
+      kind: 'multipart',
+      parts: [
+        { kind: 'file', key: 'file', fileRef: 'file', enabled: true, contentType: 'application/pdf' },
+        { kind: 'text', key: 'note', value: 'invoice', enabled: false },
+        { kind: 'text', key: 'api_key', value: '', enabled: false },
+      ],
+    });
+    expect(JSON.stringify(result.plan)).not.toContain('leaked-openapi-key');
+    const raw = result.plan.items.find((i) => i.url.endsWith('/raw'))!;
+    expect(raw.content.definition.body).toEqual({ kind: 'binary', fileRef: 'file', contentType: 'application/octet-stream' });
+  });
+
+  it('redacts nested JSON string secrets inside multipart text parts and splits comma-separated encoding types', () => {
+    const result = parseOpenApiImport(JSON.stringify({
+      openapi: '3.1.0',
+      info: { title: 'Nested' },
+      servers: [{ url: 'https://nested.test' }],
+      paths: {
+        '/hook': {
+          post: {
+            requestBody: {
+              content: {
+                'multipart/form-data': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      metadata: { type: 'string', example: '{"api_key":"leaked-nested-openapi","ok":"yes"}' },
+                      avatar: { type: ['string', 'null'], format: 'binary' },
+                    },
+                  },
+                  encoding: {
+                    metadata: { contentType: 'application/json' },
+                    avatar: { contentType: 'image/png, image/jpeg' },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    }));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(JSON.stringify(result.plan)).not.toContain('leaked-nested-openapi');
+    const body = result.plan.items[0]!.content.definition.body;
+    expect(body.kind).toBe('multipart');
+    if (body.kind === 'multipart') {
+      expect(body.parts[0]).toMatchObject({ kind: 'text', key: 'metadata', contentType: 'application/json' });
+      expect(JSON.parse((body.parts[0] as { value: string }).value)).toEqual({ api_key: '', ok: 'yes' });
+      expect(body.parts[1]).toMatchObject({ kind: 'file', key: 'avatar', contentType: 'image/png' });
+    }
   });
 });

@@ -1,4 +1,4 @@
-import { Plus, Save, Search, Upload } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Plus, Save, Search, Terminal, Upload, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { SavedTree } from '../../domain/savedRequests';
 import { methodBadgeClass, requestNameIncludesMethod } from './workbenchFormat';
@@ -12,7 +12,7 @@ interface PaletteItem {
 }
 
 /** Keyboard-first Obsidian command palette (Cmd/Ctrl+K) built on the native modal `<dialog>`. */
-export function CommandPalette({ open, tree, onClose, onOpenRequest, onNewRequest, onSave, onImport }: {
+export function CommandPalette({ open, tree, onClose, onOpenRequest, onNewRequest, onSave, onImport, onCopyCurl, onCloseTab, onNextTab, onPrevTab }: {
   open: boolean;
   tree: SavedTree | null;
   onClose: () => void;
@@ -20,6 +20,10 @@ export function CommandPalette({ open, tree, onClose, onOpenRequest, onNewReques
   onNewRequest: () => void;
   onSave: () => void;
   onImport?: () => void;
+  onCopyCurl?: () => void;
+  onCloseTab?: () => void;
+  onNextTab?: () => void;
+  onPrevTab?: () => void;
 }) {
   const titleId = useId();
   const listboxId = useId();
@@ -51,8 +55,12 @@ export function CommandPalette({ open, tree, onClose, onOpenRequest, onNewReques
   const items = useMemo<PaletteItem[]>(() => {
     const q = query.trim().toLowerCase();
     const actions: PaletteItem[] = [
-      { id: 'action:new', label: 'New request', detail: 'Start a fresh draft', run: onNewRequest },
+      { id: 'action:new', label: 'New request', detail: 'Open a new tab (⌘T)', run: onNewRequest },
       { id: 'action:save', label: 'Save request', detail: 'Save current draft (⌘S)', run: onSave },
+      ...(onCopyCurl ? [{ id: 'action:copy-curl', label: 'Copy as cURL', detail: 'Copy POSIX command with secret placeholders', run: onCopyCurl }] : []),
+      ...(onCloseTab ? [{ id: 'action:close-tab', label: 'Close tab', detail: 'Close the active tab (⌘W)', run: onCloseTab }] : []),
+      ...(onNextTab ? [{ id: 'action:next-tab', label: 'Next tab', detail: 'Switch tab (Ctrl+Tab)', run: onNextTab }] : []),
+      ...(onPrevTab ? [{ id: 'action:prev-tab', label: 'Previous tab', detail: 'Switch tab (Ctrl+Shift+Tab)', run: onPrevTab }] : []),
       ...(onImport ? [{ id: 'action:import', label: 'Import OpenAPI, Postman or cURL…', detail: 'Preview before saving', run: onImport }] : []),
     ];
     const requests: PaletteItem[] = (tree?.requests ?? []).map((request) => ({
@@ -69,7 +77,7 @@ export function CommandPalette({ open, tree, onClose, onOpenRequest, onNewReques
       item.detail.toLowerCase().includes(q) ||
       (item.method?.toLowerCase().includes(q) ?? false)
     );
-  }, [query, tree, folderNames, onNewRequest, onSave, onOpenRequest, onImport]);
+  }, [query, tree, folderNames, onNewRequest, onSave, onOpenRequest, onImport, onCopyCurl, onCloseTab, onNextTab, onPrevTab]);
 
   const safeIndex = items.length > 0 ? Math.min(activeIndex, items.length - 1) : -1;
   const activeOptionId = safeIndex >= 0 ? `${listboxId}-opt-${safeIndex}` : undefined;
@@ -179,6 +187,14 @@ export function CommandPalette({ open, tree, onClose, onOpenRequest, onNewReques
                     <Save size={14} className="flex-none text-wb-accent-soft" aria-hidden="true" />
                   ) : item.id === 'action:import' ? (
                     <Upload size={14} className="flex-none text-wb-accent-soft" aria-hidden="true" />
+                  ) : item.id === 'action:copy-curl' ? (
+                    <Terminal size={14} className="flex-none text-wb-accent-soft" aria-hidden="true" />
+                  ) : item.id === 'action:close-tab' ? (
+                    <X size={14} className="flex-none text-wb-accent-soft" aria-hidden="true" />
+                  ) : item.id === 'action:next-tab' ? (
+                    <ArrowRight size={14} className="flex-none text-wb-accent-soft" aria-hidden="true" />
+                  ) : item.id === 'action:prev-tab' ? (
+                    <ArrowLeft size={14} className="flex-none text-wb-accent-soft" aria-hidden="true" />
                   ) : (
                     <Plus size={14} className="flex-none text-wb-accent-soft" aria-hidden="true" />
                   )}

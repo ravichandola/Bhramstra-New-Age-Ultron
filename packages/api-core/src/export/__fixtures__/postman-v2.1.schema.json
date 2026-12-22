@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Postman Collection v2.1 (minimal structural subset for tests)",
+  "type": "object",
+  "required": ["info", "item"],
+  "properties": {
+    "info": {
+      "type": "object",
+      "required": ["name", "schema"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "schema": { "const": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json" },
+        "description": { "type": "string" }
+      }
+    },
+    "item": {
+      "type": "array"
+    },
+    "variable": {
+      "type": "array"
+    }
+  }
+}

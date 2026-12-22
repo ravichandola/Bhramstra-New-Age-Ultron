@@ -78,4 +78,45 @@ describe('Workbench browser runner', () => {
       await fixture.close();
     }
   });
+
+  it('sends a multipart upload with text and file parts to the fixture /upload route', async () => {
+    const fixture = await startWorkbenchFixtureServer();
+    try {
+      const runner = createBrowserWorkbenchRunner({ approvedOrigins: [fixture.origin], secrets: { resolve: vi.fn() } });
+      const events: ExecutionEvent[] = [];
+      const request: RequestDefinition = {
+        ...definition(`${fixture.origin}/upload`),
+        auth: { type: 'none' },
+        method: 'POST',
+        body: {
+          kind: 'multipart',
+          parts: [
+            { kind: 'text', key: 'caption', value: 'hello upload', enabled: true },
+            { kind: 'file', key: 'doc', fileRef: 'note.txt', enabled: true, contentType: 'text/plain' },
+          ],
+        },
+      };
+      const fileBytes = new TextEncoder().encode('fixture-file-content');
+      await expect(runner.execute(
+        {
+          executionId: 'browser-upload',
+          definition: request,
+          attachments: [{ partIndex: 1, fileName: 'note.txt', contentType: 'text/plain', bytes: fileBytes }],
+        },
+        { emit: (event) => { events.push(event); } },
+        new AbortController().signal,
+      )).resolves.toEqual({ outcome: 'response', status: 200, truncated: false });
+
+      const preview = events.find((event) => event.type === 'preview_chunk');
+      const echo = JSON.parse(preview?.data.text ?? 'null') as { contentType: string; bodyBase64: string };
+      expect(echo.contentType).toMatch(/^multipart\/form-data; boundary=/);
+      const raw = Buffer.from(echo.bodyBase64, 'base64').toString('utf8');
+      expect(raw).toContain('name="caption"');
+      expect(raw).toContain('hello upload');
+      expect(raw).toContain('filename="note.txt"');
+      expect(raw).toContain('fixture-file-content');
+    } finally {
+      await fixture.close();
+    }
+  });
 });

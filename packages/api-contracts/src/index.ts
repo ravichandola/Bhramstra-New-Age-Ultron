@@ -1,19 +1,59 @@
 export { OAUTH_LIMITS, oauth2ValuesSchema, oauthClientAuthSchema, oauthGrantSchema } from './oauth2.ts';
 export type { OAuthClientAuth, OAuthGrant } from './oauth2.ts';
 
-export { requestDefinitionSchema, secretRefSchema, timeoutsSchema } from './request.ts';
-export type { RequestDefinition, SecretRef, Timeouts } from './request.ts';
+export {
+  ENVIRONMENT_AUTH_PROFILES_LIMIT,
+  ENVIRONMENT_AUTH_PROFILES_MAX_BYTES,
+  allowedHostPatternSchema,
+  authProfileSchema,
+  authProfilesSchema,
+  environmentInputSchema,
+  environmentKindSchema,
+  environmentRunnerSchema,
+  environmentSummarySchema,
+  environmentValueSchema,
+  environmentValuesSchema,
+  hostMatchesPattern,
+  isUrlAllowedByHosts,
+  isValidAllowedHostPattern,
+  openedEnvironmentSchema,
+} from './environment.ts';
+export type {
+  AuthProfile,
+  AuthProfiles,
+  EnvironmentInput,
+  EnvironmentKind,
+  EnvironmentRunner,
+  EnvironmentSummary,
+  EnvironmentValue,
+  OpenedEnvironment,
+} from './environment.ts';
+
+export { WORKBENCH_ACTIONS, WORKBENCH_ROLES, WORKBENCH_ROLE_MATRIX, roleAllows } from './workbenchRoles.ts';
+export type { WorkbenchAction, WorkbenchRole } from './workbenchRoles.ts';
+
+export { AUTH_PROFILE_NAME_PATTERN, authProfileNameSchema } from './authProfileName.ts';
+export {
+  authConfigSchema,
+  profileAuthSchema,
+  requestDefinitionSchema,
+  secretRefSchema,
+  timeoutsSchema,
+} from './request.ts';
+export type { AuthConfig, RequestDefinition, SecretRef, Timeouts } from './request.ts';
 
 export { compiledRequestSchema, httpHeaderNameSchema, httpHeaderValueSchema, parseHttpUrl } from './compiledRequest.ts';
 export type { CompiledRequest } from './compiledRequest.ts';
 
-export { capabilitiesSchema, executionEventSchema, executionResultSchema } from './execution.ts';
-export type { Capabilities, ExecutionEvent, ExecutionResult } from './execution.ts';
+export { capabilitiesSchema, executionEventSchema, executionResultSchema, rawExchangeSchema } from './execution.ts';
+export type { Capabilities, ExecutionEvent, ExecutionResult, RawExchange } from './execution.ts';
 
 export {
   BRIDGE_LIMITS,
   WORKBENCH_BRIDGE_VERSION,
+  base64ByteLength,
   bridgeDefinitionSchema,
+  workbenchAttachmentSchema,
   workbenchCancelSchema,
   workbenchEventSchema,
   workbenchOAuthClearRequestSchema,
@@ -41,6 +81,7 @@ export {
 export type {
   BridgeAuth,
   BridgeDefinition,
+  WorkbenchAttachment,
   WorkbenchOAuthClearRequest,
   WorkbenchOAuthClearResponse,
   WorkbenchOAuthStartRequest,
@@ -58,5 +99,22 @@ export type {
   WorkbenchPortRequest,
 } from './workbenchBridge.ts';
 
-export { SAVED_REQUEST_LIMITS, savedContentBytes, savedRequestContentSchema, savedRequestNameSchema } from './savedRequest.ts';
-export type { SavedRequestContent } from './savedRequest.ts';
+export { SAVED_REQUEST_LIMITS, savedContentBytes, savedRequestAuthSchema, savedRequestContentSchema, savedRequestNameSchema } from './savedRequest.ts';
+export type { SavedRequestAuth, SavedRequestContent } from './savedRequest.ts';
+
+export {
+  ASSERTION_LIMITS,
+  assertionSpecSchema,
+  assertionsSchema,
+  bodyContainsAssertionSchema,
+  extractionSpecSchema,
+  extractionsSchema,
+  headerAssertionSchema,
+  jsonPathAssertionSchema,
+  jsonSchemaAssertionSchema,
+  responseTimeAssertionSchema,
+  statusAssertionSchema,
+  variableNameSchema,
+} from './assertions.ts';
+export type { AssertionSpec, AssertionVerdict, ExtractionSpec } from './assertions.ts';
+export { isCredentialName, looksLikeCredentialLiteral } from './credentialNames.ts';

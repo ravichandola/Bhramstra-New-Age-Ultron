@@ -45,6 +45,8 @@ export interface TokenProvider {
 export interface MaterializeOptions {
   tokens?: TokenProvider;
   renew?: boolean;
+  /** Called immediately when a secret or token is obtained so the redactor masks it in all later output. */
+  onSecret?: (value: string) => void;
 }
 
 export type AuthResult =
@@ -80,7 +82,7 @@ function basicValue(username: string, password: string): string | undefined {
   return `Basic ${btoa(binary)}`;
 }
 
-function placementFor(auth: Exclude<CompiledRequest['auth'], { type: 'none' }>): AuthPlacement | undefined {
+function placementFor(auth: Exclude<CompiledRequest['auth'], { type: 'none' | 'profile' }>): AuthPlacement | undefined {
   switch (auth.type) {
     case 'api_key': {
       const { location, name, value: ref } = auth.values;
@@ -165,6 +167,8 @@ async function materializeOAuth(
   }
   if (signal.aborted) return failure('cancelled');
   if (!result.ok) return result;
+  options.onSecret?.(result.token);
+  for (const secret of result.redact) options.onSecret?.(secret);
   if (!BEARER_TOKEN.test(result.token)) return failure('invalid_secret');
   request.headers.push(['Authorization', `Bearer ${result.token}`]);
   return { ok: true, request, token: { fresh: result.fresh, redact: result.redact } };
@@ -181,6 +185,7 @@ export async function materializeAuth(
   // Snapshot the entire request before asynchronous resolution.
   const { auth, ...request } = parsed.data;
   if (auth.type === 'none') return { ok: true, request };
+  if (auth.type === 'profile') return failure('invalid_auth');
   if (auth.type === 'oauth2') return materializeOAuth(request, auth.values, signal, options);
 
   const placement = placementFor(auth);
@@ -196,6 +201,7 @@ export async function materializeAuth(
   const secret = await resolveUntilAborted(placement.ref, resolver, signal);
   if (signal.aborted) return failure('cancelled');
   if (!secret.ok) return secret;
+  options.onSecret?.(secret.value);
 
   if (!secret.value.isWellFormed()) return failure('invalid_secret');
   const value = placement.format(secret.value);

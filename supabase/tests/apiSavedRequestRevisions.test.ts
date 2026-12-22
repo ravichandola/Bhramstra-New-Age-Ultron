@@ -138,10 +138,11 @@ describe('saved requests: what may be saved', () => {
     await create(t.asha, 'B', content('https://b.test', { body: { kind: 'urlencoded', fields: [] } }));
   });
 
-  it('refuses files and other shapes', async () => {
+  it('refuses file bytes and other unsupported shapes', async () => {
     await refused(content('https://a.test', { auth: { type: 'basic', values: {} } }), /Authentication can only name a secret/);
-    await refused(content('https://a.test', { body: { kind: 'multipart', parts: [] } }), /no body, a text body or a form body/);
-    await refused(content('https://a.test', { body: { kind: 'binary', fileRef: 'f' } }), /no body, a text body or a form body/);
+    await refused(content('https://a.test', { body: { kind: 'multipart', parts: [{ kind: 'file', key: 'f', fileRef: 'f', enabled: true, dataBase64: 'YWJj' }] } }), /multipart body or a binary body with file metadata only/);
+    await refused(content('https://a.test', { body: { kind: 'binary', fileRef: 'f', bytes: '123' } }), /multipart body or a binary body with file metadata only/);
+    await refused(content('https://a.test', { body: { kind: 'xml' } }), /multipart body or a binary body with file metadata only/);
     await refused(content('https://a.test', { id: 'x' }), /own id or revision/);
     await refused(content('https://a.test', { revision: 2 }), /own id or revision/);
     await refused({ ...content(), format: 2 }, /not a saved request/);
@@ -278,7 +279,7 @@ describe('saved requests: audit and accounts', () => {
     await save(t.kiran, request.id, content('https://api.test/v2'), 1);
     await call(t.kiran, 'api_rename_request', t.ws, request.id, 'List all');
     await call(t.meera, 'api_delete_request', t.ws, request.id);
-    const entries = await t.db.as(t.ravi, "select actor_id, message from public.activity_log where kind = 'workbench' and message not like '%collection%' order by id");
+    const entries = await t.db.as(t.ravi, "select actor_id, message from public.activity_log where kind = 'workbench' and message like '%API request%' order by id");
     expect(entries).toEqual([
       { actor_id: t.asha.id, message: 'Saved the API request "List"' },
       { actor_id: t.kiran.id, message: 'Saved the API request "List" (revision 2)' },

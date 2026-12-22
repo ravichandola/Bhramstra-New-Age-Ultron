@@ -80,7 +80,7 @@ interface Transport {
 }
 type TransportRequest = Omit<CompiledRequest, 'auth'>;
 interface SecretResolver { resolve(ref: Readonly<SecretRef>, signal: AbortSignal): Promise<string | undefined> }
-interface CookieStore { forUrl(url: string): Promise<string | undefined>; store(url: string, setCookies: string[]): Promise<void> }
+interface CookieStore { read(url: URL): Promise<readonly StoredCookie[]>; apply(url: URL, setCookieHeaders: readonly string[]): Promise<void> }
 interface DestinationGuard { check(url: string): Promise<{ ok: true; pinned?: string } | { ok: false; reason: string }> }
 interface EventSink { emit(e: ExecutionEvent): void }
 interface Clock { now(): number }
@@ -154,11 +154,15 @@ authorization-code sign-in started in an extension window. The runner adds `Auth
 the token and sends again once.
 
 The [single-request runner](../../packages/api-core/src/runner.ts) uses an injected destination check, secret
-resolver, transport and event sink. The destination check runs before secret lookup. The transport makes a single
-HTTP hop and marks when request bytes may have left. The runner returns 3xx as an HTTP response and reports
-`redirectHops: false` even for a saved request configured to follow redirects. Following redirects is a separate
-runner capability. The injected check approves the URL. A future hosted transport still needs its own DNS pinning
-and egress controls.
+resolver, transport, optional cookie store and event sink. The destination check runs before secret lookup. The
+transport makes a single HTTP hop and marks when request bytes may have left. When `transport.capabilities().redirectHops`
+is `true`, the runner follows 3xx hops using [redirects.ts](../../packages/api-core/src/redirects.ts) with RFC 9110
+method transitions, cross-origin credential stripping, sticky cross-site `SameSite` tainting, and per-hop destination
+approval. When `cookies` is injected and `cookieJar` is `true`, the runner reads/applies cookies via
+[cookieJar.ts](../../packages/api-core/src/cookieJar.ts) and redacts cookie values from events and response previews.
+The browser runner keeps `redirectHops: false` and `cookieJar: false` (Spike S3, Option B: no extra Chrome permission
+added). The injected check approves the URL. A future hosted transport still needs its own DNS pinning and egress
+controls.
 
 The total deadline covers destination approval, credential lookup, the send and preview capture. The runner emits
 warnings for missing variables in a Postman draft before dispatch. It emits sequenced headers, then one bounded

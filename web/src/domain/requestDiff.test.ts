@@ -26,6 +26,18 @@ describe('diffContent', () => {
     expect(diffContent(base(), after).map((c) => c.section)).toEqual(['Method', 'URL', 'Body', 'Settings']);
   });
 
+  it('ignores JSON key order in settings and reports allowDowngrade changes', () => {
+    const reordered = base({
+      settings: { timeouts: { totalMs: 1, headersMs: 1, connectMs: 1 }, maxRedirects: 0, followRedirects: false },
+    });
+    expect(diffContent(base(), reordered)).toEqual([]);
+
+    const downgraded = base({
+      settings: { followRedirects: false, maxRedirects: 0, allowDowngrade: true, timeouts: { connectMs: 1, headersMs: 1, totalMs: 1 } },
+    });
+    expect(diffContent(base(), downgraded).map((c) => c.section)).toEqual(['Settings']);
+  });
+
   it('reports a changed, added and removed row in each group', () => {
     const before = base({ query: [row('a'), row('b')], headers: [row('Accept', 'x')] }, [{ key: 'host', value: 'a' }, { key: 'gone', value: '' }]);
     const after = base({ query: [row('a', '2'), row('c')], headers: [row('Accept', 'x', false)] }, [{ key: 'host', value: 'b' }, { key: 'new', value: '' }]);

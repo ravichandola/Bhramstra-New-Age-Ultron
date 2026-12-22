@@ -81,7 +81,8 @@ describe('Workbench workspace gate (WB-ACC-01)', () => {
     const entries = await t.db.as(t.ravi, `
       select actor_id, detail->>'enabled' as enabled
       from public.activity_log
-      where kind = 'rules' and detail->'fields' @> '["api_workbench"]'::jsonb
+      where kind = 'workbench' and detail->>'event' = 'workbench.settings.updated'
+        and detail->'fields' @> '["api_workbench"]'::jsonb
       order by id
     `);
     expect(entries).toEqual([

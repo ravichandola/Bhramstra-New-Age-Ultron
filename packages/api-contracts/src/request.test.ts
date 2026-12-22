@@ -29,10 +29,10 @@ describe('saved request definition (WB-REQ-02)', () => {
     { kind: 'raw', mime: 'application/json', text: '{"name":"Paper"}' },
     { kind: 'urlencoded', fields: request.query },
     { kind: 'multipart', parts: [
-      { kind: 'text', key: 'caption', value: 'Paper', enabled: true },
-      { kind: 'file', key: 'document', fileRef: 'paper.pdf', enabled: true },
+      { kind: 'text', key: 'caption', value: 'Paper', enabled: true, contentType: 'text/plain' },
+      { kind: 'file', key: 'document', fileRef: 'paper.pdf', enabled: true, contentType: 'application/pdf' },
     ] },
-    { kind: 'binary', fileRef: 'paper.pdf' },
+    { kind: 'binary', fileRef: 'paper.pdf', contentType: 'application/pdf' },
   ])('accepts a $kind body', (body) => {
     expect(requestDefinitionSchema.parse({ ...request, body }).body).toEqual(body);
   });

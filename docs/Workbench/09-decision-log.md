@@ -6,7 +6,7 @@ Short architecture decision records. A decision changes only by a new record tha
 | --- | --- | --- |
 | 001 | One engine, many runners, ports and adapters | Accepted |
 | 002 | The console talks to the extension directly | Accepted, confirmed by spike S1 |
-| 003 | The browser runner is the default; the companion is for full fidelity | Accepted, confirmed by spikes S2 and S3 |
+| 003 | The browser runner is the default; the companion is for full fidelity | Accepted, confirmed by spikes S2 and S3 (Option B: redirects/cookies deferred to Companion/Cloud) |
 | 004 | PostgreSQL is the only queue until measured triggers | Accepted |
 | 005 | Managed containers before Kubernetes | Accepted |
 | 006 | The cloud runner uses a destination guard and an egress firewall | Accepted |
@@ -43,7 +43,10 @@ and the console's strict CSP both matter.
 **Context.** The extension can already call any host. The companion requires an install.
 **Decision.** The browser runner is the default. The companion runner is offered when a request needs what a browser
 cannot do.
-**Consequences.** Most users install nothing extra. The UI must explain the capability gaps before sending.
+**Consequences.** Most users install nothing extra. The UI must explain the capability gaps before sending. Per
+[Spike S3](./spikes/s3-cookies.md) (Option B), `wxt.config.ts` does not add `declarativeNetRequest`, so the browser
+runner keeps `redirectHops: false` and `cookieJar: false`; redirect following and cookie-jar traffic run in the
+Companion and Cloud runners.
 
 ## ADR-004: PostgreSQL queue
 
@@ -184,3 +187,52 @@ person on the same computer account. The bridge version stays 1 with three new o
 response headers" timing, as before. Migration `20261229090000_api_saved_request_oauth.sql` lets the database accept the
 new auth shape and refuses token-like values in the URLs.
 A client-credentials token is attached to any API address the person approved that the request names; only the token address is tied to the client secret. Authorization code asks for the API address in its sign-in window. Asking once per pair of token address and API address for client credentials is a follow-up.
+
+## ADR-018: Auth profiles live in environments and raw capture is in-process only
+
+**Context.** Security testing ([ADR-013](#adr-013-the-security-module-is-built-on-the-workbench)) needs to replay the
+same saved request under different identities, supply one-shot overrides without mutating definitions, capture full
+unredacted exchanges inside trusted runners, and mask secrets obtained mid-run. See
+[Plan 07](../plans/workbench/07-auth-profiles-and-overrides.md).
+**Decision.**
+- **Named auth profiles (`WB-EXT-01`)** are stored on immutable environment revisions (`api_environment_revisions.auth_profiles`,
+  max 20 entries / 32 KiB, edited under `secret_ref.write`). Each profile is a concrete auth config (`none`, `bearer`,
+  `api_key`, `basic`, or `oauth2`) holding secret-name slots only; profiles cannot reference other profiles (no cycles).
+  Saved requests may store `{ type: 'profile', values: { name } }`. Profile names match `^[a-z][a-z0-9_-]{0,39}$` so
+  pasted tokens fail validation in both Zod and PostgreSQL.
+- **Resolution and overrides (`WB-EXT-02`).** `compileRequest` and `Runner.execute` resolve auth in order:
+  `overrides.authOverride`, then the request's named profile, then the request's own auth. Unknown profiles fail closed
+  with `config_error auth_profile_not_found` before destination approval or transport. `variablesOverride` overrides
+  `scopes.local` and `extraHeaders` are validated and appended for that single execution only.
+- **Bridge v1 unchanged (`WB-EXT-03`).** `workbenchExecuteSchema` and `bridgeAuthSchema` are unchanged — no `rawExchange`
+  flag and no `profile` variant cross the browser bridge. The Console resolves profile auth against the active shared
+  environment before sending over the bridge. In-process trusted callers invoke the separate `runner.executeRaw(...)`
+  method, which returns `{ ...result, rawExchange }` while still emitting only redacted events to the `EventSink`.
+- **Capabilities and late-learned secrets (`WB-EXT-07`, `WB-EXT-09`).** `capabilitiesSchema` adds `cookieHeader`,
+  `rawCapture`, and `concurrentSends` defaulting to `false` (browser runner reports `false`, `true`, `true`).
+  `createRedactor()` exposes `addSecret(value)` so tokens obtained mid-run (such as OAuth 401 renewal or cookies) are
+  masked in all subsequent headers, redirect URLs, previews, and error names.
+**Consequences.** Existing extension builds continue to parse v1 bridge messages without breaking changes. Migration
+`20261231110000_api_environment_auth_profiles.sql` must be applied before saving environment auth profiles or
+profile-backed requests.
+
+## ADR-019: Single-send checks run in the Console; suites run them in the runner
+
+**Context.** Plan 10 adds checks and extractions to a request. Running them in the extension would need a new bridge
+message, an extension release and run variables kept in an MV3 service worker that can stop. See
+[plan 10](../plans/workbench/10-assertions-and-extraction.md).
+**Decision.**
+- Checks and extractions are saved beside `definition` (`assertions`, `extractions`), not in it, so an older extension that
+  checks the definition strictly can still send. They are left out when empty, so an old revision keeps its content hash.
+- For a single Send they run in the Console through one pure function, `checkResponse` in `packages/api-core`
+  (extract, mask, then evaluate; output never carries a secret). The suite runner (plan 12) calls the same function in
+  process.
+- Values taken from responses are kept in page memory only and fill `{{name}}` at Send below typed values. Credential-named
+  values are masked in the page, and the runner masks them if a later response echoes them.
+- A check that cannot run is `not_checked`, and a summary with any `not_checked` is `needs_attention`, never `passed`.
+  An empty list reports `total: 0`.
+- Header checks on credential headers allow only `exists`; a literal that looks like a credential is refused in header
+  values, JSON values and body text. The regex guard is deliberately strict: a pattern it cannot prove cheap is not run.
+**Consequences.** Streamed preview chunks can show a fresh token before the response completes; runner-side extraction
+removes that gap later. Registered extra check types are runtime-only and cannot be saved. Migration
+`20261231120000_api_saved_request_assertions.sql` must be applied before saving requests with checks.

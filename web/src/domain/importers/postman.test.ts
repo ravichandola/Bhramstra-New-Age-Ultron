@@ -122,13 +122,102 @@ describe('parsePostmanImport', () => {
     expect(oauth.status).toBe('manual');
 
     const upload = result.plan.items.find((i) => i.name === 'Upload file')!;
-    expect(upload.status).toBe('manual');
+    expect(upload.status).toBe('warning');
+    expect(upload.content.definition.body).toEqual({
+      kind: 'multipart',
+      parts: [{ kind: 'file', key: 'file', fileRef: 'file', enabled: true }],
+    });
     expect(upload.content.definition.headers).toEqual([]);
 
     const serialized = JSON.stringify(result.plan);
     for (const secret of ['leaked-collection-token', 'leaked-bearer-value', 'leaked-header-key', 'leaked-query', 'leaked-body-password', 'leaked-apikey', 'duplicate-should-drop']) {
       expect(serialized).not.toContain(secret);
     }
+  });
+
+  it('imports Postman formdata and binary file bodies safely (basename only, secrets cleared)', () => {
+    const result = parsePostmanImport(JSON.stringify({
+      info: { name: 'Files', schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json' },
+      item: [
+        {
+          name: 'Form upload',
+          request: {
+            method: 'POST',
+            url: 'https://files.test/upload',
+            body: {
+              mode: 'formdata',
+              formdata: [
+                { key: 'title', type: 'text', value: 'Report' },
+                { key: 'password', type: 'text', value: 'leaked-form-password' },
+                { key: 'doc', type: 'file', src: '/Users/alice/private/report.pdf', contentType: 'application/pdf' },
+              ],
+            },
+          },
+        },
+        {
+          name: 'Binary upload',
+          request: {
+            method: 'PUT',
+            url: 'https://files.test/raw',
+            header: [{ key: 'Content-Type', value: 'application/octet-stream' }],
+            body: { mode: 'file', file: { src: 'C:\\Users\\alice\\secret\\payload.bin' } },
+          },
+        },
+      ],
+    }));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const form = result.plan.items[0]!;
+    expect(form.content.definition.body).toEqual({
+      kind: 'multipart',
+      parts: [
+        { kind: 'text', key: 'title', value: 'Report', enabled: true },
+        { kind: 'text', key: 'password', value: '', enabled: true },
+        { kind: 'file', key: 'doc', fileRef: 'report.pdf', enabled: true, contentType: 'application/pdf' },
+      ],
+    });
+    const bin = result.plan.items[1]!;
+    expect(bin.content.definition.body).toEqual({ kind: 'binary', fileRef: 'payload.bin', contentType: 'application/octet-stream' });
+    const serialized = JSON.stringify(result.plan);
+    expect(serialized).not.toContain('leaked-form-password');
+    expect(serialized).not.toContain('/Users/alice');
+    expect(serialized).not.toContain('C:\\Users\\alice');
+  });
+
+  it('redacts nested JSON/form secrets and clears vars referenced inside multipart text parts', () => {
+    const result = parsePostmanImport(JSON.stringify({
+      info: { name: 'NestedForm', schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json' },
+      variable: [{ key: 'metaSecret', value: 'leaked-var-secret' }],
+      item: [
+        {
+          name: 'Upload meta',
+          request: {
+            method: 'POST',
+            url: 'https://files.test/meta',
+            body: {
+              mode: 'formdata',
+              formdata: [
+                { key: 'meta\r\n', type: 'text', contentType: 'application/json', value: '{"token":"leaked-meta-token","api_key":"{{metaSecret}}"}' },
+                { key: 'weird', type: 'file', src: '..' },
+              ],
+            },
+          },
+        },
+      ],
+    }));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const item = result.plan.items[0]!;
+    expect(JSON.stringify(result.plan)).not.toContain('leaked-meta-token');
+    expect(JSON.stringify(result.plan)).not.toContain('leaked-var-secret');
+    expect(item.content.variables).toEqual([{ key: 'metaSecret', value: '' }]);
+    expect(item.content.definition.body).toEqual({
+      kind: 'multipart',
+      parts: [
+        { kind: 'text', key: 'meta', contentType: 'application/json', enabled: true, value: '{\n  "token": "",\n  "api_key": "{{metaSecret}}"\n}' },
+        { kind: 'file', key: 'weird', fileRef: 'weird', enabled: true },
+      ],
+    });
   });
 
   it('flattens deep folder nesting and caps request count', () => {

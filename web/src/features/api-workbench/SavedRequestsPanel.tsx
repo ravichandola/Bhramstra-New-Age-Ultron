@@ -2,6 +2,7 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@bhrama
 import {
   ChevronRight,
   Copy,
+  Download,
   FolderInput,
   FolderPlus,
   MoreVertical,
@@ -22,6 +23,7 @@ export type PanelAction =
   | { kind: 'new-collection' }
   | { kind: 'new-folder'; folder: FolderNode }
   | { kind: 'rename-folder'; folder: FolderNode }
+  | { kind: 'export-folder'; folder: FolderNode }
   | { kind: 'delete-folder'; folder: FolderNode }
   | { kind: 'rename-request'; request: SavedRequestSummary }
   | { kind: 'duplicate-request'; request: SavedRequestSummary }
@@ -113,6 +115,7 @@ function FolderItem({ node, openId, collapsed, searching, onToggle, onOpen, onAc
         <RowMenu label={`Actions for ${node.name}`}>
           {node.depth < 6 && <MenuItem icon={FolderPlus} onSelect={() => onAction({ kind: 'new-folder', folder: node })}>New folder inside</MenuItem>}
           <MenuItem icon={Pencil} onSelect={() => onAction({ kind: 'rename-folder', folder: node })}>Rename</MenuItem>
+          <MenuItem icon={Download} onSelect={() => onAction({ kind: 'export-folder', folder: node })}>Export…</MenuItem>
           <MenuSeparator />
           <MenuItem tone="danger" icon={Trash2} onSelect={() => onAction({ kind: 'delete-folder', folder: node })}>Delete</MenuItem>
         </RowMenu>

@@ -371,11 +371,75 @@ function resolveSecurity(
   return { auth: { type: 'none' }, severity: 'supported' };
 }
 
+type ImportedBody =
+  | { kind: 'none' }
+  | { kind: 'raw'; mime: string; text: string }
+  | {
+    kind: 'multipart';
+    parts: Array<
+      | { kind: 'text'; key: string; value: string; enabled: boolean; contentType?: string }
+      | { kind: 'file'; key: string; fileRef: string; enabled: boolean; contentType?: string }
+    >;
+  }
+  | { kind: 'binary'; fileRef: string; contentType?: string };
+
+function buildMultipartFromSchema(
+  root: Obj,
+  media: Obj,
+  warnings: string[],
+): { body: ImportedBody; severity: ImportSeverity } {
+  const schema = resolveLocalRef(root, media.schema, warnings);
+  if (!isObj(schema) || !isObj(schema.properties)) {
+    warnings.push('Multipart body has no documented fields; add parts before sending.');
+    return { body: { kind: 'multipart', parts: [] }, severity: 'warning' };
+  }
+  const encoding = isObj(media.encoding) ? media.encoding : undefined;
+  const required = Array.isArray(schema.required) ? new Set(schema.required.filter((x): x is string => typeof x === 'string')) : null;
+  const parts: Extract<ImportedBody, { kind: 'multipart' }>['parts'] = [];
+  let hasFile = false;
+  for (const [rawKey, rawProp] of Object.entries(schema.properties)) {
+    if (parts.length >= BRIDGE_LIMITS.rows) {
+      warnings.push(`Multipart body trimmed to ${BRIDGE_LIMITS.rows} parts.`);
+      break;
+    }
+    const key = cleanText(rawKey, BRIDGE_LIMITS.keyChars);
+    if (!key) continue;
+    const prop = resolveLocalRef(root, rawProp, warnings);
+    const enc = encoding && isObj(encoding[rawKey]) ? encoding[rawKey] : undefined;
+    const rawCt = enc && typeof enc.contentType === 'string' ? cleanText(enc.contentType.split(/[,;]/)[0] ?? enc.contentType, BRIDGE_LIMITS.keyChars) : '';
+    const ct = rawCt && /^[\t\x20-\x7e\x80-\xff]+$/.test(rawCt) ? rawCt : undefined;
+    const propTypes = isObj(prop) ? (Array.isArray(prop.type) ? prop.type : [prop.type]) : [];
+    const itemSchema = isObj(prop) && propTypes.includes('array') && isObj(prop.items)
+      ? resolveLocalRef(root, prop.items, warnings)
+      : undefined;
+    const isFileProp = isObj(prop) && (
+      (propTypes.includes('string') && (prop.format === 'binary' || prop.format === 'base64' || typeof prop.contentMediaType === 'string'))
+      || (isObj(itemSchema) && itemSchema.format === 'binary')
+    );
+    const enabled = required ? required.has(rawKey) : true;
+    if (isFileProp) {
+      hasFile = true;
+      parts.push({ kind: 'file', key, fileRef: key, enabled, ...(ct ? { contentType: ct } : {}) });
+    } else {
+      const sample = synthesizeExample(root, rawProp, warnings, { nodes: 0 });
+      const text = sample === undefined
+        ? ''
+        : typeof sample === 'string'
+          ? sanitizeRawBodyText(sample, ct ?? '', warnings)
+          : JSON.stringify(sanitizeJsonValue(sample, warnings));
+      const safe = sanitizePairValue(key, text, 'query', warnings).slice(0, BRIDGE_LIMITS.valueChars);
+      parts.push({ kind: 'text', key, value: safe, enabled, ...(ct ? { contentType: ct } : {}) });
+    }
+  }
+  if (hasFile) warnings.push('File parts need a file chosen before sending.');
+  return { body: { kind: 'multipart', parts }, severity: hasFile ? 'warning' : 'supported' };
+}
+
 function buildBodyFromMedia(
   root: Obj,
   content: Obj,
   warnings: string[],
-): { body: { kind: 'none' } | { kind: 'raw'; mime: string; text: string }; severity: ImportSeverity } {
+): { body: ImportedBody; severity: ImportSeverity } {
   const entries = Object.entries(content).filter((entry): entry is [string, Obj] => isObj(entry[1]));
   if (entries.length === 0) return { body: { kind: 'none' }, severity: 'supported' };
 
@@ -383,6 +447,8 @@ function buildBodyFromMedia(
     entries.find(([mime]) => mime.toLowerCase().startsWith('application/json'))
     ?? entries.find(([mime]) => mime.toLowerCase().includes('+json'))
     ?? entries.find(([mime]) => mime.toLowerCase().startsWith('application/x-www-form-urlencoded'))
+    ?? entries.find(([mime]) => mime.toLowerCase().startsWith('multipart/'))
+    ?? entries.find(([mime]) => mime.toLowerCase().startsWith('application/octet-stream'))
     ?? entries.find(([mime]) => mime.toLowerCase().startsWith('text/plain'))
     ?? entries[0]!;
 
@@ -390,9 +456,12 @@ function buildBodyFromMedia(
   const mime = cleanText(rawMime.split(';')[0] ?? rawMime, BRIDGE_LIMITS.keyChars) || 'application/json';
   const lower = mime.toLowerCase();
 
-  if (lower.startsWith('multipart/') || lower === 'application/octet-stream') {
-    warnings.push(`Body type "${mime}" needs manual setup in the browser runner.`);
-    return { body: { kind: 'none' }, severity: 'manual' };
+  if (lower.startsWith('multipart/')) {
+    return buildMultipartFromSchema(root, media, warnings);
+  }
+  if (lower === 'application/octet-stream') {
+    warnings.push('Binary body needs a file chosen before sending.');
+    return { body: { kind: 'binary', fileRef: 'file', contentType: mime }, severity: 'warning' };
   }
 
   let sample: unknown;
@@ -551,6 +620,7 @@ export function parseOpenApiImport(raw: string, specUrl?: string): ImportParseRe
 
       const params = mergeParameters(doc, pathItem, rawOp, warnings);
       const formFields: Array<{ key: string; value: string; enabled: boolean }> = [];
+      const swaggerMultipartParts: Extract<ImportedBody, { kind: 'multipart' }>['parts'] = [];
       let bodyParam: Obj | undefined;
       let hasFileForm = false;
 
@@ -591,12 +661,19 @@ export function parseOpenApiImport(raw: string, specUrl?: string): ImportParseRe
         } else if (isSwagger2 && location === 'formData') {
           if (param.type === 'file') {
             hasFileForm = true;
+            const fileKey = cleanText(paramName, BRIDGE_LIMITS.keyChars);
+            if (fileKey && swaggerMultipartParts.length < BRIDGE_LIMITS.rows) {
+              swaggerMultipartParts.push({ kind: 'file', key: fileKey, fileRef: fileKey, enabled: required });
+            }
           } else {
-            formFields.push({
-              key: paramName,
-              value: sanitizePairValue(paramName, rawExample, 'query', warnings),
-              enabled: true,
-            });
+            const rawSafe = sanitizeRawBodyText(rawExample, '', warnings);
+            const safeValue = sanitizePairValue(paramName, rawSafe, 'query', warnings).slice(0, BRIDGE_LIMITS.valueChars);
+            formFields.push({ key: paramName, value: safeValue, enabled: true });
+            if (swaggerMultipartParts.length < BRIDGE_LIMITS.rows) {
+              swaggerMultipartParts.push({ kind: 'text', key: paramName.slice(0, BRIDGE_LIMITS.keyChars), value: safeValue, enabled: true });
+            } else {
+              warnings.push(`Multipart body trimmed to ${BRIDGE_LIMITS.rows} parts.`);
+            }
           }
         }
       }
@@ -611,7 +688,7 @@ export function parseOpenApiImport(raw: string, specUrl?: string): ImportParseRe
       const displayUrl = sanitizeUrl(`{{baseUrl}}${normalizedPath}`, warnings);
 
       // Build request body.
-      let body: { kind: 'none' } | { kind: 'raw'; mime: string; text: string } = { kind: 'none' };
+      let body: ImportedBody = { kind: 'none' };
       if (method !== 'GET' && method !== 'HEAD') {
         if (isSwagger2) {
           const consumes = Array.isArray(rawOp.consumes) ? rawOp.consumes : Array.isArray(doc.consumes) ? doc.consumes : [];
@@ -628,8 +705,14 @@ export function parseOpenApiImport(raw: string, specUrl?: string): ImportParseRe
                 : JSON.stringify(sample === undefined ? {} : sanitizeJsonValue(sample, warnings), null, 2);
             body = { kind: 'raw', mime: primaryConsume, text: text.slice(0, BRIDGE_LIMITS.bodyChars) };
           } else if (hasFileForm || isMultipart) {
-            warnings.push('File upload (multipart/form-data) needs manual setup in the browser runner.');
-            severity = bumpSeverity(severity, 'manual');
+            body = { kind: 'multipart', parts: swaggerMultipartParts };
+            if (hasFileForm) {
+              warnings.push('File parts need a file chosen before sending.');
+              severity = bumpSeverity(severity, 'warning');
+            } else if (swaggerMultipartParts.length === 0) {
+              warnings.push('Multipart body has no documented fields; add parts before sending.');
+              severity = bumpSeverity(severity, 'warning');
+            }
           } else if (formFields.length > 0) {
             const paramsOut = new URLSearchParams();
             for (const f of formFields) paramsOut.append(f.key, f.value);
