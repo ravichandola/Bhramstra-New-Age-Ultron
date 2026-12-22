@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -105,6 +105,47 @@ function collectResults(suites: JsonSuite[] | undefined, out: Array<NonNullable<
 
 const stripAnsi = (s: string) => s.replace(/\u001b\[[0-9;]*m/g, '');
 
+/** The most output kept from the runner (its JSON report); the rest is dropped. */
+const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
+
+/** Collects a stream as text, up to {@link MAX_OUTPUT_BYTES}. */
+function collect(stream: NodeJS.ReadableStream | null): () => string {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  stream?.on('data', (chunk: Buffer) => {
+    if (size >= MAX_OUTPUT_BYTES) return;
+    chunks.push(chunk.subarray(0, MAX_OUTPUT_BYTES - size));
+    size += chunk.length;
+  });
+  return () => Buffer.concat(chunks).toString('utf8');
+}
+
+/** How long a stopped replay's processes get to close their browser before they are killed. */
+export const STOP_GRACE_MS = 5000;
+
+/**
+ * Stops a replay and every process it started. The Playwright runner's workers keep running a test when only the
+ * runner is stopped, and would still click, so the runner is started as the leader of its own process group and the
+ * whole group is told to stop (its workers then close their browsers), then killed if it has not exited.
+ */
+export function stopProcessTree(child: ChildProcess, graceMs = STOP_GRACE_MS): void {
+  const pid = child.pid;
+  if (pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
+  if (process.platform === 'win32') {
+    child.kill();
+    return;
+  }
+  const signalGroup = (signal: NodeJS.Signals) => {
+    try {
+      process.kill(-pid, signal);
+    } catch {
+      // The group is already gone.
+    }
+  };
+  signalGroup('SIGTERM');
+  setTimeout(() => signalGroup('SIGKILL'), graceMs).unref();
+}
+
 /**
  * The replay's Playwright config. Actions and navigations get the same limits as a suite run, so a missing
  * element fails with its locator in the message instead of when the whole test runs out of time.
@@ -129,12 +170,25 @@ export async function runReplay(
     const env: NodeJS.ProcessEnv = { ...process.env };
     if (opts.storageStatePath) env.AUTH_STATE_PATH = opts.storageStatePath;
     const { stdout, stderr, code } = await new Promise<{ stdout: string; stderr: string; code: number }>((done) => {
-      execFile(
+      const child = spawn(
         process.execPath,
         [join(root, 'node_modules', '@playwright', 'test', 'cli.js'), 'test', '--config', join(dir, 'playwright.config.ts'), '--reporter=json'],
-        { cwd: dir, env, timeout: replayTimeoutMs(req), maxBuffer: 8 * 1024 * 1024, signal: opts.signal },
-        (err, so, se) => done({ stdout: so, stderr: se, code: err ? ((err as { code?: number }).code ?? 1) : 0 })
+        // Its own process group, so a stop reaches the workers too (see stopProcessTree).
+        { cwd: dir, env, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] }
       );
+      const out = collect(child.stdout);
+      const err = collect(child.stderr);
+      const stop = () => stopProcessTree(child);
+      const timer = setTimeout(stop, replayTimeoutMs(req));
+      const finish = (exitCode: number) => {
+        clearTimeout(timer);
+        opts.signal?.removeEventListener('abort', stop);
+        done({ stdout: out(), stderr: err(), code: exitCode });
+      };
+      child.once('error', () => finish(1));
+      child.once('close', (exitCode) => finish(exitCode ?? 1));
+      if (opts.signal?.aborted) stop();
+      else opts.signal?.addEventListener('abort', stop, { once: true });
     });
     const durationMs = Date.now() - started;
     let report: { suites?: JsonSuite[] } | undefined;

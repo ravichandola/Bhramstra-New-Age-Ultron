@@ -28,8 +28,8 @@ import {
 import { validateScanRequest } from '../../src/scan/validate.ts';
 import { runDeepCrawl } from './crawler.ts';
 import { PayloadTooLargeError, readJsonBody as readJson, sendJson } from './http.ts';
-import { isLocalDevOrigin, MAX_REPLAY_ITEMS, replayBudgetMs, replayOrigin, runReplay, validateReplayRequest, type ReplayResult } from './replay.ts';
-import { BASE_BUDGET_MS, tooManyItemsMessage } from '../../src/regression/limits.ts';
+import { isLocalDevOrigin, MAX_REPLAY_ITEMS, replayOrigin, runReplay, validateReplayRequest, type ReplayResult } from './replay.ts';
+import { tooManyItemsMessage } from '../../src/regression/limits.ts';
 import { LONG_RECORDINGS_CAPABILITY } from '../../src/regression/longRecordings.ts';
 import { AuthStore, LoginOnceManager, profileForOrigin, type LoginLauncher } from './suite/auth.ts';
 import { humanLoginLauncher } from './suite/humanBrowser.ts';
@@ -317,8 +317,10 @@ export async function startScanCompanionServer(
       replayActive = true;
       const runOptions = { headless: options.headless ?? true, storageStatePath: options.storageStatePath };
       // Only a panel that sends the header knows how to poll; any other caller gets the answer in this request.
-      if (req.headers['x-bhramastra-replay-async'] === '1' && replayBudgetMs(replay) > BASE_BUDGET_MS) {
-        // Long: answer now with a job id, run in the background, and let the panel poll.
+      // The panel's replays always run as a job, however short: Cancel stops a job by its id. A request the browser
+      // abandons is not a reliable signal, because Chrome may keep the connection open after the fetch is aborted.
+      if (req.headers['x-bhramastra-replay-async'] === '1') {
+        // Answer now with a job id, run in the background, and let the panel poll.
         const jobId = crypto.randomUUID();
         const job: ReplayJob = { status: 'running', abort: new AbortController(), lastPolled: Date.now() };
         const watchdog = setInterval(() => { if (job.status === 'running' && Date.now() - job.lastPolled > REPLAY_ABANDONED_MS) job.abort.abort(); }, 10_000);

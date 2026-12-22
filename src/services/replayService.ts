@@ -3,7 +3,8 @@ import type { ActionItem, CheckpointItem, RecordingSession } from '../types/sess
 
 export type { ReplayResult };
 
-export const REPLAY_POLL_MS = 2000;
+/** Every panel replay runs as a companion job (so Cancel can stop it), so a short one is asked about often. */
+export const REPLAY_POLL_MS = 1000;
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 const send = (message: unknown) => chrome.runtime.sendMessage(message) as Promise<ScanWorkerResponse | undefined>;
 

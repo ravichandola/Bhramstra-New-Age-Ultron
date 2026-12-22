@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -28,8 +29,11 @@ async function fakeRunner(req: { items: { testCase: { id: string; title: string 
 }
 
 let releaseReplay: (() => void) | undefined;
+/** Sees the signal each replay is given (tests only). */
+let replaySignal: ((signal?: AbortSignal) => void) | undefined;
 /** A replay that ends when the test says so. No browser. */
 async function fakeReplay(_req: unknown, opts: { signal?: AbortSignal }): Promise<{ passed: boolean; durationMs: number; steps: never[] }> {
+  replaySignal?.(opts.signal);
   const aborted = await new Promise<boolean>((resolve) => {
     releaseReplay = () => resolve(false);
     opts.signal?.addEventListener('abort', () => resolve(true), { once: true });
@@ -293,6 +297,45 @@ describe('replay routes: long recordings', () => {
     const res = await pending;
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ passed: true });
+  });
+
+  it('stops a short replay whose caller closes the request, and frees the companion', async () => {
+    let stopped = false;
+    let started!: () => void;
+    const running = new Promise<void>((resolve) => { started = resolve; });
+    replaySignal = (signal) => {
+      signal?.addEventListener('abort', () => { stopped = true; }, { once: true });
+      started();
+    };
+    // A raw request, closed by the client the way the extension's worker cancels it.
+    const body = JSON.stringify(replayBody(3));
+    const req = httpRequest(`${handle.baseUrl}/v1/replays`, { method: 'POST', headers: { Authorization: 'Bearer secret-token', 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } });
+    req.on('error', () => {});
+    req.end(body);
+    await running;
+
+    req.destroy();
+
+    await expect.poll(() => stopped, { timeout: 2000 }).toBe(true);
+    replaySignal = undefined;
+    // The stopped replay no longer holds the lock.
+    const next = call('/v1/replays', { body: replayBody(3) });
+    await new Promise((r) => setTimeout(r, 30));
+    releaseReplay?.();
+    expect((await next).status).toBe(200);
+  });
+
+  it('runs even a short panel replay as a job, so Cancel can stop it by its id', async () => {
+    let stopped = false;
+    replaySignal = (signal) => signal?.addEventListener('abort', () => { stopped = true; }, { once: true });
+    const started = await call('/v1/replays', { body: replayBody(3), async: true });
+    expect(started.status).toBe(202);
+    const { jobId } = (await started.json()) as { jobId: string };
+
+    expect((await call(`/v1/replays/${jobId}`, { method: 'DELETE' })).status).toBe(200);
+
+    expect(stopped).toBe(true);
+    replaySignal = undefined;
   });
 
   it('runs a long replay as a job the panel polls, then reports the result', async () => {
