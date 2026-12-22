@@ -150,9 +150,14 @@ export function planTestCase(tc: TestCase, actions: ActionItem[], checkpoints: C
       if (cp && s.assertion) {
         step += 1;
         lastAt = action.timestamp;
-        outActions.push({ ...action, step, ...(s.optional ? { optional: true } : {}), ...guard });
+        // A target the reviewer changed replaces the recorded one, locator included. The step and its check keep the
+        // same selector, which is how the spec pairs them; otherwise the check would run at the end of the test.
+        const retargeted = !!s.target && s.target !== cp.selector;
+        const selector = retargeted ? s.target : cp.selector;
+        const { locator: _recorded, ...checkWithoutLocator } = withTable(cp, s);
+        outActions.push({ ...action, step, selector, ...(retargeted ? { locator: undefined } : {}), ...(s.optional ? { optional: true } : {}), ...guard });
         if (s.expected.trim()) expected[step] = s.expected.trim();
-        outChecks.push({ ...withTable(cp, s), kind: s.assertion, expectedValue: s.assertValue || cp.expectedValue, selector: s.target || cp.selector });
+        outChecks.push({ ...(retargeted ? checkWithoutLocator : withTable(cp, s)), kind: s.assertion, expectedValue: s.assertValue || cp.expectedValue, selector });
       }
       continue;
     }
