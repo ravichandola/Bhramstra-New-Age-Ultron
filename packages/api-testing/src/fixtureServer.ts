@@ -148,6 +148,15 @@ async function respond(request: IncomingMessage, response: ServerResponse, oauth
       response.writeHead(200, { 'Content-Type': 'text/plain' }).write('first\n');
       sendDelayed(response, () => response.end('second\n'));
       return;
+    case '/hold': {
+      // Accepts the request, then says nothing for a long while: for cancel and deadline tests.
+      const timer = setTimeout(() => response.writeHead(200).end('held'), 10_000);
+      response.once('close', () => clearTimeout(timer));
+      return;
+    }
+    case '/big':
+      response.writeHead(200, { 'Content-Type': 'text/plain' }).end('x'.repeat(64 * 1024));
+      return;
     case '/status/500':
       response.writeHead(500).end('fixture error');
       return;

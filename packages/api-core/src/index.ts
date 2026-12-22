@@ -9,7 +9,7 @@ export type {
 
 export { createRunner } from './runner.ts';
 export type {
-  CookieStore, EventSink, ExecuteInput, ExecuteOverrides, RawExecutionResult, RunnerOptions, Transport, TransportAttachment, TransportResult,
+  CookieStore, EventSink, ExecuteInput, ExecuteOverrides, RawExecutionResult, PhaseTiming, RunnerOptions, Transport, TransportAttachment, TransportResult,
 } from './runner.ts';
 
 export { createRedactor, createResponseRedactor } from './responseRedaction.ts';

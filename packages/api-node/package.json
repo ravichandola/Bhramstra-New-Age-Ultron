@@ -1,0 +1,18 @@
+{
+  "name": "@bhramastra/api-node",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Node-only pieces of the Bhramastra API Workbench: undici transport, file cookie store, keyring adapter. api-core never imports it.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@bhramastra/api-contracts": "workspace:*",
+    "@bhramastra/api-core": "workspace:*",
+    "undici": "^8.14.1"
+  },
+  "devDependencies": {
+    "@bhramastra/api-testing": "workspace:*"
+  }
+}

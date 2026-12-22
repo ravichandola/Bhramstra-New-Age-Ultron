@@ -121,3 +121,11 @@ export { isCredentialName, looksLikeCredentialLiteral } from './credentialNames.
 
 export { SUITE_LIMITS, dataColumnNameSchema, dataSetSchema, suiteDefinitionSchema, suiteNameSchema, suiteStepSchema } from './suite.ts';
 export type { DataSet, SuiteDefinition, SuiteStep } from './suite.ts';
+export {
+  COMPANION_API_PROTOCOL, companionApiStatusSchema, companionCancelSchema, companionExecuteSchema,
+} from './companionApi.ts';
+export type { CompanionApiStatus, CompanionCancel, CompanionExecute } from './companionApi.ts';
+export {
+  workbenchRunnersRequestSchema, workbenchRunnerStateSchema, workbenchRunnersResponseSchema,
+} from './workbenchBridge.ts';
+export type { WorkbenchRunnerState, WorkbenchRunnersRequest, WorkbenchRunnersResponse } from './workbenchBridge.ts';
