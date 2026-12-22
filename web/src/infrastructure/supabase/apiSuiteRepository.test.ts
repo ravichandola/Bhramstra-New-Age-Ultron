@@ -51,6 +51,19 @@ describe('api suite repository', () => {
     await expect(failing.repo.approve('w', 's', 1)).rejects.toThrow('You wrote this revision, so someone else has to approve it.');
   });
 
+  it('blocks synthetic credentials in suite data before calling create/save RPCs', async () => {
+    const marker = 'sk_test_000000000000synthetic55';
+    const unsafe = { format: 1 as const, steps: [], data: { rows: [{ token: marker }] } } as never;
+    const { rpc, repo: r } = repo({ data: row() });
+    await expect(r.create('w', 'Smoke', unsafe)).rejects.toSatisfy(
+      (err: Error) => err.message.includes('Blocked possible') && !err.message.includes(marker),
+    );
+    await expect(r.save('w', 's1', unsafe, 1)).rejects.toSatisfy(
+      (err: Error) => err.message.includes('Blocked possible') && !err.message.includes(marker),
+    );
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
   it('treats an empty revision list as none', async () => {
     expect(await repo({ data: null }).repo.revisions('w', 's')).toEqual([]);
   });
