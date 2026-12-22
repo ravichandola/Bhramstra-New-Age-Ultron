@@ -31,7 +31,7 @@ the extension. When the click reaches the frame, the recorder records `Click on 
 - Goal: a Green replay with no checks says "Actions ran; nothing checked the outcome".
 - Goal: a missing element fails within about 15 s and names the locator, as suite runs already do.
 - Goal: every download button has its own test id.
-- Non-goal: changing suite runs, the companion's HTTP contract or stored data.
+- Non-goal: changing suite runs or stored data. (The companion's replay contract did change; see the amendment in Approach 1.)
 - Non-goal: re-selecting locators of checkpoints already recorded. The tester can change them with
   Locator alternative, and that choice is respected.
 - Non-goal: the session-report formats on Export (HTML, Markdown, JSON, CSV). They keep describing the
@@ -40,9 +40,9 @@ the extension. When the click reaches the frame, the recorder records `Click on 
 ## Constraints and assumptions
 
 - MV3: the worker can stop at any time. The only new in-memory state is the AbortController of a replay
-  request that is in flight in that same worker. If the worker stops, the request stops with it, and the
-  companion already aborts a run whose request closes (`res.on('close')`, [server/scan/companion.ts](../../server/scan/companion.ts)).
-- Works with an older companion: no new route or header is needed.
+  request that is in flight in that same worker. The companion is told to stop by `DELETE`, not by the request
+  closing (see the amendment in Approach 1).
+- An older companion still works, but there Cancel stops only what the request close stops.
 - Assumption: the test case to follow is the one Review shows for this session (`id === session.id`).
   Blocks and shared elements are applied with the same `createPreparer` the Review tab and suite runs use.
   Data rows are not applied (one replay, recorded values), matching the Review tab's export.
@@ -60,6 +60,19 @@ the extension. When the click reaches the frame, the recorder records `Click on 
 ## Approach
 
 ### 1. Cancel
+
+> **Amendment during implementation.** The browser test showed the order still submitted after Cancel.
+> Chrome keeps the localhost connection open when an extension service worker aborts a fetch, so the
+> companion's `res.on('close')` fired only after the run had finished. The design changed:
+> - Every panel replay (header `X-Bhramastra-Replay-Async: 1`) is a companion job, however short.
+> - The job is named after the panel's `requestId` (header `X-Bhramastra-Replay-Id`), so Cancel can
+>   `DELETE /v1/replays/<requestId>` before the 202 arrives. A `DELETE` that comes before its replay request
+>   is remembered (the last 100 ids), and that request is then refused with 409.
+> - The Playwright runner starts in its own process group. A stop sends SIGTERM to the group, and SIGKILL
+>   when the runner exits or after 5 s. Windows uses `taskkill /T /F`. Closing the companion stops its replays.
+> - The panel polls every 1 s, and gives up after about 10 s with no answer.
+>
+> The diagram below is the first design.
 
 ```mermaid
 sequenceDiagram
@@ -150,7 +163,7 @@ sequenceDiagram
 
 | Option | Why not |
 | --- | --- |
-| Run every panel replay as a companion job, so it can always be DELETEd | Needs a new companion. An older companion would still ignore Cancel. Adds up to 2 s of polling to every short replay. |
+| Run every panel replay as a companion job, so it can always be DELETEd | First rejected: it needs a new companion and adds polling. **Chosen after all** (see the amendment in Approach 1), because a request the browser abandons is not a reliable signal. Polling is now 1 s. |
 | Keep Export as "raw recording" and only label it | Leaves two different "Replay" truths. The tester still has to know which one the suite uses. |
 | Re-pick checkpoint locators at spec build time | Cannot tell an engine default from a tester's explicit Locator alternative choice, so it would override people. |
 | Turn a no-check replay amber instead of Green | Changes the result's meaning and every existing assertion on "Green". A visible warning line gives the same information. |
@@ -161,7 +174,7 @@ sequenceDiagram
   `BHRAMASTRA_SCAN_REPLAY_CANCEL` becomes `{ jobId?: string; requestId?: string }`, at least one present.
   The validator in [src/scan/messages.ts](../../src/scan/messages.ts) accepts both. An old panel's message
   without them still works.
-- `ReplayResult` unchanged. Companion HTTP contract unchanged.
+- `ReplayResult` unchanged. Companion: a panel replay always answers `202 {jobId}`, the job takes the id in `X-Bhramastra-Replay-Id`, and `DELETE` of an unknown id answers 200 and keeps that replay from starting.
 - `ReportDownload` props: `testIdPrefix?: string`.
 - `SpecOptions.runTimeouts?: { action: number; navigation: number }`.
 - No stored data changes. No migration.
@@ -207,8 +220,10 @@ message validator (string, at most 64 chars). The companion is unchanged.
 
 ## Rollout and rollback
 
-One PR, no migration, no feature switch. Revert the PR to undo. Older companions keep working, because
-the cancel fix needs only the request close, which they already handle.
+One PR, no migration, no feature switch. Revert the PR to undo. An older companion keeps working. With it,
+Cancel stops only what the request close stops, so the companion should be updated with the extension.
+Release note: replay and suite steps wait at most 15 s for an element (30 s for navigation), so a recording that
+relied on longer waits now fails with the locator named.
 
 ## Open questions
 

@@ -35,6 +35,7 @@ The dialog and permission hooks wrap `alert`, `confirm`, `prompt` and the permis
 | Failure | What happens now | You do |
 | --- | --- | --- |
 | An element is in the DOM but not ready yet | Playwright waits until the element can be used. The spec also waits for the API calls and loading spinners recorded with the step. It never uses a fixed sleep. | Nothing |
+| The element never appears | The step fails after 15 s (30 s for a navigation) and the message names the locator that was tried. Panel replay, suite runs and the CI project use the same limits. | Raise the step's wait if the app is really that slow |
 | A cookie or consent banner covers the page | A Playwright locator handler accepts the banner whenever it appears. It only clicks known vendor buttons, or buttons inside an element named for cookies or consent, never an app button that just says "Accept". If you clicked the banner while recording, that step becomes optional. | Nothing. Set `KEEP_BANNERS=1` to turn this off |
 | A popup appears for some accounts or some data only (KYC, a survey, an offer) | Clicks that dismiss such a popup ("Skip", "Not now", "Maybe later", "No thanks", "Remind me later") are optional by default. In Review, **Only when it appears** makes any step optional. An optional step waits up to 5 seconds. If its element appears, the step runs; if not, the step and its check are skipped and the report notes it. | Tick **Only when it appears** for other steps of this kind |
 
@@ -121,7 +122,9 @@ The dialog and permission hooks wrap `alert`, `confirm`, `prompt` and the permis
 | Failure | What happens now | You do |
 | --- | --- | --- |
 | A canvas, map or chart drawing or zoom | Recorded as one step with its path and replayed with real mouse moves. The result is not read from pixels, so a canvas app that shows nothing in the page cannot be checked. | Add a check on the text the app shows after the gesture (a tooltip, a readout, a message) |
-| The test passes without checking anything | Regression runs report how many steps have a real assertion. A safety net also fails the run on an uncaught page error, a 5xx from the app or a console error. | Add checks in Review where coverage is low |
+| The test passes without checking anything | Regression runs report how many steps have a real assertion. A safety net also fails the run on an uncaught page error, a 5xx from the app or a console error. A Green panel replay with no checkpoint says "Actions ran; nothing checked the outcome", and a draft's replay says how many guessed checks it left out. | Add checks in Review where coverage is low |
+| A text check is found by the very text it checks | A new Text equals or Text contains checkpoint uses a locator that does not read the text (id, test id or name) when one exists, so a wrong value fails with expected versus received, not "element not found". | Pick another Locator alternative for older checkpoints |
+| An upload step in a panel replay | The step reads its file from `UPLOAD_1`, which the panel replay does not set, so it uploads nothing and still passes. | Check uploads by hand, or run the exported spec with `UPLOAD_1` set |
 | A failure is hard to diagnose | Failed runs keep a masked screenshot of every open tab, the address, an ARIA snapshot, console errors, failed requests and the list of open tabs. | Nothing |
 
 ## Not handled
