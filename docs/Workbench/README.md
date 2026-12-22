@@ -250,6 +250,30 @@ OpenAPI 3.0/3.1 and Swagger 2.0 blueprints before writing code:
 
 Specifications are currently stored per workspace in this browser (`localStorage`) behind the `SpecHubRepository` port so a Supabase-backed team adapter can replace it later.
 
+## Native Git (Version Control & CI)
+
+Under **Testing → Native Git** (shown when API Workbench is enabled for the workspace), teams can maintain API
+requests, collections, OpenAPI specs, environments, and suites in human-readable **JSON or YAML** files with a
+Git-native workflow:
+
+- **GitHub, GitLab & Azure Repos integration:** auto-parses HTTPS/SSH URLs (including nested GitLab groups,
+  GitHub Enterprise, `dev.azure.com`, and `*.visualstudio.com`), builds branch/commit/PR links, and connects via
+  official REST APIs using a **session-only** personal access token kept strictly in browser memory (never persisted).
+- **Files & Changes:** browse, create, delete, inline-edit, convert between YAML and canonical JSON, sync workspace
+  items, export a portable bundle, and commit with automatic **secret scanning** that blocks hardcoded credentials
+  without echoing their values.
+- **Branch management:** create, switch (with uncommitted-changes guard), rename, and delete branches; protected
+  branches such as `main` cannot be deleted, renamed, or hard-reset.
+- **Change comparison:** unified line-by-line LCS diff between working tree and HEAD, branch vs branch, or commit vs commit.
+- **Pull request workflow & CI pipeline:** raise PRs / MRs, record reviews (`Approve`, `Request changes`, `Comment`),
+  perform three-way merges with conflict detection, and automatically execute post-merge validation checks (secret scan,
+  JSON/YAML syntax, request/assertion contracts, and suite readiness).
+- **History & Rollback:** inspect commit timelines and diffs, restore any single file from a historical commit, create
+  a non-destructive revert commit, or reset a non-protected branch to an earlier commit.
+
+Repository state is stored per workspace in this browser (`localStorage`) behind the `NativeGitRepository` port so a
+server or companion Git adapter can replace it later.
+
 ## The plan in one view
 
 ```mermaid
