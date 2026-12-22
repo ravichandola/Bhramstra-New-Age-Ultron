@@ -6,8 +6,8 @@ export type Db = Awaited<ReturnType<typeof freshDb>>;
  * A database with one workspace owned by Ravi and four more people: Kiran (reviewer), Asha (tester),
  * Meera (admin) who are members, and Sam who is not.
  */
-export async function teamDb() {
-  const db = await freshDb();
+export async function teamDb(options: Parameters<typeof freshDb>[0] = {}) {
+  const db = await freshDb(options);
   const ravi = await db.addUser('Ravi Chandola', 'ravi@acme.in');
   const kiran = await db.addUser('Kiran Shah', 'kiran@acme.in', ['azure']);
   const asha = await db.addUser('Asha Rao', 'asha@acme.in', ['email']);

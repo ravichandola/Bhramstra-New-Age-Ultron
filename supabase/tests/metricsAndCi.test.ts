@@ -73,9 +73,9 @@ describe('Web Vitals from shared test cases', () => {
   });
 });
 
-describe('CI tokens', () => {
+describe('preexisting CI tokens (trusted issuer fixture; public issuance is tested in securityFoundation)', () => {
   async function create(user: TestUser, name = 'GitHub Actions') {
-    const [row] = await t.db.as<{ id: string; token: string }>(user, 'select * from public.create_ci_token($1, $2)', [t.ws, name]);
+    const [row] = await t.db.trustedFixtureAs<{ id: string; token: string }>(user, 'select * from private.security_original_create_ci_token($1, $2)', [t.ws, name]);
     return row!;
   }
   async function pull(token: string) {
@@ -88,7 +88,7 @@ describe('CI tokens', () => {
     }
   }
 
-  it('an owner or admin creates one; only its hash is stored, and it is shown once', async () => {
+  it('preexisting fixture tokens keep only a hash and safe metadata', async () => {
     const { id, token } = await create(t.meera);
     expect(token).toMatch(/^bhci_[0-9a-f]{64}$/);
     const stored = await t.db.pg.query<{ token_hash: string; hint: string }>('select token_hash, hint from private.ci_tokens where id = $1', [id]);

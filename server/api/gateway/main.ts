@@ -7,7 +7,8 @@ import type { GatewayAuthorizer, PinnedTransport } from './ports.ts';
  * Entry point of the gateway container.
  *
  * NOT WIRED YET: the real network transport (undici, `packages/api-node`, plan 08) and the Supabase authorizer
- * (`api_gateway_authorize` RPC, which needs a migration) land in later pull requests. Until then this entry point
+ * (the contract-tested Supabase adapter and `security_authorize` RPC are not activated) need safe-execution gates.
+ * Until then this entry point
  * starts the service with ports that refuse everything, so the image, the health route and the egress rules can be
  * deployed and tested, and no request can reach the network or pass authorization.
  */

@@ -26,7 +26,8 @@ async function join(user: TestUser, role = 'tester') {
 }
 
 beforeEach(async () => {
-  db = await freshDb();
+  // Historical ownership behavior before critical mutations require action-bound MFA.
+  db = await freshDb({ throughMigration: '20270109090000_api_artifacts_created_at.sql' });
   ravi = await db.addUser('Ravi Chandola', 'ravi@acme.in');
   kiran = await db.addUser('Kiran Shah', 'kiran@acme.in', ['azure']);
   asha = await db.addUser('Asha Rao', 'asha@acme.in', ['email']);

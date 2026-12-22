@@ -15,7 +15,7 @@ export type BlockedRange =
 export type GuardReason =
   | `blocked:${Exclude<BlockedRange, 'invalid'>}`
   | 'invalid_url' | 'invalid_host' | 'invalid_address' | 'scheme' | 'userinfo' | 'blocked_name' | 'dns_failure' | 'port'
-  | 'too_many_redirects' | 'rate_limited';
+  | 'too_many_redirects' | 'rate_limited' | 'authorization_revoked';
 
 export interface GuardOptions {
   /** When set, only these ports may be used. */

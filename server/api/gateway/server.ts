@@ -22,6 +22,8 @@ export interface GatewayOptions {
   maxConcurrentTotal?: number;
   perHostPerSecond?: number;
   perWorkspacePerSecond?: number;
+  /** Bound the lifetime of an open stream after membership/session revocation. */
+  authorizationRecheckMs?: number;
 }
 
 interface Live { userId: string; controller: AbortController }
@@ -127,6 +129,19 @@ export function createGatewayServer(options: GatewayOptions): Server {
     live.set(liveKey, { userId: user.userId, controller });
     perWorkspace.set(workspaceId, (perWorkspace.get(workspaceId) ?? 0) + 1);
     const started = performance.now();
+    let checkingAuthorization = false;
+    const revocationTimer = setInterval(() => {
+      if (checkingAuthorization || controller.signal.aborted) return;
+      checkingAuthorization = true;
+      const token = bearer(req);
+      const deadline = setTimeout(() => controller.abort(), 5_000);
+      void Promise.resolve().then(() => token
+        ? authorizer.authorize(token, workspaceId, controller.signal)
+        : { ok: false as const, reason: 'unauthenticated' as const })
+        .then((decision) => { if (!decision.ok || decision.userId !== user.userId) controller.abort(); })
+        .catch(() => controller.abort())
+        .finally(() => { clearTimeout(deadline); checkingAuthorization = false; });
+    }, Math.max(10, options.authorizationRecheckMs ?? 5_000));
     let bytes = 0;
     let status: number | undefined;
     let waitMs: number | undefined;
@@ -144,6 +159,12 @@ export function createGatewayServer(options: GatewayOptions): Server {
       resolver,
       onRefused: (reason, refusedHost) => logger.log({ event: 'guard_refused', executionId, workspaceId, host: refusedHost ?? host, reason }),
       takeToken: (hopHost) => buckets.take(workspaceId, hopHost).ok,
+      reauthorize: async () => {
+        const token = bearer(req);
+        if (!token) return false;
+        const decision = await authorizer.authorize(token, workspaceId, controller.signal);
+        return decision.ok && decision.userId === user.userId;
+      },
     });
     const runner = createRunner({
       transport: guarded,
@@ -169,6 +190,7 @@ export function createGatewayServer(options: GatewayOptions): Server {
     } catch {
       outcome = 'tool_error';
     } finally {
+      clearInterval(revocationTimer);
       live.delete(liveKey);
       const count = (perWorkspace.get(workspaceId) ?? 1) - 1;
       if (count <= 0) perWorkspace.delete(workspaceId); else perWorkspace.set(workspaceId, count);
@@ -203,6 +225,10 @@ export function createGatewayServer(options: GatewayOptions): Server {
 
   async function route(req: IncomingMessage, res: ServerResponse) {
     cors(req, res);
+    if (req.headers.origin !== undefined && !origins.has(req.headers.origin)) {
+      reject(res, 403, 'origin_forbidden', 'This origin is not permitted.');
+      return;
+    }
     const path = new URL(req.url ?? '/', 'http://gateway.invalid').pathname;
     if (req.method === 'OPTIONS') {
       const origin = req.headers.origin;

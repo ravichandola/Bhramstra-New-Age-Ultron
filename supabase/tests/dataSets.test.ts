@@ -57,7 +57,7 @@ describe('test case data sets', () => {
     await t.db.as(t.asha, 'insert into public.suites (workspace_id, id, name, base_url, items) values ($1, $2, $3, $4, $5)', [
       t.ws, 'suite-1', 'KYC', 'https://kyc.test', JSON.stringify([{ testCaseId: 'tc-1', order: 0, mode: 'isolated', enabled: true }]),
     ]);
-    const [token] = await t.db.as<{ token: string }>(t.ravi, 'select * from public.create_ci_token($1, $2)', [t.ws, 'CI']);
+    const [token] = await t.db.trustedFixtureAs<{ token: string }>(t.ravi, 'select * from private.security_original_create_ci_token($1, $2)', [t.ws, 'CI']);
     await t.db.pg.query('set role service_role');
     try {
       const { rows } = await t.db.pg.query<{ r: { suites: Array<{ testCases: Array<{ dataSets: unknown }> }> } }>(

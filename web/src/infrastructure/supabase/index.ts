@@ -4,6 +4,7 @@ import { appConfig } from '../config';
 import { supabaseApiRunRepository } from './apiRunRepository';
 import { supabaseApiSuiteRepository } from './apiSuiteRepository';
 import { supabaseAuthGateway } from './authGateway';
+import { supabaseAccountSecurity, supabaseWorkspaceSecurity } from './accountSecurity';
 import { supabaseCiTokenRepository } from './ciTokenRepository';
 import { supabaseConnectorRepository } from './connectorRepository';
 import { supabaseEvidenceRepository } from './evidenceRepository';
@@ -27,6 +28,8 @@ export function createSupabaseServices(db: ClientProvider = browserClient, confi
   return {
     config,
     auth: supabaseAuthGateway(db),
+    accountSecurity: supabaseAccountSecurity(db),
+    workspaceSecurity: supabaseWorkspaceSecurity(db),
     workspaces: supabaseWorkspaceRepository(db),
     members: supabaseMemberRepository(db),
     testCases: supabaseTestCaseRepository(db),

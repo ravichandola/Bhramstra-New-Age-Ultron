@@ -86,10 +86,10 @@ export interface TestUser {
   providers: string[];
 }
 
-export async function freshDb() {
+export async function freshDb(options: { throughMigration?: string } = {}) {
   const pg = new PGlite();
   await pg.exec(AUTH_STUB);
-  for (const file of readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql')).sort()) {
+  for (const file of readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql') && (!options.throughMigration || f <= options.throughMigration)).sort()) {
     await pg.exec(readFileSync(join(MIGRATIONS, file), 'utf8'));
   }
 
@@ -121,5 +121,17 @@ export async function freshDb() {
     }
   }
 
-  return { pg, addUser, as };
+  /** Trusted fixture provisioning only. Calls private historical issuers to model an
+   * existing token/administrative event; never use this helper to test public authorization.
+   * Preserve request claims and leave the connection in its normal database-owner role.
+   */
+  async function trustedFixtureAs<T = Record<string, unknown>>(user: TestUser, sql: string, params: unknown[] = []) {
+    await pg.query('reset role');
+    const previous = (await pg.query<{ claims: string | null }>("select current_setting('request.jwt.claims',true) as claims")).rows[0]!.claims;
+    await pg.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({ sub:user.id,email:user.email,role:'authenticated',app_metadata:{provider:user.providers[0],providers:user.providers} })]);
+    try { return (await pg.query<T>(sql,params)).rows; }
+    finally { await pg.query("select set_config('request.jwt.claims',$1,false)",[previous ?? '']); }
+  }
+
+  return { pg, addUser, as, trustedFixtureAs };
 }
