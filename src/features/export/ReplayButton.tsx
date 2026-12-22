@@ -18,6 +18,8 @@ export function ReplayButton({ session, actions, checkpoints }: {
   // An If condition decides which steps run; it does not check the outcome.
   const conditions = new Set(actions.filter((a) => a.decides).map((a) => a.id));
   const outcomeChecks = checkpoints.filter((c) => !conditions.has(c.id)).length;
+  // The recording keeps a file's name, not the file: a panel replay uploads a stand-in with that name.
+  const uploads = actions.some((a) => a.kind === 'input' && a.elementType === 'file');
 
   const run = async () => {
     if (running) return;
@@ -63,6 +65,11 @@ export function ReplayButton({ session, actions, checkpoints }: {
           {result.passed && outcomeChecks === 0 && (
             <Note icon data-testid="replay-no-checks" className="text-[12px]">
               Actions ran; nothing checked the outcome. Add a checkpoint so a refused or wrong result fails.
+            </Note>
+          )}
+          {uploads && (
+            <Note icon data-testid="replay-upload-stand-in" className="text-[12px]">
+              Upload steps send a stand-in file with the recorded name, not the original file.
             </Note>
           )}
           <ul className="m-0 flex list-none flex-col gap-1 p-0">

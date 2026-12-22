@@ -18,6 +18,12 @@ export interface RawAttempt {
 export const SESSION_EXPIRED_NOTE = 'SESSION_EXPIRED: the app asked for a sign-in in the middle of the run, so the saved login ran out or was ended. Log in again, then re-run. ';
 const expiredNote = (attempt: RawAttempt): string => (attempt.annotations?.some((a) => a.type === 'session-expired') ? SESSION_EXPIRED_NOTE : '');
 
+/** A failed attempt that uploaded a stand-in file says so first: the app may have refused the stand-in, not the step. */
+export const standInNote = (attempt: RawAttempt): string => {
+  const used = attempt.annotations?.filter((a) => a.type === 'upload').map((a) => a.description ?? '') ?? [];
+  return used.length > 0 ? `This run uploaded stand-in files, not the recorded ones (${used.join('; ').slice(0, 300)}). The app may have refused them. ` : '';
+};
+
 /**
  * Google, and other sites with their own bot detection, answer an automated browser with a captcha page. That is not a
  * bug in the app under test and no wait or selector fixes it, so the failure says so instead of "navigation timed out".
@@ -133,7 +139,7 @@ export function aggregateAttempts(
     attempts: attempts.length,
     durationMs: attempts.reduce((sum, a) => sum + (a.durationMs || 0), 0),
     ...(failedStep ? { failedStep } : {}),
-    ...(failed?.error ? { error: cleanError(expiredNote(failed) + botCheckNote(failed.error) + failed.error) } : {}),
+    ...(failed?.error ? { error: cleanError(expiredNote(failed) + standInNote(failed) + botCheckNote(failed.error) + failed.error) } : {}),
     artifacts: artifactsOf(attempts, runDir),
     ...(coverage ? { coverage } : {}),
     ...(steps.length > 0 ? { steps } : {}),

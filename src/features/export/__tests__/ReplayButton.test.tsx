@@ -96,4 +96,22 @@ describe('ReplayButton', () => {
     expect(await screen.findByTestId('replay-result')).toHaveTextContent('Failed');
     expect(screen.queryByTestId('replay-no-checks')).not.toBeInTheDocument();
   });
+
+  it('says that an upload used a stand-in file, whatever the result', async () => {
+    const upload = { id: 'up1', sessionId: 's1', step: 1, kind: 'input', elementType: 'file', label: 'Upload "a.pdf"', selector: '#file', inputValue: 'a.pdf', timestamp: 1, durationMs: 0, result: 'Selected file "a.pdf"' } as ActionItem;
+    replaySession.mockResolvedValueOnce({ ...green, passed: false, error: 'Timeout' });
+    render(<ReplayButton session={session} actions={[upload]} checkpoints={[]} />);
+
+    await userEvent.click(screen.getByTestId('replay-btn'));
+
+    expect(await screen.findByTestId('replay-upload-stand-in')).toHaveTextContent('stand-in file with the recorded name');
+  });
+
+  it('says nothing about uploads when the replay has none', async () => {
+    replaySession.mockResolvedValueOnce(green);
+    render(<ReplayButton session={session} actions={[]} checkpoints={[check]} />);
+    await userEvent.click(screen.getByTestId('replay-btn'));
+    expect(await screen.findByTestId('replay-result')).toBeInTheDocument();
+    expect(screen.queryByTestId('replay-upload-stand-in')).not.toBeInTheDocument();
+  });
 });

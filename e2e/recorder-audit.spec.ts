@@ -291,9 +291,9 @@ test('audit frame shadow modal hover date dialog upload replay', async () => {
   expect(text).toContain('Green');
   expect(appServer.events.filter(e => e.action === 'frame')).toHaveLength(2);
   for (const [action,value] of [['open','saved'],['closed','saved'],['hover','revealed'],['date','2027-04-15'],['confirm','yes']]) expect(appServer.events, action).toContainEqual({ action, value });
-  // Known gap (audit finding 8): a panel replay has no file to upload (UPLOAD_1 is never set), so the step passes
-  // without uploading anything. Recorded here as a fact, not asserted as correct.
-  facts.uploadReplayed = appServer.events.some(e => e.action === 'upload');
+  // Audit finding 8: the recording keeps only the file name, so the replay uploads a stand-in with that name.
+  expect(appServer.events).toContainEqual({ action: 'upload', value: 'audit.txt' });
+  await expect(panel.getByTestId('replay-upload-stand-in')).toBeVisible();
 });
 
 test('audit review edit reorder delete and locator alternative persistence', async () => {

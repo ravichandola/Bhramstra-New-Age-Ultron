@@ -181,6 +181,8 @@ returns to these limits afterwards.
 **Cancel replay** shows "Replay cancelled. Steps that already ran may have changed data." and never a result. The
 companion stops the run: a step that has not started does not run. See [Long recordings](#long-recordings) for how.
 
+**Uploads.** The recording keeps a file's name, not the file. A replay uploads a stand-in with that name: a 1x1 image for PNG, JPEG, GIF and WebP, a one-page PDF, or text. The result says "Upload steps send a stand-in file with the recorded name". Panel replays and suite runs never read `UPLOAD_n`, and the companion drops it from their environment. Only an exported spec run by hand or in CI uploads real files from `UPLOAD_n`. An app that checks the file's content may refuse a stand-in. A failed suite run then says it used one, and the fix today is to run the exported spec with `UPLOAD_n`.
+
 When a replay fails, Export also offers the bug report. Its download uses the `bug-export-*` test ids
 (`bug-export-download-btn`, `bug-export-preview`), and the session export keeps `export-*`.
 

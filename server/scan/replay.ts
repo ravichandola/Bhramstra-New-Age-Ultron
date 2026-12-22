@@ -162,6 +162,17 @@ export function replayConfig(budgetMs: number, headless: boolean): string {
   return `import { defineConfig } from '@playwright/test'; export default defineConfig({ testDir: '.', timeout: ${budgetMs}, retries: 0, use: ${JSON.stringify(use)} });`;
 }
 
+/**
+ * The replay child's environment. Runtime inputs (`PARAM_n`, `UPLOAD_n`) left in the companion's shell are
+ * dropped, as a suite run drops them: they belong to another spec, and an upload then uses its stand-in.
+ */
+export function replayEnvironment(base: NodeJS.ProcessEnv, storageStatePath?: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(base)) if (!/^(PARAM|UPLOAD)_\d+$/.test(key)) env[key] = value;
+  if (storageStatePath) env.AUTH_STATE_PATH = storageStatePath;
+  return env;
+}
+
 export async function runReplay(
   req: ReplayRequest,
   opts: { signal?: AbortSignal; headless?: boolean; storageStatePath?: string } = {}
@@ -176,8 +187,7 @@ export async function runReplay(
   try {
     writeFileSync(join(dir, 'exported.spec.ts'), buildPlaywrightSpec(req.session, req.actions, req.checkpoints, { runTimeouts: RUN_TIMEOUTS }));
     writeFileSync(join(dir, 'playwright.config.ts'), replayConfig(replayBudgetMs(req), opts.headless ?? true));
-    const env: NodeJS.ProcessEnv = { ...process.env };
-    if (opts.storageStatePath) env.AUTH_STATE_PATH = opts.storageStatePath;
+    const env = replayEnvironment(process.env, opts.storageStatePath);
     const { stdout, stderr, code } = await new Promise<{ stdout: string; stderr: string; code: number }>((done) => {
       const child = spawn(
         process.execPath,
