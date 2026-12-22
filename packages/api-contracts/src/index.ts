@@ -122,6 +122,11 @@ export { isCredentialName, looksLikeCredentialLiteral } from './credentialNames.
 export { SUITE_LIMITS, dataColumnNameSchema, dataSetSchema, suiteDefinitionSchema, suiteNameSchema, suiteStepSchema } from './suite.ts';
 export type { DataSet, SuiteDefinition, SuiteStep } from './suite.ts';
 export {
+  EVIDENCE_LIMITS, MASKED_QUERY_VALUE, evidenceCandidatesRequestSchema, evidenceCandidatesResponseSchema,
+  redactedExchangeSchema, specOperationSchema,
+} from './evidence.ts';
+export type { EvidenceCandidatesRequest, EvidenceCandidatesResponse, RedactedExchange, SpecOperation } from './evidence.ts';
+export {
   COMPANION_API_PROTOCOL, companionApiStatusSchema, companionCancelSchema, companionExecuteSchema,
 } from './companionApi.ts';
 export type { CompanionApiStatus, CompanionCancel, CompanionExecute } from './companionApi.ts';

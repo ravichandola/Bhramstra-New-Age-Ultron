@@ -83,7 +83,7 @@ export function parseTokens(value: unknown): TokenStore {
     if (typeof r.userId !== 'string' || !r.userId || typeof r.workspaceId !== 'string' || !r.workspaceId) continue;
     if (!isOrigin(r.origin) || !isOrigin(r.tokenOrigin)) continue;
     if (typeof r.settingsKey !== 'string' || !r.settingsKey) continue;
-    if (r.grant !== 'client_credentials' && r.grant !== 'authorization_code') continue;
+    if (r.grant !== 'client_credentials' && r.grant !== 'authorization_code' && r.grant !== 'password') continue;
     if (!isToken(r.accessToken)) continue;
     if (r.refreshToken !== undefined && !isToken(r.refreshToken)) continue;
     if (typeof r.obtainedAt !== 'number' || !Number.isFinite(r.obtainedAt)) continue;

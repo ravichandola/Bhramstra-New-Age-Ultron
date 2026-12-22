@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 import { settingsKey } from '@bhramastra/api-core';
-import { OAUTH_CALLBACK_TYPE, OAUTH_TOKEN_REMOVE_TYPE, createOAuthExternalListener, handleOAuthCallback, handleTokenRemove, tokenState } from './oauthBridge';
+import { OAUTH_CALLBACK_TYPE, OAUTH_PASSWORD_TYPE, OAUTH_TOKEN_REMOVE_TYPE, createOAuthExternalListener, handleOAuthCallback, handleOAuthPassword, handleTokenRemove, tokenState } from './oauthBridge';
 import { settingsFrom } from './oauthProvider';
 import type { PendingOAuth } from './oauthPrompt';
 import { createTokenStorage, tokenFor } from './oauthTokens';
@@ -388,5 +388,115 @@ describe('removing a token from the extension list', () => {
     const r = run(message, { id: runtimeId, url: prefix }, null);
     await vi.waitFor(() => expect(r.outcome()).toBe(false));
     expect(r.remove).not.toHaveBeenCalled();
+  });
+});
+
+describe('password grant', () => {
+  const pw = { ...cc, grant: 'password', clientSecret: null, clientAuth: 'body' } as const;
+  const passwordCanary = 'password-canary-Hg27kQ';
+  const userCanary = 'user-canary-ana@x.test';
+  const runtimeId = 'my-extension-id';
+  const prefix = 'chrome-extension://my-extension-id/workbench-approval.html';
+  const page = { id: runtimeId, url: `${prefix}#oauth:p1` };
+  const pendingPassword: PendingOAuth = {
+    id: 'p1', userId, workspaceId, workspaceName: 'Acme', consoleOrigin, apiOrigin: API, settings: pw, state: '', verifier: '',
+    authorizeUrl: '', redirectUri: '', expiresAt: 9e12, windowId: 3,
+  };
+  const msg = (over: object = {}) => ({ type: OAUTH_PASSWORD_TYPE, id: 'p1', username: userCanary, password: passwordCanary, ...over });
+  const leak = (value: unknown) => {
+    const text = JSON.stringify(value);
+    expect(text).not.toContain(passwordCanary);
+    expect(text).not.toContain(userCanary);
+  };
+  function finish(ctx: Ctx, message: unknown, from: object = page) {
+    return new Promise<{ handled: boolean; reply?: any }>((resolve) => {
+      const handled = handleOAuthPassword(message, from, runtimeId, prefix, ctx.deps, (reply) => resolve({ handled: true, reply }));
+      if (!handled) resolve({ handled: false });
+    });
+  }
+
+  it('Get token opens the window without a state, verifier or address, and makes no token call', async () => {
+    const ctx = setup({ open: 'opened' });
+    const { reply } = await ask(ctx, message('START', { oauth: pw }));
+    expect(reply).toEqual({ type: 'BHRAMASTRA_WORKBENCH_OAUTH_START_RESULT', version: 1, status: 'opened' });
+    expect(ctx.fetchMock).not.toHaveBeenCalled();
+    expect(ctx.prompt.open.mock.calls[0]![0]).toMatchObject({ settings: pw, state: '', verifier: '', authorizeUrl: '', redirectUri: '' });
+  });
+
+  it('status gives no redirect address for this grant', async () => {
+    expect((await ask(setup(), message('STATUS', { oauth: pw }))).reply).not.toHaveProperty('redirectUri');
+  });
+
+  it('exchanges the user name and password, approves the token address, keeps only the tokens and ends the window', async () => {
+    const ctx = setup({ pending: pendingPassword });
+    const { reply } = await finish(ctx, msg());
+    expect(reply).toEqual({ ok: true });
+    expect(ctx.approvals.approve).toHaveBeenCalledWith(userId, IDP);
+    expect(Object.fromEntries(new URLSearchParams(String(ctx.fetchMock.mock.calls[0]![1]!.body)))).toMatchObject({
+      grant_type: 'password', username: userCanary, password: passwordCanary, client_id: 'workbench',
+    });
+    const stored = tokenFor(await ctx.tokens.read(), scopeOf(pw));
+    expect(stored).toMatchObject({ accessToken, refreshToken, grant: 'password' });
+    leak(await ctx.tokens.read());
+    expect(ctx.prompt.finish).toHaveBeenCalledWith('p1', false);
+    leak(reply);
+    leak(ctx.prompt.open.mock.calls);
+  });
+
+  it('ignores a message that is not from the extension\'s own page, or is not shaped right', async () => {
+    const ctx = setup({ pending: pendingPassword });
+    for (const from of [{ id: 'other', url: `${prefix}#oauth:p1` }, { id: runtimeId, url: 'https://evil.test/' }, {}]) {
+      expect((await finish(ctx, msg(), from)).handled).toBe(false);
+    }
+    expect((await finish(ctx, { ...msg(), type: 'x' })).handled).toBe(false);
+    expect((await finish(ctx, msg({ id: 5 }))).handled).toBe(false);
+    expect(ctx.fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses a missing or huge user name or password without a call, and keeps the window', async () => {
+    for (const over of [{ username: '' }, { password: '' }, { username: 5 }, { password: null }, { username: 'a'.repeat(257) }, { password: 'a'.repeat(1025) }]) {
+      const ctx = setup({ pending: pendingPassword });
+      expect((await finish(ctx, msg(over))).reply).toEqual({ ok: false, code: 'check_failed' });
+      expect(ctx.fetchMock).not.toHaveBeenCalled();
+      expect(ctx.prompt.finish).not.toHaveBeenCalled();
+    }
+  });
+
+  it('says expired when there is no pending entry, and refuses an entry of another grant', async () => {
+    const none = setup({ pending: null });
+    expect((await finish(none, msg())).reply).toEqual({ ok: false, code: 'expired' });
+    const other = setup();
+    expect((await finish(other, msg())).reply).toEqual({ ok: false, code: 'check_failed' });
+    expect(none.fetchMock).not.toHaveBeenCalled();
+    expect(other.fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('checks the account again before sending the password anywhere', async () => {
+    const ctx = setup({ pending: pendingPassword, userId: 'someone-else' });
+    expect((await finish(ctx, msg())).reply).toEqual({ ok: false, code: 'account_mismatch' });
+    expect(ctx.fetchMock).not.toHaveBeenCalled();
+    expect(ctx.approvals.approve).not.toHaveBeenCalled();
+  });
+
+  it('gives only the error name for a refused password, never the provider words, and lets the person try again', async () => {
+    const ctx = setup({
+      pending: pendingPassword,
+      fetch: async () => new Response(JSON.stringify({ error: 'invalid_grant', error_description: `bad ${passwordCanary} for ${userCanary}` }), { status: 400 }),
+    });
+    const { reply } = await finish(ctx, msg());
+    expect(reply).toEqual({ ok: false, code: 'oauth_token_failed', name: 'invalid_grant' });
+    leak(reply);
+    expect((await ctx.tokens.read()).items).toEqual([]);
+    expect(ctx.prompt.finish).not.toHaveBeenCalled();
+  });
+
+  it('says unreachable when the call fails, and logs nothing with the password', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const ctx = setup({ pending: pendingPassword, fetch: async () => { throw new TypeError(`offline ${passwordCanary}`); } });
+    const { reply } = await finish(ctx, msg());
+    expect(reply).toEqual({ ok: false, code: 'oauth_token_unreachable' });
+    leak(reply);
+    leak(log.mock.calls);
+    log.mockRestore();
   });
 });

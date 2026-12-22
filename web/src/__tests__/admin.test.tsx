@@ -59,6 +59,7 @@ const services = {
   features: { mine: api.myFeatures, access: api.featureAccess, set: api.setFeature },
   workbenchConnection: { check: api.checkWorkbenchConnection },
   savedRequests: { tree: vi.fn(async () => ({ folders: [], requests: [] })) },
+  evidence: {},
   config: {
     configured: true,
     region: 'ap-northeast-1',
