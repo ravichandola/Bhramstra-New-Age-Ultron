@@ -152,6 +152,19 @@ describe('Workbench HTTP fixture', () => {
       expect((await fetch(`${fixture.origin}/oauth/protected`, { headers: { Authorization: `Bearer ${access_token}` } })).status).toBe(200);
     });
 
+    it('issues tokens for the password grant with a refresh token, renews with it once per issue, and refuses a wrong password', async () => {
+      const call = async (fields: Record<string, string>) => {
+        const response = await token({ headers: { Authorization: basic }, body: new URLSearchParams(fields) });
+        return { status: response.status, body: await response.json() as Record<string, string> };
+      };
+      const ok = await call({ grant_type: 'password', username: FIXTURE_OAUTH.username, password: FIXTURE_OAUTH.password, scope: 'read' });
+      expect(ok.status).toBe(200);
+      expect(ok.body).toMatchObject({ token_type: 'Bearer', scope: 'read', refresh_token: expect.stringContaining('fixture-refresh-') });
+      expect(await call({ grant_type: 'password', username: FIXTURE_OAUTH.username, password: 'nope' })).toMatchObject({ status: 400, body: { error: 'invalid_grant' } });
+      expect(await call({ grant_type: 'refresh_token', refresh_token: 'nope' })).toMatchObject({ status: 400, body: { error: 'invalid_grant' } });
+      expect((await call({ grant_type: 'refresh_token', refresh_token: ok.body.refresh_token! })).status).toBe(200);
+    });
+
     it('refuses a wrong client, another grant, and a missing or revoked token', async () => {
       expect((await token({ headers: { Authorization: 'Basic ' + Buffer.from('x:y').toString('base64') }, body: form() })).status).toBe(401);
       expect((await token({ headers: { Authorization: basic }, body: new URLSearchParams({ grant_type: 'password' }) })).status).toBe(400);

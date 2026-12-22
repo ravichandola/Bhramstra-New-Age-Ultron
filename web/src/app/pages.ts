@@ -1,5 +1,5 @@
 import {
-  BarChart3, Database, FlaskConical, ToggleRight, FileText, History, KeyRound, Layers, LayoutDashboard, ListChecks, Link2, Play, Plug, ScanLine, ShieldCheck, Terminal, Users, type LucideIcon,
+  BarChart3, Cloud, Database, FlaskConical, ToggleRight, FileText, History, KeyRound, Layers, LayoutDashboard, ListChecks, Link2, Play, Plug, ScanLine, ShieldCheck, Terminal, Users, type LucideIcon,
 } from 'lucide-react';
 import type { ComponentType } from 'react';
 import type { Services } from '../application/ports';
@@ -7,6 +7,7 @@ import type { PageId, ScreenProps } from '../application/screen';
 import type { FeatureId } from '../shared-kernel/features';
 import { ActivityPage } from '../features/activity/ActivityPage';
 import { EvidencePage } from '../features/api-evidence/EvidencePage';
+import { HostedAdminPage } from '../features/api-workbench/hosted/HostedAdminPage';
 import { WorkbenchPage } from '../features/api-workbench/WorkbenchPage';
 import { FeaturesPage } from '../features/feature-access/FeaturesPage';
 import { FunctionalTestsPage } from '../features/functional-tests/FunctionalTestsPage';
@@ -64,4 +65,5 @@ export const PAGES: ReadonlyArray<PageEntry> = [
   { id: 'rules', label: 'Sign-in and review rules', group: 'Manage', icon: ShieldCheck, adminOnly: true, Screen: ReviewRulesPage },
   { id: 'data', label: 'Data and region', group: 'Manage', icon: Database, adminOnly: true, Screen: DataRegionPage },
   { id: 'activity', label: 'Activity log', group: 'Manage', icon: History, adminOnly: true, Screen: ActivityPage },
+  { id: 'workbench-admin', label: 'Workbench hosted', group: 'Manage', icon: Cloud, adminOnly: true, requires: 'hostedAdmin', Screen: HostedAdminPage },
 ];

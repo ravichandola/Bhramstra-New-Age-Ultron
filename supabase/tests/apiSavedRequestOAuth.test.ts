@@ -56,6 +56,58 @@ const code = {
 };
 const oauth = (values: Record<string, unknown>) => ({ type: 'oauth2', values });
 
+const password = { ...cc, grant: 'password', clientSecret: null, clientAuth: 'body' };
+
+// WB-EXE-05b
+describe('saved requests: OAuth 2.0 password grant', () => {
+  it('saves the grant with or without a client secret name, for every role, and reads it back unchanged', async () => {
+    const cases: [TestUser, unknown][] = [
+      [t.asha, oauth(password)],
+      [t.kiran, oauth({ ...password, clientSecret: { secret: 'client_secret' }, clientAuth: 'basic' })],
+      [t.meera, oauth({ ...password, scopes: 'openid offline_access', audience: 'https://api.test' })],
+      [t.ravi, oauth({ ...password, authUrl: 'https://auth.test/oauth/authorize' })],
+    ];
+    for (const [user, auth] of cases) {
+      const saved = await create(user, `P ${JSON.stringify(auth).length}`, withAuth(auth));
+      expect((saved.content.definition as { auth: unknown }).auth).toEqual(auth);
+    }
+  });
+
+  it('holds no user name or password: any such key is refused', async () => {
+    await refused(oauth({ ...password, username: 'ana' }));
+    await refused(oauth({ ...password, password: 'hunter22' }));
+    await refused(oauth({ ...password, userName: 'ana', pass: 'x' }));
+  });
+
+  it('keeps every other rule for this grant', async () => {
+    await refused(oauth({ ...password, clientSecret: 'sk_live_123' }));
+    await refused(oauth({ ...password, clientSecret: { secret: 'Sk_Live' } }));
+    await refused(oauth({ ...password, clientSecret: { secret: 'client_secret', value: 'abc' } }));
+    await refused(oauth({ ...password, tokenUrl: 'https://auth.test/token?password=abc' }));
+    await refused(oauth({ ...password, tokenUrl: '' }));
+    await refused(oauth({ ...password, clientId: '  ' }));
+    await refused(oauth({ ...password, scopes: 'a  b' }));
+    await refused(oauth({ ...password, clientAuth: 'jwt' }));
+    await refused(oauth({ ...password, accessToken: 'eyJ' }));
+    await refused(oauth({ ...password, refreshToken: 'abc' }));
+    const { audience: _audience, ...withoutAudience } = password;
+    await refused(oauth(withoutAudience));
+  });
+
+  it('still refuses a missing client secret for client credentials, and other unknown grants', async () => {
+    await refused(oauth({ ...cc, clientSecret: null }));
+    await refused(oauth({ ...password, grant: 'implicit' }));
+    await refused(oauth({ ...password, grant: 'PASSWORD' }));
+    await refused(oauth({ ...password, grant: null }));
+  });
+
+  it('does not write the grant, a secret name or an address into the activity log', async () => {
+    await create(t.asha, 'Items', withAuth(oauth({ ...password, clientSecret: { secret: 'client_secret' } })));
+    const log = await t.db.pg.query('select * from public.activity_log');
+    for (const text of ['client_secret', 'auth.test', 'oauth', 'password']) expect(JSON.stringify(log.rows)).not.toContain(text);
+  });
+});
+
 describe('saved requests: OAuth 2.0 settings', () => {
   it('saves both grants for every role and reads them back unchanged', async () => {
     const cases: [TestUser, unknown][] = [
@@ -102,7 +154,7 @@ describe('saved requests: OAuth 2.0 settings', () => {
   });
 
   it('refuses unknown grants and client authentication', async () => {
-    await refused(oauth({ ...cc, grant: 'password' }));
+    await refused(oauth({ ...cc, grant: 'Password' }));
     await refused(oauth({ ...cc, grant: 'implicit' }));
     await refused(oauth({ ...cc, grant: null }));
     await refused(oauth({ ...cc, clientAuth: 'jwt' }));

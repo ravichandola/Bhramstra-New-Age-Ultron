@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { OAUTH_CALLBACK_TYPE } from '../../apiWorkbench/oauthBridge';
+import { OAUTH_CALLBACK_TYPE, OAUTH_PASSWORD_TYPE } from '../../apiWorkbench/oauthBridge';
 import { OAUTH_PENDING_KEY } from '../../apiWorkbench/oauthPrompt';
 import { OAuthPage } from './OAuthPage';
 
@@ -130,5 +130,84 @@ describe('OAuthPage', () => {
     await user.click(await screen.findByRole('button', { name: 'Cancel' }));
     expect(window.close).toHaveBeenCalled();
     expect(launchWebAuthFlow).not.toHaveBeenCalled();
+  });
+});
+
+describe('OAuthPage: password grant', () => {
+  const sendMessage = vi.fn();
+  const launchWebAuthFlow = vi.fn();
+  const passwordPending = {
+    ...pending,
+    settings: { ...pending.settings, grant: 'password', authUrl: '', clientSecret: null },
+    state: '', verifier: '', authorizeUrl: '', redirectUri: '',
+  };
+  beforeEach(() => {
+    sendMessage.mockReset().mockResolvedValue({ ok: true });
+    launchWebAuthFlow.mockReset();
+    vi.stubGlobal('close', vi.fn());
+    vi.stubGlobal('chrome', {
+      runtime: { sendMessage }, identity: { launchWebAuthFlow },
+      storage: { session: { get: vi.fn(async () => ({ [OAUTH_PENDING_KEY]: passwordPending })) } },
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('warns that the grant is discouraged, shows where the token is used and comes from, and asks for the two values', async () => {
+    render(<OAuthPage id="p1" />);
+    expect(await screen.findByRole('heading', { name: /api\.test/ })).toBeInTheDocument();
+    expect(screen.getByRole('note')).toHaveTextContent(/RFC 9700/);
+    expect(screen.getByRole('note')).toHaveTextContent(/not saved/i);
+    expect(screen.getByRole('region', { name: 'Where it is used' })).toHaveTextContent('https://tokens.test');
+    expect(screen.getByLabelText('User name')).toBeInTheDocument();
+    const password = screen.getByLabelText('Password');
+    expect(password).toHaveAttribute('type', 'password');
+    expect(password).toHaveAttribute('autocomplete', 'off');
+    expect(launchWebAuthFlow).not.toHaveBeenCalled();
+  });
+
+  it('sends the values once to the worker, empties the fields, and closes when it works', async () => {
+    const user = userEvent.setup();
+    render(<OAuthPage id="p1" />);
+    await user.type(await screen.findByLabelText('User name'), 'ana@x.test');
+    await user.type(screen.getByLabelText('Password'), 'hunter22');
+    await user.click(screen.getByRole('button', { name: 'Get token' }));
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(sendMessage).toHaveBeenCalledWith({ type: OAUTH_PASSWORD_TYPE, id: 'p1', username: 'ana@x.test', password: 'hunter22' });
+    await waitFor(() => expect(window.close).toHaveBeenCalled());
+    expect(launchWebAuthFlow).not.toHaveBeenCalled();
+    expect(document.body.textContent).not.toContain('hunter22');
+  });
+
+  it('does not send without both values', async () => {
+    const user = userEvent.setup();
+    render(<OAuthPage id="p1" />);
+    await user.type(await screen.findByLabelText('User name'), 'ana');
+    expect(screen.getByRole('button', { name: 'Get token' })).toBeDisabled();
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('names the provider error without its words, clears the password, and lets the person type it again', async () => {
+    const user = userEvent.setup();
+    sendMessage.mockResolvedValue({ ok: false, code: 'oauth_token_failed', name: 'invalid_grant' });
+    render(<OAuthPage id="p1" />);
+    await user.type(await screen.findByLabelText('User name'), 'ana');
+    await user.type(screen.getByLabelText('Password'), 'wrong-one');
+    await user.click(screen.getByRole('button', { name: 'Get token' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('invalid_grant');
+    expect(screen.getByLabelText('Password')).toHaveValue('');
+    expect(screen.getByLabelText('User name')).toHaveValue('ana');
+    expect(document.body.textContent).not.toContain('wrong-one');
+    expect(window.close).not.toHaveBeenCalled();
+  });
+
+  it('ends the window when the request is no longer valid', async () => {
+    const user = userEvent.setup();
+    sendMessage.mockResolvedValue({ ok: false, code: 'expired' });
+    render(<OAuthPage id="p1" />);
+    await user.type(await screen.findByLabelText('User name'), 'ana');
+    await user.type(screen.getByLabelText('Password'), 'pw');
+    await user.click(screen.getByRole('button', { name: 'Get token' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('This request has ended');
+    expect(screen.queryByRole('button', { name: 'Get token' })).not.toBeInTheDocument();
   });
 });

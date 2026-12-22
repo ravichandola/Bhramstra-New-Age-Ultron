@@ -96,3 +96,35 @@ to `connect-src`.
 - Variable: worker CPU time, outbound traffic and kept bytes.
 - From R2, report the cost per hosted run on the pilot's real suites before any plan limit is set
   ([NFR-COST-01](./02-requirements.md#4-non-functional-requirements)).
+
+## 10. Cloud gateway (R1, code state)
+
+What exists in the repository (plan [09](../plans/workbench/09-cloud-gateway.md)):
+
+| Part | Where |
+| --- | --- |
+| Destination guard (pure, injected DNS resolver) | `packages/api-core/src/destinationGuard.ts` |
+| Request validation and token buckets (5 per second per host, per workspace and a workspace total) | `packages/api-core/src/gatewayLimits.ts` |
+| SSRF corpus (hostile URLs, fake DNS, redirect chains) | `packages/api-testing/src/ssrf/` |
+| Gateway: `GET /health`, `POST /v1/execute` (NDJSON), `POST /v1/cancel` | `server/api/gateway/` |
+| Image, compose service, egress rule and test skeleton | `infra/gateway/` |
+
+How it behaves:
+
+- Every request needs `Authorization: Bearer <Supabase JWT>`. The gateway asks a `GatewayAuthorizer` port; a refusal is
+  401, 403 or 503 and nothing is sent. Cancel works only for the same user in the same workspace (otherwise 404).
+- The guard runs inside the transport the gateway builds, once per connection and once per redirect hop. A refusal ends
+  the stream with `config_error destination_guard` and no reason, so callers cannot learn which internal names exist.
+  The reason goes to the log and the `guard_refused` counter.
+- Over the limit the answer is 429 with `Retry-After` and a message naming the host.
+- Logs are one JSON line each, built from a fixed list of fields: execution ID, workspace, host, outcome, status,
+  bytes, timings. Never URL query, headers, bodies, scopes or tokens (a canary test greps all output).
+- A cloud send with an auth secret is refused with "Cloud sends need hosted secrets." until plan 14.
+
+**Not wired yet:** the real network transport (undici, `packages/api-node`, plan 08) and the Supabase authorizer
+(`api_gateway_authorize`, needs a migration). `server/api/gateway/main.ts` starts the service with ports that refuse
+everything, so the image and health route can be deployed and the egress rules tested before anything can be sent.
+
+**Not verified:** the egress firewall (`infra/gateway/egress/`) and any real-network behaviour. Before turning the cloud
+runner on, run `egress-test.sh` on the target host (and the same checks against the managed firewall) and keep the
+output. Do not set `HTTP_PROXY`, `HTTPS_PROXY` or `NO_PROXY` for the gateway.

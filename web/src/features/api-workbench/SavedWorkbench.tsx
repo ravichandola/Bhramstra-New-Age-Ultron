@@ -17,6 +17,7 @@ import { ImportModal } from './ImportModal';
 import { ProfilesManagerModal } from './ProfilesManagerModal';
 import { ProfileSwitcher } from './ProfileSwitcher';
 import { RequestEditor } from './RequestEditor';
+import { HistoryDrawer } from './HistoryDrawer';
 import { RevisionsDrawer } from './RevisionsDrawer';
 import { SaveConflictNote } from './SaveConflictNote';
 import { SaveRequestDrawer } from './SaveRequestDrawer';
@@ -50,6 +51,7 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [profilesOpen, setProfilesOpen] = useState(false);
   const [cookiesOpen, setCookiesOpen] = useState(false);
+  const [sendHistoryOpen, setSendHistoryOpen] = useState(false);
   const [sidebarHidden, setSidebarHidden] = useState(false);
   const [extStatus, setExtStatus] = useState<ExtensionConnectionStatus | 'checking' | null>(null);
   const [recentHistory, setRecentHistory] = useState<RecentRunItem[]>([]);
@@ -306,6 +308,15 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
 
         <button
           type="button"
+          onClick={() => setSendHistoryOpen(true)}
+          className="hidden items-center gap-1.5 rounded-lg border border-transparent bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-wb-muted transition hover:bg-wb-elevated hover:text-wb-text xl:inline-flex"
+        >
+          <History size={13} aria-hidden="true" />
+          Sends
+        </button>
+
+        <button
+          type="button"
           onClick={() => setImportOpen(true)}
           className="hidden items-center gap-1.5 rounded-lg border border-transparent bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-wb-muted transition hover:bg-wb-elevated hover:text-wb-text xl:inline-flex"
         >
@@ -358,6 +369,9 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
               </MenuItem>
             )}
             {hasExtensionCheck && <MenuSeparator />}
+            <MenuItem icon={History} onSelect={() => setSendHistoryOpen(true)}>
+              Send history
+            </MenuItem>
             <MenuItem icon={Upload} onSelect={() => setImportOpen(true)}>
               Import…
             </MenuItem>
@@ -513,6 +527,15 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
           canViewActivity={workspaceRole === 'owner' || workspaceRole === 'admin'}
           onRestore={doc.restore}
           onClose={() => setHistoryOpen(false)}
+        />
+      )}
+      {sendHistoryOpen && (
+        <HistoryDrawer
+          workspaceId={workspaceId}
+          local={recentHistory}
+          canDeleteAny={roleAllows(workspaceRole, 'settings.write')}
+          onOpenDraft={(draft) => void doc.openDraft(draft)}
+          onClose={() => setSendHistoryOpen(false)}
         />
       )}
       {saveAsOpen && (

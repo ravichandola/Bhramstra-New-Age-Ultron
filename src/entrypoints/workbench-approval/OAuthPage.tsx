@@ -1,6 +1,6 @@
-import { Button, Card, Note } from '@bhramastra/ui';
+import { Button, Card, Field, Input, Note } from '@bhramastra/ui';
 import { useEffect, useState } from 'react';
-import { OAUTH_CALLBACK_TYPE, type OAuthCallbackReply } from '../../apiWorkbench/oauthBridge';
+import { OAUTH_CALLBACK_TYPE, OAUTH_PASSWORD_TYPE, type OAuthCallbackReply } from '../../apiWorkbench/oauthBridge';
 import { OAUTH_PENDING_KEY, readPendingOAuth, type PendingOAuth } from '../../apiWorkbench/oauthPrompt';
 
 type View = { state: 'loading' } | { state: 'gone' } | { state: 'ready'; pending: PendingOAuth };
@@ -24,6 +24,84 @@ function failureMessage(reply: Extract<OAuthCallbackReply, { ok: false }>): stri
     return `The provider did not give a token${reply.name ? ` (${reply.name})` : ''}. Check the client and the scopes, then press Get token again.`;
   }
   return FAILURE[reply.code] ?? 'Could not get a token. Press Get token in the Console again.';
+}
+
+/**
+ * The window for the OAuth 2.0 password grant. It asks for a user name and password, sends them once to the worker and
+ * empties the password at once, whatever the answer. They live in this page's memory while the person types, and
+ * nowhere else: not in the pending entry, storage or the Console. RFC 9700 discourages the grant, and the window says so.
+ */
+function PasswordPanel({ pending }: { pending: PendingOAuth }) {
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [progress, setProgress] = useState<Progress>({ phase: 'idle' });
+  const { settings } = pending;
+  const tokenOrigin = new URL(settings.tokenUrl).origin;
+  const working = progress.phase === 'working';
+
+  async function submit() {
+    if (working || username === '' || password === '') return;
+    const typed = { username, password };
+    setPassword('');
+    setProgress({ phase: 'working' });
+    let reply: OAuthCallbackReply | undefined;
+    try {
+      reply = (await chrome.runtime.sendMessage({ type: OAUTH_PASSWORD_TYPE, id: pending.id, ...typed })) as OAuthCallbackReply | undefined;
+    } catch {
+      reply = undefined;
+    }
+    if (reply?.ok === true) {
+      setUsername('');
+      setProgress({ phase: 'done' });
+      window.close();
+      return;
+    }
+    const message = reply ? failureMessage(reply) : 'Could not get a token. Press Get token in the Console again.';
+    // A refused password or an unreachable address can be tried again here. Any other answer means the extension ended it.
+    const retry = reply?.ok === false && ['oauth_token_failed', 'oauth_token_unreachable', 'check_failed', 'missing_secret'].includes(reply.code);
+    setProgress({ phase: 'failed', message, retry });
+  }
+
+  const ended = progress.phase === 'failed' && !progress.retry;
+  return (
+    <main className="flex flex-col gap-3 p-4">
+      <h1 className="text-[16px] font-semibold text-text">Get a token for {new URL(pending.apiOrigin).host}</h1>
+      <Card as="section" aria-label="Where it is used">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[13px]">
+          <dt className="text-muted">Workspace</dt><dd className="break-all">{pending.workspaceName}</dd>
+          <dt className="text-muted">Token used for</dt><dd className="break-all text-[15px] font-semibold">{pending.apiOrigin}</dd>
+          <dt className="text-muted">Password goes to</dt><dd className="break-all text-[15px] font-semibold">{tokenOrigin}</dd>
+          <dt className="text-muted">Client</dt><dd className="break-all">{settings.clientId}</dd>
+          <dt className="text-muted">Scopes</dt><dd className="break-all">{settings.scopes || 'The provider\'s default'}</dd>
+        </dl>
+      </Card>
+      <Note tone="info" icon role="note">
+        RFC 9700 discourages the password grant, because this extension then handles your password. Use it only when the
+        provider offers nothing else. The password is sent once to {tokenOrigin}, is not saved and is not shown again.
+        Only the token is kept, in this extension on this computer.
+      </Note>
+      {!ended && (
+        <form className="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+          <Field label="User name">
+            <Input value={username} autoComplete="off" spellCheck={false} maxLength={256} disabled={working || progress.phase === 'done'} onChange={(event) => setUsername(event.target.value)} />
+          </Field>
+          <Field label="Password">
+            <Input type="password" value={password} autoComplete="off" spellCheck={false} maxLength={1024} disabled={working || progress.phase === 'done'} onChange={(event) => setPassword(event.target.value)} />
+          </Field>
+        </form>
+      )}
+      {progress.phase === 'failed' && <Note tone="error" icon live="assertive">{progress.message}</Note>}
+      {progress.phase === 'done' && <Note tone="success" icon live="polite">Token received. You can close this window.</Note>}
+      <div className="flex gap-2">
+        {!ended && (
+          <Button variant="primary" disabled={working || progress.phase === 'done' || username === '' || password === ''} onClick={() => void submit()}>
+            {working ? 'Getting token…' : 'Get token'}
+          </Button>
+        )}
+        <Button onClick={() => window.close()}>{ended ? 'Close' : 'Cancel'}</Button>
+      </div>
+    </main>
+  );
 }
 
 /**
@@ -81,6 +159,7 @@ export function OAuthPage({ id }: { id: string }) {
     );
   }
   const { pending } = view;
+  if (pending.settings.grant === 'password') return <PasswordPanel pending={pending} />;
   const { settings } = pending;
   const signInOrigin = new URL(settings.authUrl).origin;
   const tokenOrigin = new URL(settings.tokenUrl).origin;
