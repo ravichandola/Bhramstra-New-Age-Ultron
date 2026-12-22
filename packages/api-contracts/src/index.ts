@@ -121,3 +121,32 @@ export { isCredentialName, looksLikeCredentialLiteral } from './credentialNames.
 
 export { SUITE_LIMITS, dataColumnNameSchema, dataSetSchema, suiteDefinitionSchema, suiteNameSchema, suiteStepSchema } from './suite.ts';
 export type { DataSet, SuiteDefinition, SuiteStep } from './suite.ts';
+
+export {
+  CLI_EXIT,
+  PACK_DIR,
+  PACK_MANIFEST_VERSION,
+  REPORT_VERSION,
+  packEnvironmentFileSchema,
+  packFilePathSchema,
+  packManifestSchema,
+  packManifestVersionStatus,
+  packRequestFileSchema,
+  packSuiteFileSchema,
+  publishSummarySchema,
+  reportCheckSchema,
+  reportStepSchema,
+  reportTotalsSchema,
+  runReportSchema,
+} from './pack.ts';
+export type {
+  CliExitCode,
+  ManifestVersionStatus,
+  PackEnvironmentFile,
+  PackManifest,
+  PackRequestFile,
+  PackSuiteFile,
+  PublishSummary,
+  ReportStep,
+  RunReport,
+} from './pack.ts';
