@@ -2,19 +2,13 @@ import type { ReportRepository } from '../../application/ports';
 import type { RegressionResult, RegressionRun, TeamMetric, TeamRun, TeamScan } from '../../domain/reports';
 import { check, type ClientProvider } from './client';
 
-/** The remembered answer for `key`, or a new request. A failed request is forgotten, so it can be tried again. */
-function once<T>(cache: Map<string, Promise<T>>, key: string, load: () => Promise<T>): Promise<T> {
-  let found = cache.get(key);
-  if (!found) {
-    found = load();
-    cache.set(key, found);
-    found.catch(() => cache.delete(key));
-  }
-  return found;
-}
-
 export function supabaseReportRepository(db: ClientProvider): ReportRepository {
-  const files = new Map<string, Promise<string>>();
+  async function download(path: string): Promise<Blob> {
+    const { data, error, response } = await db().functions.invoke('security-download', { body: { path }, timeout: 15_000 });
+    const media = response?.headers.get('x-evidence-content-type');
+    if (error || !(data instanceof Blob) || !media || !['application/json','text/plain','image/png','image/jpeg'].includes(media)) throw new Error('Evidence is unavailable, expired or requires a sanitized review.');
+    return new Blob([data], { type: media });
+  }
   return {
     async runs(workspaceId, limit = 50) {
       const [runs, suites] = await Promise.all([
@@ -108,16 +102,13 @@ export function supabaseReportRepository(db: ClientProvider): ReportRepository {
     },
 
     async fileLink(path) {
-      const { data, error } = await db().storage.from('workspace').createSignedUrl(path, 300);
-      if (error || !data) throw new Error('Could not open the file. It may have been removed by the retention rules.');
-      return data.signedUrl;
+      const blob = await download(path);
+      const link=URL.createObjectURL(blob);
+      // A browser-local downloaded copy cannot be remotely recalled; bound this object's lifetime.
+      setTimeout(()=>URL.revokeObjectURL(link),60_000);
+      return link;
     },
 
-    // A shared report never changes, so it is downloaded once per visit.
-    fileText: (path) => once(files, path, async () => {
-      const { data, error } = await db().storage.from('workspace').download(path);
-      if (error || !data) throw new Error('Could not open the report. It may have been removed by the retention rules.');
-      return data.text();
-    }),
+    fileText: async (path) => (await download(path)).text(),
   };
 }
