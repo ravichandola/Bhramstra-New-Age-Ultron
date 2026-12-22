@@ -1,3 +1,4 @@
+import { looksLikeCredentialLiteral } from '@bhramastra/api-contracts';
 import { healCandidates, renderBodyLocator, renderLocator } from '../locators/playwright';
 import { gestureCall, gestureHelperLines, replayableGesture } from './gestureLines';
 import { BASE_BUDGET_MS, runBudgetMs } from '../regression/limits';
@@ -45,6 +46,40 @@ export function testTitle(session: Pick<RecordingSession, 'targetLabel' | 'aiSum
   return session.aiSummary?.title || `${session.targetLabel} journey`;
 }
 
+function scrubExportText(value: string): string {
+  const redacted = redactSensitiveText(value);
+  return looksLikeCredentialLiteral(redacted) ? '[redacted-credential]' : redacted;
+}
+
+function sanitizeExportAction(action: ActionItem): ActionItem {
+  const maskedInput =
+    action.inputValue === undefined
+      ? undefined
+      : action.dataRef
+        ? action.inputValue
+        : scrubExportText(redactTypedValue({ label: action.label, elementType: action.elementType }, action.inputValue));
+  const rawInput = action.inputValue?.trim();
+  const redactLabel = (text: string) =>
+    scrubExportText(
+      rawInput && !action.dataRef && maskedInput !== rawInput ? text.split(rawInput).join(maskedInput ?? '[redacted]') : text,
+    );
+  return {
+    ...action,
+    label: redactLabel(action.label),
+    ...(action.aiLabel !== undefined ? { aiLabel: redactLabel(action.aiLabel) } : {}),
+    result: redactLabel(action.result),
+    ...(maskedInput !== undefined ? { inputValue: maskedInput } : {}),
+  };
+}
+
+function sanitizeExportCheckpoint(cp: CheckpointItem): CheckpointItem {
+  return {
+    ...cp,
+    expectedValue: scrubExportText(cp.expectedValue),
+    actualValue: scrubExportText(cp.actualValue),
+  };
+}
+
 export function buildSessionJson(
   session: RecordingSession,
   actions: ActionItem[],
@@ -53,9 +88,13 @@ export function buildSessionJson(
   const payload: ExportPayload = {
     schemaVersion: 1,
     exportedAt: new Date().toISOString(),
-    session,
-    actions,
-    checkpoints,
+    session: {
+      ...session,
+      entryRoute: scrubExportText(session.entryRoute),
+      ...(session.pages ? { pages: session.pages.map(scrubExportText) } : {}),
+    },
+    actions: actions.map(sanitizeExportAction),
+    checkpoints: checkpoints.map(sanitizeExportCheckpoint),
   };
   return JSON.stringify(payload, null, 2);
 }
@@ -90,7 +129,8 @@ export function buildSessionCsv(
     'entryRoute',
   ].join(',');
 
-  const actionRows = actions.map((action) =>
+  const safeEntryRoute = scrubExportText(session.entryRoute);
+  const actionRows = actions.map(sanitizeExportAction).map((action) =>
     [
       'action',
       action.step,
@@ -107,13 +147,13 @@ export function buildSessionCsv(
       action.durationMs,
       action.result,
       session.origin,
-      session.entryRoute,
+      safeEntryRoute,
     ]
       .map(escapeCsvCell)
       .join(',')
   );
 
-  const checkpointRows = checkpoints.map((cp, index) =>
+  const checkpointRows = checkpoints.map(sanitizeExportCheckpoint).map((cp, index) =>
     [
       'checkpoint',
       index + 1,
@@ -128,7 +168,7 @@ export function buildSessionCsv(
       0,
       `${cp.status} (${cp.actualValue})`,
       session.origin,
-      session.entryRoute,
+      safeEntryRoute,
     ]
       .map(escapeCsvCell)
       .join(',')
