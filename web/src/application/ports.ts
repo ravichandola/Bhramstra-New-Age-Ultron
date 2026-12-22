@@ -17,7 +17,7 @@ import type { CoverageRow, EvidenceLink, KeptOperation } from '../domain/evidenc
 import type { ReusableBlock } from '../shared-kernel/testCases';
 import type { EvidenceExchangeSource } from '@bhramastra/api-core';
 import type {
-  SavedRequestContent, BridgeDefinition, ExecutionEvent, WorkbenchAttachment, WorkbenchHelloResponse, WorkbenchOAuthStartRequest, WorkbenchPortReply,
+  SavedRequestContent, BridgeDefinition, ExecutionEvent, WorkbenchAttachment, WorkbenchHelloResponse, WorkbenchOAuthStartRequest, WorkbenchPortReply, WorkbenchRunnerState,
 } from '@bhramastra/api-contracts';
 
 /**
@@ -190,6 +190,10 @@ export interface WorkbenchSendInput {
   variables: Record<string, string>;
   attachments?: WorkbenchAttachment[];
   allowedHosts?: string[];
+  /** Which runner sends. Absent means the browser runner. */
+  runner?: 'browser' | 'companion';
+  /** Scopes the Computer runner's cookie jar. */
+  environmentId?: string;
 }
 
 /** What a send reports, in order. The last one has `final: true`, or is one of the stopping kinds. */
@@ -239,6 +243,8 @@ export interface OAuthStartResult {
 
 export interface WorkbenchConnection {
   check(userId: string, workspaceId: string): Promise<ExtensionConnectionStatus>;
+  /** Which runners can send now. `unavailable` when the extension does not answer (an older one has no list). */
+  runners?(): Promise<WorkbenchRunnerState[] | 'unavailable'>;
   /**
    * Asks the extension which secrets are set. An extension that does not answer is `incompatible`: it is older than
    * secrets (the caller only asks after `check` said ready). The Console never sends or receives a value.

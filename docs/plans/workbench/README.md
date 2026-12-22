@@ -104,3 +104,6 @@ Differences from the plan, and why:
 Not done or not verified, and why:
 Follow-ups for other plans:
 ```
+
+**Build status of plan 08 (Companion runner):** code done, security review and keyring decision pending; see the
+[status in the plan](./08-companion-runner.md#status-2026-12-22).

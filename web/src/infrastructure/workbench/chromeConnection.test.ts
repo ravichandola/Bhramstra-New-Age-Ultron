@@ -175,3 +175,26 @@ describe('Chrome Workbench connection: OAuth 2.0', () => {
     }
   });
 });
+
+describe('Chrome Workbench connection: runners', () => {
+  const caps = {
+    runner: 'companion', protocol: 1, forbiddenHeaders: true, redirectHops: true, cookieJar: true, phaseTiming: true, http2: true,
+    maxBodyBytes: 100, privateNetwork: true, cookieHeader: true, rawCapture: false, concurrentSends: false,
+  };
+  const reply = { type: 'BHRAMASTRA_WORKBENCH_RUNNERS_RESULT', version: 1, runners: [{ runner: 'browser', state: 'ready' }, { runner: 'companion', state: 'ready', capabilities: caps, keyring: 'unavailable' }] };
+
+  it('asks for the runner list with a versioned message that carries no account data', async () => {
+    const sendMessage = vi.fn((_id, _request, answer) => answer(reply));
+    const list = await createChromeWorkbenchConnection(id, () => ({ sendMessage })).runners!();
+    expect(sendMessage).toHaveBeenCalledWith(id, { type: 'BHRAMASTRA_WORKBENCH_RUNNERS', version: 1 }, expect.any(Function));
+    expect(list).toEqual(reply.runners.map((r) => ({ ...r, ...(r.runner === 'companion' ? { capabilities: expect.objectContaining({ runner: 'companion' }) } : {}) })));
+  });
+
+  it.each([
+    ['no answer', (_id: string, _request: unknown, answer: (r?: unknown) => void) => answer(undefined)],
+    ['an answer of another shape', (_id: string, _request: unknown, answer: (r?: unknown) => void) => answer({ type: 'x' })],
+    ['a throw', () => { throw new Error('closed'); }],
+  ])('is unavailable on %s, as an extension from before runners', async (_name, send) => {
+    expect(await createChromeWorkbenchConnection(id, () => ({ sendMessage: vi.fn(send) as never })).runners!()).toBe('unavailable');
+  });
+});

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { WorkbenchRunnerState } from '@bhramastra/api-contracts';
 import type { WorkbenchSendInput } from '../../application/ports';
 import { useServices } from '../../application/services';
 import { CONNECTING, IDLE, isBusy, nextSendState, type SendState } from './sendState';
@@ -11,6 +12,13 @@ export interface WorkbenchSend {
   send(request: Pick<WorkbenchSendInput, 'definition' | 'variables' | 'attachments' | 'allowedHosts'>): boolean;
   cancel(): void;
   reset(): void;
+  /** Which runners the extension reports. Empty when it has no list (an older extension), so only the browser runner shows. */
+  runners?: readonly WorkbenchRunnerState[];
+  /** The runner the next Send uses. */
+  runner?: 'browser' | 'companion';
+  chooseRunner?(runner: 'browser' | 'companion'): void;
+  /** Asks the extension again, for after the person installs or starts the companion. */
+  refreshRunners?(): void;
 }
 
 /** One send at a time for the signed-in person and the selected workspace. Leaving the page cancels it. */
@@ -20,6 +28,17 @@ export function useWorkbenchSend(userId: string, workspaceId: string): Workbench
   const [elapsedMs, setElapsedMs] = useState<number | null>(null);
   const running = useRef<{ cancel(): void } | null>(null);
   const generation = useRef(0);
+  const [runners, setRunners] = useState<readonly WorkbenchRunnerState[]>([]);
+  const [chosen, setChosen] = useState<'browser' | 'companion'>('browser');
+  const refreshRunners = useCallback(() => {
+    const ask = workbenchConnection?.runners;
+    if (!ask) return;
+    void ask.call(workbenchConnection).then((list) => setRunners(list === 'unavailable' ? [] : list)).catch(() => setRunners([]));
+  }, [workbenchConnection]);
+  useEffect(refreshRunners, [refreshRunners]);
+  // The Computer runner is chosen only while the companion answers; otherwise the next Send goes from the browser.
+  const companionReady = runners.some((r) => r.runner === 'companion' && r.state === 'ready');
+  const runner = chosen === 'companion' && companionReady ? 'companion' : 'browser';
 
   const stop = useCallback(() => {
     generation.current++;
@@ -35,7 +54,7 @@ export function useWorkbenchSend(userId: string, workspaceId: string): Workbench
     let startedAt = performance.now();
     setElapsedMs(null);
     setState(CONNECTING);
-    running.current = workbenchConnection.send({ userId, workspaceId, ...request }, (update) => {
+    running.current = workbenchConnection.send({ userId, workspaceId, ...request, ...(runner === 'companion' ? { runner } : {}) }, (update) => {
       if (generation.current !== mine) return;
       if (update.kind === 'approved') startedAt = performance.now();
       setState((current) => nextSendState(current, update));
@@ -45,7 +64,7 @@ export function useWorkbenchSend(userId: string, workspaceId: string): Workbench
       }
     });
     return true;
-  }, [workbenchConnection, userId, workspaceId]);
+  }, [workbenchConnection, userId, workspaceId, runner]);
 
   return {
     available: workbenchConnection !== undefined,
@@ -55,5 +74,9 @@ export function useWorkbenchSend(userId: string, workspaceId: string): Workbench
     send,
     cancel: () => running.current?.cancel(),
     reset: () => { stop(); setState(IDLE); setElapsedMs(null); },
+    runners,
+    runner,
+    chooseRunner: setChosen,
+    refreshRunners,
   };
 }
