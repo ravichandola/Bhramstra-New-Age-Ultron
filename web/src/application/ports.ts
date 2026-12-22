@@ -19,7 +19,7 @@ import type { ApiRun, ApiRunComparison, ApiRunDetail, ApiRunEvent, ApiRunRunner 
 import type { ApiSuiteRevision, ApiSuiteSaveOutcome, ApiSuiteSummary, OpenedApiSuite } from '../domain/apiSuites';
 import type { CoverageRow, EvidenceLink, KeptOperation } from '../domain/evidence';
 import type { SpecDocument, SpecFormat, SpecSummary } from '../domain/specHub';
-import type { SpecSnapshot, SpecValidationReport } from '@bhramastra/api-contracts';
+import type { GitRepository, SpecSnapshot, SpecValidationReport } from '@bhramastra/api-contracts';
 import type { ReusableBlock } from '../shared-kernel/testCases';
 import type { EvidenceExchangeSource } from '@bhramastra/api-core';
 import type {
@@ -304,6 +304,14 @@ export interface SpecHubRepository {
   remove(workspaceId: string, specId: string): Promise<void>;
 }
 
+/** Native Git repository state stored per workspace. Remote access tokens are never persisted here. */
+export interface NativeGitRepository {
+  load(workspaceId: string): Promise<GitRepository | null>;
+  save(workspaceId: string, repo: GitRepository): Promise<GitRepository>;
+  initStarter(workspaceId: string, authorName: string, authorEmail: string): Promise<GitRepository>;
+  reset(workspaceId: string, authorName: string, authorEmail: string): Promise<GitRepository>;
+}
+
 /** Saved API Workbench requests, in folders, each save an immutable revision. */
 export interface SavedRequestRepository {
   tree(workspaceId: string): Promise<SavedTree>;
@@ -402,6 +410,7 @@ export interface Services {
   functional?: FunctionalRunner;
   workbenchConnection?: WorkbenchConnection;
   specHub?: SpecHubRepository;
+  nativeGit?: NativeGitRepository;
   savedRequests: SavedRequestRepository;
   evidence: EvidenceRepository;
   /** Where redacted browser exchanges come from. Absent until the extension capture (Browser platform C2) is connected. */
