@@ -72,3 +72,11 @@ it('does not lose cookies when applies overlap', async () => {
   await Promise.all(['a', 'b', 'c', 'd'].map((n) => store.apply(url, [`${n}=1; Path=/`])));
   expect((await store.read(url)).map((c) => c.name).sort()).toEqual(['a', 'b', 'c', 'd']);
 });
+
+it('keeps every cookie when separate store instances of one environment write at the same time', async () => {
+  // The companion makes a store per execution, and up to four executions run at once.
+  const stores = Array.from({ length: 4 }, () => createFileCookieStore({ directory: dir, environmentId: 'env-a' }));
+  await Promise.all(stores.map((store, i) => store.apply(url, [`c${i}=v${i}; Path=/`])));
+  const sent = await createFileCookieStore({ directory: dir, environmentId: 'env-a' }).read(url);
+  expect(sent.map((c) => c.name).sort()).toEqual(['c0', 'c1', 'c2', 'c3']);
+});
