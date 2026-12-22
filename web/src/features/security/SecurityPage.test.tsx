@@ -42,6 +42,9 @@ describe('Security Center', () => {
     expect(screen.queryByRole('button', { name: 'Manage access and permissions' })).toBeNull();
     expect(screen.getByText(/not a live deployment health check/)).toBeInTheDocument();
     expect(screen.getByText(/A matching email domain grants no membership/)).toBeInTheDocument();
+    expect(screen.getByText(/No reveal or copy-value control exists/)).toBeInTheDocument();
+    expect(screen.getByText(/30 days sanitized run metadata/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /reveal|copy value/i })).toBeNull();
   });
 
   it('enrolls and verifies through the provider, clears enrollment material and code', async () => {

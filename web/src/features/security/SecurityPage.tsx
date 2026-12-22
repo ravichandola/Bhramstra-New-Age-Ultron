@@ -107,8 +107,18 @@ export function SecurityPage({ workspace, me, go }: ScreenProps) {
     <Card>
       <h2 className={H2}>Workspace access</h2>
       <LineItem title={`Your current role: ${ROLE_LABEL[workspace.role]}`} detail="Roles shown here come from workspace membership. The server must authorize each action. Membership in another workspace grants no access here." />
-      <LineItem title="Approved requests and managed credentials" detail="When a request changes after approval, ask a reviewer to approve the new version before using its managed credential. Managed execution remains unavailable until approval and destination enforcement are validated." />
+      <LineItem title="Approved requests and managed credentials" detail="This request changed after approval. Ask a reviewer to approve the new version before using the staging credential. Managed execution remains unavailable until approval and destination enforcement are validated." />
       {(workspace.role === 'owner' || workspace.role === 'admin') && <Button size="small" variant="ghost" onClick={() => go('members')}>Manage access and permissions</Button>}
+    </Card>
+    <Card>
+      <h2 className={H2}>Credentials and destinations</h2>
+      <LineItem title="Secrets (metadata only)" detail="Lists environment, secret name, status, rotation timestamp and usage only. No reveal or copy-value control exists in the browser. Managed credential changes require fresh action-bound MFA." />
+      <LineItem title="Environments and runners" detail="Cloud mode allows only approved public HTTPS targets with pinned DNS resolution and no redirects. Private targets require a paired local runner with single-use tickets; no silent cloud fallback is permitted." />
+    </Card>
+    <Card>
+      <h2 className={H2}>Audit, findings and data lifecycle</h2>
+      <LineItem title="Security audit and secret findings" detail="Append-only security events record actor, action, opaque object ID, outcome, reason code and request ID without raw URLs, headers, bodies or secrets. Secret scan findings record field location and class only." />
+      <LineItem title="Proposed retention schedule" detail="30 days sanitized run metadata, 7 days approved sanitized artifacts, 90 days audit events. Raw payload persistence is disabled by default. Offline device copies and provider backups cannot be promised immediate deletion." />
     </Card>
     <Card>
       <h2 className={H2}>Release requirements</h2>
