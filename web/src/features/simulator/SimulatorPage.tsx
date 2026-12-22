@@ -1,7 +1,7 @@
 import { Badge, Button, Card, EmptyState, Note } from '@bhramastra/ui';
 import type { MockHistoryEntry, SimulatorEnvironment } from '@bhramastra/api-contracts';
 import { appendMockHistory, createStarterOrderSimulator } from '@bhramastra/api-core';
-import { Copy, Download, Network, Plus, Trash2, UploadCloud } from 'lucide-react';
+import { ChevronDown, ChevronUp, Copy, Download, Network, Plus, Trash2, UploadCloud } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { ScreenProps } from '../../application/screen';
 import { useServices } from '../../application/services';
@@ -41,6 +41,7 @@ export function SimulatorPage({ workspace, workbench }: ScreenProps) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [history, setHistory] = useState<MockHistoryEntry[]>([]);
   const [tab, setTab] = useState<Tab>('topology');
+  const [showGatewaySetup, setShowGatewaySetup] = useState(false);
 
   const envs = listState.data ?? [];
 
@@ -179,49 +180,68 @@ export function SimulatorPage({ workspace, workbench }: ScreenProps) {
         />
       ) : (
         <>
-          <div className="flex flex-wrap gap-2">
-            {envs.map((e) => (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-2">
+              {envs.map((e) => (
+                <Button
+                  key={e.id}
+                  variant={active?.id === e.id ? 'primary' : 'ghost'}
+                  size="small"
+                  onClick={() => setActiveId(e.id)}
+                >
+                  <Network size={14} /> {e.name}
+                  <Badge tone="neutral" size="small">{e.services.length} services</Badge>
+                </Button>
+              ))}
+            </div>
+            {active && (
               <Button
-                key={e.id}
-                variant={active?.id === e.id ? 'primary' : 'ghost'}
+                variant="ghost"
                 size="small"
-                onClick={() => setActiveId(e.id)}
+                aria-expanded={showGatewaySetup}
+                onClick={() => setShowGatewaySetup((v) => !v)}
               >
-                <Network size={14} /> {e.name}
-                <Badge tone="neutral" size="small">{e.services.length} services</Badge>
+                {showGatewaySetup ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                {showGatewaySetup ? 'Hide local URL setup' : 'Use in your app (URL)'}
               </Button>
-            ))}
+            )}
           </div>
 
           {active && (
             <>
-              <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
-                <div className="flex min-w-0 flex-col gap-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[12px] font-semibold uppercase tracking-wide text-muted">Gateway URL</span>
-                    <code className="rounded border border-line bg-bg px-2 py-0.5 font-mono text-[12.5px] text-accent-text">
-                      {simulatorGatewayUrl(active)}
-                    </code>
-                    <Button variant="ghost" size="small" onClick={() => copyText(simulatorGatewayUrl(active), 'Gateway URL')}>
-                      <Copy size={13} /> Copy
-                    </Button>
+              {showGatewaySetup && (
+                <Card className="flex flex-col gap-3 border-accent/40 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex min-w-0 flex-col gap-1">
+                      <span className="text-[12px] font-semibold uppercase tracking-wide text-muted">Gateway URL</span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <code className="rounded border border-line bg-bg px-2.5 py-1 font-mono text-[12.5px] text-accent-text">
+                          {simulatorGatewayUrl(active)}
+                        </code>
+                        <Button variant="ghost" size="small" onClick={() => copyText(simulatorGatewayUrl(active), 'Gateway URL')}>
+                          <Copy size={13} /> Copy URL
+                        </Button>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Button variant="ghost" size="small" onClick={() => void pushToLocalServer()}>
+                        <UploadCloud size={14} /> Sync to server
+                      </Button>
+                      <Button variant="ghost" size="small" onClick={exportJson}>
+                        <Download size={14} /> Export JSON
+                      </Button>
+                      <Button variant="danger" size="small" onClick={() => void removeActive()}>
+                        <Trash2 size={14} /> Delete
+                      </Button>
+                    </div>
                   </div>
-                  <div className="text-[12px] text-muted">
-                    Run locally with <code>pnpm mock:server --config {active.slug}.sim.json</code>
+                  <div className="rounded-[var(--radius-sm)] border border-line bg-bg px-3 py-2 text-[12px] text-muted">
+                    <strong className="text-text">How to run locally:</strong> run{' '}
+                    <code className="text-text">pnpm mock:server --config {active.slug}.sim.json</code> and click{' '}
+                    <strong className="text-text">Sync to server</strong>.
                   </div>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <Button variant="ghost" size="small" onClick={() => void pushToLocalServer()}>
-                    <UploadCloud size={14} /> Sync to local server
-                  </Button>
-                  <Button variant="ghost" size="small" onClick={exportJson}>
-                    <Download size={14} /> Export JSON
-                  </Button>
-                  <Button variant="danger" size="small" onClick={() => void removeActive()}>
-                    <Trash2 size={14} /> Delete
-                  </Button>
-                </div>
-              </Card>
+                </Card>
+              )}
 
               <Tabs
                 name="simulator"
@@ -238,6 +258,7 @@ export function SimulatorPage({ workspace, workbench }: ScreenProps) {
                   env={active}
                   requestCounts={requestCounts}
                   onChange={(next) => void persistEnv(next)}
+                  onRunFlow={() => setTab('flows')}
                 />
               )}
 

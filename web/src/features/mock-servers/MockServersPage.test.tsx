@@ -53,13 +53,13 @@ describe('MockServersPage', () => {
     await waitFor(() => expect(screen.getByText('Load Payment API mock')).toBeInTheDocument());
     await user.click(screen.getByRole('button', { name: 'Load Payment API mock' }));
 
-    await waitFor(() => expect(screen.getByText(/http:\/\/127\.0\.0\.1:4010\/mock\/payment-api/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('1. What should this endpoint return right now?')).toBeInTheDocument());
 
-    await user.click(screen.getByRole('tab', { name: 'Try It Live' }));
+    await user.click(screen.getByRole('tab', { name: 'Test Request' }));
     await user.click(screen.getByRole('button', { name: /Send POST request/i }));
 
     await waitFor(() => expect(screen.getByText(/"paymentId": "PAY1"/)).toBeInTheDocument());
-    expect(screen.getByRole('tab', { name: 'Request History (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'History (1)' })).toBeInTheDocument();
   });
 
   it('generates a mock server from pasted Swagger/OpenAPI YAML and renders it immediately', async () => {
@@ -82,8 +82,10 @@ describe('MockServersPage', () => {
     await user.click(screen.getByRole('button', { name: /From Swagger \/ OpenAPI/i }));
     await user.click(screen.getByRole('button', { name: 'Generate Mock Server' }));
 
-    await waitFor(() => expect(screen.getByText('http://127.0.0.1:4010/mock/payment-api-mock')).toBeInTheDocument());
-    expect(screen.getByText('/payments')).toBeInTheDocument();
-    expect(screen.getByText('Create payment')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('1. What should this endpoint return right now?')).toBeInTheDocument());
+    expect(screen.getAllByText('/payments').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByRole('button', { name: /Use in your app \(URL\)/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Use in your app \(URL\)/i }));
+    expect(screen.getByText('http://127.0.0.1:4010/mock/payment-api-mock')).toBeInTheDocument();
   });
 });

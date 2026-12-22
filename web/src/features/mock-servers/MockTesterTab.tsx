@@ -12,13 +12,21 @@ interface MockTesterTabProps {
   server: MockServerConfig;
   sequences: Map<string, number>;
   onRecordHistory: (entry: MockHistoryEntry) => void;
+  initialMethod?: SpecMethod;
+  initialPath?: string;
 }
 
-export function MockTesterTab({ server, sequences, onRecordHistory }: MockTesterTabProps) {
+export function MockTesterTab({
+  server,
+  sequences,
+  onRecordHistory,
+  initialMethod,
+  initialPath,
+}: MockTesterTabProps) {
   const firstRoute = server.routes[0];
   const [target, setTarget] = useState<'engine' | 'http'>('engine');
-  const [method, setMethod] = useState<SpecMethod>(firstRoute?.method ?? 'POST');
-  const [path, setPath] = useState<string>(firstRoute?.path.replace(':paymentId', 'PAY123') ?? '/payments');
+  const [method, setMethod] = useState<SpecMethod>(initialMethod ?? firstRoute?.method ?? 'POST');
+  const [path, setPath] = useState<string>(initialPath ?? firstRoute?.path.replace(':paymentId', 'PAY123') ?? '/payments');
   const [headersRaw, setHeadersRaw] = useState('{\n  "content-type": "application/json"\n}');
   const [body, setBody] = useState('{\n  "amount": 500,\n  "currency": "INR"\n}');
   const [busy, setBusy] = useState(false);

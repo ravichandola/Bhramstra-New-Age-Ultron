@@ -1,7 +1,19 @@
-import { Badge, Button, Card, EmptyState, Field, Input, Note } from '@bhramastra/ui';
+import { Badge, Button, Card, Field, Input, Note } from '@bhramastra/ui';
 import type { MockHistoryEntry, MockServerConfig } from '@bhramastra/api-contracts';
 import { appendMockHistory, createStarterPaymentMockServer } from '@bhramastra/api-core';
-import { Copy, Download, FileCode2, Plus, RefreshCw, Server, Trash2, UploadCloud } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Download,
+  FileCode2,
+  Play,
+  Plus,
+  RefreshCw,
+  Server,
+  Trash2,
+  UploadCloud,
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ScreenProps } from '../../application/screen';
 import { useServices } from '../../application/services';
@@ -18,17 +30,17 @@ import { MockTesterTab } from './MockTesterTab';
 type Tab = 'routes' | 'tester' | 'history' | 'settings';
 
 const TABS: ReadonlyArray<{ id: Tab; label: string }> = [
-  { id: 'routes', label: 'Routes & Rules' },
-  { id: 'tester', label: 'Try It Live' },
-  { id: 'history', label: 'Request History' },
-  { id: 'settings', label: 'Server Config' },
+  { id: 'routes', label: 'Endpoints' },
+  { id: 'tester', label: 'Test Request' },
+  { id: 'history', label: 'History' },
+  { id: 'settings', label: 'Settings' },
 ];
 
 /**
- * 1.5 Mock Servers — Create fake APIs before the real backend is ready.
- * Supports Swagger/OpenAPI auto-generation, custom responses, dynamic test data,
- * success/failure/timeout presets, artificial delay, conditional rules, request history,
- * and live accessible local HTTP URLs via `pnpm mock:server`.
+ * 1.5 Mock Servers — Calm, guided fake-API builder:
+ *  1. Pick or generate a mock (starter Payment API, Swagger/OpenAPI, or blank)
+ *  2. Edit endpoints & switch Success / Failure / Slow / Timeout in one click
+ *  3. Test right in the browser, or expand "Use in your app" to get the live local HTTP URL
  */
 export function MockServersPage({ workspace, workbench }: ScreenProps) {
   const { mockServers, specHub } = useServices();
@@ -48,6 +60,8 @@ export function MockServersPage({ workspace, workbench }: ScreenProps) {
   const [history, setHistory] = useState<MockHistoryEntry[]>([]);
   const [tab, setTab] = useState<Tab>('routes');
   const [showSpecModal, setShowSpecModal] = useState(false);
+  const [showLocalServer, setShowLocalServer] = useState(false);
+  const [testPrefill, setTestPrefill] = useState<{ method: MockServerConfig['routes'][number]['method']; path: string } | null>(null);
   const sequencesRef = useRef(new Map<string, number>());
 
   const servers = listState.data ?? [];
@@ -102,6 +116,7 @@ export function MockServersPage({ workspace, workbench }: ScreenProps) {
   const createStarter = async () => {
     try {
       await persistServer(createStarterPaymentMockServer(workspace.id));
+      setTab('routes');
       toast('Payment API starter mock created.', 'success');
     } catch (err) {
       toast(message(err), 'error');
@@ -112,6 +127,7 @@ export function MockServersPage({ workspace, workbench }: ScreenProps) {
     const n = servers.length + 1;
     try {
       await persistServer(buildBlankMockServer(workspace.id, `Mock API ${n}`, `mock-api-${n}`));
+      setTab('routes');
       toast('Blank mock server created.', 'success');
     } catch (err) {
       toast(message(err), 'error');
@@ -190,66 +206,134 @@ export function MockServersPage({ workspace, workbench }: ScreenProps) {
     void navigator.clipboard?.writeText(text).then(() => toast(`${label} copied.`, 'success')).catch(() => toast('Copy failed.', 'error'));
   };
 
+  const jumpToTest = (method: MockServerConfig['routes'][number]['method'], path: string) => {
+    setTestPrefill({ method, path: path.replace(/:([a-zA-Z0-9_]+)/g, 'PAY123') });
+    setTab('tester');
+  };
+
   return (
     <div className="flex flex-col gap-5">
       <PageHead
         title="Mock Servers"
-        lead="Create fake APIs before the real backend is ready — auto-generate from Swagger/OpenAPI, add dynamic test data, delays, timeouts, and conditional rules."
+        lead="Create a fake API response so frontend and QA can test before the real backend is ready."
       >
-        <div className="flex flex-wrap gap-2">
-          <Button variant="ghost" onClick={() => void createBlank()}>
-            <Plus size={15} /> Blank mock
-          </Button>
-          <Button variant="primary" onClick={() => setShowSpecModal(true)}>
-            <FileCode2 size={15} /> From Swagger / OpenAPI
-          </Button>
-        </div>
+        {servers.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            <Button variant="ghost" size="small" onClick={() => void createBlank()}>
+              <Plus size={14} /> Blank mock
+            </Button>
+            <Button variant="primary" size="small" onClick={() => setShowSpecModal(true)}>
+              <FileCode2 size={14} /> From Swagger / OpenAPI
+            </Button>
+          </div>
+        )}
       </PageHead>
 
       {servers.length === 0 ? (
-        <EmptyState
-          testId="mock-servers-empty"
-          icon={Server}
-          title="No mock servers yet"
-          hint="Start with the Payment API mock example or auto-generate routes from any Swagger/OpenAPI specification."
-          action={{ label: 'Load Payment API mock', onClick: () => void createStarter() }}
-        />
+        <div className="grid grid-cols-3 gap-4 max-[900px]:grid-cols-1">
+          <Card className="flex flex-col justify-between gap-4 border-accent/50 p-5">
+            <div className="flex flex-col gap-2">
+              <div className="flex size-10 items-center justify-center rounded-full bg-accent/12 text-accent-text">
+                <Play size={18} />
+              </div>
+              <div className="flex items-center gap-2">
+                <h2 className="m-0 text-[15px] font-bold text-text">Try Payment API example</h2>
+                <Badge tone="accent" size="small">Fastest</Badge>
+              </div>
+              <p className="m-0 text-[13px] leading-relaxed text-muted">
+                Ready-made fake Payment API with success, declined, slow, and timeout responses you can test in one click.
+              </p>
+            </div>
+            <Button variant="primary" onClick={() => void createStarter()}>
+              Load Payment API mock
+            </Button>
+          </Card>
+
+          <Card className="flex flex-col justify-between gap-4 p-5">
+            <div className="flex flex-col gap-2">
+              <div className="flex size-10 items-center justify-center rounded-full bg-bg text-text">
+                <FileCode2 size={18} />
+              </div>
+              <h2 className="m-0 text-[15px] font-bold text-text">Generate from Swagger</h2>
+              <p className="m-0 text-[13px] leading-relaxed text-muted">
+                Pick a Spec Hub blueprint or paste OpenAPI YAML/JSON to auto-build all endpoints and sample responses.
+              </p>
+            </div>
+            <Button variant="ghost" onClick={() => setShowSpecModal(true)}>
+              From Swagger / OpenAPI
+            </Button>
+          </Card>
+
+          <Card className="flex flex-col justify-between gap-4 p-5">
+            <div className="flex flex-col gap-2">
+              <div className="flex size-10 items-center justify-center rounded-full bg-bg text-text">
+                <Plus size={18} />
+              </div>
+              <h2 className="m-0 text-[15px] font-bold text-text">Start from scratch</h2>
+              <p className="m-0 text-[13px] leading-relaxed text-muted">
+                Create a blank mock server with one endpoint and customize its status, JSON body, delay, and rules.
+              </p>
+            </div>
+            <Button variant="ghost" onClick={() => void createBlank()}>
+              Create blank mock
+            </Button>
+          </Card>
+        </div>
       ) : (
         <>
-          <div className="flex flex-wrap gap-2">
-            {servers.map((s) => (
-              <Button
-                key={s.id}
-                variant={active?.id === s.id ? 'primary' : 'ghost'}
-                size="small"
-                onClick={() => setActiveId(s.id)}
-              >
-                <Server size={14} /> {s.name}
-                <Badge tone="neutral" size="small">{s.routes.length}</Badge>
-              </Button>
-            ))}
+          {/* Calm server selector */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {servers.map((s) => (
+                <Button
+                  key={s.id}
+                  variant={active?.id === s.id ? 'primary' : 'ghost'}
+                  size="small"
+                  onClick={() => setActiveId(s.id)}
+                >
+                  <Server size={14} /> {s.name}
+                  <Badge tone="neutral" size="small">{s.routes.length}</Badge>
+                </Button>
+              ))}
+            </div>
+
+            {active && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="ghost"
+                  size="small"
+                  aria-expanded={showLocalServer}
+                  onClick={() => setShowLocalServer((v) => !v)}
+                >
+                  {showLocalServer ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                  {showLocalServer ? 'Hide local URL setup' : 'Use in your app (URL)'}
+                </Button>
+                <Button variant="ghost" size="small" onClick={() => jumpToTest(active.routes[0]?.method ?? 'GET', active.routes[0]?.path ?? '/')}>
+                  <Play size={14} /> Test now
+                </Button>
+              </div>
+            )}
           </div>
 
-          {active && (
-            <>
-              <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
-                <div className="flex min-w-0 flex-col gap-1">
+          {active && showLocalServer && (
+            <Card className="flex flex-col gap-3 border-accent/40 bg-card p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-col gap-1">
+                  <span className="text-[12px] font-semibold uppercase tracking-wide text-muted">
+                    Local Mock URL (for your frontend / backend app)
+                  </span>
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[12px] font-semibold uppercase tracking-wide text-muted">Accessible URL</span>
-                    <code className="rounded border border-line bg-bg px-2 py-0.5 font-mono text-[12.5px] text-accent-text">
+                    <code className="rounded border border-line bg-bg px-2.5 py-1 font-mono text-[12.5px] text-accent-text">
                       {mockServerUrl(active)}
                     </code>
                     <Button variant="ghost" size="small" onClick={() => copyText(mockServerUrl(active), 'Mock URL')}>
-                      <Copy size={13} /> Copy
+                      <Copy size={13} /> Copy URL
                     </Button>
-                  </div>
-                  <div className="text-[12px] text-muted">
-                    Run locally with <code>pnpm mock:server --config {active.slug}.mock.json</code>
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <Button variant="ghost" size="small" onClick={() => void pushToLocalServer()}>
-                    <UploadCloud size={14} /> Sync to local server
+                    <UploadCloud size={14} /> Sync to server
                   </Button>
                   <Button variant="ghost" size="small" onClick={() => void pullHistoryFromLocalServer()}>
                     <RefreshCw size={14} /> Pull history
@@ -257,17 +341,24 @@ export function MockServersPage({ workspace, workbench }: ScreenProps) {
                   <Button variant="ghost" size="small" onClick={exportJson}>
                     <Download size={14} /> Export JSON
                   </Button>
-                  <Button variant="danger" size="small" onClick={() => void removeActive()}>
-                    <Trash2 size={14} /> Delete
-                  </Button>
                 </div>
-              </Card>
+              </div>
+              <div className="rounded-[var(--radius-sm)] border border-line bg-bg px-3 py-2 text-[12px] text-muted">
+                <strong className="text-text">How to run locally:</strong> in your terminal run{' '}
+                <code className="text-text">pnpm mock:server</code> (or{' '}
+                <code className="text-text">pnpm mock:server --config {active.slug}.mock.json</code>), then click{' '}
+                <strong className="text-text">Sync to server</strong>. You can test inside this page without running anything.
+              </div>
+            </Card>
+          )}
 
+          {active && (
+            <>
               <Tabs
                 name="mock-servers"
                 label="Mock server views"
                 tabs={TABS.map((t) =>
-                  t.id === 'history' ? { ...t, label: `Request History (${history.length})` } : t,
+                  t.id === 'history' ? { ...t, label: `History (${history.length})` } : t,
                 )}
                 current={tab}
                 onPick={(next) => setTab(next)}
@@ -278,15 +369,17 @@ export function MockServersPage({ workspace, workbench }: ScreenProps) {
                   key={active.id}
                   routes={active.routes}
                   onChange={(routes) => void persistServer({ ...active, routes })}
+                  onTestRoute={jumpToTest}
                 />
               )}
 
               {tab === 'tester' && (
                 <MockTesterTab
-                  key={active.id}
+                  key={`${active.id}:${testPrefill?.method ?? ''}:${testPrefill?.path ?? ''}`}
                   server={active}
                   sequences={sequencesRef.current}
                   onRecordHistory={recordHistory}
+                  {...(testPrefill ? { initialMethod: testPrefill.method, initialPath: testPrefill.path } : {})}
                 />
               )}
 
@@ -325,6 +418,11 @@ export function MockServersPage({ workspace, workbench }: ScreenProps) {
                       onChange={(e) => void persistServer({ ...active, globalDelayMs: Math.max(0, Number(e.target.value) || 0) })}
                     />
                   </Field>
+                  <div className="border-t border-line pt-4">
+                    <Button variant="danger" size="small" onClick={() => void removeActive()}>
+                      <Trash2 size={14} /> Delete this mock server
+                    </Button>
+                  </div>
                 </Card>
               )}
             </>
@@ -339,6 +437,7 @@ export function MockServersPage({ workspace, workbench }: ScreenProps) {
           onClose={() => setShowSpecModal(false)}
           onGenerated={(generated) => {
             setShowSpecModal(false);
+            setTab('routes');
             void persistServer(generated)
               .then(() => {
                 toast(`Generated ${generated.routes.length} mock routes from OpenAPI spec.`, 'success');
