@@ -77,3 +77,6 @@ export type {
 
 export { dataFileToDataSet, expandDataRows, parseCsv, previewDataSet } from './suites/data.ts';
 export type { DataFileResult, DataRun } from './suites/data.ts';
+
+export { canonicalJson, checkPack, readPack, toCsv, writePack } from './pack/index.ts';
+export type { LoadedPack, PackFiles, PackFinding, PackInput, PackSuiteInput, ReadPackResult } from './pack/index.ts';
