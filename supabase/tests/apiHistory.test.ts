@@ -141,4 +141,41 @@ describe('api_history (plan 15)', () => {
       select $1, $2::jsonb, 'browser', null from generate_series(1, 1000)`, [t.ws, JSON.stringify(content())]);
     await expect(share(t.asha)).rejects.toThrow(/1000/);
   });
+
+  it('deleting a shared history entry with a body queues its storage object in storage_trash', async () => {
+    await setRetention(7);
+    const { id } = await share(t.asha, { include: true, ref: ref() });
+    await call(t.asha, 'api_history_delete', t.ws, id);
+
+    const trash = await t.db.pg.query<{ path: string }>('select * from public.take_storage_trash(10) as path');
+    expect(trash.rows.map((r) => r.path)).toEqual([ref().path]);
+  });
+
+  it('run_retention queues expired history bodies once while preserving expired status', async () => {
+    await setRetention(1);
+    const { id } = await share(t.asha, { include: true, ref: ref() });
+    await t.db.pg.query(`update private.api_history_bodies set expires_at = now() - interval '1 minute'`);
+
+    await expect(t.db.as(t.ravi, 'select public.run_retention()')).rejects.toThrow(/permission denied/i);
+    await expect(t.db.as(t.ravi, 'select private.purge_expired_api_history_bodies()')).rejects.toThrow(/permission denied/i);
+
+    const first = (await t.db.pg.query<{ r: { history_bodies: number } }>('select public.run_retention() as r')).rows[0]!.r;
+    expect(first.history_bodies).toBe(1);
+
+    const second = (await t.db.pg.query<{ r: { history_bodies: number } }>('select public.run_retention() as r')).rows[0]!.r;
+    expect(second.history_bodies).toBe(0);
+
+    const trash = await t.db.pg.query<{ path: string }>('select * from public.take_storage_trash(10) as path');
+    expect(trash.rows.map((r) => r.path)).toEqual([ref().path]);
+
+    const [entry] = await call<{ bodyState: string }[]>(t.asha, 'api_history_list', t.ws, null, 50);
+    expect(entry!.bodyState).toBe('expired');
+    const opened = await call<{ body: { expired: boolean; path: string | null } }>(t.asha, 'api_history_get', t.ws, id);
+    expect(opened.body.expired).toBe(true);
+    expect(opened.body.path).toBeNull();
+
+    await call(t.asha, 'api_history_delete', t.ws, id);
+    const afterDeleteTrash = await t.db.pg.query<{ path: string }>('select * from public.take_storage_trash(10) as path');
+    expect(afterDeleteTrash.rows).toEqual([]);
+  });
 });

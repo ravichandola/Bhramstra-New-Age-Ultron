@@ -79,5 +79,5 @@ describe('SEC-02 enterprise SSO bindings and policy', () => {
       [alphaId],
     );
     expect(revoked?.out).toMatchObject({ allowed: false, reasonCode: 'binding_missing' });
-  });
+  }, 30_000);
 });

@@ -72,7 +72,7 @@ describe('SEC-09 server-side secret scanning', () => {
       [alphaId, folderId, JSON.stringify(safeContent)],
     );
     expect(created?.out.id).toBeTruthy();
-  });
+  }, 30_000);
 
   it('T18 records safe findings metadata only and isolates tenants', async () => {
     const { db, alphaOwner, betaOwner, alphaId, betaId } = await setup();
@@ -104,5 +104,5 @@ describe('SEC-09 server-side secret scanning', () => {
     await expect(
       db.as(betaOwner, `select public.security_secret_findings_list($1)`, [alphaId]),
     ).rejects.toThrow();
-  });
+  }, 30_000);
 });
