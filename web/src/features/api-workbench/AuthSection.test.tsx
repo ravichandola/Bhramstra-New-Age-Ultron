@@ -39,12 +39,15 @@ describe('AuthSection: OAuth 2.0', () => {
     expect(screen.getByLabelText('Scopes')).toHaveValue('read');
   });
 
-  it('offers "Use profile…" to select a named profile from the active environment and warns if missing', async () => {
+  it('offers "Profile" to select a named profile from the active environment and warns if missing', async () => {
     const authProfiles: Record<string, AuthProfile> = {
       admin: { type: 'bearer', values: { token: { secret: 'admin_token' } } },
     };
     render(<Harness authProfiles={authProfiles} />);
-    await userEvent.click(screen.getByRole('radio', { name: 'Use profile…' }));
+    const profileRadio = screen.getByRole('radio', { name: 'Profile' });
+    expect(profileRadio.closest('label')).toHaveClass('select-none');
+    expect(profileRadio.nextElementSibling).toHaveClass('whitespace-nowrap');
+    await userEvent.click(profileRadio);
     await userEvent.selectOptions(screen.getByLabelText('Auth profile'), 'admin');
     expect(screen.getByText(/Resolves to:/)).toHaveTextContent('Bearer token (secret admin_token)');
 

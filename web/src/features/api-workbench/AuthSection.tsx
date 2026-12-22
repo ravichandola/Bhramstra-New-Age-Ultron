@@ -10,7 +10,7 @@ const LABELS: Record<DraftAuth['type'], string> = {
   api_key: 'API key',
   basic: 'Basic',
   oauth2: 'OAuth 2.0',
-  profile: 'Use profile…',
+  profile: 'Profile',
 };
 const ICONS: Record<DraftAuth['type'], LucideIcon> = {
   none: Ban,
@@ -104,7 +104,7 @@ function OAuthFields({ auth, onChange }: { auth: OAuthAuth; onChange: (auth: Dra
 export function AuthSection({ auth, onChange, authProfiles, status, token }: {
   auth: DraftAuth;
   onChange: (auth: DraftAuth) => void;
-  /** Named auth profiles from the active shared environment (for "Use profile…"). */
+  /** Named auth profiles from the active shared environment (for "Profile"). */
   authProfiles?: Readonly<Record<string, AuthProfile>>;
   /** Where the secret stands for the destination, with the button that sets it. */
   status?: React.ReactNode;
@@ -138,12 +138,12 @@ export function AuthSection({ auth, onChange, authProfiles, status, token }: {
         role="radiogroup"
         aria-label="Type"
         aria-describedby={explainId}
-        className="grid grid-cols-2 gap-1.5 rounded-2xl border border-wb-line bg-wb-panel p-1.5 sm:grid-cols-6"
+        className="flex flex-wrap gap-1.5 rounded-2xl border border-wb-line bg-wb-panel p-1.5"
       >
         {(Object.keys(LABELS) as DraftAuth['type'][]).map((type) => {
           const Icon = ICONS[type];
           return (
-            <label key={type} className="relative cursor-pointer">
+            <label key={type} className="relative min-w-fit flex-1 cursor-pointer select-none">
               <input
                 type="radio"
                 name={groupName}
@@ -152,8 +152,8 @@ export function AuthSection({ auth, onChange, authProfiles, status, token }: {
                 onChange={() => onChange(authForType(type))}
                 className="peer sr-only"
               />
-              <span className="flex items-center justify-center gap-2 rounded-xl border border-transparent px-3 py-2.5 text-[13px] font-medium text-wb-muted transition hover:bg-wb-hover hover:text-wb-text peer-checked:border-wb-accent/50 peer-checked:bg-wb-accent/15 peer-checked:text-wb-accent-soft peer-focus-visible:ring-2 peer-focus-visible:ring-wb-accent/60">
-                <Icon size={15} aria-hidden="true" />
+              <span className="flex items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-transparent px-3 py-2 text-[12.5px] font-medium text-wb-muted transition hover:bg-wb-hover hover:text-wb-text peer-checked:border-wb-accent/50 peer-checked:bg-wb-accent/15 peer-checked:text-wb-accent-soft peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-wb-accent/60">
+                <Icon size={15} aria-hidden="true" className="flex-none" />
                 {LABELS[type]}
               </span>
             </label>
