@@ -177,3 +177,50 @@ describe('CheckpointComposer PDF mode', () => {
     expect(addCheckpoint.mock.calls[0]![0]).toMatchObject({ kind: 'pdf', pdf: { from: 'download' }, pdfFile: file });
   });
 });
+
+describe('CheckpointComposer element locator for text checks', () => {
+  const pickElement = vi.fn();
+  const addCheckpoint = vi.fn();
+  const locator = {
+    version: 1 as const,
+    selector: 'text="Order saved"',
+    selectedId: 'c0',
+    frames: [],
+    documentId: 'd',
+    candidates: [
+      { id: 'c0', steps: [{ kind: 'text' as const, value: 'Order saved' }], matchCount: 1, fragile: false, reason: 'Exact visible text' },
+      { id: 'c1', steps: [{ kind: 'css' as const, value: '#outcome' }], matchCount: 1, fragile: false, reason: 'Stable element ID' },
+    ],
+  };
+  beforeEach(() => {
+    pickElement.mockReset().mockResolvedValue({ selector: locator.selector, locator, label: 'status', sampleText: 'Order saved', currentUrl: '/', sourceTabId: 3, sourceFrameId: 0 });
+    addCheckpoint.mockReset().mockResolvedValue(undefined);
+    useSessionStore.setState({ pickElement, addCheckpoint } as never);
+  });
+
+  it('checks the text through the stable id, not through the text it checks', async () => {
+    const user = userEvent.setup();
+    render(<CheckpointComposer onSubmitted={() => {}} />);
+    await choose(user, 'text_equals');
+    await user.click(screen.getByTestId('pick-element-btn'));
+    await waitFor(() => expect(screen.getByTestId('cp-expected-input')).toHaveValue('Order saved'));
+    await user.click(screen.getByTestId('submit-checkpoint-btn'));
+
+    expect(addCheckpoint).toHaveBeenCalledWith(expect.objectContaining({
+      kind: 'text_equals',
+      selector: '#outcome',
+      locator: expect.objectContaining({ selectedId: 'c1', selector: '#outcome' }),
+      sourceTabId: 3,
+    }));
+  });
+
+  it('keeps the picked locator for a visibility check, where the text is the point', async () => {
+    const user = userEvent.setup();
+    render(<CheckpointComposer onSubmitted={() => {}} />);
+    await choose(user, 'visible');
+    await user.click(screen.getByTestId('pick-element-btn'));
+    await user.click(screen.getByTestId('submit-checkpoint-btn'));
+
+    expect(addCheckpoint).toHaveBeenCalledWith(expect.objectContaining({ kind: 'visible', selector: 'text="Order saved"', locator }));
+  });
+});
