@@ -277,3 +277,18 @@ outcome is not known. See [plan 12](../plans/workbench/12-runs-worker-and-schedu
 **Consequences.** Migration `20270107090000_api_runs.sql` must be applied before merging. The cloud gateway (plan 09) must
 supply the request loader and transport to the worker.
 
+## ADR-020: The Computer runner sends through the companion; approval stays in the extension
+
+**Context.** Plan 08 adds a second runner with undici on the person's computer. The Console is not trusted, and the
+companion's own allowed-address list is for testing, not for the Workbench.
+**Decision.**
+- `packages/api-node` (Node only; `api-core` never imports it) holds the undici transport with a pinned-address connect
+  hook, phase timing, a file cookie store (mode 0600) and a `Keyring` interface. The architecture test enforces who may import it.
+- The Console names the runner on the existing execute message (`runner`, `environmentId`, both optional). The extension
+  verifies the account, asks for destination approval as before, then forwards to the companion with `approvedOrigins`.
+  The companion enforces those origins on every hop, and only the paired extension may call `/v1/api/*`.
+- Responses stream as NDJSON `ExecutionEvent`s. Cancel is closing the connection or `POST /v1/api/cancel`.
+- Secrets are not forwarded from the extension. The companion reads them from a keyring by name; the keyring library is an
+  open decision (spike S5), so until then a request that needs a secret is refused.
+**Consequences.** `undici` is a new dependency (installed next to Playwright in the package). `build:server` bundles the
+workspace packages. Real macOS, Windows and Linux checks of the keyring and of TLS and HTTP/2 timing are still to do.

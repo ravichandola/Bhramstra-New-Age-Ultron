@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { allowedHostPatternSchema } from './allowedHosts.ts';
-import { executionEventSchema } from './execution.ts';
+import { capabilitiesSchema, executionEventSchema } from './execution.ts';
 import { oauth2ValuesSchema } from './oauth2.ts';
 import { requestDefinitionSchema } from './request.ts';
 
@@ -242,6 +242,10 @@ export const workbenchExecuteSchema = z.strictObject({
   attachments: z.array(workbenchAttachmentSchema).max(limits.rows).optional(),
   /** Optional admin-set host allowlist from the active shared environment (narrows, never widens destination approval). */
   allowedHosts: z.array(allowedHostPatternSchema).max(limits.rows).optional(),
+  /** Which runner sends. Absent means the browser runner, as before. The extension still asks the person to approve the destination. */
+  runner: z.enum(['browser', 'companion']).optional(),
+  /** Scopes the Computer runner's cookie jar. Absent means one shared jar. */
+  environmentId: z.string().min(1).max(128).optional(),
 }).superRefine((msg, ctx) => {
   const { attachments, definition } = msg;
   if (!attachments || attachments.length === 0) return;
@@ -323,3 +327,28 @@ export type WorkbenchOAuthStartRequest = z.infer<typeof workbenchOAuthStartReque
 export type WorkbenchOAuthStartResponse = z.infer<typeof workbenchOAuthStartResponseSchema>;
 export type WorkbenchOAuthClearRequest = z.infer<typeof workbenchOAuthClearRequestSchema>;
 export type WorkbenchOAuthClearResponse = z.infer<typeof workbenchOAuthClearResponseSchema>;
+
+/** Asks the extension which runners can send now, for the runner picker. Carries no account data. */
+export const workbenchRunnersRequestSchema = z.strictObject({
+  type: z.literal('BHRAMASTRA_WORKBENCH_RUNNERS'),
+  version: z.int().positive(),
+});
+
+export const workbenchRunnerStateSchema = z.strictObject({
+  runner: z.enum(['browser', 'companion']),
+  state: z.enum(['ready', 'unavailable']),
+  /** What this runner can do; absent while it is unavailable. */
+  capabilities: capabilitiesSchema.optional(),
+  /** Whether the Computer runner can read secrets from the operating system's keyring. */
+  keyring: z.enum(['available', 'unavailable']).optional(),
+});
+
+export const workbenchRunnersResponseSchema = z.strictObject({
+  type: z.literal('BHRAMASTRA_WORKBENCH_RUNNERS_RESULT'),
+  version: z.literal(WORKBENCH_BRIDGE_VERSION),
+  runners: z.array(workbenchRunnerStateSchema).max(4),
+});
+
+export type WorkbenchRunnersRequest = z.infer<typeof workbenchRunnersRequestSchema>;
+export type WorkbenchRunnerState = z.infer<typeof workbenchRunnerStateSchema>;
+export type WorkbenchRunnersResponse = z.infer<typeof workbenchRunnersResponseSchema>;

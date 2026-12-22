@@ -8,6 +8,8 @@ import {
   workbenchOAuthStartResponseSchema,
   workbenchOAuthStatusRequestSchema,
   workbenchOAuthStatusResponseSchema,
+  workbenchRunnersRequestSchema,
+  workbenchRunnersResponseSchema,
   workbenchSecretSetupRequestSchema,
   workbenchSecretSetupResponseSchema,
   workbenchSecretStatusRequestSchema,
@@ -124,6 +126,12 @@ export function createChromeWorkbenchConnection(extensionId: string, getRuntime 
       if (!outgoing.success) return 'invalid_settings';
       const result = await askSecret(getRuntime(), extensionId, outgoing.data, workbenchOAuthClearResponseSchema);
       return typeof result === 'string' ? result : result.answer.status;
+    },
+    async runners() {
+      const outgoing = workbenchRunnersRequestSchema.safeParse({ type: 'BHRAMASTRA_WORKBENCH_RUNNERS', version: WORKBENCH_BRIDGE_VERSION });
+      if (!outgoing.success) return 'unavailable';
+      const result = await askSecret(getRuntime(), extensionId, outgoing.data, workbenchRunnersResponseSchema);
+      return typeof result === 'string' ? 'unavailable' : result.answer.runners;
     },
     async check(userId, workspaceId) {
       const runtime = getRuntime();

@@ -1,4 +1,5 @@
 import {
+  COMPANION_API_PROTOCOL,
   WORKBENCH_BRIDGE_VERSION,
   isUrlAllowedByHosts,
   parseHttpUrl,
@@ -10,6 +11,7 @@ import {
 } from '@bhramastra/api-contracts';
 import { compileRequest, type EventSink, type TokenResult, type TransportAttachment } from '@bhramastra/api-core';
 import type { ApprovalOutcome, ApprovalRequest } from './approvalPrompt';
+import type { CompanionClient } from './companionClient';
 import type { ApprovalStore } from './destinationApprovals';
 import { isApproved } from './destinationApprovals';
 import { createBrowserWorkbenchRunner } from './browserRunner';
@@ -37,6 +39,8 @@ export interface ExecuteBridgeDeps {
    * resolver for `scope` only (this account, this workspace, the destination). No scope means no secrets at all.
    */
   createRunner(approvedOrigins: string[], scope?: SecretScope, allowedHosts?: readonly string[]): Pick<Runner, 'execute'>;
+  /** Sends from the person's computer through the companion. Without it, a request for that runner is refused. */
+  companion?: Pick<CompanionClient, 'execute'>;
   setTimeout?: typeof setTimeout;
   clearTimeout?: typeof clearTimeout;
 }
@@ -176,6 +180,15 @@ export function createExecuteBridge(deps: ExecuteBridgeDeps) {
             bytes: decodeBase64(att.dataBase64, att.size),
           }))
           : undefined;
+        if (request.runner === 'companion' && !deps.companion) return refuse(id, 'incompatible');
+        if (request.runner === 'companion' && deps.companion && approvedOrigins.length > 0) {
+          // Approval happened above, in this extension. The companion enforces the same origins on every hop.
+          settled = true;
+          await deps.companion.execute({
+            protocol: COMPANION_API_PROTOCOL, environmentId: request.environmentId ?? 'default', approvedOrigins, execute: request,
+          }, sink, controller.signal);
+          return;
+        }
         // A request that does not compile or lacks a required file still goes through the runner, so its config_error looks like any other.
         settled = true;
         await (request.allowedHosts?.length
@@ -248,7 +261,7 @@ const NO_SECRETS = { resolve: async () => undefined };
  * it); without, they are refused.
  */
 export function createBrowserExecuteDeps(
-  base: Pick<ExecuteBridgeDeps, 'origin' | 'access' | 'approvals' | 'prompt'> & {
+  base: Pick<ExecuteBridgeDeps, 'origin' | 'access' | 'approvals' | 'prompt' | 'companion'> & {
     secrets: Pick<SecretStorage, 'read'>;
     tokens?: Pick<TokenStorage, 'read' | 'save' | 'remove'>;
     /** Shared with the OAuth bridge, so Get token and Send for the same token make one token call. */

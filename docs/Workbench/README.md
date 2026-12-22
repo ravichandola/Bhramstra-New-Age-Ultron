@@ -192,6 +192,16 @@ Build the extension with `WXT_WORKBENCH_BRIDGE=1` and `WXT_ADMIN_URL` set to the
 Chrome Web Store `WXT_EXTENSION_URL` or set `WXT_WORKBENCH_EXTENSION_ID` to the ID of the unpacked build under
 `chrome://extensions`. The local Console and extension need to use the same Supabase project and account.
 
+## Send from this computer
+
+When the Bhramastra companion is running, a **Send from** choice appears beside Send. **This computer** sends with Node
+instead of the browser: any header (including Host and Cookie), a cookie jar per environment, every redirect hop,
+HTTP/2 and DNS, TCP, TLS, first-byte and transfer time. **Compare runners** shows what each can do. You still approve
+each address in the extension, and the companion refuses anything else, redirects included. If the companion stops
+mid-send you see a tool error, not an API error. Secrets from the operating system keyring are not available yet
+(see [spike S5](./spikes/s5-keyring.md)), so a request that needs a secret is not sent from this computer.
+Details: [Companion](../companion.md#api-workbench-the-computer-runner).
+
 ## The plan in one view
 
 ```mermaid
