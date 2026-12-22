@@ -103,8 +103,8 @@ describe('companion client status', () => {
       http2: true, maxBodyBytes: 10, privateNetwork: true,
     },
   };
-  const make = (fetchImpl: typeof fetch, conn: typeof connection | undefined = connection) =>
-    createCompanionClient({ connection: async () => conn, extensionOrigin: () => 'chrome-extension://abc', fetch: fetchImpl });
+  const make = (fetchImpl: typeof fetch, conn: typeof connection | null = connection) =>
+    createCompanionClient({ connection: async () => conn ?? undefined, extensionOrigin: () => 'chrome-extension://abc', fetch: fetchImpl });
 
   it('returns the status when the companion answers', async () => {
     expect(await make((async () => Response.json(body)) as never).status()).toMatchObject({ keyring: 'unavailable' });
