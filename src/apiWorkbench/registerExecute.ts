@@ -3,7 +3,10 @@ import { consoleBridgeOrigin } from './consoleBridgeOrigin';
 import { DECISION_TYPE } from './approvalPrompt';
 import { createChromeApprovalPrompt } from './approvalPrompt';
 import { REMOVE_TYPE, createApprovalStorage, handleRemoveMessage } from './destinationApprovals';
+import { loadCompanionSettings } from '../scan/extensionWorker';
+import { createCompanionClient } from './companionClient';
 import { createBrowserExecuteDeps, createExecuteBridge } from './executeBridge';
+import { createRunnersListener } from './runnerList';
 import { createChromeSecretPrompt } from './secretPrompt';
 import { SECRET_REMOVE_TYPE, SECRET_SAVE_TYPE, createSecretExternalListener, handleSecretRemove, handleSecretSave } from './secretBridge';
 import { OAUTH_CALLBACK_TYPE, OAUTH_PASSWORD_TYPE, OAUTH_TOKEN_REMOVE_TYPE, createOAuthExternalListener, handleOAuthCallback, handleOAuthPassword, handleTokenRemove } from './oauthBridge';
@@ -30,6 +33,16 @@ export function registerWorkbenchExecute(): void {
   const tokens = createTokenStorage();
   const pagePrefix = chrome.runtime.getURL('/workbench-approval.html');
 
+  // The Computer runner: the companion holds the token, never the Console.
+  const companion = createCompanionClient({
+    connection: async () => {
+      const { baseUrl, pairingToken } = await loadCompanionSettings();
+      return pairingToken ? { baseUrl, pairingToken } : undefined;
+    },
+    extensionOrigin: () => `chrome-extension://${chrome.runtime.id}`,
+  });
+  chrome.runtime.onMessageExternal?.addListener(createRunnersListener(origin, { companion }));
+
   const secretPrompt = createChromeSecretPrompt();
   chrome.runtime.onMessageExternal?.addListener(createSecretExternalListener({ origin, access, secrets, approvals, prompt: secretPrompt }));
   // Get token and Send share one table of token calls in progress, so pressing both makes one call.
@@ -39,7 +52,7 @@ export function registerWorkbenchExecute(): void {
   chrome.runtime.onMessageExternal?.addListener(createOAuthExternalListener({
     origin, ...oauthDeps, redirectUri: () => chrome.identity.getRedirectURL('workbench-oauth'),
   }));
-  chrome.runtime.onConnectExternal.addListener(createExecuteBridge(createBrowserExecuteDeps({ origin, access, approvals, prompt, secrets, tokens, inflight })));
+  chrome.runtime.onConnectExternal.addListener(createExecuteBridge(createBrowserExecuteDeps({ origin, access, approvals, prompt, secrets, tokens, inflight, companion })));
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (prompt.handleDecision(message, sender, chrome.runtime.id, pagePrefix)) return false;
     if (handleOAuthCallback(message, sender, chrome.runtime.id, pagePrefix, oauthDeps, (reply) => respond(reply))) return true;
