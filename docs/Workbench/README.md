@@ -55,6 +55,17 @@ and Cloud runners under [Spike S3](./spikes/s3-cookies.md) (Option B: no extra C
 The response's **Timing** tab shows the browser runner's wait for visible headers and the Console's separate elapsed
 time. Phases the runner cannot measure, such as DNS, TCP, TLS, time to first byte and body transfer, show **Unavailable**.
 
+**Hosted settings (admins).** Owners and admins see **Manage → Workbench hosted** with four tabs. **Secrets** stores values for
+cloud and scheduled runs in Supabase Vault, per environment: you can set, replace and delete a secret, but the value is
+write-only and nobody, including admins, can read it back; the list only says "Set on <date>". **Usage** shows requests sent,
+run minutes and stored size per day, and notes that nothing is billed yet. **Retention** sets how long kept response bodies stay
+(0 to 90 days; 0, the default, keeps none) and every change is in the activity log. **Domains** gives a DNS TXT record
+(`_bhramastra-verify.<host>`) or a well-known file to prove you control a host, which will raise its rate limit for cloud runs;
+proof lasts 30 days. What an admin can do: set, replace, delete secrets, change retention, start and remove proofs. What nobody
+can do: read a stored value. Local runs keep using the secrets on each person's computer. To rotate the Vault key, use Supabase's
+Vault key rotation for the project; values are re-encrypted by Supabase and need no change here. The cloud gateway and worker
+that use these settings come with plans 09 and 12. Apply `20270102090000_api_hosted_secrets_usage.sql` first.
+
 **Cloud runner (code only, not turned on).** A [cloud gateway](../../server/api/gateway/server.ts) streams a request's
 events to the Console after checking the person's sign-in and workspace. A
 [destination guard](../../packages/api-core/src/destinationGuard.ts) refuses private, loopback, link-local, metadata and

@@ -23,7 +23,7 @@ import (OpenAPI, Postman, cURL), saved requests with revisions and conflicts, va
 | 08–09 | Browser execution remains available | Companion and Cloud Workbench runners |
 | 10 | Typed checks and extractions saved with a request (migration `20261231120000`), the Tests editor, results in the response's Tests tab, kept values for later requests, `checkResponse` shared with the future suite runner, `not_checked` instead of a false pass | Suggestions from a schema or the last response; extraction inside the runner (closes the brief streaming gap) |
 | 11–13 | Saved requests and shared environments | Suites, approvals, scheduling, and CI packaging |
-| 14 | Existing local secret storage | Hosted secrets, metering, and retention |
+| 14 | Migration `20270102090000` (hosted secret references over Supabase Vault, write-only set/list/delete, a service-role-only resolver, daily usage, `api_retention_days`, retention cleanup, proof of domain control), admin panels under **Workbench hosted** | Gateway and worker calls (plans 09, 12): resolve, usage increments, cleanup schedule, DNS and well-known lookup; cost per suite run (plan 12); Vault key rotation is Supabase's and is described in the Workbench README |
 | 15 | Download a complete displayed text response | Binary downloads, local body retention, and shared history |
 | 16 | Existing recorder and OpenAPI import | Browser-to-API evidence integration and operation coverage |
 | 17 | Existing OAuth client credentials and authorization code flows | Each parity item requires the decision in its plan |
