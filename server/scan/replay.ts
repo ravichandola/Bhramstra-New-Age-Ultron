@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { channelOptions } from './browserChannel.ts';
-import { MAX_RECORDING_ITEMS, runBudgetMs } from '../../src/regression/limits.ts';
+import { MAX_RECORDING_ITEMS, RUN_TIMEOUTS, runBudgetMs } from '../../src/regression/limits.ts';
 import { buildPlaywrightSpec } from '../../src/services/exportService.ts';
 import type { ActionItem, CheckpointItem, RecordingSession } from '../../src/types/session.ts';
 
@@ -105,6 +105,15 @@ function collectResults(suites: JsonSuite[] | undefined, out: Array<NonNullable<
 
 const stripAnsi = (s: string) => s.replace(/\u001b\[[0-9;]*m/g, '');
 
+/**
+ * The replay's Playwright config. Actions and navigations get the same limits as a suite run, so a missing
+ * element fails with its locator in the message instead of when the whole test runs out of time.
+ */
+export function replayConfig(budgetMs: number, headless: boolean): string {
+  const use = { headless, ...channelOptions(), actionTimeout: RUN_TIMEOUTS.action, navigationTimeout: RUN_TIMEOUTS.navigation };
+  return `import { defineConfig } from '@playwright/test'; export default defineConfig({ testDir: '.', timeout: ${budgetMs}, retries: 0, use: ${JSON.stringify(use)} });`;
+}
+
 export async function runReplay(
   req: ReplayRequest,
   opts: { signal?: AbortSignal; headless?: boolean; storageStatePath?: string } = {}
@@ -115,11 +124,8 @@ export async function runReplay(
   mkdirSync(base, { recursive: true });
   const dir = mkdtempSync(join(base, 'run-'));
   try {
-    writeFileSync(join(dir, 'exported.spec.ts'), buildPlaywrightSpec(req.session, req.actions, req.checkpoints));
-    writeFileSync(
-      join(dir, 'playwright.config.ts'),
-      `import { defineConfig } from '@playwright/test'; export default defineConfig({ testDir: '.', timeout: ${replayBudgetMs(req)}, retries: 0, use: ${JSON.stringify({ headless: opts.headless ?? true, ...channelOptions() })} });`
-    );
+    writeFileSync(join(dir, 'exported.spec.ts'), buildPlaywrightSpec(req.session, req.actions, req.checkpoints, { runTimeouts: RUN_TIMEOUTS }));
+    writeFileSync(join(dir, 'playwright.config.ts'), replayConfig(replayBudgetMs(req), opts.headless ?? true));
     const env: NodeJS.ProcessEnv = { ...process.env };
     if (opts.storageStatePath) env.AUTH_STATE_PATH = opts.storageStatePath;
     const { stdout, stderr, code } = await new Promise<{ stdout: string; stderr: string; code: number }>((done) => {

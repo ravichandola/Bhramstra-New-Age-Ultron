@@ -12,6 +12,13 @@ export const MAX_TYPED = 100_000;
 /** Characters of any other string in a replay or suite request. */
 export const MAX_TEXT = 20_000;
 
+/**
+ * How long one action or check may wait for its element, and one navigation for its page, in every run the
+ * product starts (suite, CI export, panel replay). A missing element fails here, naming its locator, instead of
+ * using up the whole test's budget.
+ */
+export const RUN_TIMEOUTS = { action: 15_000, navigation: 30_000 } as const;
+
 /** Time every test gets, whatever its length. */
 export const BASE_BUDGET_MS = 60_000;
 /** Time added per included step beyond the first {@link FREE_STEPS}, which the base already covers. */
