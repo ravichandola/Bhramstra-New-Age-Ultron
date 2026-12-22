@@ -137,7 +137,7 @@ function InfoPanel({
   badge?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-1.5 rounded-[var(--radius-card)] border border-line bg-bg/60 p-3.5">
+    <div className="flex flex-col gap-1.5 rounded-[var(--radius-card)] border border-line bg-bg p-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[13.5px] font-semibold text-text">{title}</span>
         {badge}
@@ -245,7 +245,7 @@ function MfaPanel({
       />
 
       {!service ? (
-        <div className="rounded-[var(--radius-card)] border border-line bg-bg/60 p-3.5">
+        <div className="rounded-[var(--radius-card)] border border-line bg-bg p-3.5">
           <Note icon>Account security is unavailable. No provider connection is configured for this screen.</Note>
         </div>
       ) : (
@@ -261,7 +261,7 @@ function MfaPanel({
             </div>
           )}
           {status && (
-            <div className="flex flex-col gap-3 rounded-[var(--radius-card)] border border-line bg-bg/60 p-4">
+            <div className="flex flex-col gap-3 rounded-[var(--radius-card)] border border-line bg-bg p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <p className="m-0 text-[14px] font-semibold text-text">
@@ -280,7 +280,7 @@ function MfaPanel({
             </div>
           )}
           {enrollment && (
-            <div className="flex flex-col gap-4 rounded-[var(--radius-card)] border border-accent/25 bg-bg/60 p-4 sm:flex-row sm:items-start">
+            <div className="flex flex-col gap-4 rounded-[var(--radius-card)] border border-accent/25 bg-bg p-4 sm:flex-row sm:items-start">
               <div className="shrink-0">
                 {qrSrc ? (
                   <div className="rounded-[var(--radius-card)] border border-line bg-card p-2.5">
@@ -345,7 +345,7 @@ function MfaPanel({
         </>
       )}
 
-      <p className="m-0 mt-auto border-t border-line/70 pt-3 text-[12px] text-muted">
+      <p className="m-0 mt-auto border-t border-line pt-3 text-[12px] text-muted">
         Lost your authenticator? Contact your administrator for recovery. Factor removal stays unavailable until audited recovery is configured.
       </p>
     </Card>
@@ -366,7 +366,7 @@ function GateTile({
   const statusText = enabled === undefined ? 'Unverified' : enabled ? 'Enabled by server policy' : 'Disabled';
   const tone = enabled === undefined ? 'warning' : enabled ? 'success' : 'neutral';
   return (
-    <div className="flex flex-col gap-2 rounded-[var(--radius-card)] border border-line bg-bg/60 p-4">
+    <div className="flex flex-col gap-2 rounded-[var(--radius-card)] border border-line bg-bg p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2.5">
           <IconChip icon={icon} tone={enabled ? 'success' : 'neutral'} />
@@ -507,7 +507,7 @@ export function SecurityPage({ workspace, me, go }: ScreenProps) {
             />
           </div>
           {(workspace.role === 'owner' || workspace.role === 'admin') && (
-            <div className="mt-auto border-t border-line/70 pt-3">
+            <div className="mt-auto border-t border-line pt-3">
               <Button size="small" variant="ghost" onClick={() => go('members')}>
                 Manage access and permissions
               </Button>
