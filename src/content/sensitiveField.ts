@@ -8,6 +8,19 @@ const SENSITIVE_WORDS = new Set([
   'card', 'credit', 'creditcard', 'cardnumber', 'cardno', 'ccnum', 'ccnumber',
 ]);
 
+/**
+ * Unambiguous secret fragments for all-lowercase compound names with no separator (such as `newpassword`,
+ * `clientsecret`, `apitoken`, `creditcardnumber`, `otpcode`, `userpin`). Short substring traps (`pin`, `card`, `otp`)
+ * stay whole-word only, so `shipping_city`, `pincode`, `mapping`, `discard` and `spotprice` remain ordinary.
+ */
+const SENSITIVE_FRAGMENTS = [
+  'password', 'passwd', 'passcode', 'secret', 'token', 'cvv', 'cvc', 'ssn',
+  'creditcard', 'debitcard', 'cardnum', 'cardno', 'ccnum',
+  'otpcode', 'smsotp', 'emailotp', 'userpin', 'atmpin', 'loginpin', 'txnpin', 'cardpin',
+];
+
+const SAFE_WORDS = new Set(['secretary', 'secretariat']);
+
 /** Lower-case words of an attribute value: split on punctuation, camelCase and letter/digit boundaries. */
 export function fieldWords(text: string): string[] {
   return text
@@ -19,6 +32,12 @@ export function fieldWords(text: string): string[] {
     .filter(Boolean);
 }
 
+function isSensitiveWord(word: string): boolean {
+  if (SENSITIVE_WORDS.has(word)) return true;
+  if (SAFE_WORDS.has(word)) return false;
+  return SENSITIVE_FRAGMENTS.some((fragment) => word.includes(fragment));
+}
+
 export function isSensitiveFieldName(...hints: readonly string[]): boolean {
-  return hints.some((hint) => fieldWords(hint).some((word) => SENSITIVE_WORDS.has(word)));
+  return hints.some((hint) => fieldWords(hint).some(isSensitiveWord));
 }

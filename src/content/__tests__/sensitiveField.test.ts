@@ -12,12 +12,21 @@ describe('fieldWords', () => {
 });
 
 describe('isSensitiveFieldName', () => {
-  it.each(['user_pin', 'pin', 'cardNumber', 'card-number', 'otp1', 'OTPCode', 'cvv', 'ssn', 'api token', 'client_secret', 'password', 'ccnum', 'creditcard'])(
+  it.each([
+    'user_pin', 'pin', 'cardNumber', 'card-number', 'otp1', 'OTPCode', 'cvv', 'ssn', 'api token', 'client_secret',
+    'password', 'ccnum', 'creditcard',
+    'otpcode', 'smsotp', 'emailotp', 'userpin', 'atmpin', 'loginpin', 'txnpin', 'cardpin', 'cvvcode',
+    'clientsecret', 'apitoken', 'accesstoken', 'authtoken', 'creditcardnumber', 'debitcard', 'cardnum',
+    'newpassword', 'confirmpassword',
+  ])(
     'treats %s as secret',
     (name) => expect(isSensitiveFieldName(name)).toBe(true)
   );
 
-  it.each(['shipping_city', 'shipping_address', 'pincode', 'mapping', 'opinion', 'spinner', 'description', 'shopping_list', 'cc_email', 'accountHolder'])(
+  it.each([
+    'shipping_city', 'shipping_address', 'pincode', 'mapping', 'opinion', 'spinner', 'description',
+    'shopping_list', 'cc_email', 'accountHolder', 'discard', 'postcard', 'spotprice', 'secretary',
+  ])(
     'treats %s as an ordinary field',
     (name) => expect(isSensitiveFieldName(name)).toBe(false)
   );
