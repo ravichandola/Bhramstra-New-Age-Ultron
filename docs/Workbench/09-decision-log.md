@@ -255,3 +255,20 @@ revisions are immutable and approval pins one. See [plan 11](../plans/workbench/
 **Consequences.** Migration `20270101090000_api_suites.sql` must be applied before the page works. A revision that is
 approved and later has a request deleted stays approved; the runner (plan 12) must treat a missing request as a failed step.
 
+## ADR-023: The CLI is a pack reader with its own small loop, and CI results are a redacted summary
+
+**Context.** Plan 13 runs approved suites in CI. Plan 12's suite runner was not available when the CLI was built.
+See [plan 13](../plans/workbench/13-cli-git-pack-ci.md).
+**Decision.**
+- A pack is files: `pack.json` (`manifestVersion`, read at N and N-1), requests, suites, environments (secret names only)
+  and CSV data. Names come from ids and keys are sorted. A checker refuses credential-like values; `run` refuses a pack
+  that fails it.
+- Secrets come only from `BHRAMASTRA_SECRET_<NAME>`; a missing one is exit 2 before any send. A CI token comes only
+  from `BHRAMASTRA_CI_TOKEN`, never an argument.
+- The CLI runs steps in a small sequential loop (`server/api/cli/localRun.ts`) over the shared runner, with a Node
+  `fetch` transport. Plan 12's runner replaces it behind the same `RunSuiteLocal` signature. A non-idempotent request
+  lost after sending is `unknown` and never retried.
+- Nothing in the CI-token endpoints accepted a result, so one RPC `ci_publish_api_run` (service role only) and the Edge
+  Function `ci-api-publish` store a summary as an activity entry: totals, outcome and failing step ids. Unknown keys are refused.
+**Consequences.** Migration `20270108090000_api_ci_publish.sql` and the function must be deployed before `--publish` works.
+Multipart and binary bodies, OAuth 2.0 and cookies are not supported by the CLI until plan 12 or a later plan.

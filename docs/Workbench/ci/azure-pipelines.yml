@@ -1,0 +1,41 @@
+# Runs an approved Bhramastra API suite from a Git pack. Save as azure-pipelines.yml.
+# Secrets: put each secret the pack names in a variable group, mark it secret, and map it below.
+# Azure does not pass secret variables to scripts by themselves: the env mapping is required.
+trigger: none
+
+pr:
+  branches:
+    include:
+      - main
+
+pool:
+  vmImage: ubuntu-latest
+
+steps:
+  - task: NodeTool@0
+    inputs:
+      versionSpec: '22.x'
+  # Replace the version with the one your team published (the CLI is not on npm unless a person publishes it).
+  - script: npx --yes bhramastra-api@0.1.0 pack check bhramastra-api
+    displayName: Check the pack holds no credentials
+  - script: >
+      npx --yes bhramastra-api@0.1.0 run bhramastra-api
+      --junit $(Build.ArtifactStagingDirectory)/junit.xml
+      --json $(Build.ArtifactStagingDirectory)/report.json --publish
+    displayName: Run the suite
+    env:
+      # One line per secret name in the pack, upper case.
+      BHRAMASTRA_SECRET_SHOP_TOKEN: $(SHOP_TOKEN)
+      # Only needed with --publish.
+      BHRAMASTRA_CI_TOKEN: $(BHRAMASTRA_CI_TOKEN)
+      BHRAMASTRA_API_URL: $(BHRAMASTRA_API_URL)
+  - task: PublishTestResults@2
+    condition: succeededOrFailed()
+    inputs:
+      testResultsFormat: JUnit
+      testResultsFiles: '$(Build.ArtifactStagingDirectory)/junit.xml'
+  - task: PublishBuildArtifacts@1
+    condition: succeededOrFailed()
+    inputs:
+      pathToPublish: '$(Build.ArtifactStagingDirectory)'
+      artifactName: api-suite-reports
