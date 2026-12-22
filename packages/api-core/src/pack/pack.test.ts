@@ -15,8 +15,8 @@ describe('writePack', () => {
     expect(Object.keys(files).sort()).toEqual([
       `data/${SUITE}.csv`, `environments/${ENV}.json`, `requests/${REQ_A}.json`, `requests/${REQ_B}.json`, 'pack.json', `suites/${SUITE}.json`,
     ].sort());
-    const reversed = samplePack();
-    reversed.requests.reverse();
+    const original = samplePack();
+    const reversed = { ...original, requests: [...original.requests].reverse() };
     expect(writePack(reversed)).toEqual(files);
     const request = files[`requests/${REQ_B}.json`]!;
     expect(request.endsWith('}\n')).toBe(true);
