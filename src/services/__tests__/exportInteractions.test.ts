@@ -69,8 +69,44 @@ describe('interaction export', () => {
     const out = buildPlaywrightSpec(session, [
       act(1, 1000, { kind: 'input', elementType: 'file', inputValue: 'invoice.pdf', label: 'Upload "invoice.pdf" to "Invoice" file input' }),
     ], []);
-    expect(out).toContain("setInputFiles((process.env.UPLOAD_1 ?? '').split(',').filter(Boolean))");
-    expect(out).toContain('//   UPLOAD_1: path(s) of the file(s) to upload, comma-separated (recorded: invoice.pdf)');
+    expect(out).toContain('setInputFiles(uploadFiles("UPLOAD_1", ["invoice.pdf"]))');
+    expect(out).toContain('//   UPLOAD_1: path(s) of the file(s) to upload, comma-separated; without it a stand-in file with the recorded name is uploaded (recorded: invoice.pdf)');
+  });
+
+  it('adds the upload helper only to a spec that uploads', () => {
+    expect(buildPlaywrightSpec(session, [act(1, 1000, {})], [])).not.toContain('const uploadFiles');
+  });
+
+  describe('the upload helper in the spec', () => {
+    const spec = buildPlaywrightSpec(session, [act(1, 1000, { kind: 'input', elementType: 'file', inputValue: 'a.txt' })], []);
+    const source = spec.slice(spec.indexOf('const uploadFiles'), spec.indexOf('\n};\n', spec.indexOf('const uploadFiles')) + 3)
+      .replace('(input: string, recorded: string[])', '(input, recorded)');
+    type File = { name: string; mimeType: string; buffer: Buffer };
+    const run = (env: Record<string, string>, recorded: string[]) => {
+      const annotations: { type: string; description: string }[] = [];
+      const test = { info: () => ({ annotations }) };
+      // The generated helper, run as the spec would run it (its two type annotations removed).
+      const files = new Function('process', 'test', 'Buffer', `${source}; return uploadFiles;`)({ env }, test, Buffer)('UPLOAD_1', recorded) as string[] | File[];
+      return { files, annotations };
+    };
+
+    it('uses the paths given in the runtime input', () => {
+      expect(run({ UPLOAD_1: '/tmp/a.txt, /tmp/b.pdf' }, ['a.txt']).files).toEqual(['/tmp/a.txt', '/tmp/b.pdf']);
+    });
+
+    it('uploads a stand-in with each recorded name when no path is given, and notes it on the test', () => {
+      const { files, annotations } = run({}, ['photo.PNG', 'invoice.pdf', 'rows.csv', 'notes']);
+      const out = files as File[];
+      expect(out.map((f) => [f.name, f.mimeType])).toEqual([['photo.PNG', 'image/png'], ['invoice.pdf', 'application/pdf'], ['rows.csv', 'text/csv'], ['notes', 'text/plain']]);
+      expect(out[0]!.buffer.subarray(1, 4).toString()).toBe('PNG');
+      expect(out[1]!.buffer.toString().startsWith('%PDF-1.4\n')).toBe(true);
+      expect(out.every((f) => f.buffer.length > 0)).toBe(true);
+      expect(annotations).toEqual([{ type: 'upload', description: 'Stand-in file with the recorded name: photo.PNG, invoice.pdf, rows.csv, notes' }]);
+    });
+
+    it('fails, naming the input to set, when no name was recorded either', () => {
+      expect(() => run({}, [])).toThrow('set UPLOAD_1 to its path');
+    });
   });
 
   it('follows a click that opens a new tab', () => {
@@ -141,7 +177,7 @@ describe('interaction export', () => {
     const out = buildPlaywrightSpec(session, [
       act(1, 1000, { kind: 'input', elementType: 'file', inputValue: 'a.txt, b.pdf', label: 'Upload "a.txt, b.pdf"' }),
     ], []);
-    expect(out).toContain("(process.env.UPLOAD_1 ?? '').split(',').filter(Boolean)");
+    expect(out).toContain('uploadFiles("UPLOAD_1", ["a.txt","b.pdf"])');
   });
 });
 

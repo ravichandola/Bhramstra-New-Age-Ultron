@@ -781,6 +781,29 @@ const selectRecordedLines = (): string[] => [
   '',
 ];
 
+/**
+ * The files of an upload step: the paths in its runtime input when given, else a small stand-in file with each
+ * recorded name (a valid PNG or PDF for those types, text for the rest), noted on the test. The recording keeps
+ * only the names, never the files, and an upload of nothing must not pass as an upload.
+ */
+const uploadFilesLines = (): string[] => [
+  '// An upload uses the files named in its runtime input, else a stand-in with each recorded name, never nothing.',
+  'const uploadFiles = (input: string, recorded: string[]) => {',
+  "  const paths = (process.env[input] ?? '').split(',').map((p) => p.trim()).filter(Boolean);",
+  '  if (paths.length > 0) return paths;',
+  '  if (recorded.length === 0) throw new Error(`This step uploads a file and no name was recorded: set ${input} to its path`);',
+  "  test.info().annotations.push({ type: 'upload', description: `Stand-in file with the recorded name: ${recorded.join(', ')}` });",
+  '  return recorded.map((name) => {',
+  "    const type = name.toLowerCase().split('.').pop();",
+  "    if (type === 'png') return { name, mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64') };",
+  "    if (type === 'pdf') return { name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\\ntrailer<</Root 1 0 R>>\\n%%EOF\\n') };",
+  "    const mimeType = type === 'csv' ? 'text/csv' : type === 'json' ? 'application/json' : 'text/plain';",
+  '    return { name, mimeType, buffer: Buffer.from(`Stand-in for ${name}, uploaded by a Bhramastra replay.\\n`) };',
+  '  });',
+  '};',
+  '',
+];
+
 /** A click whose place inside the element matters (a canvas, a closed component). */
 const clickAtLines = (): string[] => [
   "const clickAt = async (target: Locator, at: { x: number; y: number }, button: 'left' | 'right' = 'left') => {",
@@ -1169,6 +1192,7 @@ export function buildPlaywrightSpec(
     ...(regression && !typesOwnPassword(actions) && typesSitePassword(actions) ? [`test.use({ trace: 'off' });`, ''] : []),
     DATA_HELPERS_AT,
     ...(hasDropdowns ? selectRecordedLines() : []),
+    ...(actions.some((a) => a.kind === 'input' && a.elementType === 'file') ? uploadFilesLines() : []),
     ...(hasDrags ? dragAndDropLines() : []),
     ...gestureHelperLines(gestures),
     ...(actions.some((a) => !!a.position) ? clickAtLines() : []),
@@ -1394,8 +1418,9 @@ export function buildPlaywrightSpec(
       if (action.elementType === 'file') {
         uploadCounter += 1;
         const name = `UPLOAD_${uploadCounter}`;
-        runtimeInputs.push(`${name}: path(s) of the file(s) to upload, comma-separated (recorded: ${(action.inputValue ?? '').replace(/\s+/g, ' ')})`);
-        lines.push(`    await ${loc}.setInputFiles((process.env.${name} ?? '').split(',').filter(Boolean));`);
+        runtimeInputs.push(`${name}: path(s) of the file(s) to upload, comma-separated; without it a stand-in file with the recorded name is uploaded (recorded: ${(action.inputValue ?? '').replace(/\s+/g, ' ')})`);
+        const recorded = (action.inputValue ?? '').split(/,\s*/).map((n) => n.trim()).filter(Boolean);
+        lines.push(`    await ${loc}.setInputFiles(uploadFiles(${JSON.stringify(name)}, ${JSON.stringify(recorded)}));`);
       } else if (action.elementType === 'dropdown' && action.inputValue) {
         lines.push(`    await selectRecorded(${loc}, ${fromRow(action, typedExpression(action, data))});`);
       } else if (action.dataRef) {
