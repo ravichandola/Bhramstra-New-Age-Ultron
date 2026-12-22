@@ -1,4 +1,4 @@
-import { Badge, Button, Card, Field, Input, Note } from '@bhramastra/ui';
+import { Badge, Button, Card, Field, Input, Note, Select } from '@bhramastra/ui';
 import type { MockHistoryEntry, MockServerConfig } from '@bhramastra/api-contracts';
 import { appendMockHistory, createStarterPaymentMockServer } from '@bhramastra/api-core';
 import {
@@ -10,7 +10,6 @@ import {
   Play,
   Plus,
   RefreshCw,
-  Server,
   Trash2,
   UploadCloud,
 } from 'lucide-react';
@@ -36,11 +35,26 @@ const TABS: ReadonlyArray<{ id: Tab; label: string }> = [
   { id: 'settings', label: 'Settings' },
 ];
 
+/** Shortens raw OpenAPI URLs used as server names so dropdowns stay readable. */
+function displayServerName(name: string): string {
+  const trimmed = name.trim();
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const u = new URL(trimmed);
+      const last = u.pathname.split('/').filter(Boolean).pop() ?? '';
+      return last ? `${u.hostname} (${last})` : u.hostname;
+    } catch {
+      return trimmed.slice(0, 42);
+    }
+  }
+  return trimmed;
+}
+
 /**
- * 1.5 Mock Servers — Calm, guided fake-API builder:
- *  1. Pick or generate a mock (starter Payment API, Swagger/OpenAPI, or blank)
- *  2. Edit endpoints & switch Success / Failure / Slow / Timeout in one click
- *  3. Test right in the browser, or expand "Use in your app" to get the live local HTTP URL
+ * 1.5 Mock Servers — Clean, calm fake-API studio:
+ *  - Single-row server switcher dropdown (no wrapping pill walls!)
+ *  - One clear primary action per view
+ *  - Progressive disclosure for local HTTP URL setup & advanced rules
  */
 export function MockServersPage({ workspace, workbench }: ScreenProps) {
   const { mockServers, specHub } = useServices();
@@ -136,7 +150,7 @@ export function MockServersPage({ workspace, workbench }: ScreenProps) {
 
   const removeActive = async () => {
     if (!active || !mockServers) return;
-    if (!(await confirm({ title: `Delete "${active.name}"?`, text: 'Its routes and request history will be removed from this browser.', confirm: 'Delete', kind: 'danger' }))) return;
+    if (!(await confirm({ title: `Delete "${displayServerName(active.name)}"?`, text: 'Its endpoints and request history will be removed from this browser.', confirm: 'Delete', kind: 'danger' }))) return;
     await mockServers.remove(workspace.id, active.id);
     const remaining = servers.filter((s) => s.id !== active.id);
     listState.setData(remaining);
@@ -212,17 +226,17 @@ export function MockServersPage({ workspace, workbench }: ScreenProps) {
   };
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-4">
       <PageHead
         title="Mock Servers"
-        lead="Create a fake API response so frontend and QA can test before the real backend is ready."
+        lead="Create fake API responses so frontend and QA can test before the real backend is ready."
       >
         {servers.length > 0 && (
           <div className="flex flex-wrap gap-2">
             <Button variant="ghost" size="small" onClick={() => void createBlank()}>
               <Plus size={14} /> Blank mock
             </Button>
-            <Button variant="primary" size="small" onClick={() => setShowSpecModal(true)}>
+            <Button variant="ghost" size="small" onClick={() => setShowSpecModal(true)}>
               <FileCode2 size={14} /> From Swagger / OpenAPI
             </Button>
           </div>
@@ -230,8 +244,8 @@ export function MockServersPage({ workspace, workbench }: ScreenProps) {
       </PageHead>
 
       {servers.length === 0 ? (
-        <div className="grid grid-cols-3 gap-4 max-[900px]:grid-cols-1">
-          <Card className="surface surface-interactive flex flex-col justify-between gap-5 border-accent/50 p-6">
+        <div className="grid grid-cols-3 gap-4 pt-1 max-[900px]:grid-cols-1">
+          <Card className="surface surface-interactive flex flex-col justify-between gap-5 border-accent/45 p-6">
             <div className="flex flex-col gap-2.5">
               <div className="flex size-11 items-center justify-center rounded-xl bg-accent/15 text-accent-text">
                 <Play size={20} />
@@ -281,24 +295,33 @@ export function MockServersPage({ workspace, workbench }: ScreenProps) {
         </div>
       ) : (
         <>
-          {/* Calm server selector */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              {servers.map((s) => (
-                <Button
-                  key={s.id}
-                  variant={active?.id === s.id ? 'primary' : 'ghost'}
-                  size="small"
-                  onClick={() => setActiveId(s.id)}
-                >
-                  <Server size={14} /> {s.name}
-                  <Badge tone="neutral" size="small">{s.routes.length}</Badge>
-                </Button>
-              ))}
+          {/* Single clean workspace toolbar (never wraps into pill walls!) */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-card px-4 py-2.5 shadow-sm">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
+              <label htmlFor="active-mock-select" className="sr-only">Active mock server</label>
+              <Select
+                id="active-mock-select"
+                size="small"
+                value={active?.id ?? ''}
+                onChange={(e) => {
+                  setActiveId(e.target.value);
+                  setTestPrefill(null);
+                }}
+                wrapperClassName="min-w-[260px] max-w-[420px] flex-1"
+              >
+                {servers.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {displayServerName(s.name)} — {s.routes.length} endpoint{s.routes.length === 1 ? '' : 's'}
+                  </option>
+                ))}
+              </Select>
+              <span className="text-[12px] text-muted max-[640px]:hidden">
+                {servers.length} saved
+              </span>
             </div>
 
             {active && (
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-none items-center gap-2">
                 <Button
                   variant="ghost"
                   size="small"
@@ -306,24 +329,31 @@ export function MockServersPage({ workspace, workbench }: ScreenProps) {
                   onClick={() => setShowLocalServer((v) => !v)}
                 >
                   {showLocalServer ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                  {showLocalServer ? 'Hide local URL setup' : 'Use in your app (URL)'}
+                  {showLocalServer ? 'Hide URL setup' : 'Use in your app (URL)'}
                 </Button>
-                <Button variant="ghost" size="small" onClick={() => jumpToTest(active.routes[0]?.method ?? 'GET', active.routes[0]?.path ?? '/')}>
-                  <Play size={14} /> Test now
+                <Button
+                  variant="ghost"
+                  size="small"
+                  onClick={() => void removeActive()}
+                  aria-label="Delete active mock server"
+                  title="Delete this mock server"
+                >
+                  <Trash2 size={14} />
                 </Button>
               </div>
             )}
           </div>
 
+          {/* Expandable local HTTP server setup */}
           {active && showLocalServer && (
-            <Card className="flex flex-col gap-3 border-accent/40 bg-card p-4">
+            <Card className="flex flex-col gap-3 rounded-2xl border border-line bg-card p-4 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-col gap-1">
-                  <span className="text-[12px] font-semibold uppercase tracking-wide text-muted">
+                  <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted">
                     Local Mock URL (for your frontend / backend app)
                   </span>
                   <div className="flex flex-wrap items-center gap-2">
-                    <code className="rounded border border-line bg-bg px-2.5 py-1 font-mono text-[12.5px] text-accent-text">
+                    <code className="rounded-lg border border-line bg-bg px-2.5 py-1 font-mono text-[12.5px] text-accent-text">
                       {mockServerUrl(active)}
                     </code>
                     <Button variant="ghost" size="small" onClick={() => copyText(mockServerUrl(active), 'Mock URL')}>
@@ -344,10 +374,9 @@ export function MockServersPage({ workspace, workbench }: ScreenProps) {
                 </div>
               </div>
               <div className="rounded-xl border border-line bg-bg px-3.5 py-2.5 text-[12px] text-muted">
-                <strong className="text-text">How to run locally:</strong> in your terminal run{' '}
-                <code className="text-text">pnpm mock:server</code> (or{' '}
-                <code className="text-text">pnpm mock:server --config {active.slug}.mock.json</code>), then click{' '}
-                <strong className="text-text">Sync to server</strong>. You can test inside this page without running anything.
+                <strong className="text-text">Run locally:</strong> execute{' '}
+                <code className="text-text">pnpm mock:server --config {active.slug}.mock.json</code> in your terminal, then click{' '}
+                <strong className="text-text">Sync to server</strong>. You can also test directly here without running anything.
               </div>
             </Card>
           )}
@@ -388,7 +417,7 @@ export function MockServersPage({ workspace, workbench }: ScreenProps) {
               )}
 
               {tab === 'settings' && (
-                <Card className="grid max-w-[680px] grid-cols-1 gap-4 p-5">
+                <Card className="grid max-w-[680px] grid-cols-1 gap-4 rounded-2xl border border-line bg-card p-6 shadow-sm">
                   <Field label="Mock server name">
                     <Input
                       value={active.name}

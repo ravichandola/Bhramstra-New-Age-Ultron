@@ -1,4 +1,4 @@
-import { Badge, Button, Card, EmptyState, Note } from '@bhramastra/ui';
+import { Button, Card, EmptyState, Note, Select } from '@bhramastra/ui';
 import type { MockHistoryEntry, SimulatorEnvironment } from '@bhramastra/api-contracts';
 import { appendMockHistory, createStarterOrderSimulator } from '@bhramastra/api-core';
 import { ChevronDown, ChevronUp, Copy, Download, Network, Plus, Trash2, UploadCloud } from 'lucide-react';
@@ -180,30 +180,44 @@ export function SimulatorPage({ workspace, workbench }: ScreenProps) {
         />
       ) : (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap gap-2">
-              {envs.map((e) => (
-                <Button
-                  key={e.id}
-                  variant={active?.id === e.id ? 'primary' : 'ghost'}
-                  size="small"
-                  onClick={() => setActiveId(e.id)}
-                >
-                  <Network size={14} /> {e.name}
-                  <Badge tone="neutral" size="small">{e.services.length} services</Badge>
-                </Button>
-              ))}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-card px-4 py-2.5 shadow-sm">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              <label htmlFor="active-sim-select" className="sr-only">Active simulator environment</label>
+              <Select
+                id="active-sim-select"
+                size="small"
+                value={active?.id ?? ''}
+                onChange={(e) => setActiveId(e.target.value)}
+                wrapperClassName="min-w-[260px] max-w-[420px] flex-1"
+              >
+                {envs.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.name} — {e.services.length} services
+                  </option>
+                ))}
+              </Select>
             </div>
             {active && (
-              <Button
-                variant="ghost"
-                size="small"
-                aria-expanded={showGatewaySetup}
-                onClick={() => setShowGatewaySetup((v) => !v)}
-              >
-                {showGatewaySetup ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                {showGatewaySetup ? 'Hide local URL setup' : 'Use in your app (URL)'}
-              </Button>
+              <div className="flex flex-none items-center gap-2">
+                <Button
+                  variant="ghost"
+                  size="small"
+                  aria-expanded={showGatewaySetup}
+                  onClick={() => setShowGatewaySetup((v) => !v)}
+                >
+                  {showGatewaySetup ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                  {showGatewaySetup ? 'Hide URL setup' : 'Use in your app (URL)'}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="small"
+                  onClick={() => void removeActive()}
+                  aria-label="Delete simulator environment"
+                  title="Delete simulator environment"
+                >
+                  <Trash2 size={14} />
+                </Button>
+              </div>
             )}
           </div>
 

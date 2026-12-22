@@ -14,7 +14,6 @@ import type {
 import { DYNAMIC_TOKEN_CATALOG } from '@bhramastra/api-core';
 import {
   Braces,
-  Check,
   ChevronDown,
   ChevronUp,
   Clock,
@@ -53,6 +52,12 @@ function statusDotClass(status: number, timeout: boolean): string {
   if (status >= 400) return 'bg-warning';
   if (status >= 200 && status < 300) return 'bg-success';
   return 'bg-muted';
+}
+
+/** Strips redundant leading status codes like "200 Login successful" -> "Login successful". */
+function cleanPresetLabel(name: string, status: number): string {
+  const cleaned = name.replace(new RegExp(`^${status}\\s*[-–:]?\\s*`), '').trim();
+  return cleaned || `HTTP ${status}`;
 }
 
 interface MockRoutesTabProps {
@@ -124,7 +129,7 @@ export function MockRoutesTab({
       kind === 'failure'
         ? {
             id: makeLocalId('preset'),
-            name: 'Failure (400)',
+            name: 'Failure',
             kind: 'failure',
             response: {
               status: 400,
@@ -138,7 +143,7 @@ export function MockRoutesTab({
         : kind === 'timeout'
           ? {
               id: makeLocalId('preset'),
-              name: 'Timeout (5s)',
+              name: 'Timeout (5 s)',
               kind: 'timeout',
               response: {
                 status: 504,
@@ -151,7 +156,7 @@ export function MockRoutesTab({
             }
           : {
               id: makeLocalId('preset'),
-              name: 'Success (200)',
+              name: 'Success',
               kind: 'success',
               response: {
                 status: 200,
@@ -201,7 +206,7 @@ export function MockRoutesTab({
       const parsed = JSON.parse(activeBehavior.body);
       updateRoute(active.id, (r) => updateActiveResponse(r, { body: JSON.stringify(parsed, null, 2) }));
     } catch {
-      setJsonFormatError('Body contains dynamic tokens or invalid JSON — cannot auto-format.');
+      setJsonFormatError('Cannot format — body contains unquoted tokens or invalid JSON.');
     }
   };
 
@@ -223,34 +228,36 @@ export function MockRoutesTab({
   }
 
   return (
-    <div className="grid grid-cols-[290px_minmax(0,1fr)] items-start gap-4 max-[960px]:grid-cols-1">
-      {/* Left: Crisp endpoint sidebar */}
-      <Card className="surface gap-3 p-3.5">
-        <div className="flex items-center justify-between gap-2 px-0.5">
+    <div className="grid grid-cols-[270px_minmax(0,1fr)] items-start gap-4 max-[960px]:grid-cols-1">
+      {/* Left: Clean endpoint list */}
+      <div className="flex flex-col overflow-hidden rounded-2xl border border-line bg-card shadow-sm">
+        <div className="flex items-center justify-between gap-2 border-b border-line px-3.5 py-2.5">
           <div className="flex items-center gap-2">
-            <span className="text-[11.5px] font-bold uppercase tracking-[0.06em] text-muted">Endpoints</span>
+            <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted">Endpoints</span>
             <Badge tone="neutral" size="small" mono>{routes.length}</Badge>
           </div>
           <Button variant="ghost" size="small" onClick={addRoute}>
-            <Plus size={14} /> Add
+            <Plus size={13} /> Add
           </Button>
         </div>
 
-        {routes.length > 3 && (
-          <div className="relative">
-            <Search size={13} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" aria-hidden="true" />
-            <Input
-              size="small"
-              value={routeSearch}
-              onChange={(e) => setRouteSearch(e.target.value)}
-              placeholder="Search endpoints…"
-              aria-label="Search endpoints"
-              className="pl-8"
-            />
+        {routes.length > 4 && (
+          <div className="border-b border-line px-3 py-2">
+            <div className="relative">
+              <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" aria-hidden="true" />
+              <Input
+                size="small"
+                value={routeSearch}
+                onChange={(e) => setRouteSearch(e.target.value)}
+                placeholder="Filter endpoints…"
+                aria-label="Search endpoints"
+                className="pl-8"
+              />
+            </div>
           </div>
         )}
 
-        <div className="flex flex-col gap-1.5">
+        <div className="flex max-h-[540px] flex-col divide-y divide-line/60 overflow-y-auto">
           {filteredRoutes.map((route) => {
             const isSelected = active?.id === route.id;
             const currentResp =
@@ -264,37 +271,29 @@ export function MockRoutesTab({
                   setSelectedId(route.id);
                   setJsonFormatError(null);
                 }}
-                className={`theme-surface group relative flex w-full cursor-pointer items-center justify-between gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-all ${
+                className={`relative flex w-full cursor-pointer items-center justify-between gap-2 border-0 px-3.5 py-3 text-left transition-colors ${
                   isSelected
-                    ? 'border-accent/60 bg-accent/10 shadow-sm'
-                    : 'border-transparent bg-bg/40 hover:border-line hover:bg-bg'
+                    ? 'bg-accent/10'
+                    : 'bg-transparent hover:bg-bg/70'
                 }`}
               >
                 {isSelected && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute inset-y-2.5 left-0 w-[3px] rounded-r-full bg-accent"
-                  />
+                  <span aria-hidden="true" className="absolute inset-y-0 left-0 w-[3px] bg-accent" />
                 )}
-                <div className="min-w-0 flex-1 pl-0.5">
+                <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <span className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-wide ${methodToneClass(route.method)}`}>
+                    <span className={`flex-none rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold ${methodToneClass(route.method)}`}>
                       {route.method}
                     </span>
                     <span className="truncate font-mono text-[12.5px] font-semibold text-text">{route.path}</span>
                   </div>
-                  <div className="mt-1 flex items-center gap-2 truncate text-[11.5px] text-muted">
-                    <span className="truncate">{route.name}</span>
-                    {route.rules.length > 0 && (
-                      <span className="flex-none text-[10.5px] text-accent-text">
-                        · {route.rules.length} rule{route.rules.length === 1 ? '' : 's'}
-                      </span>
-                    )}
+                  <div className="mt-1 truncate text-[11.5px] text-muted">
+                    {route.name}
                   </div>
                 </div>
                 <span className="flex flex-none items-center gap-1.5">
                   <span className={`size-2 rounded-full ${statusDotClass(currentResp.status, currentResp.timeout)}`} aria-hidden="true" />
-                  <span className="font-mono text-[11.5px] font-semibold text-text">
+                  <span className="font-mono text-[11px] font-semibold text-muted">
                     {currentResp.timeout ? '504' : currentResp.status}
                   </span>
                 </span>
@@ -302,27 +301,27 @@ export function MockRoutesTab({
             );
           })}
           {filteredRoutes.length === 0 && (
-            <p className="m-0 py-4 text-center text-[12.5px] text-muted">No matching endpoints.</p>
+            <p className="m-0 py-6 text-center text-[12.5px] text-muted">No matching endpoints.</p>
           )}
         </div>
-      </Card>
+      </div>
 
       {/* Right: Clean IDE-style Endpoint Editor */}
       {active && activeBehavior && (
         <div className="flex flex-col gap-3.5">
-          <Card className="surface gap-5 p-6">
+          <div className="flex flex-col gap-5 rounded-2xl border border-line bg-card p-5 shadow-sm">
             {/* Endpoint header */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
-              <div className="flex min-w-0 flex-col gap-1">
+              <div className="flex min-w-0 flex-col gap-0.5">
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <span className={`rounded-lg border px-2.5 py-1 font-mono text-[12px] font-bold ${methodToneClass(active.method)}`}>
+                  <span className={`rounded-md border px-2 py-0.5 font-mono text-[11.5px] font-bold ${methodToneClass(active.method)}`}>
                     {active.method}
                   </span>
                   <span className="truncate font-mono text-[16px] font-bold tracking-tight text-text">
                     {active.path}
                   </span>
-                  <Badge tone={activeBehavior.timeout ? 'danger' : statusTone(activeBehavior.status)}>
-                    {activeBehavior.timeout ? 'Timeout (504)' : `HTTP ${activeBehavior.status}`}
+                  <Badge tone={activeBehavior.timeout ? 'danger' : statusTone(activeBehavior.status)} size="small">
+                    {activeBehavior.timeout ? 'Timeout 504' : `HTTP ${activeBehavior.status}`}
                   </Badge>
                   {activeBehavior.delayMs > 0 && !activeBehavior.timeout && (
                     <Badge tone="warning" size="small">
@@ -355,17 +354,12 @@ export function MockRoutesTab({
               </div>
             </div>
 
-            {/* Step 1: Selectable Scenario Cards */}
+            {/* Step 1: Compact Response Mode Chips (no orphan card rows, no duplicate codes!) */}
             <div className="flex flex-col gap-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="flex size-5 items-center justify-center rounded-full bg-accent/15 text-[11px] font-bold text-accent-text">
-                    1
-                  </span>
-                  <span className="text-[13px] font-semibold text-text">
-                    What should this endpoint return right now?
-                  </span>
-                </div>
+                <span className="text-[12.5px] font-semibold text-text">
+                  What should this endpoint return right now?
+                </span>
                 <div className="flex gap-1.5">
                   <Button variant="ghost" size="small" onClick={() => addPreset(active, 'failure')}>
                     + Failure
@@ -376,103 +370,82 @@ export function MockRoutesTab({
                 </div>
               </div>
 
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(min(170px,100%),1fr))] gap-2.5">
-                {/* Default card */}
-                <button
-                  type="button"
-                  onClick={() => updateRoute(active.id, (r) => ({ ...r, activePresetId: undefined }))}
-                  className={`theme-surface flex cursor-pointer flex-col gap-1 rounded-xl border p-3 text-left transition-all ${
-                    !active.activePresetId
-                      ? 'border-accent bg-accent/10 shadow-sm'
-                      : 'border-line bg-bg/60 hover:border-accent/50 hover:bg-bg'
-                  }`}
-                >
-                  <div className="flex w-full items-center justify-between gap-1.5">
-                    <span className="flex items-center gap-1.5">
-                      <span className={`size-2 rounded-full ${statusDotClass(active.defaultResponse.status, active.defaultResponse.timeout)}`} />
-                      <span className="font-mono text-[12px] font-bold text-text">{active.defaultResponse.status}</span>
-                    </span>
-                    {!active.activePresetId && <Check size={13} className="text-accent-text" />}
-                  </div>
-                  <span className="text-[12.5px] font-semibold text-text">Default</span>
-                  <span className="text-[11px] text-muted">
-                    {active.defaultResponse.timeout
-                      ? `Timeout ${formatLatency(active.defaultResponse.timeoutMs)}`
-                      : active.defaultResponse.delayMs > 0
-                        ? `Delay ${formatLatency(active.defaultResponse.delayMs)}`
-                        : 'Instant'}
-                  </span>
-                </button>
+              <div className="flex flex-wrap gap-2">
+                {(active.presets.length === 0 || !active.activePresetId) && (
+                  <button
+                    type="button"
+                    onClick={() => updateRoute(active.id, (r) => ({ ...r, activePresetId: undefined }))}
+                    className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-[12.5px] font-medium transition-all ${
+                      !active.activePresetId
+                        ? 'border-accent bg-accent/10 font-semibold text-text'
+                        : 'border-line bg-bg/50 text-muted hover:border-accent/50 hover:text-text'
+                    }`}
+                  >
+                    <span className={`size-2 rounded-full ${statusDotClass(active.defaultResponse.status, active.defaultResponse.timeout)}`} />
+                    <span className="font-mono text-[11.5px] font-bold">{active.defaultResponse.status}</span>
+                    <span>Default</span>
+                  </button>
+                )}
 
-                {/* Preset cards */}
                 {active.presets.map((preset) => {
                   const selected = active.activePresetId === preset.id;
+                  const code = preset.response.timeout ? 504 : preset.response.status;
+                  const label = cleanPresetLabel(preset.name, code);
+                  const timing = preset.response.timeout
+                    ? `(${formatLatency(preset.response.timeoutMs)})`
+                    : preset.response.delayMs > 0
+                      ? `(${formatLatency(preset.response.delayMs)})`
+                      : '';
                   return (
                     <button
                       key={preset.id}
                       type="button"
                       onClick={() => updateRoute(active.id, (r) => ({ ...r, activePresetId: preset.id }))}
-                      className={`theme-surface flex cursor-pointer flex-col gap-1 rounded-xl border p-3 text-left transition-all ${
+                      className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-[12.5px] transition-all ${
                         selected
-                          ? 'border-accent bg-accent/10 shadow-sm'
-                          : 'border-line bg-bg/60 hover:border-accent/50 hover:bg-bg'
+                          ? 'border-accent bg-accent/10 font-semibold text-text'
+                          : 'border-line bg-bg/50 font-medium text-muted hover:border-accent/50 hover:text-text'
                       }`}
                     >
-                      <div className="flex w-full items-center justify-between gap-1.5">
-                        <span className="flex items-center gap-1.5">
-                          <span className={`size-2 rounded-full ${statusDotClass(preset.response.status, preset.response.timeout)}`} />
-                          <span className="font-mono text-[12px] font-bold text-text">
-                            {preset.response.timeout ? '504' : preset.response.status}
-                          </span>
-                        </span>
-                        {selected && <Check size={13} className="text-accent-text" />}
-                      </div>
-                      <span className="truncate text-[12.5px] font-semibold text-text">{preset.name}</span>
-                      <span className="text-[11px] text-muted">
-                        {preset.response.timeout
-                          ? `Timeout ${formatLatency(preset.response.timeoutMs)}`
-                          : preset.response.delayMs > 0
-                            ? `Delay ${formatLatency(preset.response.delayMs)}`
-                            : 'Instant'}
-                      </span>
+                      <span className={`size-2 rounded-full ${statusDotClass(preset.response.status, preset.response.timeout)}`} />
+                      <span className="font-mono text-[11.5px] font-bold text-text">{code}</span>
+                      <span>{label}</span>
+                      {timing && <span className="text-[11px] text-muted">{timing}</span>}
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            {/* Step 2: IDE-like JSON Editor */}
-            <div className="flex flex-col gap-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="flex size-5 items-center justify-center rounded-full bg-accent/15 text-[11px] font-bold text-accent-text">
-                    2
-                  </span>
-                  <span className="text-[13px] font-semibold text-text">Response body</span>
-                  <span className="text-[11.5px] text-muted">· JSON with dynamic tokens</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button variant="ghost" size="small" onClick={formatBodyJson}>
-                    <Braces size={13} /> Format
-                  </Button>
-                  <div className="flex items-center gap-1.5 rounded-lg border border-line bg-bg px-2 py-0.5 text-[12px] text-muted">
-                    <span>HTTP</span>
-                    <input
-                      type="number"
-                      min={100}
-                      max={599}
-                      aria-label="HTTP status"
-                      value={activeBehavior.status}
-                      onChange={(e) =>
-                        updateRoute(active.id, (r) => updateActiveResponse(r, { status: Number(e.target.value) || 200 }))
-                      }
-                      className="w-[54px] border-0 bg-transparent py-1 text-center font-mono text-[12.5px] font-bold text-text outline-none"
-                    />
+            {/* Step 2: Unified JSON Code Editor Panel */}
+            <div className="flex flex-col gap-1.5">
+              <div className="overflow-hidden rounded-xl border border-line bg-bg">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-card/70 px-3.5 py-2">
+                  <div className="flex items-center gap-2 text-[12px]">
+                    <span className="font-semibold text-text">Response body</span>
+                    <span className="text-muted">JSON · dynamic tokens supported</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button variant="ghost" size="small" onClick={formatBodyJson}>
+                      <Braces size={12} /> Format
+                    </Button>
+                    <label className="flex items-center gap-1.5 rounded-lg border border-line bg-bg px-2.5 py-1 text-[11.5px] text-muted">
+                      <span>Status</span>
+                      <input
+                        type="number"
+                        min={100}
+                        max={599}
+                        aria-label="HTTP status"
+                        value={activeBehavior.status}
+                        onChange={(e) =>
+                          updateRoute(active.id, (r) => updateActiveResponse(r, { status: Number(e.target.value) || 200 }))
+                        }
+                        className="w-[46px] border-0 bg-transparent p-0 text-center font-mono text-[12px] font-bold text-text outline-none"
+                      />
+                    </label>
                   </div>
                 </div>
-              </div>
 
-              <div className="overflow-hidden rounded-xl border border-line bg-bg">
                 <Textarea
                   rows={8}
                   value={activeBehavior.body}
@@ -480,7 +453,7 @@ export function MockRoutesTab({
                     setJsonFormatError(null);
                     updateRoute(active.id, (r) => updateActiveResponse(r, { body: e.target.value }));
                   }}
-                  className="rounded-none border-0 bg-transparent font-mono text-[12.5px] leading-relaxed focus-visible:ring-0"
+                  className="rounded-none border-0 bg-transparent px-4 py-3 font-mono text-[12.5px] leading-relaxed focus-visible:ring-0"
                   spellCheck={false}
                 />
               </div>
@@ -489,8 +462,8 @@ export function MockRoutesTab({
               )}
             </div>
 
-            {/* Quiet collapsible tool bar */}
-            <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
+            {/* Quiet collapsible tool toggles */}
+            <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3.5">
               <Button
                 variant={openSection === 'delay' ? 'primary' : 'ghost'}
                 size="small"
@@ -540,11 +513,11 @@ export function MockRoutesTab({
                 </Button>
               )}
             </div>
-          </Card>
+          </div>
 
           {/* Expandable: Delay & Timeout + Route details */}
           {openSection === 'delay' && (
-            <Card className="surface gap-4 p-5">
+            <Card className="gap-4 rounded-2xl border border-line bg-card p-5 shadow-sm">
               <div className="grid grid-cols-[120px_minmax(0,1fr)_minmax(0,1fr)] gap-3 max-[760px]:grid-cols-1">
                 <Field label="Method">
                   <Select
@@ -621,9 +594,9 @@ export function MockRoutesTab({
 
           {/* Expandable: Dynamic Data tokens */}
           {openSection === 'tokens' && (
-            <Card className="surface gap-3 p-5">
+            <Card className="gap-3 rounded-2xl border border-line bg-card p-5 shadow-sm">
               <div className="text-[13px] font-semibold text-text">Click a token to insert it into the response body</div>
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(min(220px,100%),1fr))] gap-2">
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(min(210px,100%),1fr))] gap-2">
                 {DYNAMIC_TOKEN_CATALOG.map((item) => (
                   <button
                     key={item.token}
@@ -633,7 +606,7 @@ export function MockRoutesTab({
                         updateActiveResponse(r, { body: `${activeBehavior.body}\n${item.token}` }),
                       )
                     }
-                    className="theme-surface flex cursor-pointer flex-col items-start gap-0.5 rounded-xl border border-line bg-bg/70 px-3 py-2 text-left transition-colors hover:border-accent/60 hover:bg-bg"
+                    className="flex cursor-pointer flex-col items-start gap-0.5 rounded-xl border border-line bg-bg/70 px-3 py-2 text-left transition-colors hover:border-accent/60 hover:bg-bg"
                   >
                     <code className="font-mono text-[11.5px] font-semibold text-accent-text">{item.token}</code>
                     <span className="text-[11px] text-muted">{item.description}</span>
@@ -645,12 +618,12 @@ export function MockRoutesTab({
 
           {/* Expandable: Conditional Rules */}
           {openSection === 'rules' && (
-            <Card className="surface gap-3.5 p-5">
+            <Card className="gap-3.5 rounded-2xl border border-line bg-card p-5 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="m-0 text-[14.5px] font-semibold text-text">Conditional responses</h3>
                   <p className="m-0 text-[12px] text-muted">
-                    Evaluated before the active preset. Example: return 422 when <code>body.amount &gt; 10000</code>.
+                    Evaluated before the selected response. Example: return 422 when <code>body.amount &gt; 10000</code>.
                   </p>
                 </div>
                 <Button variant="ghost" size="small" onClick={() => addRule(active)}>
@@ -842,7 +815,7 @@ export function MockRoutesTab({
 
           {/* Expandable: Simulator State Updates */}
           {allowStateMutations && openSection === 'mutations' && (
-            <Card className="surface gap-3 p-5">
+            <Card className="gap-3 rounded-2xl border border-line bg-card p-5 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="m-0 text-[14.5px] font-semibold text-text">State updates</h3>
