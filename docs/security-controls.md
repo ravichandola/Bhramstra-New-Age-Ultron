@@ -160,3 +160,8 @@ All controls remain blocked for shared pilot or production release until live st
 | `a1b621d9` Single-use agent tickets & script blocking (`agentTicket.test.ts`) | Passed (2 unit tests) |
 | `c7ba343a` Evidence payload sanitizer & verdict guards (`safety.test.ts`) | Passed (4 unit tests) |
 | Security Center UI (`SecurityPage.test.tsx`, `architecture.test.ts`, `pnpm lint:design`, `pnpm admin:build`) | Passed (12 tests, 0 new hard-coded colours, console build green) |
+| `c2abf663` MFA QR code SVG data URI normalization (`SecurityPage.test.tsx`, `pnpm admin:build`) | Passed (6 tests; prevents double-prefixing and `#` fragment truncation) |
+| `32616793` Pre-save secret scan on saved requests & environments (`savedRequestRepository.test.ts`, `environmentRepository.test.ts`, `architecture.test.ts`, `pnpm typecheck`) | Passed (18 tests) |
+| `5dab5540` AI prompt secret redaction & `<untrusted_data>` framing (`src/ai/__tests__/`) | Passed (27 tests across 7 files, `pnpm typecheck`) |
+| `8e340dc5` Pre-save secret scan on API suites & data sets (`apiSuiteRepository.test.ts`, `architecture.test.ts`, `pnpm build`, `pnpm admin:build`) | Passed (13 tests, both builds green) |
+| `96a63cfe` Defense-in-depth JSON/CSV export redaction (`exportService.security.test.ts`, `plan.test.ts`, `pnpm typecheck`) | Passed (9 tests) |
