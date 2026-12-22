@@ -57,3 +57,16 @@ Private or VPN targets (use Computer), self-hosted runner pools, Kubernetes, bil
   is made, the result is `config_error destination_guard`, and the attempt is counted.
 - Given a DNS name that returns a public address first and a private one second, then only the checked address is used.
 - Given 6 sends per second to one host, then the sixth is limited with a clear message.
+
+## Status (December 2026)
+
+Code part built on `feature/workbench-cloud-gateway`; the pull request needs a security review.
+
+| Slice | State |
+| --- | --- |
+| 1. SSRF corpus | Done: `packages/api-testing/src/ssrf/` (read by the guard and gateway tests) |
+| 2. Guard | Done as pure logic in `packages/api-core/src/destinationGuard.ts` (not `packages/api-node`, to stay clear of plan 08). The transport must connect to the address it returns |
+| 3. Gateway routes and limits | Done with fake ports: `server/api/gateway/`, `packages/api-core/src/gatewayLimits.ts`. Real undici transport and the Supabase authorizer are **not wired** |
+| 4. Contract suite against the gateway | Not done (needs the real transport) |
+| 5. Dockerfile, compose, egress rule | Written in `infra/gateway/`; the firewall rule and its test are **not verified** |
+| 6. Console wiring | Not done. Operations notes are in `docs/Workbench/08-deployment-and-operations.md` section 10 |

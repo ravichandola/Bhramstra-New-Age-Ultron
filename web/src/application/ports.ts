@@ -12,6 +12,7 @@ import type { Me, Person, Settings, Workspace, WorkspaceRole } from '../domain/w
 import type { ProviderId } from '../shared-kernel/providers';
 import type { LibraryCase } from '../domain/stepLibrary';
 import type { HistoryBodyRef, OpenedHistoryEntry, ShareHistoryInput, SharedHistoryEntry } from '../domain/apiHistory';
+import type { DomainProof, HostedSecret, UsageDay } from '../domain/hostedAdmin';
 import type { EnvironmentSaveInput, EnvironmentSaveOutcome, EnvironmentSummary, OpenedEnvironment } from '../domain/environments';
 import type { OpenedRequest, RevisionSummary, SaveOutcome, SavedFolder, SavedTree } from '../domain/savedRequests';
 import type { ReusableBlock } from '../shared-kernel/testCases';
@@ -301,6 +302,20 @@ export interface HistoryBodyUploader {
   upload(workspaceId: string, bytes: Uint8Array, contentType: string): Promise<HistoryBodyRef>;
 }
 
+/** Admin-only hosted secrets, usage, retention and proof of domain control (plan 14). No method returns a secret value. */
+export interface HostedAdminRepository {
+  listSecrets(workspaceId: string, environmentId: string): Promise<HostedSecret[]>;
+  /** Write-only: the value goes to the server and is not returned. */
+  setSecret(workspaceId: string, environmentId: string, key: string, value: string): Promise<void>;
+  deleteSecret(workspaceId: string, environmentId: string, key: string): Promise<void>;
+  usage(workspaceId: string, days?: number): Promise<UsageDay[]>;
+  retentionDays(workspaceId: string): Promise<number>;
+  setRetentionDays(workspaceId: string, days: number): Promise<number>;
+  listDomains(workspaceId: string): Promise<DomainProof[]>;
+  startDomainProof(workspaceId: string, host: string): Promise<DomainProof>;
+  removeDomain(workspaceId: string, host: string): Promise<void>;
+}
+
 export interface Services {
   config: AppConfig;
   auth: AuthGateway;
@@ -322,4 +337,5 @@ export interface Services {
   history?: HistoryRepository;
   /** Not wired yet: sharing a body needs the Storage bucket. Without it the body option stays off. */
   historyBodies?: HistoryBodyUploader;
+  hostedAdmin?: HostedAdminRepository;
 }
