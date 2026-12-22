@@ -7,6 +7,8 @@ description: Plan, implement, verify and review a Bhramastra feature, fix or ref
 
 Use this workflow for authorized code changes. The user request, session instructions and sandbox permissions take precedence. Preserve the existing Claude workflow under `.claude/`; do not edit it as part of normal product work. Keep the user informed of progress and make assumptions explicit.
 
+**Token discipline:** For Size S changes, skip `architect` and `test_engineer` subagents, read only targeted line ranges, pass subagents scoped diffs/file lists rather than full dumps, and for DB work use `supabase-enterprise` (`schema-summary.sh`) instead of scanning all migrations.
+
 ## Stages and handoffs
 
 1. **Intake and size.** Restate the goal, scope and assumptions. Use S for a small one-area change without schema, API or permission changes; M for several files or areas; L for schema, RLS, auth, security, companion protocol, Edge Functions or substantial work. Clarify only when a missing answer blocks a consequential decision.

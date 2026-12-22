@@ -20,7 +20,7 @@
 
 ## Connectors & CI (`public` + `private`)
 - `public.connector_settings`, `public.jira_issue_links` — workspace member read, admin/RPC write.
-- `private.ci_tokens`, `private.jira_connections`, `private.jira_oauth_states`, `private.mcp_tokens`, `private.mcp_calls` — hashed tokens / encrypted secrets, `revoke all`.
+- `private.ci_tokens`, `private.jira_connections`, `private.jira_oauth_states`, `private.jira_apps`, `private.mcp_tokens`, `private.mcp_calls` — hashed tokens / encrypted secrets, `revoke all`.
 
 ## API Workbench (`private`, RPC-gated via `public.api_*`)
 - `private.api_collections`, `private.api_requests`, `private.api_request_revisions` (immutable), `private.api_environments`, `private.api_environment_revisions`, `private.api_suites`, `private.api_suite_revisions`.
