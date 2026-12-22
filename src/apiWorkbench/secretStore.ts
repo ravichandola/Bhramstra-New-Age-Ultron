@@ -111,6 +111,7 @@ export function createSecretStorage(area: Pick<chrome.storage.StorageArea, 'get'
   }
 
   return {
+    storageKind: 'chrome_local_unencrypted' as const,
     read,
     /** Resolves without the value, so a caller cannot echo it by accident. */
     async save(scope: SecretScope, name: string, value: string, now = Date.now()): Promise<void> {
@@ -122,7 +123,30 @@ export function createSecretStorage(area: Pick<chrome.storage.StorageArea, 'get'
   };
 }
 
-export type SecretStorage = ReturnType<typeof createSecretStorage>;
+/**
+ * Ephemeral in-memory device secret store (SEC-04 compliant alternative to persistent Chrome local storage).
+ * Values are never persisted to disk, localStorage, or chrome.storage.local, and are wiped on `clear()`.
+ */
+export function createEphemeralSecretStorage() {
+  let store: SecretStore = EMPTY;
+  return {
+    storageKind: 'ephemeral_memory' as const,
+    async read(): Promise<SecretStore> {
+      return { v: 1, items: [...store.items] };
+    },
+    async save(scope: SecretScope, name: string, value: string, now = Date.now()): Promise<void> {
+      store = withSecret(store, scope, name, value, now);
+    },
+    async remove(scope: SecretScope, name: string): Promise<void> {
+      store = withoutSecret(store, scope, name);
+    },
+    clear(): void {
+      store = EMPTY;
+    },
+  };
+}
+
+export type SecretStorage = Pick<ReturnType<typeof createSecretStorage>, 'read' | 'save' | 'remove'>;
 
 /**
  * Hands the runner the secrets of one execution. It reads storage when asked, so a restarted worker finds them, and it

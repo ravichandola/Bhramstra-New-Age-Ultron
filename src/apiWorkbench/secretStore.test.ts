@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  createSecretResolver, createSecretStorage, listSecrets, MAX_SECRET_CHARS, MAX_SECRETS, parseSecrets, secretValue, SECRETS_KEY,
+  createEphemeralSecretStorage, createSecretResolver, createSecretStorage, listSecrets, MAX_SECRET_CHARS, MAX_SECRETS, parseSecrets, secretValue, SECRETS_KEY,
   setNames, withoutSecret, withSecret, type SecretScope, type SecretStore,
 } from './secretStore';
 
@@ -156,5 +156,18 @@ describe('createSecretResolver', () => {
     for (const other of [{ ...scope, origin: 'https://evil.test' }, { ...scope, userId: 'u2' }, { ...scope, workspaceId: 'w2' }]) {
       expect(await createSecretResolver(storage, other).resolve({ secret: 'token' }, signal)).toBeUndefined();
     }
+  });
+});
+
+describe('createEphemeralSecretStorage (SEC-04)', () => {
+  it('keeps device secrets in memory only, scopes them, and wipes on clear', async () => {
+    const marker = 'ephemeral-device-only-synthetic-01';
+    const store = createEphemeralSecretStorage();
+    expect(store.storageKind).toBe('ephemeral_memory');
+    await store.save(scope, 'token', marker);
+    expect(await createSecretResolver(store, scope).resolve({ secret: 'token' }, new AbortController().signal)).toBe(marker);
+    expect(await createSecretResolver(store, { ...scope, origin: 'https://other.test' }).resolve({ secret: 'token' }, new AbortController().signal)).toBeUndefined();
+    store.clear();
+    expect(await store.read()).toEqual({ v: 1, items: [] });
   });
 });
