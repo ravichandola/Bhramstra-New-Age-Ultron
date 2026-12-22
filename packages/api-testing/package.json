@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/fixtureServer.ts",
-    "./ssrf": "./src/ssrf/index.ts"
+    "./ssrf": "./src/ssrf/index.ts",
+    "./runnerContract": "./src/runnerContract.ts"
   }
 }
