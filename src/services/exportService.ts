@@ -650,29 +650,49 @@ const csvRows = (text: string): string[][] => {
 const loadRows = (file: string | undefined, columns: readonly string[]): Record<string, string>[] => {
   if (!file || !existsSync(file)) return [{}];
   const text = readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
+  const byKey = new Map(columns.map((c) => [columnKey(c), c]));
+  const unknown = new Set<string>();
+  const checkHeader = (names: readonly string[]) => {
+    const seen = new Set<string>();
+    for (const raw of names) {
+      const key = columnKey(raw);
+      if (!key) continue;
+      const column = byKey.get(key);
+      if (column) {
+        if (seen.has(column)) throw new Error(file + ': duplicate column ' + JSON.stringify(raw.trim()) + ' (matches ' + JSON.stringify(column) + ').');
+        seen.add(column);
+      } else if (!ROW_NAME.test(key)) unknown.add(raw.trim());
+    }
+    // A misspelt column would quietly replay the recorded value and pass, so it stops the run instead.
+    if (unknown.size) throw new Error(file + ': no field is called ' + [...unknown].map((n) => JSON.stringify(n)).join(', ') + '. Columns: ' + columns.join(', ') + '.');
+  };
   let records: Record<string, unknown>[];
   if (/\.json$/i.test(file)) {
     const parsed: unknown = JSON.parse(text);
     if (!Array.isArray(parsed)) throw new Error(file + ' must hold a JSON list of rows, one object per row.');
-    records = parsed.map((r) => (r && typeof r === 'object' ? (r as Record<string, unknown>) : {}));
+    records = parsed.map((r, i) => {
+      if (!r || typeof r !== 'object' || Array.isArray(r)) throw new Error(file + ': row ' + (i + 1) + ' must be a JSON object.');
+      const record = r as Record<string, unknown>;
+      checkHeader(Object.keys(record));
+      return record;
+    });
   } else {
-    const [header = [], ...body] = csvRows(text);
-    records = body.map((cells) => Object.fromEntries(header.map((name, i) => [name, cells[i] ?? ''])));
+    const [header, ...body] = csvRows(text);
+    if (!header) return [{}];
+    checkHeader(header);
+    records = body.map((cells, r) => {
+      if (cells.length > header.length) throw new Error(file + ': row ' + (r + 1) + ' has ' + cells.length + ' cells, but the header has ' + header.length + '.');
+      return Object.fromEntries(header.map((name, i) => [name, cells[i] ?? '']));
+    });
   }
-  const byKey = new Map(columns.map((c) => [columnKey(c), c]));
-  const unknown = new Set<string>();
   const rows = records.map((record) => {
     const row: Record<string, string> = {};
     for (const [name, value] of Object.entries(record)) {
       const column = byKey.get(columnKey(name));
-      if (!column) {
-        if (columnKey(name) && !ROW_NAME.test(columnKey(name))) unknown.add(name.trim());
-      } else if (value !== null && value !== undefined && value !== '') row[column] = String(value);
+      if (column && value !== null && value !== undefined && value !== '') row[column] = String(value);
     }
     return row;
   });
-  // A misspelt column would quietly replay the recorded value and pass, so it stops the run instead.
-  if (unknown.size) throw new Error(file + ': no field is called ' + [...unknown].map((n) => JSON.stringify(n)).join(', ') + '. Columns: ' + columns.join(', ') + '.');
   return rows.length ? rows : [{}];
 };`;
   return [
