@@ -18,6 +18,8 @@ import type { OpenedRequest, RevisionSummary, SaveOutcome, SavedFolder, SavedTre
 import type { ApiRun, ApiRunComparison, ApiRunDetail, ApiRunEvent, ApiRunRunner } from '../domain/apiRuns';
 import type { ApiSuiteRevision, ApiSuiteSaveOutcome, ApiSuiteSummary, OpenedApiSuite } from '../domain/apiSuites';
 import type { CoverageRow, EvidenceLink, KeptOperation } from '../domain/evidence';
+import type { SpecDocument, SpecFormat, SpecSummary } from '../domain/specHub';
+import type { SpecSnapshot, SpecValidationReport } from '@bhramastra/api-contracts';
 import type { ReusableBlock } from '../shared-kernel/testCases';
 import type { EvidenceExchangeSource } from '@bhramastra/api-core';
 import type {
@@ -275,6 +277,33 @@ export interface EvidenceRepository {
   coverage(workspaceId: string): Promise<CoverageRow[]>;
 }
 
+/** API specifications and immutable revisions stored for Design & Build (Spec Hub). */
+export interface SpecHubRepository {
+  list(workspaceId: string): Promise<SpecSummary[]>;
+  get(workspaceId: string, specId: string): Promise<SpecDocument | null>;
+  create(workspaceId: string, input: {
+    title: string;
+    source: string;
+    format: SpecFormat;
+    note?: string;
+    snapshot: SpecSnapshot;
+    validation: SpecValidationReport;
+    contentHash: string;
+    createdByName?: string | null;
+  }): Promise<SpecDocument>;
+  saveRevision(workspaceId: string, specId: string, input: {
+    source: string;
+    format: SpecFormat;
+    note?: string;
+    snapshot: SpecSnapshot;
+    validation: SpecValidationReport;
+    contentHash: string;
+    createdByName?: string | null;
+  }): Promise<SpecDocument>;
+  rename(workspaceId: string, specId: string, title: string): Promise<void>;
+  remove(workspaceId: string, specId: string): Promise<void>;
+}
+
 /** Saved API Workbench requests, in folders, each save an immutable revision. */
 export interface SavedRequestRepository {
   tree(workspaceId: string): Promise<SavedTree>;
@@ -372,6 +401,7 @@ export interface Services {
   /** Only under `pnpm admin:dev`: runs the functional tests on this computer. */
   functional?: FunctionalRunner;
   workbenchConnection?: WorkbenchConnection;
+  specHub?: SpecHubRepository;
   savedRequests: SavedRequestRepository;
   evidence: EvidenceRepository;
   /** Where redacted browser exchanges come from. Absent until the extension capture (Browser platform C2) is connected. */
