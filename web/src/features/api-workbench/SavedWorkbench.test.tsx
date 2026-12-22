@@ -713,6 +713,9 @@ describe('saved workbench: overflow menu and recent history', () => {
     );
     expect(container.querySelector('[data-wb-focus="true"]')).toBeInTheDocument();
     expect(container.querySelector('.wb-focus-beam')).toBeInTheDocument();
+    const splash = screen.getByRole('status', { name: 'Launching API Workbench' });
+    await user.click(splash);
+    expect(screen.queryByRole('status', { name: 'Launching API Workbench' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Open API Workbench in new tab' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Back to Console' }));
     expect(onExit).toHaveBeenCalledOnce();

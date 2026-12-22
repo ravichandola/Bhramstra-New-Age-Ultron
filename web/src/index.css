@@ -60,12 +60,10 @@
 }
 
 .wb-empty-halo {
-  background: radial-gradient(
-    circle at center,
-    color-mix(in srgb, var(--wb-accent) 16%, transparent) 0%,
-    color-mix(in srgb, var(--wb-accent) 5%, transparent) 42%,
-    transparent 72%
-  );
+  background: radial-gradient(circle at center,
+      color-mix(in srgb, var(--wb-accent) 16%, transparent) 0%,
+      color-mix(in srgb, var(--wb-accent) 5%, transparent) 42%,
+      transparent 72%);
 }
 
 .wb-segmented {
@@ -248,13 +246,170 @@
   animation: wb-sidebar-return 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* ---- Postman-style axe-clash launch splash ---- */
+@keyframes wb-splash-fade {
+  0%, 82% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.03);
+    pointer-events: none;
+  }
+}
+
+@keyframes wb-arena-shake {
+  0%, 46%, 68%, 100% { transform: translate(0, 0); }
+  50% { transform: translate(-4px, 3px) scale(1.02); }
+  54% { transform: translate(4px, -3px) scale(1.015); }
+  58% { transform: translate(-2px, 2px); }
+  62% { transform: translate(2px, -1px); }
+}
+
+@keyframes wb-warrior-left-dash {
+  0% { transform: translateX(-64px); opacity: 0; }
+  18% { opacity: 1; }
+  40% { transform: translateX(6px); }
+  49% { transform: translateX(18px); }
+  62% { transform: translateX(4px); }
+  100% { transform: translateX(10px); opacity: 1; }
+}
+
+@keyframes wb-warrior-right-dash {
+  0% { transform: translateX(64px); opacity: 0; }
+  18% { opacity: 1; }
+  40% { transform: translateX(-6px); }
+  49% { transform: translateX(-18px); }
+  62% { transform: translateX(-4px); }
+  100% { transform: translateX(-10px); opacity: 1; }
+}
+
+@keyframes wb-axe-left-smash {
+  0% { transform: rotate(-28deg); }
+  34% { transform: rotate(-56deg); }
+  49% { transform: rotate(22deg); }
+  62% { transform: rotate(10deg); }
+  100% { transform: rotate(14deg); }
+}
+
+@keyframes wb-axe-right-smash {
+  0% { transform: rotate(28deg); }
+  34% { transform: rotate(56deg); }
+  49% { transform: rotate(-22deg); }
+  62% { transform: rotate(-10deg); }
+  100% { transform: rotate(-14deg); }
+}
+
+@keyframes wb-clash-flash-pop {
+  0%, 46% { opacity: 0; transform: scale(0.1) rotate(0deg); }
+  51% { opacity: 1; transform: scale(1.35) rotate(18deg); }
+  66% { opacity: 0; transform: scale(0.6) rotate(34deg); }
+  100% { opacity: 0; }
+}
+
+@keyframes wb-clash-ring-pop {
+  0%, 46% { opacity: 0; transform: scale(0.2); }
+  50% { opacity: 0.95; transform: scale(1); }
+  82% { opacity: 0; transform: scale(4.6); }
+  100% { opacity: 0; }
+}
+
+@keyframes wb-clash-sparks-burst {
+  0%, 46% { opacity: 0; transform: scale(0.2); }
+  51% { opacity: 1; transform: scale(1.1); }
+  76% { opacity: 0; transform: scale(1.85); }
+  100% { opacity: 0; }
+}
+
+@keyframes wb-splash-caption-in {
+  0%, 16% { opacity: 0; transform: translateY(8px); }
+  36%, 100% { opacity: 1; transform: none; }
+}
+
+.wb-splash-overlay {
+  animation: wb-splash-fade 1250ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.wb-splash-halo {
+  background: radial-gradient(
+    circle at center,
+    color-mix(in srgb, var(--wb-accent) 22%, transparent) 0%,
+    color-mix(in srgb, var(--wb-method-put) 10%, transparent) 38%,
+    transparent 70%
+  );
+}
+
+.wb-splash-arena {
+  animation: wb-arena-shake 1250ms ease-out both;
+}
+
+.wb-warrior-left {
+  animation: wb-warrior-left-dash 1250ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wb-warrior-right {
+  animation: wb-warrior-right-dash 1250ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wb-axe-left {
+  transform-box: view-box;
+  transform-origin: 127px 118px;
+  animation: wb-axe-left-smash 1250ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wb-axe-right {
+  transform-box: view-box;
+  transform-origin: 233px 118px;
+  animation: wb-axe-right-smash 1250ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wb-clash-flash {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: wb-clash-flash-pop 1250ms ease-out both;
+}
+
+.wb-clash-ring {
+  transform-box: view-box;
+  transform-origin: 180px 96px;
+  animation: wb-clash-ring-pop 1250ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.wb-clash-ring-delayed {
+  transform-box: view-box;
+  transform-origin: 180px 96px;
+  animation: wb-clash-ring-pop 1250ms cubic-bezier(0.16, 1, 0.3, 1) 60ms both;
+}
+
+.wb-clash-sparks {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: wb-clash-sparks-burst 1250ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.wb-splash-caption {
+  animation: wb-splash-caption-in 1250ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .wb-focus-shell[data-wb-focus='true'],
   .wb-focus-shell[data-wb-focus='true'] > header,
   .wb-focus-shell[data-wb-focus='true'] .wb-focus-body > aside,
   .wb-focus-shell[data-wb-focus='true'] .wb-focus-workspace,
   .wb-focus-beam,
-  .wb-sidebar-return {
+  .wb-sidebar-return,
+  .wb-splash-overlay,
+  .wb-splash-arena,
+  .wb-warrior-left,
+  .wb-warrior-right,
+  .wb-axe-left,
+  .wb-axe-right,
+  .wb-clash-flash,
+  .wb-clash-ring,
+  .wb-clash-ring-delayed,
+  .wb-clash-sparks,
+  .wb-splash-caption {
     animation: none;
   }
   .wb-focus-beam {

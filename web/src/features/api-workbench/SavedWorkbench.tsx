@@ -10,6 +10,7 @@ import { folderOptions } from '../../domain/savedRequests';
 import { useFeedback } from '../../shared/feedback';
 import { CommandPalette } from './CommandPalette';
 import { CookiesDrawer } from './CookiesDrawer';
+import { FocusLaunchSplash } from './FocusLaunchSplash';
 import { useCookieJar } from './cookieJarStorage';
 import { CONNECTION_MESSAGE } from './connectionMessages';
 import { cloneDraft, type Draft } from './draftRequest';
@@ -467,6 +468,7 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
       data-wb-focus={standalone ? 'true' : undefined}
       className="wb-shell wb-focus-shell flex h-full min-h-[calc(100vh-1rem)] w-full flex-col overflow-hidden"
     >
+      {standalone && <FocusLaunchSplash />}
       {standalone && <span className="wb-focus-beam" aria-hidden="true" />}
       {topHeader}
 
