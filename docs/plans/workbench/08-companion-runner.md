@@ -63,3 +63,11 @@ Cloud sending (plan 09), mTLS and custom CA (plan 17), Digest/SigV4 (plan 17).
   already said "not supported" and Send refuses with a configuration error.
 - Given a redirect chain, then hops and per-phase timing are shown.
 - Given the companion is stopped mid-send, then the Console shows a tool error, not an API error.
+
+## Status (2026-12-22)
+
+Code done on branch `feature/workbench-companion-runner` (needs security review before merge):
+runner contract suite (browser and companion runners pass it), `packages/api-node` (transport, phase timing, file cookie store,
+keyring interface with fake and stub), `/v1/api/*` routes, extension forwarding, runner picker and capability table.
+Not done: choosing the keyring library (spike S5, a person decides), checks on real macOS, Windows and Linux, TLS and HTTP/2
+timing against a TLS server, the e2e-backend comparison test (slice 6), and OAuth 2.0 tokens for the Computer runner.

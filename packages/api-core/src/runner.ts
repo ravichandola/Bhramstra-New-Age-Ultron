@@ -23,11 +23,17 @@ import { isRedirectStatus, MAX_REDIRECT_LIMIT, resolveRedirectHop } from './redi
 import { createRedactor, type Redactor } from './responseRedaction.ts';
 import type { CompileOptions } from './variables.ts';
 
+export type PhaseTiming = Extract<ExecutionEvent, { type: 'timing' }>['data'];
+
 export type TransportResult =
   | {
     outcome: 'response'; status: number; headers: [string, string][]; body?: ReadableStream<Uint8Array>;
     /** Elapsed time from handing the request to the transport to visible response headers. */
     headerWaitMs?: number;
+    /** Connection and first-byte phases the transport measured, reused or could not see (WB-RES-04). */
+    phases?: readonly PhaseTiming[];
+    /** Called once the body has been read (or there is none) to report how long the transfer took. */
+    transferTiming?: () => PhaseTiming | undefined;
   }
   | Extract<ExecutionResult, { outcome: 'config_error' | 'response_unavailable' | 'transport_error' | 'timeout' | 'outcome_unknown' }>;
 
@@ -500,6 +506,10 @@ export function createRunner(options: RunnerOptions) {
       if (response.outcome !== 'response') return executionResultSchema.parse(response);
 
       const status = response.status;
+      const emitTransfer = () => {
+        const transfer = response.transferTiming?.();
+        if (transfer && !hasStopped()) emit({ type: 'timing', data: transfer });
+      };
       if (!Number.isInteger(status) || status < 100 || status > 599) {
         discardBody(response.body);
         return { outcome: 'tool_error', traceId: executionId };
@@ -513,6 +523,9 @@ export function createRunner(options: RunnerOptions) {
         }
         emit({ type: 'headers', data: { status, headers } });
         const { headerWaitMs } = response;
+        for (const phase of response.phases ?? []) {
+          if (!hasStopped()) emit({ type: 'timing', data: phase });
+        }
         if (headerWaitMs !== undefined && Number.isFinite(headerWaitMs) && headerWaitMs >= 0 && !hasStopped()) {
           emit({ type: 'timing', data: { phase: 'wait', state: 'measured', ms: headerWaitMs } });
         }
@@ -532,6 +545,7 @@ export function createRunner(options: RunnerOptions) {
             },
           };
         }
+        emitTransfer();
         return { outcome: 'response', status, truncated: false };
       }
       if (hasStopped()) {
@@ -560,6 +574,7 @@ export function createRunner(options: RunnerOptions) {
       const safe = limitRedactedPreview(redactor.text(preview.text, preview.truncated), limit);
       if (hasStopped()) return cancelled(sent);
       if (safe.text) emit({ type: 'preview_chunk', data: { text: safe.text } });
+      emitTransfer();
       return { outcome: 'response', status, truncated: preview.truncated || safe.truncated };
     }
 

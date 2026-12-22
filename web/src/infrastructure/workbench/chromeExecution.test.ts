@@ -166,3 +166,20 @@ describe('Chrome Workbench connection send', () => {
     expect(connect).toHaveBeenCalledWith(id, { name: 'bhramastra-workbench-execute' });
   });
 });
+
+describe('Console execution client: runner choice', () => {
+  const start = (extra: object) => {
+    const port = { postMessage: vi.fn(), disconnect: vi.fn(), onMessage: { addListener: vi.fn() }, onDisconnect: { addListener: vi.fn() } };
+    const runtime: ExecutionRuntime = { connect: vi.fn(() => port) };
+    startExecution(runtime, id, { ...input, ...extra } as never, () => undefined, () => executionId);
+    return port.postMessage.mock.calls[0]![0] as Record<string, unknown>;
+  };
+
+  it('names the Computer runner and the environment only when it is chosen', () => {
+    expect(start({ runner: 'companion', environmentId: 'env-1' })).toMatchObject({ runner: 'companion', environmentId: 'env-1' });
+    const browser = start({ runner: 'browser', environmentId: 'env-1' });
+    expect(browser).not.toHaveProperty('runner');
+    expect(browser).not.toHaveProperty('environmentId');
+    expect(start({})).not.toHaveProperty('runner');
+  });
+});

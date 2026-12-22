@@ -38,6 +38,7 @@ import { handleSuiteRoute } from './suite/routes.ts';
 import { AllowedOriginStore } from './allowedOrigins.ts';
 import { fileBuildId } from './buildId.ts';
 import { handleAllowedOriginsRoute } from './allowedOriginsRoutes.ts';
+import { createApiRoutes, type ApiRoutesOptions } from './apiRoutes.ts';
 
 export interface CompanionServerOptions {
   host?: string;
@@ -65,6 +66,8 @@ export interface CompanionServerOptions {
   loginLauncher?: LoginLauncher;
   /** Open the Log in once window without a display (tests only). */
   loginHeadless?: boolean;
+  /** The Computer runner for the API Workbench (`/v1/api/*`): cookie folder, keyring, DNS. */
+  api?: ApiRoutesOptions;
 }
 
 export interface CompanionServerHandle {
@@ -170,10 +173,11 @@ export async function startScanCompanionServer(
     isLocalDevOrigin(origin) || configuredAllowedOrigins().includes(origin)
       ? null
       : `Origin ${origin} is not a local development address, so it must be allowed explicitly. Launch companion with BHRAMASTRA_ALLOWED_ORIGIN=${origin}.`;
+  const apiRoutes = createApiRoutes(options.api);
   const jobs = new Map<string, CompanionJob>();
   /** Something is running that a restart would cut short: a suite, a replay, a scan or an open login window. */
   const isBusy = (): boolean =>
-    replayActive || suiteManager.active !== null || loginOnce.active || [...jobs.values()].some((job) => !isTerminalScanStatus(job.snapshot.status));
+    replayActive || apiRoutes.active || suiteManager.active !== null || loginOnce.active || [...jobs.values()].some((job) => !isTerminalScanStatus(job.snapshot.status));
   const requestDedupeIndex = new Map<string, string>();
 
   const pruneOldTerminalJobs = () => {
@@ -249,7 +253,7 @@ export async function startScanCompanionServer(
         protocolVersion: 1,
         status: 'ready',
         // What this companion can run beyond the basics; the panel refuses a replay that needs one it lacks.
-        capabilities: ['table-checks', 'closed-shadow', ...((await pdfChecksAvailable()) ? ['pdf-checks'] : []), LONG_RECORDINGS_CAPABILITY, 'pointer-gestures'],
+        capabilities: ['table-checks', 'closed-shadow', ...((await pdfChecksAvailable()) ? ['pdf-checks'] : []), LONG_RECORDINGS_CAPABILITY, 'pointer-gestures', 'api-workbench'],
         allowedOrigins: configuredAllowedOrigins(),
         allowPublicReadonly,
         // Lets the native host recognise a companion that is older than the file on disk, and not stop one that is working.
@@ -343,6 +347,10 @@ export async function startScanCompanionServer(
         replayActive = false;
       }
       return;
+    }
+
+    if (pathname.startsWith('/v1/api/')) {
+      if (await apiRoutes.handle({ req, res, method, pathname, fromExtension: originHeader !== undefined || declaredOrigin !== undefined })) return;
     }
 
     if (pathname.startsWith('/v1/allowed-origins')) {
@@ -663,6 +671,7 @@ export async function startScanCompanionServer(
     baseUrl: `http://${host}:${port}`,
     pairingToken,
     close: async () => {
+      await apiRoutes.close();
       await suiteManager.closeAll();
       await loginOnce.closeAll();
       for (const job of jobs.values()) {
