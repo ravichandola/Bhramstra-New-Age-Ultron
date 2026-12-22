@@ -1,7 +1,7 @@
 import { ArrowLeft, ArrowRight, Plus, Save, Search, Terminal, Upload, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { SavedTree } from '../../domain/savedRequests';
-import { methodBadgeClass, requestNameIncludesMethod } from './workbenchFormat';
+import { methodBadgeClass, requestNameIncludesMethod, stripLeadingMethodPrefix } from './workbenchFormat';
 
 interface PaletteItem {
   id: string;
@@ -178,11 +178,9 @@ export function CommandPalette({ open, tree, onClose, onOpenRequest, onNewReques
               >
                 <span className="flex min-w-0 items-center gap-2.5">
                   {item.method ? (
-                    !requestNameIncludesMethod(item.label, item.method) && (
-                      <span className={`inline-flex w-12 flex-none items-center justify-center rounded px-1.5 py-0.5 font-mono text-[9.5px] font-semibold leading-tight ${methodBadgeClass(item.method)}`}>
-                        {item.method}
-                      </span>
-                    )
+                    <span className={`inline-flex w-12 flex-none items-center justify-center rounded px-1 py-0.5 font-mono text-[9px] font-semibold leading-tight tracking-tight ${methodBadgeClass(item.method)}`}>
+                      {item.method}
+                    </span>
                   ) : item.id === 'action:save' ? (
                     <Save size={14} className="flex-none text-wb-accent-soft" aria-hidden="true" />
                   ) : item.id === 'action:import' ? (
@@ -198,7 +196,9 @@ export function CommandPalette({ open, tree, onClose, onOpenRequest, onNewReques
                   ) : (
                     <Plus size={14} className="flex-none text-wb-accent-soft" aria-hidden="true" />
                   )}
-                  <span className="min-w-0 truncate text-[12.5px] font-medium text-wb-text">{item.label}</span>
+                  <span className={`min-w-0 truncate font-medium text-wb-text ${item.method && requestNameIncludesMethod(item.label, item.method) ? 'font-mono text-[12px]' : 'text-[12.5px]'}`}>
+                    {item.method ? stripLeadingMethodPrefix(item.label, item.method) : item.label}
+                  </span>
                 </span>
                 <span className="flex-none text-[10.5px] text-wb-dim">{item.detail}</span>
               </li>

@@ -38,6 +38,12 @@ export function requestNameIncludesMethod(name: string, method: string): boolean
   return name.startsWith(`${method.toUpperCase()} /`);
 }
 
+/** Strips a redundant leading `"METHOD "` prefix when the name already starts with `"METHOD /"`, so the colored method pill is shown once. */
+export function stripLeadingMethodPrefix(name: string, method: string): string {
+  const prefix = `${method.toUpperCase()} `;
+  return requestNameIncludesMethod(name, method) ? name.slice(prefix.length) : name;
+}
+
 export function methodTextClass(method: string): string {
   return METHOD_TEXT[method.toUpperCase()] ?? 'text-wb-muted';
 }

@@ -106,7 +106,8 @@ describe('ImportModal', () => {
     await user.click(screen.getByLabelText('Paste cURL command'));
     await user.paste(`curl https://api.test/hello`);
     await user.click(screen.getByRole('button', { name: 'Preview import' }));
-    expect(await screen.findByText('GET /hello')).toBeInTheDocument();
+    expect(await screen.findByText('/hello')).toBeInTheDocument();
+    expect(screen.getByText('GET')).toHaveClass('text-wb-method-get');
     expect(screen.getByLabelText('Target collection')).toHaveValue('Shop');
   });
 
@@ -189,7 +190,8 @@ describe('ImportModal', () => {
 
       await user.type(screen.getByLabelText('Or fetch from URL'), 'https://pets.test/api/v3/openapi.json');
       await user.click(screen.getByRole('button', { name: 'Fetch URL' }));
-      expect(await screen.findByText('POST /pet')).toBeInTheDocument();
+      expect(await screen.findByText('/pet')).toBeInTheDocument();
+      expect(screen.getByText('POST')).toHaveClass('text-wb-method-post');
       expect(screen.getByText('https://pets.test/api/v3/pet')).toBeInTheDocument();
       expect(screen.getByText(/OAuth2.*Bearer/i)).toBeInTheDocument();
       expect(screen.getByText('petstore_auth')).toBeInTheDocument();

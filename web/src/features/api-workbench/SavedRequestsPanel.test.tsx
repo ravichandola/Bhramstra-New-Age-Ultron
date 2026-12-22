@@ -26,10 +26,13 @@ describe('saved requests panel', () => {
     expect(nav.getByRole('button', { name: 'POST Create order' })).toBeInTheDocument();
   });
 
-  it('shows the method once when an imported request already includes it in its name', () => {
+  it('shows the colored method badge once when an imported request already includes it in its name', () => {
     const importedTree = { ...tree, requests: [{ ...tree.requests[0]!, method: 'POST', name: 'POST /pet' }] };
     render(<SavedRequestsPanel state={state({ data: importedTree })} openId={null} onOpen={vi.fn()} onNew={vi.fn()} onAction={vi.fn()} />);
-    expect(screen.getByRole('button', { name: 'POST /pet' })).toBeInTheDocument();
+    const row = screen.getByRole('button', { name: 'POST /pet' });
+    expect(row).toBeInTheDocument();
+    expect(within(row).getByText('POST')).toHaveClass('text-wb-method-post');
+    expect(within(row).getByText('/pet')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'POST POST /pet' })).not.toBeInTheDocument();
   });
 
