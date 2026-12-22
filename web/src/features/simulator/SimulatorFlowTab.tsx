@@ -113,7 +113,7 @@ export function SimulatorFlowTab({ env, onFlowFinished, onResetState }: Simulato
                       <span className="font-mono text-text">{result.stateChanges.join(' · ')}</span>
                     </div>
                   )}
-                  <pre className="m-0 max-h-[140px] overflow-auto rounded-[var(--radius-sm)] border border-line bg-bg p-2.5 font-mono text-[11.5px] text-text">
+                  <pre className="m-0 max-h-[140px] overflow-auto rounded-xl border border-line bg-bg p-3 font-mono text-[12px] leading-relaxed text-text">
                     {result.bodyPreview || '(empty)'}
                   </pre>
                 </div>

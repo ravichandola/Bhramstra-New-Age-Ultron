@@ -53,7 +53,7 @@ describe('SimulatorPage', () => {
     await waitFor(() => expect(screen.getByText('Load Order Service Ecosystem')).toBeInTheDocument());
     await user.click(screen.getByRole('button', { name: 'Load Order Service Ecosystem' }));
 
-    await waitFor(() => expect(screen.getByText('1. Pick a failure or normal scenario')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Pick a failure or normal scenario')).toBeInTheDocument());
 
     await user.click(screen.getByRole('button', { name: /Payment OK → Inventory unavailable/i }));
     await user.click(screen.getByRole('button', { name: /Run Checkout Flow/i }));

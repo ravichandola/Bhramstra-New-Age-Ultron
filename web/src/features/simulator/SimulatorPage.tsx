@@ -235,7 +235,7 @@ export function SimulatorPage({ workspace, workbench }: ScreenProps) {
                       </Button>
                     </div>
                   </div>
-                  <div className="rounded-[var(--radius-sm)] border border-line bg-bg px-3 py-2 text-[12px] text-muted">
+                  <div className="rounded-xl border border-line bg-bg px-3.5 py-2.5 text-[12px] text-muted">
                     <strong className="text-text">How to run locally:</strong> run{' '}
                     <code className="text-text">pnpm mock:server --config {active.slug}.sim.json</code> and click{' '}
                     <strong className="text-text">Sync to server</strong>.

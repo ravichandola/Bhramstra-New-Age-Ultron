@@ -231,13 +231,13 @@ export function MockServersPage({ workspace, workbench }: ScreenProps) {
 
       {servers.length === 0 ? (
         <div className="grid grid-cols-3 gap-4 max-[900px]:grid-cols-1">
-          <Card className="flex flex-col justify-between gap-4 border-accent/50 p-5">
-            <div className="flex flex-col gap-2">
-              <div className="flex size-10 items-center justify-center rounded-full bg-accent/12 text-accent-text">
-                <Play size={18} />
+          <Card className="surface surface-interactive flex flex-col justify-between gap-5 border-accent/50 p-6">
+            <div className="flex flex-col gap-2.5">
+              <div className="flex size-11 items-center justify-center rounded-xl bg-accent/15 text-accent-text">
+                <Play size={20} />
               </div>
               <div className="flex items-center gap-2">
-                <h2 className="m-0 text-[15px] font-bold text-text">Try Payment API example</h2>
+                <h2 className="m-0 text-[16px] font-bold text-text">Try Payment API example</h2>
                 <Badge tone="accent" size="small">Fastest</Badge>
               </div>
               <p className="m-0 text-[13px] leading-relaxed text-muted">
@@ -249,12 +249,12 @@ export function MockServersPage({ workspace, workbench }: ScreenProps) {
             </Button>
           </Card>
 
-          <Card className="flex flex-col justify-between gap-4 p-5">
-            <div className="flex flex-col gap-2">
-              <div className="flex size-10 items-center justify-center rounded-full bg-bg text-text">
-                <FileCode2 size={18} />
+          <Card className="surface surface-interactive flex flex-col justify-between gap-5 p-6">
+            <div className="flex flex-col gap-2.5">
+              <div className="flex size-11 items-center justify-center rounded-xl bg-method-put/15 text-method-put">
+                <FileCode2 size={20} />
               </div>
-              <h2 className="m-0 text-[15px] font-bold text-text">Generate from Swagger</h2>
+              <h2 className="m-0 text-[16px] font-bold text-text">Generate from Swagger</h2>
               <p className="m-0 text-[13px] leading-relaxed text-muted">
                 Pick a Spec Hub blueprint or paste OpenAPI YAML/JSON to auto-build all endpoints and sample responses.
               </p>
@@ -264,12 +264,12 @@ export function MockServersPage({ workspace, workbench }: ScreenProps) {
             </Button>
           </Card>
 
-          <Card className="flex flex-col justify-between gap-4 p-5">
-            <div className="flex flex-col gap-2">
-              <div className="flex size-10 items-center justify-center rounded-full bg-bg text-text">
-                <Plus size={18} />
+          <Card className="surface surface-interactive flex flex-col justify-between gap-5 p-6">
+            <div className="flex flex-col gap-2.5">
+              <div className="flex size-11 items-center justify-center rounded-xl bg-success/15 text-success">
+                <Plus size={20} />
               </div>
-              <h2 className="m-0 text-[15px] font-bold text-text">Start from scratch</h2>
+              <h2 className="m-0 text-[16px] font-bold text-text">Start from scratch</h2>
               <p className="m-0 text-[13px] leading-relaxed text-muted">
                 Create a blank mock server with one endpoint and customize its status, JSON body, delay, and rules.
               </p>
@@ -343,7 +343,7 @@ export function MockServersPage({ workspace, workbench }: ScreenProps) {
                   </Button>
                 </div>
               </div>
-              <div className="rounded-[var(--radius-sm)] border border-line bg-bg px-3 py-2 text-[12px] text-muted">
+              <div className="rounded-xl border border-line bg-bg px-3.5 py-2.5 text-[12px] text-muted">
                 <strong className="text-text">How to run locally:</strong> in your terminal run{' '}
                 <code className="text-text">pnpm mock:server</code> (or{' '}
                 <code className="text-text">pnpm mock:server --config {active.slug}.mock.json</code>), then click{' '}

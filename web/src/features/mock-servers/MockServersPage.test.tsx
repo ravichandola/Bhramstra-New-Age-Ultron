@@ -53,7 +53,7 @@ describe('MockServersPage', () => {
     await waitFor(() => expect(screen.getByText('Load Payment API mock')).toBeInTheDocument());
     await user.click(screen.getByRole('button', { name: 'Load Payment API mock' }));
 
-    await waitFor(() => expect(screen.getByText('1. What should this endpoint return right now?')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('What should this endpoint return right now?')).toBeInTheDocument());
 
     await user.click(screen.getByRole('tab', { name: 'Test Request' }));
     await user.click(screen.getByRole('button', { name: /Send POST request/i }));
@@ -82,7 +82,7 @@ describe('MockServersPage', () => {
     await user.click(screen.getByRole('button', { name: /From Swagger \/ OpenAPI/i }));
     await user.click(screen.getByRole('button', { name: 'Generate Mock Server' }));
 
-    await waitFor(() => expect(screen.getByText('1. What should this endpoint return right now?')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('What should this endpoint return right now?')).toBeInTheDocument());
     expect(screen.getAllByText('/payments').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole('button', { name: /Use in your app \(URL\)/i })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Use in your app \(URL\)/i }));
