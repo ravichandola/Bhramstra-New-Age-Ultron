@@ -33,19 +33,26 @@ function fakeTransport() {
  * The page calls its API `apiDelayMs` after load (never, when null). Normal visits keep their content; while the API
  * is failing the page loses it, so a probe taken after the fault fired shows the loss.
  */
-function setup(apiDelayMs: number | null) {
+function setup(
+  apiDelayMs: number | null,
+  options: { budgetMs?: number; probeDelayMs?: number; isCancelled?: () => boolean } = {}
+) {
   const { transport, emit, faulted } = fakeTransport();
   let failed = false;
+  let reacted = false;
   vi.stubGlobal('chrome', {
-    scripting: { executeScript: async () => [{ result: probe(failed ? 0 : 1000) }] },
+    scripting: { executeScript: async () => [{ result: probe(failed && reacted ? 0 : 1000) }] },
   });
   const loadTab = async () => {
     const faultedLoad = faulted();
     failed = false;
+    reacted = false;
     const callApi = () => {
       if (faultedLoad) {
         failed = true;
         emit('Fetch.requestPaused', { requestId: 'f1', request: { url: API, method: 'GET' } });
+        if (options.probeDelayMs) setTimeout(() => { reacted = true; }, options.probeDelayMs);
+        else reacted = true;
       } else {
         emit('Network.requestWillBeSent', { requestId: 'r1', type: 'Fetch', request: { url: API, method: 'GET' } });
         emit('Network.responseReceived', { requestId: 'r1', response: { status: 200 } });
@@ -55,21 +62,25 @@ function setup(apiDelayMs: number | null) {
     else if (apiDelayMs !== null) setTimeout(callApi, apiDelayMs);
     return 'loaded' as const;
   };
+  const deadlineAt = Date.now() + (options.budgetMs ?? 60_000);
   return runBrowserFaultPass(
-    { tabId: 7, transport, loadTab, isApproved: () => true, deadlineAt: Date.now() + 60_000 },
+    { tabId: 7, transport, loadTab, isApproved: () => true, deadlineAt },
     {
       candidates: [{ pageId: 'p1', navigateUrl: PAGE }],
       faults: ['http_500'],
       domainProfile: GENERIC_DOMAIN_PROFILE,
-      deadlineAt: Date.now() + 60_000,
-      isCancelled: () => false,
+      deadlineAt,
+      isCancelled: options.isCancelled ?? (() => false),
       onProgress: () => {},
     }
   );
 }
 
-async function run(apiDelayMs: number | null) {
-  const pending = setup(apiDelayMs);
+async function run(
+  apiDelayMs: number | null,
+  options?: { budgetMs?: number; probeDelayMs?: number; isCancelled?: () => boolean }
+) {
+  const pending = setup(apiDelayMs, options);
   await vi.runAllTimersAsync();
   return pending;
 }
@@ -97,5 +108,28 @@ describe('runBrowserFaultPass', () => {
     expect(result.coverageByPage.get('p1')).toEqual([
       expect.objectContaining({ code: 'resilience_skipped', message: expect.stringContaining('never requested GET /api/orders') }),
     ]);
+  });
+
+  it('keeps settling after a fault that arrives just before the initial wait ends', async () => {
+    const result = await run(750, { probeDelayMs: 300 });
+    expect(result.outcomesByPage.get('p1')?.map((o) => o.ruleId)).toEqual(['fault-content-loss']);
+  });
+
+  it('still waits for a late API when less than the baseline reserve remains on a faulted load', async () => {
+    const result = await run(1500, { budgetMs: 5000 });
+    expect(result.outcomesByPage.get('p1')?.map((o) => o.ruleId)).toEqual(['fault-content-loss']);
+  });
+
+  it('stops polling promptly when cancelled', async () => {
+    let cancelled = false;
+    const pending = setup(null, { isCancelled: () => cancelled });
+    // Baseline settle (800 ms) plus faulted initial settle (800 ms) finish at 1600 ms; 2000 ms is mid-poll.
+    await vi.advanceTimersByTimeAsync(2000);
+    cancelled = true;
+    const started = Date.now();
+    await vi.runAllTimersAsync();
+    const result = await pending;
+    expect(Date.now() - started).toBeLessThanOrEqual(200);
+    expect(result.outcomesByPage.get('p1') ?? []).toEqual([]);
   });
 });

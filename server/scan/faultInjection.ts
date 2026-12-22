@@ -57,9 +57,10 @@ export interface FaultPassOptions {
 
 export type { FaultPassResult };
 
-/** How long a faulted load waits for an API the page calls late, and the time it always leaves for the rest. */
+/** How long a faulted load waits for an API the page calls late, the probe margin it leaves, and post-fault settle time. */
 const LATE_CALL_WAIT_MS = 2500;
-const LATE_CALL_RESERVE_MS = 4000;
+const FAULT_PROBE_RESERVE_MS = 1000;
+const POST_FAULT_SETTLE_MS = 800;
 
 async function loadWithFault(
   opts: FaultPassOptions,
@@ -78,6 +79,7 @@ async function loadWithFault(
   }
   page.on('pageerror', (err) => seen.push(describeException(err, pageOrigin)));
   let faultedRequests = 0;
+  let lastFaultAt: number | null = null;
 
   try {
     // Faulted requests are answered here and never reach the network. Everything else falls
@@ -88,6 +90,7 @@ async function loadWithFault(
       const type = req.resourceType();
       if ((method === 'GET' || method === 'HEAD') && (type === 'xhr' || type === 'fetch') && endpointKey(req.url()) === key) {
         faultedRequests += 1;
+        lastFaultAt = Date.now();
         if (kind === 'network_error') {
           await route.abort('failed');
         } else if (kind === 'empty_body') {
@@ -112,11 +115,16 @@ async function loadWithFault(
       .waitForLoadState('networkidle', { timeout: Math.min(1500, Math.max(200, opts.deadlineAt - Date.now())) })
       .catch(() => {});
     await page.waitForTimeout(Math.min(300, Math.max(0, opts.deadlineAt - Date.now())));
-    if (faultedRequests === 0) {
+    if (faultedRequests === 0 && !opts.isCancelled()) {
       // An API called late in the crawl would otherwise be judged before its fault happens: a pass for nothing.
-      const until = Date.now() + Math.min(LATE_CALL_WAIT_MS, Math.max(0, opts.deadlineAt - Date.now() - LATE_CALL_RESERVE_MS));
-      while (faultedRequests === 0 && Date.now() < until) await page.waitForTimeout(200);
-      if (faultedRequests > 0) await page.waitForTimeout(Math.min(800, Math.max(0, opts.deadlineAt - Date.now())));
+      const until = Date.now() + Math.min(LATE_CALL_WAIT_MS, Math.max(0, opts.deadlineAt - Date.now() - FAULT_PROBE_RESERVE_MS));
+      while (faultedRequests === 0 && Date.now() < until && !opts.isCancelled()) await page.waitForTimeout(200);
+    }
+    if (lastFaultAt !== null && !opts.isCancelled()) {
+      // Ensure a full settle window after the fault fired, even when it arrived near the end of the initial wait.
+      const settleLeft = POST_FAULT_SETTLE_MS - (Date.now() - lastFaultAt);
+      const budgetLeft = opts.deadlineAt - Date.now();
+      if (settleLeft > 0 && budgetLeft > 0) await page.waitForTimeout(Math.min(settleLeft, budgetLeft));
     }
 
     const faulted = await page.evaluate(collectResilienceProbe).catch(() => null);
