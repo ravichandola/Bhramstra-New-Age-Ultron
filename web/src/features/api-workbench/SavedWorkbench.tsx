@@ -1,10 +1,16 @@
+import { roleAllows, type WorkbenchRole } from '@bhramastra/api-contracts';
+import { isCredentialName } from '@bhramastra/api-core';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@bhramastra/ui';
-import { Check, History, Menu as MenuIcon, MoreVertical, Save, Search, Upload, Zap } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Check, Cookie, History, Menu as MenuIcon, MoreVertical, Save, Search, Upload, X, Zap } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ExtensionConnectionStatus } from '../../application/ports';
 import { useServices } from '../../application/services';
+import { environmentPlainVariables } from '../../domain/environments';
 import { folderOptions } from '../../domain/savedRequests';
+import { useFeedback } from '../../shared/feedback';
 import { CommandPalette } from './CommandPalette';
+import { CookiesDrawer } from './CookiesDrawer';
+import { useCookieJar } from './cookieJarStorage';
 import { CONNECTION_MESSAGE } from './connectionMessages';
 import { cloneDraft, type Draft } from './draftRequest';
 import { ImportModal } from './ImportModal';
@@ -15,51 +21,132 @@ import { RevisionsDrawer } from './RevisionsDrawer';
 import { SaveConflictNote } from './SaveConflictNote';
 import { SaveRequestDrawer } from './SaveRequestDrawer';
 import { SavedRequestsPanel, type RecentRunItem } from './SavedRequestsPanel';
-import { useRequestDocument } from './useRequestDocument';
 import { useSavedActions } from './useSavedActions';
+import { useSharedEnvironments } from './useSharedEnvironments';
 import type { WorkbenchSend } from './useWorkbenchSend';
 import type { WorkbenchSecrets } from './useWorkbenchSecrets';
-import { useVariableProfiles } from './variableProfiles';
+import { useWorkbenchTabs } from './useWorkbenchTabs';
+import { useVariableProfiles, type VariableProfile } from './variableProfiles';
+import { useRunVariables } from './useRunVariables';
+import { buildCurlCommand, type CurlShell } from './workbenchFormat';
+import { WorkbenchTabBar } from './WorkbenchTabBar';
 
 /** Sleek full-height Obsidian API Workbench: single 52px header, 260px sidebar, edge-to-edge split pane. */
-export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
+export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, send, secrets }: {
   workspaceId: string;
+  workspaceRole?: WorkbenchRole;
   userId?: string;
   send: WorkbenchSend;
   /** Asks the extension which secrets are set. */
   secrets?: WorkbenchSecrets;
 }) {
   const { workbenchConnection } = useServices();
-  const doc = useRequestDocument(workspaceId);
+  const { toast } = useFeedback();
+  const doc = useWorkbenchTabs(workspaceId, userId);
   const [saveAsOpen, setSaveAsOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [overflowOpen, setOverflowOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [profilesOpen, setProfilesOpen] = useState(false);
+  const [cookiesOpen, setCookiesOpen] = useState(false);
   const [sidebarHidden, setSidebarHidden] = useState(false);
   const [extStatus, setExtStatus] = useState<ExtensionConnectionStatus | 'checking' | null>(null);
   const [recentHistory, setRecentHistory] = useState<RecentRunItem[]>([]);
   // Snapshot of the draft actually passed to send.send(), so edits or switching requests mid-flight never corrupt Recent.
   const pendingSentDraftRef = useRef<Draft | null>(null);
+  const pendingSentTabIdRef = useRef<string | null>(null);
   const historySeqRef = useRef(0);
   const profileStore = useVariableProfiles(workspaceId);
+  const runVars = useRunVariables(userId, workspaceId);
+  const sharedEnvs = useSharedEnvironments(workspaceId);
+  const sharedEnvVars = useMemo(
+    () => environmentPlainVariables(sharedEnvs.activeEnv, isCredentialName),
+    [sharedEnvs.activeEnv],
+  );
+  const canManageHosts = roleAllows(workspaceRole, 'environment.hosts');
+  const canManageAuthProfiles = roleAllows(workspaceRole, 'secret_ref.write');
+  const cookieJar = useCookieJar(userId, workspaceId, profileStore.activeProfile?.id ?? null);
   const actions = useSavedActions(workspaceId, doc);
   const { opened, dirty, saving, unreadable } = doc;
 
+  const shareProfile = async (profile: VariableProfile): Promise<boolean> => {
+    let droppedCredentials = 0;
+    const values = profile.variables
+      .filter((row) => row.key.trim() !== '')
+      .map((row) => {
+        const key = row.key.trim();
+        if (isCredentialName(key) && row.value.trim() !== '') {
+          droppedCredentials += 1;
+          return { key, value: '', enabled: row.enabled };
+        }
+        return { key, value: row.value, enabled: row.enabled };
+      });
+    try {
+      const outcome = await sharedEnvs.save({
+        id: null,
+        name: profile.name.trim() || 'Shared environment',
+        runner: 'browser',
+        allowedHosts: [],
+        kind: 'development',
+        disposable: false,
+        values,
+        authProfiles: {},
+      });
+      if (outcome.status !== 'conflict') {
+        sharedEnvs.select(outcome.environment.id);
+        toast(
+          droppedCredentials > 0
+            ? `Shared "${profile.name}". Dropped ${droppedCredentials} credential value${droppedCredentials === 1 ? '' : 's'} — use secret references instead.`
+            : `Shared "${profile.name}" with the workspace.`,
+        );
+        return true;
+      }
+      return false;
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not share this profile.', 'error');
+      return false;
+    }
+  };
+
   const save = () => (opened ? void doc.save() : setSaveAsOpen(true));
+
+  const SHELL_LABEL: Record<CurlShell, string> = { posix: 'POSIX', powershell: 'PowerShell', cmd: 'cmd.exe' };
+  const handleCurlCopied = (shell: CurlShell, ok: boolean) => {
+    toast(ok ? `Copied cURL (${SHELL_LABEL[shell]})` : 'Could not copy cURL to clipboard.', ok ? undefined : 'error');
+  };
+  const copyCurlFromPalette = async () => {
+    const vars = Object.fromEntries(
+      (profileStore.activeProfile?.variables ?? [])
+        .filter((v) => v.enabled && v.key.trim() && !v.key.trim().startsWith('$'))
+        .map((v) => [v.key.trim(), v.value]),
+    );
+    const command = buildCurlCommand(doc.draft, vars, 'posix', sharedEnvs.activeEnv?.authProfiles);
+    try {
+      await navigator.clipboard.writeText(command);
+      handleCurlCopied('posix', true);
+    } catch {
+      handleCurlCopied('posix', false);
+    }
+  };
 
   useEffect(() => {
     if (!opened && historyOpen) setHistoryOpen(false);
   }, [opened, historyOpen]);
 
-  // Record finished sends in the sidebar Recent list using the captured request snapshot.
+  // Record finished sends in the sidebar Recent list and active tab summary using the captured request snapshot.
   useEffect(() => {
     const { phase, result } = send.state;
     if (phase === 'done') {
       const sent = pendingSentDraftRef.current;
+      const sentTabId = pendingSentTabIdRef.current;
       pendingSentDraftRef.current = null;
-      if (!sent || result?.outcome !== 'response') return;
+      pendingSentTabIdRef.current = null;
+      if (result?.outcome !== 'response') return;
+      if (sentTabId) {
+        doc.recordResponseSummary(sentTabId, { status: result.status, elapsedMs: send.elapsedMs, truncated: result.truncated });
+      }
+      if (!sent) return;
       const status = result.status;
       const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       const id = `recent-${++historySeqRef.current}`;
@@ -68,11 +155,18 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
     }
     if (phase === 'idle' || phase === 'refused' || phase === 'interrupted' || phase === 'unavailable' || phase === 'incompatible' || phase === 'invalid') {
       pendingSentDraftRef.current = null;
+      pendingSentTabIdRef.current = null;
     }
-  }, [send.state.phase, send.state.result]);
+  }, [send.state.phase, send.state.result, send.elapsedMs, doc.recordResponseSummary]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey && !event.metaKey && !event.altKey && event.key === 'Tab') {
+        event.preventDefault();
+        if (event.shiftKey) doc.prevTab();
+        else doc.nextTab();
+        return;
+      }
       if (!(event.metaKey || event.ctrlKey)) return;
       const key = event.key.toLowerCase();
       if (key === 's') {
@@ -81,6 +175,12 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
       } else if (key === 'k') {
         event.preventDefault();
         setPaletteOpen((current) => !current);
+      } else if (key === 't') {
+        event.preventDefault();
+        void doc.newRequest();
+      } else if (key === 'w') {
+        event.preventDefault();
+        doc.closeActiveTab();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -213,6 +313,15 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
           Import…
         </button>
 
+        <button
+          type="button"
+          onClick={() => setCookiesOpen(true)}
+          className="hidden items-center gap-1.5 rounded-lg border border-transparent bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-wb-muted transition hover:bg-wb-elevated hover:text-wb-text xl:inline-flex"
+        >
+          <Cookie size={13} aria-hidden="true" />
+          Cookies{cookieJar.cookies.length > 0 ? ` (${cookieJar.cookies.length})` : ''}
+        </button>
+
         {opened && (
           <button
             type="button"
@@ -252,6 +361,9 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
             <MenuItem icon={Upload} onSelect={() => setImportOpen(true)}>
               Import…
             </MenuItem>
+            <MenuItem icon={Cookie} onSelect={() => setCookiesOpen(true)}>
+              Cookies{cookieJar.cookies.length > 0 ? ` (${cookieJar.cookies.length})` : ''}
+            </MenuItem>
             {opened && (
               <MenuItem icon={History} onSelect={() => setHistoryOpen(true)}>
                 History
@@ -270,6 +382,9 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
           activeProfile={profileStore.activeProfile}
           onSelect={profileStore.selectProfile}
           onManage={() => setProfilesOpen(true)}
+          sharedEnvironments={sharedEnvs.available ? sharedEnvs.list : undefined}
+          activeSharedId={sharedEnvs.activeId}
+          onSelectShared={sharedEnvs.available ? sharedEnvs.select : undefined}
         />
 
         <button
@@ -329,18 +444,61 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
         )}
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <WorkbenchTabBar
+            tabs={doc.tabs}
+            activeId={doc.activeId}
+            onSelect={doc.selectTab}
+            onClose={(id) => void doc.closeTab(id)}
+            onNew={() => void doc.newRequest()}
+          />
+          {doc.restoredNotice && (
+            <div role="status" className="flex items-center justify-between gap-2 border-b border-wb-line bg-wb-elevated/70 px-4 py-1.5 text-[11.5px] text-wb-muted">
+              <span>{doc.restoredNotice}</span>
+              <button
+                type="button"
+                aria-label="Dismiss restore notice"
+                onClick={doc.dismissRestoredNotice}
+                className="flex size-5 flex-none items-center justify-center rounded border-0 bg-transparent p-0 text-wb-dim hover:text-wb-text"
+              >
+                <X size={12} aria-hidden="true" />
+              </button>
+            </div>
+          )}
+          {doc.activeTab.deletedElsewhere && (
+            <div role="status" className="border-b border-wb-method-delete/30 bg-wb-method-delete/10 px-4 py-1.5 text-[11.5px] text-wb-method-delete">
+              This saved request was removed from the workspace. Save this tab to keep a copy.
+            </div>
+          )}
+          {doc.activeTab.changedElsewhere && !doc.conflict && (
+            <div role="status" className="border-b border-wb-method-post/25 bg-wb-method-post/10 px-4 py-1.5 text-[11.5px] text-wb-method-post">
+              This request was changed by someone else since you last opened it. Save to review the conflict.
+            </div>
+          )}
           <RequestEditor
             draft={doc.draft}
             onChange={doc.setDraft}
             send={send}
-            onSendStarted={(sentDraft) => { pendingSentDraftRef.current = sentDraft; }}
+            onSendStarted={(sentDraft) => {
+              pendingSentDraftRef.current = sentDraft;
+              pendingSentTabIdRef.current = doc.activeId;
+            }}
+            onCopyCurl={handleCurlCopied}
             secrets={secrets}
             readOnly={unreadable}
+            requestKey={doc.activeId}
             activeProfile={profileStore.activeProfile}
+            sharedEnvVars={sharedEnvVars}
+            authProfiles={sharedEnvs.activeEnv?.authProfiles}
+            allowedHosts={sharedEnvs.activeEnv?.allowedHosts}
+            environmentKind={sharedEnvs.activeEnv?.kind}
+            environmentName={sharedEnvs.activeEnv?.name}
             onUpdateProfileVariable={(name, value) => {
               if (profileStore.activeProfile) profileStore.upsertProfileVariable(profileStore.activeProfile.id, name, value);
             }}
             onOpenProfiles={() => setProfilesOpen(true)}
+            runVariables={runVars.variables}
+            onChecked={runVars.record}
+            onClearRunVariables={runVars.clear}
           />
         </div>
       </div>
@@ -352,6 +510,7 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
           requestId={opened.id}
           headRevision={opened.headRevision}
           dirty={dirty}
+          canViewActivity={workspaceRole === 'owner' || workspaceRole === 'admin'}
           onRestore={doc.restore}
           onClose={() => setHistoryOpen(false)}
         />
@@ -373,6 +532,10 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
         onNewRequest={() => void doc.newRequest()}
         onSave={() => { if (!unreadable && !saving) save(); }}
         onImport={() => setImportOpen(true)}
+        onCopyCurl={() => void copyCurlFromPalette()}
+        onCloseTab={doc.closeActiveTab}
+        onNextTab={doc.nextTab}
+        onPrevTab={doc.prevTab}
       />
       <ImportModal
         open={importOpen}
@@ -382,6 +545,15 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
         onClose={() => setImportOpen(false)}
         onImported={() => doc.tree.reload()}
       />
+      {cookiesOpen && (
+        <CookiesDrawer
+          profileName={profileStore.activeProfile?.name ?? null}
+          cookies={cookieJar.cookies}
+          onDelete={cookieJar.deleteCookie}
+          onClearAll={cookieJar.clearAll}
+          onClose={() => setCookiesOpen(false)}
+        />
+      )}
       <ProfilesManagerModal
         open={profilesOpen}
         profiles={profileStore.profiles}
@@ -393,6 +565,18 @@ export function SavedWorkbench({ workspaceId, userId, send, secrets }: {
         onDuplicate={profileStore.duplicateProfile}
         onDelete={profileStore.deleteProfile}
         onChangeVariables={profileStore.setProfileVariables}
+        shared={sharedEnvs.available ? {
+          list: sharedEnvs.list,
+          activeId: sharedEnvs.activeId,
+          canManageHosts,
+          canManageAuthProfiles,
+          loading: sharedEnvs.loading,
+          onSelect: sharedEnvs.select,
+          onLoad: sharedEnvs.get,
+          onSave: sharedEnvs.save,
+          onDelete: sharedEnvs.remove,
+          onShareProfile: shareProfile,
+        } : undefined}
       />
     </div>
   );

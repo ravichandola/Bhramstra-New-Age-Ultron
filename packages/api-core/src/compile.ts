@@ -1,4 +1,5 @@
 import {
+  authConfigSchema,
   compiledRequestSchema,
   httpHeaderNameSchema,
   httpHeaderValueSchema,
@@ -6,6 +7,7 @@ import {
   parseHttpUrl,
   requestDefinitionSchema,
   secretRefSchema,
+  type AuthConfig,
   type CompiledRequest,
   type RequestDefinition,
 } from '@bhramastra/api-contracts';
@@ -54,7 +56,30 @@ function compileOAuth(auth: Extract<RequestDefinition['auth'], { type: 'oauth2' 
   return { type: 'oauth2', values: resolved.data };
 }
 
+function resolveEffectiveAuth(definitionAuth: AuthConfig, options: CompileOptions): AuthConfig {
+  let candidate: AuthConfig = definitionAuth;
+  if (options.authOverride !== undefined) {
+    const parsedOverride = authConfigSchema.safeParse(options.authOverride);
+    if (!parsedOverride.success) throw new CompileFailure({ code: 'invalid_auth' });
+    candidate = parsedOverride.data;
+  }
+  if (candidate.type !== 'profile') return candidate;
+
+  const profileName = candidate.values.name;
+  const profiles = options.authProfiles;
+  if (!profiles || !Object.hasOwn(profiles, profileName)) {
+    throw new CompileFailure({ code: 'auth_profile_not_found', name: profileName });
+  }
+  const parsedProfile = authConfigSchema.safeParse(profiles[profileName]);
+  // Profiles cannot reference another profile (no cycles).
+  if (!parsedProfile.success || parsedProfile.data.type === 'profile') {
+    throw new CompileFailure({ code: 'invalid_auth' });
+  }
+  return parsedProfile.data;
+}
+
 function compileAuth(auth: RequestDefinition['auth'], resolve: Resolve): CompiledRequest['auth'] {
+  if (auth.type === 'profile') throw new CompileFailure({ code: 'invalid_auth' });
   if (auth.type === 'basic') {
     return { type: 'basic', values: { ...auth.values, username: resolve(auth.values.username) } };
   }
@@ -84,13 +109,24 @@ function compileBody(body: RequestDefinition['body'], resolve: Resolve): Compile
         kind: 'multipart',
         parts: body.parts.filter((part) => part.enabled).map((part) => {
           const key = resolve(part.key);
-          if (part.kind === 'text') return { kind: 'text', key, value: resolve(part.value) };
+          const rawType = part.contentType !== undefined ? resolve(part.contentType).trim() : undefined;
+          if (rawType !== undefined && (!rawType || !httpHeaderValueSchema.safeParse(rawType).success)) {
+            throw new CompileFailure({ code: 'invalid_body' });
+          }
+          if (part.kind === 'text') {
+            return { kind: 'text', key, value: resolve(part.value), ...(rawType ? { contentType: rawType } : {}) };
+          }
           if (!key) throw new CompileFailure({ code: 'invalid_body' });
-          return { kind: 'file', key, fileRef: part.fileRef };
+          return { kind: 'file', key, fileRef: part.fileRef, ...(rawType ? { contentType: rawType } : {}) };
         }),
       };
-    case 'binary':
-      return body;
+    case 'binary': {
+      const rawType = body.contentType !== undefined ? resolve(body.contentType).trim() : undefined;
+      if (rawType !== undefined && (!rawType || !httpHeaderValueSchema.safeParse(rawType).success)) {
+        throw new CompileFailure({ code: 'invalid_body' });
+      }
+      return { kind: 'binary', fileRef: body.fileRef, ...(rawType ? { contentType: rawType } : {}) };
+    }
   }
 }
 
@@ -106,7 +142,7 @@ export function compileRequest(input: unknown, options: CompileOptions = {}): Co
     const headers = compiledRequestSchema.shape.headers.safeParse(enabledPairs(definition.headers, resolve));
     if (!headers.success) return { ok: false, error: { code: 'invalid_header' } };
 
-    const auth = compileAuth(definition.auth, resolve);
+    const auth = compileAuth(resolveEffectiveAuth(definition.auth, options), resolve);
     const body = compileBody(definition.body, resolve);
     return {
       ok: true,

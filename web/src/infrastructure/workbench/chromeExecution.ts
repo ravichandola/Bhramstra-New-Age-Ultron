@@ -36,6 +36,8 @@ export function startExecution(
   const message = workbenchExecuteSchema.safeParse({
     type: 'BHRAMASTRA_WORKBENCH_EXECUTE', version: WORKBENCH_BRIDGE_VERSION, executionId,
     userId: input.userId, workspaceId: input.workspaceId, definition: input.definition, variables: input.variables,
+    ...(input.attachments?.length ? { attachments: input.attachments } : {}),
+    ...(input.allowedHosts?.length ? { allowedHosts: input.allowedHosts } : {}),
   });
   let finished = false;
   const finish = (update: WorkbenchSendUpdate) => {

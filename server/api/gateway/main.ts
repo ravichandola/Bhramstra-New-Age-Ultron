@@ -16,7 +16,7 @@ const unwiredAuthorizer: GatewayAuthorizer = { authorize: async () => ({ ok: fal
 const unwiredTransport: PinnedTransport = {
   capabilities: () => ({
     runner: 'cloud', protocol: 1, forbiddenHeaders: true, redirectHops: false, cookieJar: false, phaseTiming: false,
-    http2: false, maxBodyBytes: 1_048_576, privateNetwork: false,
+    http2: false, maxBodyBytes: 1_048_576, privateNetwork: false, cookieHeader: false, rawCapture: false, concurrentSends: false,
   }),
   send: async () => ({ outcome: 'config_error', code: 'gateway_not_wired' }),
 };

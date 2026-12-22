@@ -1,5 +1,9 @@
-import { compileRequest } from '@bhramastra/api-core';
+import type { AuthProfile } from '@bhramastra/api-contracts';
+import { compileRequest, isCredentialName, secretEnvName, shellQuote, shellQuoteFor, toCurl, type CurlShell } from '@bhramastra/api-core';
 import { draftRequest, type Draft } from './draftRequest';
+
+export { shellQuote, shellQuoteFor };
+export type { CurlShell };
 
 export type JsonTokenKind = 'key' | 'string' | 'number' | 'boolean' | 'null' | 'plain';
 
@@ -43,64 +47,74 @@ export function methodBadgeClass(method: string): string {
   return METHOD_BADGE[method.toUpperCase()] ?? 'bg-wb-elevated text-wb-muted';
 }
 
-/** Single-quote a value safely for POSIX shells (`'` becomes `'\''`). */
-export function shellQuote(value: string): string {
-  return `'${value.replace(/'/g, "'\\''")}'`;
-}
-
 /** Strip CR/LF so header lines can never split a generated cURL command. */
 const singleLine = (value: string): string => value.replace(/[\r\n]+/g, ' ');
 
 /**
- * Generates a shell-safe cURL preview for the current draft.
- * Uses the compiled request when valid, or falls back to a best-effort variable substitution.
+ * Generates a shell-safe cURL command for the current draft.
+ * Delegates to the pure `toCurl` exporter when compiled, using env var placeholders (`$TOKEN`, `$env:TOKEN`, `%TOKEN%`)
+ * for secrets, or falls back to a best-effort variable substitution for incomplete drafts.
  */
-export function buildCurlCommand(draft: Draft, extraVars: Record<string, string> = {}): string {
-  const built = draftRequest(draft, extraVars);
+export function buildCurlCommand(
+  draft: Draft,
+  extraVars: Record<string, string> = {},
+  shell: CurlShell = 'posix',
+  authProfiles?: Readonly<Record<string, AuthProfile>>,
+): string {
+  const built = draftRequest(draft, extraVars, authProfiles);
   if (!('error' in built)) {
     const compiled = compileRequest(built.definition, { profile: 'native', scopes: { local: built.variables } });
-    if (compiled.ok) {
-      const { method, headers, body } = compiled.request;
-      let { url } = compiled.request;
-      const lines: string[] = [];
-      const secretHint = (name: string) => `<secret "${name}" is set in the extension>`;
-      const auth = draft.auth;
-      if (auth.type === 'api_key' && auth.location === 'query') {
-        url += `${url.includes('?') ? '&' : '?'}${encodeURIComponent(auth.name.trim())}=${secretHint(auth.secret)}`;
-      }
-      // HEAD needs -I: `-X HEAD` makes curl wait for a body that never comes.
-      lines.push(method === 'HEAD' ? `curl -I ${shellQuote(url)}` : `curl -X ${method} ${shellQuote(url)}`);
-      for (const [name, value] of headers) {
-        lines.push(`  -H ${shellQuote(`${singleLine(name)}: ${singleLine(value)}`)}`);
-      }
-      // The extension adds the credential when it sends, so the copied command shows where it goes, never the value.
-      if (auth.type === 'bearer') lines.push(`  -H ${shellQuote(`Authorization: Bearer ${secretHint(auth.secret)}`)}`);
-      if (auth.type === 'basic') lines.push(`  -u ${shellQuote(`${singleLine(auth.username)}:${secretHint(auth.secret)}`)}`);
-      if (auth.type === 'api_key' && auth.location === 'header') lines.push(`  -H ${shellQuote(`${singleLine(auth.name.trim())}: ${secretHint(auth.secret)}`)}`);
-      if (body?.kind === 'raw' && method !== 'GET' && method !== 'HEAD') {
-        if (body.mime.trim() && !headers.some(([name]) => name.toLowerCase() === 'content-type')) {
-          lines.push(`  -H ${shellQuote(`Content-Type: ${singleLine(body.mime.trim())}`)}`);
-        }
-        lines.push(`  -d ${shellQuote(body.text)}`);
-      }
-      return lines.join(' \\\n');
-    }
+    if (compiled.ok) return toCurl(compiled.request, { shell });
   }
 
   const method = draft.method.toUpperCase();
   const url = resolveInlineUrl(draft, extraVars);
-  const lines = [`curl -X ${method} ${shellQuote(url || 'https://example.com')}`];
+  const envVars: string[] = [];
+  const placeholder = (raw: string) => {
+    const env = secretEnvName(raw);
+    if (!envVars.includes(env)) envVars.push(env);
+    if (shell === 'powershell') return `$env:${env}`;
+    if (shell === 'cmd') return `%${env}%`;
+    return `$${env}`;
+  };
+  const sep = shell === 'powershell' ? ' `\n  ' : shell === 'cmd' ? ' ^\n  ' : ' \\\n  ';
+  const lines = [method === 'HEAD' ? `curl -I ${shellQuoteFor(url || 'https://example.com', shell)}` : `curl -X ${method} ${shellQuoteFor(url || 'https://example.com', shell)}`];
   for (const row of draft.headers) {
     if (!row.enabled || !row.key.trim()) continue;
-    lines.push(`  -H ${shellQuote(`${singleLine(row.key.trim())}: ${singleLine(substituteVars(row.value, draft, extraVars))}`)}`);
+    if (draft.bodyKind === 'multipart' && row.key.trim().toLowerCase() === 'content-type') continue;
+    const val = isCredentialName(row.key.trim()) ? placeholder(row.key) : substituteVars(row.value, draft, extraVars);
+    lines.push(`-H ${shellQuoteFor(`${singleLine(row.key.trim())}: ${singleLine(val)}`, shell)}`);
   }
   if (draft.bodyKind === 'raw' && draft.text && method !== 'GET' && method !== 'HEAD') {
     if (draft.mime.trim() && !draft.headers.some((h) => h.enabled && h.key.trim().toLowerCase() === 'content-type')) {
-      lines.push(`  -H ${shellQuote(`Content-Type: ${singleLine(draft.mime.trim())}`)}`);
+      lines.push(`-H ${shellQuoteFor(`Content-Type: ${singleLine(draft.mime.trim())}`, shell)}`);
     }
-    lines.push(`  -d ${shellQuote(draft.text)}`);
+    lines.push(`-d ${shellQuoteFor(draft.text, shell)}`);
+  } else if (draft.bodyKind === 'multipart' && method !== 'GET' && method !== 'HEAD') {
+    for (const part of draft.multipartParts) {
+      if (!part.enabled) continue;
+      if (part.kind === 'file') {
+        const ref = (part.file?.name || part.fileRef || 'file').trim();
+        const typeSuffix = part.contentType.trim() ? `;type=${singleLine(part.contentType.trim())}` : '';
+        lines.push(`-F ${shellQuoteFor(`${singleLine(part.key)}=@${singleLine(ref)}${typeSuffix}`, shell)}`);
+      } else {
+        const safeValue = isCredentialName(part.key.trim()) ? placeholder(part.key) : substituteVars(part.value, draft, extraVars);
+        lines.push(`--form-string ${shellQuoteFor(`${singleLine(part.key)}=${safeValue}`, shell)}`);
+      }
+    }
+  } else if (draft.bodyKind === 'binary' && method !== 'GET' && method !== 'HEAD') {
+    const ref = (draft.binaryFile?.name || draft.binaryFileRef || 'file').trim();
+    const mime = draft.binaryContentType.trim() || draft.binaryFile?.type || 'application/octet-stream';
+    if (!draft.headers.some((h) => h.enabled && h.key.trim().toLowerCase() === 'content-type')) {
+      lines.push(`-H ${shellQuoteFor(`Content-Type: ${singleLine(mime)}`, shell)}`);
+    }
+    lines.push(`--data-binary ${shellQuoteFor(`@${singleLine(ref)}`, shell)}`);
   }
-  return lines.join(' \\\n');
+  const command = lines.join(sep);
+  if (envVars.length === 0) return command;
+  const list = envVars.map((env) => (shell === 'powershell' ? `$env:${env}` : shell === 'cmd' ? `%${env}%` : `$${env}`)).join(', ');
+  const comment = shell === 'cmd' ? `REM Set environment variables before running: ${list}` : `# Set environment variables before running: ${list}`;
+  return `${comment}\n${command}`;
 }
 
 function substituteVars(value: string, draft: Draft, extraVars: Record<string, string> = {}): string {
@@ -160,8 +174,9 @@ export function tokenizeJsonLines(text: string): JsonToken[][] {
   });
 }
 
-/** Formats byte length compactly for metric pills (`42 B` or `1.50 KB`). */
+/** Formats byte length compactly for metric pills (`42 B`, `1.50 KB`, or `2.4 MB`). */
 export function formatBytesCompact(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 2 : 1)} MB`;
   return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 2 : 1)} KB`;
 }

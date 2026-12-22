@@ -38,7 +38,13 @@ function collectHeaderValues(values: Set<string>, name: string, value: string) {
 }
 
 function collectQueryValues(values: Set<string>, url: string) {
-  for (const part of new URL(url).search.slice(1).split('&')) {
+  let search = '';
+  try {
+    search = new URL(url).search;
+  } catch {
+    return;
+  }
+  for (const part of search.slice(1).split('&')) {
     const separator = part.indexOf('=');
     if (separator < 0) continue;
     for (const [name, value] of new URLSearchParams(part)) {
@@ -76,23 +82,53 @@ function trailingPrefixLength(text: string, secret: string): number {
   return length;
 }
 
-/** Masks known request credentials before response data leaves runner memory. */
-export function createResponseRedactor(
-  request: Pick<TransportRequest, 'url' | 'headers'>,
-  resolvedSecrets: readonly string[],
-  responseHeaders: readonly (readonly [string, string])[] = [],
-) {
-  const values = new Set(resolvedSecrets);
-  for (const [name, value] of request.headers) collectHeaderValues(values, name, value);
-  collectQueryValues(values, request.url);
-  for (const [name, value] of responseHeaders) collectHeaderValues(values, name, value);
+export interface Redactor {
+  addSecret(value: string): void;
+  addRequestContext(url: string, headers: readonly (readonly [string, string])[]): void;
+  addResponseHeaders(headers: readonly (readonly [string, string])[]): void;
+  text(value: string, truncated?: boolean): string;
+  headers(rows: readonly (readonly [string, string])[]): [string, string][];
+}
 
-  const secrets = [...new Set([...values].filter(Boolean).flatMap(getVariants))].sort((a, b) => b.length - a.length);
-  const pattern = secrets.length > 0
-    ? new RegExp(`(?=(${secrets.map((value) => value.replace(/[.*+?^\${}()|[\]\\]/g, '\\$&')).join('|')}))`, 'g')
-    : undefined;
+/** Mutable secret redactor that accepts late-learned values obtained mid-run. */
+export function createRedactor(initialSecrets: readonly string[] = []): Redactor {
+  const values = new Set<string>();
+  let secrets: string[] = [];
+  let pattern: RegExp | undefined;
+  let dirty = false;
+
+  function addSecret(value: string): void {
+    if (!value || values.has(value)) return;
+    values.add(value);
+    dirty = true;
+  }
+
+  for (const secret of initialSecrets) addSecret(secret);
+
+  function addRequestContext(url: string, rows: readonly (readonly [string, string])[]): void {
+    const collected = new Set<string>();
+    for (const [name, value] of rows) collectHeaderValues(collected, name, value);
+    collectQueryValues(collected, url);
+    for (const value of collected) addSecret(value);
+  }
+
+  function addResponseHeaders(rows: readonly (readonly [string, string])[]): void {
+    const collected = new Set<string>();
+    for (const [name, value] of rows) collectHeaderValues(collected, name, value);
+    for (const value of collected) addSecret(value);
+  }
+
+  function compile(): void {
+    if (!dirty) return;
+    dirty = false;
+    secrets = [...new Set([...values].filter(Boolean).flatMap(getVariants))].sort((a, b) => b.length - a.length);
+    pattern = secrets.length > 0
+      ? new RegExp(`(?=(${secrets.map((value) => value.replace(/[.*+?^\${}()|[\]\\]/g, '\\$&')).join('|')}))`, 'g')
+      : undefined;
+  }
 
   function text(value: string, truncated = false): string {
+    compile();
     if (!pattern) return value;
     const trailing = truncated
       ? secrets.reduce((longest, secret) => Math.max(longest, trailingPrefixLength(value, secret)), 0)
@@ -119,5 +155,17 @@ export function createResponseRedactor(
     return rows.map(([name, value]) => [text(name), isCredentialName(name) ? mask : text(value)]);
   }
 
-  return { text, headers };
+  return { addSecret, addRequestContext, addResponseHeaders, text, headers };
+}
+
+/** Masks known request credentials before response data leaves runner memory. */
+export function createResponseRedactor(
+  request: Pick<TransportRequest, 'url' | 'headers'>,
+  resolvedSecrets: readonly string[],
+  responseHeaders: readonly (readonly [string, string])[] = [],
+) {
+  const redactor = createRedactor(resolvedSecrets);
+  redactor.addRequestContext(request.url, request.headers);
+  redactor.addResponseHeaders(responseHeaders);
+  return { addSecret: redactor.addSecret, text: redactor.text, headers: redactor.headers };
 }

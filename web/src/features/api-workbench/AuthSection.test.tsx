@@ -1,13 +1,14 @@
-import { render, screen } from '@testing-library/react';
+import type { AuthProfile } from '@bhramastra/api-contracts';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { AuthSection } from './AuthSection';
 import { authForType, NO_AUTH, type DraftAuth } from './draftRequest';
 
-function Harness({ start = NO_AUTH }: { start?: DraftAuth }) {
+function Harness({ start = NO_AUTH, authProfiles }: { start?: DraftAuth; authProfiles?: Record<string, AuthProfile> }) {
   const [auth, setAuth] = useState<DraftAuth>(start);
-  return <AuthSection auth={auth} onChange={setAuth} token={auth.type === 'oauth2' ? <p>token card</p> : undefined} />;
+  return <AuthSection auth={auth} onChange={setAuth} authProfiles={authProfiles} token={auth.type === 'oauth2' ? <p>token card</p> : undefined} />;
 }
 
 describe('AuthSection: OAuth 2.0', () => {
@@ -36,5 +37,19 @@ describe('AuthSection: OAuth 2.0', () => {
     await userEvent.type(screen.getByLabelText('Scopes'), 'read');
     expect(screen.getByLabelText('Token URL')).toHaveValue('https://auth.test/token');
     expect(screen.getByLabelText('Scopes')).toHaveValue('read');
+  });
+
+  it('offers "Use profile…" to select a named profile from the active environment and warns if missing', async () => {
+    const authProfiles: Record<string, AuthProfile> = {
+      admin: { type: 'bearer', values: { token: { secret: 'admin_token' } } },
+    };
+    render(<Harness authProfiles={authProfiles} />);
+    await userEvent.click(screen.getByRole('radio', { name: 'Use profile…' }));
+    await userEvent.selectOptions(screen.getByLabelText('Auth profile'), 'admin');
+    expect(screen.getByText(/Resolves to:/)).toHaveTextContent('Bearer token (secret admin_token)');
+
+    cleanup();
+    render(<Harness start={{ type: 'profile', name: 'missing' }} authProfiles={authProfiles} />);
+    expect(screen.getByRole('alert')).toHaveTextContent(/not found in the active environment/i);
   });
 });

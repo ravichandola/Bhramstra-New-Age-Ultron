@@ -49,7 +49,7 @@ publishes a capability list, and the UI compares it with the request before send
 | Bodies stay on the user's computer | Yes | Yes | No | Yes |
 | Forbidden headers (`Cookie`, `Host`, `Origin`, `Content-Length`) | No | Yes | Yes | Yes |
 | Read each redirect hop | No (fetch gives an opaque redirect) | Yes | Yes | Yes |
-| Own cookie jar | Spike S3 | Yes | Yes | Yes |
+| Own cookie jar | No (S3: Option B) | Yes | Yes | Yes |
 | DNS / TCP / TLS timing | No (only with `Timing-Allow-Origin`) | Yes | Yes | Yes |
 | HTTP/2 | Browser decides | Yes (`allowH2`) | Yes | Yes |
 | HTTP/3 | Browser decides | No | No | No |

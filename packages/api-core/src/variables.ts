@@ -1,3 +1,5 @@
+import type { AuthConfig } from '@bhramastra/api-contracts';
+
 type Scope = Readonly<Record<string, string>>;
 
 export interface CompileOptions {
@@ -11,13 +13,17 @@ export interface CompileOptions {
     workspace?: Scope;
   };
   dynamic?: ReadonlyMap<string, () => string>;
+  /** Named auth profiles from the active environment (secret slots only, never nested profiles). */
+  authProfiles?: Readonly<Record<string, AuthConfig>>;
+  /** One-shot auth override that supersedes the request's own auth or profile reference. */
+  authOverride?: AuthConfig;
 }
 
 export type CompileWarning = { code: 'missing_variable'; name: string };
 
 export type CompileDiagnostic =
   | { code: 'invalid_definition' | 'invalid_url' | 'invalid_header' | 'invalid_body' | 'invalid_auth' }
-  | { code: 'missing_variable' | 'unknown_dynamic_variable' | 'dynamic_variable_failed'; name: string };
+  | { code: 'missing_variable' | 'unknown_dynamic_variable' | 'dynamic_variable_failed' | 'auth_profile_not_found'; name: string };
 
 export class CompileFailure extends Error {
   readonly diagnostic: CompileDiagnostic;

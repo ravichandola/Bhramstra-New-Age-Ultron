@@ -8,9 +8,22 @@ export type {
 } from './auth.ts';
 
 export { createRunner } from './runner.ts';
-export type { EventSink, ExecuteInput, RunnerOptions, Transport, TransportResult } from './runner.ts';
+export type {
+  CookieStore, EventSink, ExecuteInput, ExecuteOverrides, RawExecutionResult, RunnerOptions, Transport, TransportAttachment, TransportResult,
+} from './runner.ts';
+
+export { createRedactor, createResponseRedactor } from './responseRedaction.ts';
+export type { Redactor } from './responseRedaction.ts';
 
 export { isCredentialName } from './credentialNames.ts';
+
+export { DEFAULT_MAX_REDIRECTS, MAX_REDIRECT_LIMIT, headerValue, isRedirectStatus, resolveRedirectHop } from './redirects.ts';
+export type { RedirectStatus, RedirectStepResult } from './redirects.ts';
+
+export {
+  applySetCookies, deleteCookie, isSafeCookiePair, isSameSite, matchCookies, parseSetCookie, redactCookieHeader, serializeCookieHeader,
+} from './cookieJar.ts';
+export type { CookieJarSnapshot, CookieSameSite, MatchCookieOptions, StoredCookie } from './cookieJar.ts';
 
 export {
   OAUTH_TOKEN_LIMITS, base64Url, buildAuthorizeUrl, buildTokenRequest, createPkce, newState, oauthEndpointsOk,
@@ -20,10 +33,52 @@ export type {
   CallbackResult, EndpointCheck, OAuthSettings, TokenRequest, TokenRequestInput, TokenResponseResult, TokenSet,
 } from './oauth.ts';
 
-export { DEFAULT_MAX_REDIRECTS, checkDestination, checkRedirect, classifyAddress } from './destinationGuard.ts';
+export { checkDestination, checkRedirect, classifyAddress } from './destinationGuard.ts';
 export type {
   BlockedRange, GuardAllowed, GuardOptions, GuardReason, GuardRefused, GuardResult, Resolver,
 } from './destinationGuard.ts';
 
 export { GATEWAY_LIMITS, createTokenBuckets, normalizeHost, validateGatewayRequest } from './gatewayLimits.ts';
 export type { GatewayRequest, GatewayRequestResult, TakeResult, TokenBucketOptions } from './gatewayLimits.ts';
+
+export { secretEnvName, shellQuote, shellQuoteFor, toCurl } from './export/toCurl.ts';
+export type { CurlShell, ToCurlOptions } from './export/toCurl.ts';
+export { POSTMAN_V2_1_SCHEMA, toPostmanCollection } from './export/toPostmanCollection.ts';
+export type {
+  PostmanCollectionV21,
+  PostmanExportFolder,
+  PostmanExportInput,
+  PostmanExportRequest,
+  PostmanFolderItem,
+  PostmanKv,
+  PostmanRequestItem,
+  PostmanUrl,
+} from './export/toPostmanCollection.ts';
+
+export {
+  createAssertionContext,
+  createAssertionRegistry,
+  checkResponse,
+  createDefaultAssertionRegistry,
+  evaluateAssertions,
+  extractValues,
+  looksLikeCredentialSource,
+  parseJsonPath,
+  queryJsonPath,
+  safeRegex,
+  validateJsonSchema,
+} from './assertions/index.ts';
+export type {
+  AssertionContext,
+  AssertionOutcome,
+  AssertionRegistry,
+  AssertionResponse,
+  AssertionResult,
+  AssertionSummary,
+  AssertionType,
+  CheckReport,
+  CheckResponseInput,
+  ExtractionResult,
+  ParseResult,
+  SchemaOutcome,
+} from './assertions/index.ts';

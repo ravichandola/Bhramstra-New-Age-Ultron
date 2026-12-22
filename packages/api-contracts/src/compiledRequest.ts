@@ -15,13 +15,13 @@ export function parseHttpUrl(value: string): URL | undefined {
   }
 }
 
-const field = z.strictObject({ kind: z.literal('text'), key: z.string(), value: z.string() });
-const file = z.strictObject({ kind: z.literal('file'), key: z.string().min(1), fileRef: z.string().min(1) });
+const field = z.strictObject({ kind: z.literal('text'), key: z.string(), value: z.string(), contentType: httpHeaderValueSchema.min(1).optional() });
+const file = z.strictObject({ kind: z.literal('file'), key: z.string().min(1), fileRef: z.string().min(1), contentType: httpHeaderValueSchema.min(1).optional() });
 const body = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('raw'), mime: httpHeaderValueSchema.min(1), text: z.string() }),
   z.strictObject({ kind: z.literal('urlencoded'), text: z.string() }),
   z.strictObject({ kind: z.literal('multipart'), parts: z.array(z.discriminatedUnion('kind', [field, file])) }),
-  z.strictObject({ kind: z.literal('binary'), fileRef: z.string().min(1) }),
+  z.strictObject({ kind: z.literal('binary'), fileRef: z.string().min(1), contentType: httpHeaderValueSchema.min(1).optional() }),
 ]);
 
 // Authentication credentials and file bytes are resolved by the runner.

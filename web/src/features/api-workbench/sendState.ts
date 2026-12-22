@@ -3,6 +3,7 @@ import type { WorkbenchRefusal, WorkbenchSendUpdate } from '../../application/po
 
 export type ResponseTiming = Extract<ExecutionEvent, { type: 'timing' }>['data'];
 export type ResponseTimings = Partial<Record<ResponseTiming['phase'], ResponseTiming>>;
+export type RedirectHop = Extract<ExecutionEvent, { type: 'redirect' }>['data'];
 
 export interface SendState {
   phase: 'idle' | 'connecting' | 'approval' | 'sending' | 'done' | 'refused' | 'interrupted' | 'unavailable' | 'incompatible' | 'invalid';
@@ -14,12 +15,13 @@ export interface SendState {
   tokenRenewed?: boolean;
   status?: number;
   headers: [string, string][];
+  redirects: RedirectHop[];
   body: string;
   timings: ResponseTimings;
   result?: ExecutionResult;
 }
 
-export const IDLE: SendState = { phase: 'idle', warnings: [], headers: [], body: '', timings: {} };
+export const IDLE: SendState = { phase: 'idle', warnings: [], headers: [], redirects: [], body: '', timings: {} };
 export const CONNECTING: SendState = { ...IDLE, phase: 'connecting' };
 
 /** Folds one update from the extension into what the screen shows. */
@@ -41,6 +43,7 @@ export function nextSendState(state: SendState, update: WorkbenchSendUpdate): Se
           return event.data.code === 'missing_variable'
             ? { ...state, warnings: [...state.warnings, event.data.name] }
             : { ...state, tokenRenewed: true };
+        case 'redirect': return { ...state, redirects: [...state.redirects, event.data] };
         case 'headers': return { ...state, status: event.data.status, headers: event.data.headers };
         case 'preview_chunk': return { ...state, body: state.body + event.data.text };
         case 'timing': return { ...state, timings: { ...state.timings, [event.data.phase]: event.data } };

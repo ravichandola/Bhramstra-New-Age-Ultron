@@ -21,8 +21,15 @@ describe('execution contracts', () => {
     expect(executionResultSchema.safeParse({ ...hidden, status: 0 }).success).toBe(false);
   });
 
-  it('validates capability declarations (WB-EXE-01)', () => {
-    expect(capabilitiesSchema.parse(capabilities)).toEqual(capabilities);
+  it('validates capability declarations and defaults new extension flags to false (WB-EXE-01, WB-EXT-07)', () => {
+    expect(capabilitiesSchema.parse(capabilities)).toEqual({
+      ...capabilities,
+      cookieHeader: false,
+      rawCapture: false,
+      concurrentSends: false,
+    });
+    const extended = { ...capabilities, cookieHeader: true, rawCapture: true, concurrentSends: true };
+    expect(capabilitiesSchema.parse(extended)).toEqual(extended);
     expect(capabilitiesSchema.safeParse({ ...capabilities, protocol: 0 }).success).toBe(false);
     expect(capabilitiesSchema.safeParse({ ...capabilities, maxBodyBytes: -1 }).success).toBe(false);
   });

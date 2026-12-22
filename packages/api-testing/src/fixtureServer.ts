@@ -18,13 +18,13 @@ export interface WorkbenchFixtureServer {
 /** The synthetic OAuth 2.0 client the fixture accepts. These are fixtures, not credentials. */
 export const FIXTURE_OAUTH = { clientId: 'fixture-client', clientSecret: 'fixture-client-secret' } as const;
 
-async function readBody(request: IncomingMessage): Promise<Buffer | undefined> {
+async function readBody(request: IncomingMessage, limit = maxRequestBytes): Promise<Buffer | undefined> {
   const chunks: Buffer[] = [];
   let length = 0;
   // Leave the socket open long enough to send a 413 on oversized requests.
   for await (const chunk of request.iterator({ destroyOnReturn: false })) {
     length += chunk.length;
-    if (length > maxRequestBytes) return undefined;
+    if (length > limit) return undefined;
     chunks.push(chunk);
   }
   return Buffer.concat(chunks, length);
@@ -80,11 +80,25 @@ async function respond(request: IncomingMessage, response: ServerResponse, oauth
     response.writeHead(Number(redirectCode), { Location: '/echo' }).end();
     return;
   }
+  if (path === '/r/301-post') { response.writeHead(301, { Location: '/r/final' }).end(); return; }
+  if (path === '/r/302-post') { response.writeHead(302, { Location: '/r/final' }).end(); return; }
+  if (path === '/r/303') { response.writeHead(303, { Location: '/r/final' }).end(); return; }
+  if (path === '/r/307') { response.writeHead(307, { Location: '/r/final' }).end(); return; }
+  if (path === '/r/308') { response.writeHead(308, { Location: '/r/final' }).end(); return; }
+  if (path === '/r/loop') { response.writeHead(302, { Location: '/r/loop' }).end(); return; }
+  if (path.startsWith('/r/chain/')) {
+    const remaining = Number(path.slice('/r/chain/'.length));
+    const clamped = Number.isInteger(remaining) ? Math.min(remaining, 20) : 0;
+    const next = clamped > 1 ? `/r/chain/${clamped - 1}` : '/r/final';
+    response.writeHead(302, { Location: next }).end();
+    return;
+  }
 
   if (path === '/oauth/token' || path === '/oauth/protected') return respondOAuth(path, request, response, oauth);
 
   switch (path) {
     case '/echo':
+    case '/r/final':
     case '/drop': {
       const body = await readBody(request);
       if (!body) {
@@ -99,6 +113,22 @@ async function respond(request: IncomingMessage, response: ServerResponse, oauth
         method: request.method,
         target,
         rawHeaders: request.rawHeaders,
+        bodyBase64: body.toString('base64'),
+      }));
+      return;
+    }
+    case '/upload': {
+      const body = await readBody(request, 2 * 1024 * 1024);
+      if (!body) {
+        response.writeHead(413, { Connection: 'close' }).end();
+        return;
+      }
+      response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+        method: request.method,
+        target,
+        contentType: request.headers['content-type'] ?? null,
+        rawHeaders: request.rawHeaders,
+        byteLength: body.length,
         bodyBase64: body.toString('base64'),
       }));
       return;
