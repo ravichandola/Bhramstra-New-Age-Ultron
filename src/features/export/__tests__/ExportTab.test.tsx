@@ -44,4 +44,24 @@ describe('Export follows the test case from Review', () => {
     expect(spec.indexOf('#submit')).toBeLessThan(spec.indexOf('#draft'));
     expect(spec).not.toContain('#cart');
   });
+
+  it('leaves a guessed check out of a draft, and says so', async () => {
+    const guessed = step('submit', { assertion: 'text_contains', assertValue: 'Order saved', target: '#outcome', validation: 'observed' });
+    useTestCaseStore.setState({ testCases: [{ id: session.id, sessionId: session.id, title: 'Order', status: 'draft', steps: [guessed] } as TestCase] });
+
+    const draftSpec = await openPlaywrightPreview();
+
+    expect(screen.getByTestId('replay-source')).toHaveTextContent('1 check guessed from the recording is not run until reviewed.');
+    expect(draftSpec).not.toContain('Order saved');
+  });
+
+  it('runs every check of an authorized case, and mentions no skipped check', async () => {
+    const guessed = step('submit', { assertion: 'text_contains', assertValue: 'Order saved', target: '#outcome', validation: 'observed' });
+    useTestCaseStore.setState({ testCases: [{ id: session.id, sessionId: session.id, title: 'Order', status: 'approved', steps: [guessed] } as TestCase] });
+
+    const spec = await openPlaywrightPreview();
+
+    expect(screen.getByTestId('replay-source')).not.toHaveTextContent('not run until reviewed');
+    expect(spec).toContain('Order saved');
+  });
 });

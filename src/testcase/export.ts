@@ -265,6 +265,8 @@ export interface ReplayPlan {
   checkpoints: CheckpointItem[];
   /** Steps the test case replays; actions for a recording. */
   steps: number;
+  /** Checks Review shows that this replay leaves out, because they were guessed and nobody has reviewed them yet. */
+  skippedChecks: number;
 }
 
 /**
@@ -276,8 +278,10 @@ export function replayPlan(prepared: TestCase | null, recording: TestCaseRecordi
     const reviewed = reviewedChecksOnly(prepared);
     const plan = planTestCase(reviewed, recording.actions, recording.checkpoints);
     if (plan.outActions.some((a) => a.kind !== 'checkpoint')) {
-      return { source: 'test-case', actions: plan.outActions, checkpoints: plan.outChecks, steps: activeSteps(reviewed.steps).length };
+      const kept = new Map(reviewed.steps.map((s) => [s.id, s]));
+      const skippedChecks = activeSteps(prepared.steps).filter((s) => s.assertion && !kept.get(s.id)?.assertion).length;
+      return { source: 'test-case', actions: plan.outActions, checkpoints: plan.outChecks, steps: activeSteps(reviewed.steps).length, skippedChecks };
     }
   }
-  return { source: 'recording', actions: recording.actions, checkpoints: recording.checkpoints, steps: recording.actions.length };
+  return { source: 'recording', actions: recording.actions, checkpoints: recording.checkpoints, steps: recording.actions.length, skippedChecks: 0 };
 }

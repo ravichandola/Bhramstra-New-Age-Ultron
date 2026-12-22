@@ -25,7 +25,7 @@ describe('replayPlan', () => {
   });
 
   it('replays the recording when the session has no test case', () => {
-    expect(replayPlan(null, recording)).toEqual({ source: 'recording', actions: recording.actions, checkpoints: [], steps: 3 });
+    expect(replayPlan(null, recording)).toEqual({ source: 'recording', actions: recording.actions, checkpoints: [], steps: 3, skippedChecks: 0 });
   });
 
   it('replays the recording when no step of the test case can run', () => {
@@ -37,6 +37,13 @@ describe('replayPlan', () => {
   it('leaves out a check of a draft that was only guessed from the recording', () => {
     const plan = replayPlan(testCase([step('submit', guessed)]), recording);
     expect(plan.checkpoints).toEqual([]);
+    expect(plan.skippedChecks).toBe(1);
+  });
+
+  it('counts only skipped checks on steps that run', () => {
+    const steps = [step('submit', guessed), step('draft', { ...guessed, validation: 'passed' }), step('cart', { ...guessed, included: false })];
+    expect(replayPlan(testCase(steps), recording).skippedChecks).toBe(1);
+    expect(replayPlan(testCase(steps, { status: 'approved' }), recording).skippedChecks).toBe(0);
   });
 
   it('runs every check of an authorized test case, as a suite does', () => {

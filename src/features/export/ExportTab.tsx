@@ -81,6 +81,12 @@ function ScanReportExport() {
   );
 }
 
+/** Says how many checks shown in Review a draft's replay leaves out, so a Green replay is not read as checking them. */
+function skippedChecksNote(count: number): string {
+  if (count === 0) return '';
+  return ` ${count} ${count === 1 ? 'check' : 'checks'} guessed from the recording ${count === 1 ? 'is' : 'are'} not run until reviewed.`;
+}
+
 function FunctionalReportExport() {
   const recordedSession = useSessionStore((state) => state.session);
   const recordedActions = useSessionStore((state) => state.actions);
@@ -141,7 +147,7 @@ function FunctionalReportExport() {
       <CleanupSection suggestions={cleanup.suggestions} recordedActions={recordedActions} />
       <p data-testid="replay-source" className="m-0 text-[12px] text-muted">
         {replay.source === 'test-case'
-          ? `Replay and the Playwright file run the test case from Review (${replay.steps} ${replay.steps === 1 ? 'step' : 'steps'}). The other formats describe the recording.`
+          ? `Replay and the Playwright file run the test case from Review (${replay.steps} ${replay.steps === 1 ? 'step' : 'steps'}).${skippedChecksNote(replay.skippedChecks)} The other formats describe the recording.`
           : 'Replay runs the recording as captured. Review the steps to change what runs.'}
       </p>
       <ReplayButton session={session} actions={replay.actions} checkpoints={replay.checkpoints} />
