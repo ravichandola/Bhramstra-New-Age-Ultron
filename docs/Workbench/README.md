@@ -179,6 +179,15 @@ member can approve its own work.) A step whose request was deleted is flagged an
 12. Apply the migration `20270101090000_api_suites.sql` before using it. See
 [ADR-020](./09-decision-log.md#adr-020-approval-pins-a-suite-revision-and-the-author-cannot-approve-it).
 
+**Runs.** In an API suite, **Runs** has a **Run revision N** button (only an approved revision runs in the cloud). A run
+shows live progress, which survives a reload, and can be cancelled; the result says whether a cancelled run had already
+sent a request. A step that changes data (POST, PATCH, DELETE, or PUT unless marked safe to repeat) whose connection drops
+after it was sent is marked **unknown** and is never sent again; the run needs attention. Each run is compared with the
+last passing run of the same revisions. A schedule (every 5 minutes or more, approved revisions only) runs a missed window
+once. Needs the migration `20270107090000_api_runs.sql`, a worker running `server/api/worker` and the cloud gateway
+(plan 09); running on this computer needs the extension update (not built yet). See
+[ADR-022](./09-decision-log.md#adr-022-postgres-is-the-run-queue-with-a-fenced-lease-and-an-unknown-outcome-for-writes).
+
 Build the extension with `WXT_WORKBENCH_BRIDGE=1` and `WXT_ADMIN_URL` set to the exact Console origin. For the Console, use its configured
 Chrome Web Store `WXT_EXTENSION_URL` or set `WXT_WORKBENCH_EXTENSION_ID` to the ID of the unpacked build under
 `chrome://extensions`. The local Console and extension need to use the same Supabase project and account.
