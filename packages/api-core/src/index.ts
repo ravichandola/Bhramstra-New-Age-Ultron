@@ -117,6 +117,18 @@ export {
 export type { GenerateTestsOptions, ImpactCandidateRequest, ImpactCandidateSuite } from './specHub/index.ts';
 
 export {
+  normalizeAssertionVerdict,
+  sanitizePayloadForEvidence,
+  sanitizeUrlForEvidence,
+  wrapUntrustedAiContext,
+} from './evidence/safety.ts';
+export type {
+  AssertionEvalInput,
+  OmittedReason,
+  SafeAssertionVerdict,
+  SafeEvidenceBody,
+} from './evidence/safety.ts';
+export {
   buildBranchWebUrl,
   buildCommitWebUrl,
   buildNewPullRequestUrl,
