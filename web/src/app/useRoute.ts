@@ -3,9 +3,9 @@ import type { PageId } from '../application/screen';
 import { useFeedback } from '../shared/feedback';
 import { clearDirty, DISCARD, isDirty } from '../shared/leaveGuard';
 import { PAGES } from './pages';
-import { caseFromHash, casesFromHash, pageFromHash, runFromHash } from './routes';
+import { caseFromHash, casesFromHash, focusFromHash, pageFromHash, runFromHash } from './routes';
 
-const read = () => ({ page: pageFromHash(PAGES), openCase: caseFromHash(), openCases: casesFromHash(), openRun: runFromHash() });
+const read = () => ({ page: pageFromHash(PAGES), openCase: caseFromHash(), openCases: casesFromHash(), openRun: runFromHash(), focus: focusFromHash() });
 
 export function useRoute() {
   const [route, setRoute] = useState(read);
@@ -41,7 +41,7 @@ export function useRoute() {
   const go = useCallback((page: PageId) => {
     window.location.hash = `/${page}`;
     // With unsaved edits the hash handler asks first and moves on only after a yes.
-    if (!isDirty()) setRoute({ page, openCase: null, openCases: page === 'cases' ? {} : null, openRun: null });
+    if (!isDirty()) setRoute({ page, openCase: null, openCases: page === 'cases' ? {} : null, openRun: null, focus: false });
   }, []);
 
   return { ...route, go };

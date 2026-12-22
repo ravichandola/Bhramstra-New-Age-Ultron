@@ -1,7 +1,7 @@
 import { roleAllows, type WorkbenchRole } from '@bhramastra/api-contracts';
 import { isCredentialName } from '@bhramastra/api-core';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@bhramastra/ui';
-import { Check, Clock, Cookie, History, Menu as MenuIcon, MoreVertical, Save, Search, Upload, X, Zap } from 'lucide-react';
+import { ArrowLeft, Check, Clock, Cookie, ExternalLink, History, Menu as MenuIcon, MoreVertical, Save, Search, Upload, X, Zap } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ExtensionConnectionStatus } from '../../application/ports';
 import { useServices } from '../../application/services';
@@ -33,13 +33,17 @@ import { buildCurlCommand, type CurlShell } from './workbenchFormat';
 import { WorkbenchTabBar } from './WorkbenchTabBar';
 
 /** Sleek full-height Obsidian API Workbench: single 52px header, 260px sidebar, edge-to-edge split pane. */
-export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, send, secrets }: {
+export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, send, secrets, standalone = false, onExitStandalone }: {
   workspaceId: string;
   workspaceRole?: WorkbenchRole;
   userId?: string;
   send: WorkbenchSend;
   /** Asks the extension which secrets are set. */
   secrets?: WorkbenchSecrets;
+  /** True when opened in a distraction-free tab without the Console sidebar. */
+  standalone?: boolean;
+  /** Returns to the full Admin Console layout from standalone mode. */
+  onExitStandalone?: () => void;
 }) {
   const { workbenchConnection } = useServices();
   const { toast } = useFeedback();
@@ -429,6 +433,31 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
           {dirty ? <Save size={13} className="text-wb-method-post" aria-hidden="true" /> : <Check size={13} className="text-wb-method-get" aria-hidden="true" />}
           <span>{saving ? 'Saving…' : 'Save'}</span>
         </button>
+
+        {standalone ? (
+          onExitStandalone && (
+            <button
+              type="button"
+              onClick={onExitStandalone}
+              aria-label="Back to Console"
+              title="Show Console sidebar"
+              className="flex size-8 flex-none items-center justify-center rounded-lg border border-wb-line bg-wb-elevated text-wb-muted transition hover:border-wb-line-strong hover:bg-wb-hover hover:text-wb-text"
+            >
+              <ArrowLeft size={14} aria-hidden="true" />
+            </button>
+          )
+        ) : (
+          <a
+            href="#/workbench?focus=1"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Open API Workbench in new tab"
+            title="Open in separate distraction-free tab"
+            className="flex size-8 flex-none items-center justify-center rounded-lg border border-wb-line bg-wb-elevated text-wb-muted no-underline transition hover:border-wb-line-strong hover:bg-wb-hover hover:text-wb-text"
+          >
+            <ExternalLink size={14} aria-hidden="true" />
+          </a>
+        )}
       </div>
     </header>
   );

@@ -24,4 +24,6 @@ export interface ScreenProps {
   /** Features switched off for you here. */
   off?: readonly string[];
   workbench?: WorkbenchSettings;
+  /** True when API Workbench runs distraction-free without the Console sidebar (`#/workbench?focus=1`). */
+  standalone?: boolean;
 }

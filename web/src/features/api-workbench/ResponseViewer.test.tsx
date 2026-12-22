@@ -284,4 +284,36 @@ describe('formatBody', () => {
     expect(within(screen.getByRole('region', { name: 'Redirect hops' })).getByText('https://api.test/step-2')).toBeInTheDocument();
     expect(screen.queryByText('No response yet')).not.toBeInTheDocument();
   });
+
+  it('uses a two-row header in right-split mode so metrics and view tabs never crowd each other', async () => {
+    const user = userEvent.setup();
+    const state: SendState = {
+      ...IDLE,
+      phase: 'done',
+      result: { outcome: 'response', status: 200, truncated: false },
+      body: '{"ok":true}',
+    };
+    render(
+      <ResponseViewer
+        embedded
+        layout="right"
+        onToggleLayout={vi.fn()}
+        curl="curl https://api.test"
+        send={{ available: true, state, elapsedMs: 2607, busy: false, send: vi.fn(), cancel: vi.fn(), reset: vi.fn() }}
+      />,
+    );
+    expect(screen.getByText('Status 200')).toBeInTheDocument();
+    expect(screen.getByText('2607 ms')).not.toHaveClass('hidden');
+    expect(screen.getByRole('button', { name: 'Move response below request' })).toBeInTheDocument();
+    for (const label of ['Pretty', 'Raw', 'Headers', 'Timing', 'Tests', 'cURL']) {
+      expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
+    }
+    await user.click(screen.getByRole('button', { name: 'Timing' }));
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Tests' })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'cURL' })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('region', { name: 'Response timing' })).toHaveFocus();
+  });
 });

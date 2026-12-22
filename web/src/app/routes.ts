@@ -34,6 +34,12 @@ export function casesFromHash(hash = window.location.hash): { workspaceId?: stri
 }
 
 /** A shared test case opened from a link in an exported bug report or the web editor. */
+/** True when a route asks for distraction-free focus mode (`#/workbench?focus=1`). */
+export function focusFromHash(hash = window.location.hash): boolean {
+  const query = hash.split('?')[1] ?? '';
+  return new URLSearchParams(query).get('focus') === '1';
+}
+
 export function caseFromHash(hash = window.location.hash): { workspaceId: string; id: string; flow?: true } | null {
   const match = hash.replace(/^#\/?/, '').match(/^case\/([^/]+)\/(.+?)(\/flow)?$/);
   if (!match) return null;
