@@ -1,4 +1,4 @@
-import { BarChart3, Cloud, Database, FileCode2, FlaskConical, GitBranch, ToggleRight, FileText, History, KeyRound, Layers, LayoutDashboard, ListChecks, ListTree, Link2, Play, Plug, ScanLine, ShieldCheck, Terminal, Users, type LucideIcon } from 'lucide-react';
+import { BarChart3, Cloud, Database, FileCode2, FlaskConical, GitBranch, Network, Server, ToggleRight, FileText, History, KeyRound, Layers, LayoutDashboard, ListChecks, ListTree, Link2, Play, Plug, ScanLine, ShieldCheck, Terminal, Users, type LucideIcon } from 'lucide-react';
 import type { ComponentType } from 'react';
 import type { Services } from '../application/ports';
 import type { PageId, ScreenProps } from '../application/screen';
@@ -8,6 +8,8 @@ import { ApiSuitesPage } from '../features/api-suites/ApiSuitesPage';
 import { EvidencePage } from '../features/api-evidence/EvidencePage';
 import { SpecHubPage } from '../features/spec-hub/SpecHubPage';
 import { NativeGitPage } from '../features/native-git/NativeGitPage';
+import { MockServersPage } from '../features/mock-servers/MockServersPage';
+import { SimulatorPage } from '../features/simulator/SimulatorPage';
 import { HostedAdminPage } from '../features/api-workbench/hosted/HostedAdminPage';
 import { WorkbenchPage } from '../features/api-workbench/WorkbenchPage';
 import { FeaturesPage } from '../features/feature-access/FeaturesPage';
@@ -56,6 +58,8 @@ export const PAGES: ReadonlyArray<PageEntry> = [
   { id: 'workbench', label: 'API Workbench', group: 'Testing', icon: Terminal, adminOnly: false, Screen: WorkbenchPage },
   { id: 'spec-hub', label: 'Spec Hub', group: 'Testing', icon: FileCode2, adminOnly: false, requires: 'specHub', Screen: SpecHubPage },
   { id: 'native-git', label: 'Native Git', group: 'Testing', icon: GitBranch, adminOnly: false, requires: 'nativeGit', Screen: NativeGitPage },
+  { id: 'mock-servers', label: 'Mock Servers', group: 'Testing', icon: Server, adminOnly: false, requires: 'mockServers', Screen: MockServersPage },
+  { id: 'simulator', label: 'Simulator', group: 'Testing', icon: Network, adminOnly: false, requires: 'simulator', Screen: SimulatorPage },
   { id: 'api-suites', label: 'API suites', group: 'Testing', icon: ListTree, adminOnly: false, requires: 'apiSuites', Screen: ApiSuitesPage },
   { id: 'evidence', label: 'API evidence', group: 'Testing', icon: Link2, adminOnly: false, Screen: EvidencePage },
   ...DEV_PAGES,

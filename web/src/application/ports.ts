@@ -19,7 +19,7 @@ import type { ApiRun, ApiRunComparison, ApiRunDetail, ApiRunEvent, ApiRunRunner 
 import type { ApiSuiteRevision, ApiSuiteSaveOutcome, ApiSuiteSummary, OpenedApiSuite } from '../domain/apiSuites';
 import type { CoverageRow, EvidenceLink, KeptOperation } from '../domain/evidence';
 import type { SpecDocument, SpecFormat, SpecSummary } from '../domain/specHub';
-import type { GitRepository, SpecSnapshot, SpecValidationReport } from '@bhramastra/api-contracts';
+import type { GitRepository, MockHistoryEntry, MockServerConfig, SimulatorEnvironment, SpecSnapshot, SpecValidationReport } from '@bhramastra/api-contracts';
 import type { ReusableBlock } from '../shared-kernel/testCases';
 import type { EvidenceExchangeSource } from '@bhramastra/api-core';
 import type {
@@ -312,6 +312,24 @@ export interface NativeGitRepository {
   reset(workspaceId: string, authorName: string, authorEmail: string): Promise<GitRepository>;
 }
 
+/** Standalone Mock Servers and request history stored per workspace. */
+export interface MockServerRepository {
+  list(workspaceId: string): Promise<MockServerConfig[]>;
+  save(workspaceId: string, server: MockServerConfig): Promise<MockServerConfig>;
+  remove(workspaceId: string, serverId: string): Promise<void>;
+  history(workspaceId: string, serverId: string): Promise<MockHistoryEntry[]>;
+  saveHistory(workspaceId: string, serverId: string, entries: MockHistoryEntry[]): Promise<void>;
+}
+
+/** Multi-service Simulator environments and trace history stored per workspace. */
+export interface SimulatorRepository {
+  list(workspaceId: string): Promise<SimulatorEnvironment[]>;
+  save(workspaceId: string, env: SimulatorEnvironment): Promise<SimulatorEnvironment>;
+  remove(workspaceId: string, envId: string): Promise<void>;
+  history(workspaceId: string, envId: string): Promise<MockHistoryEntry[]>;
+  saveHistory(workspaceId: string, envId: string, entries: MockHistoryEntry[]): Promise<void>;
+}
+
 /** Saved API Workbench requests, in folders, each save an immutable revision. */
 export interface SavedRequestRepository {
   tree(workspaceId: string): Promise<SavedTree>;
@@ -411,6 +429,8 @@ export interface Services {
   workbenchConnection?: WorkbenchConnection;
   specHub?: SpecHubRepository;
   nativeGit?: NativeGitRepository;
+  mockServers?: MockServerRepository;
+  simulator?: SimulatorRepository;
   savedRequests: SavedRequestRepository;
   evidence: EvidenceRepository;
   /** Where redacted browser exchanges come from. Absent until the extension capture (Browser platform C2) is connected. */

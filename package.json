@@ -13,6 +13,8 @@
     "build:server": "esbuild cli=server/scan/cli.ts companion=server/scan/companion.ts fixtureServer=server/scan/fixtureServer.ts nativeHost=server/scan/nativeHost.ts install=server/install/cli.ts --bundle --platform=node --format=esm --external:playwright --external:playwright-core --external:@playwright/test --external:pdfjs-dist --external:undici --outdir=dist-server --out-extension:.js=.mjs",
     "build:cli": "esbuild bhramastra-api=server/api/cli/cli.ts --bundle --platform=node --format=esm --target=node20 --banner:js=\"import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);\" --outdir=dist-server --out-extension:.js=.mjs",
     "build:gateway": "esbuild gateway=server/api/gateway/main.ts --bundle --platform=node --format=esm --target=node22 --outdir=dist-gateway --out-extension:.js=.mjs",
+    "build:mock": "esbuild mockServer=server/api/mockServer/main.ts --bundle --platform=node --format=esm --target=node20 --outdir=dist-server --out-extension:.js=.mjs",
+    "mock:server": "pnpm run build:mock && node dist-server/mockServer.mjs",
     "companion:install-host": "pnpm run build:server && node dist-server/install.mjs install",
     "scan:cli": "pnpm run build:server && node dist-server/cli.mjs",
     "scan:companion": "pnpm run build:server && node dist-server/companion.mjs",
