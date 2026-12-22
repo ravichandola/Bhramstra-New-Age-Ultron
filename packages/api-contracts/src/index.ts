@@ -119,6 +119,8 @@ export {
 export type { AssertionSpec, AssertionVerdict, ExtractionSpec } from './assertions.ts';
 export { isCredentialName, looksLikeCredentialLiteral } from './credentialNames.ts';
 
+export { SUITE_LIMITS, dataColumnNameSchema, dataSetSchema, suiteDefinitionSchema, suiteNameSchema, suiteStepSchema } from './suite.ts';
+export type { DataSet, SuiteDefinition, SuiteStep } from './suite.ts';
 export {
   EVIDENCE_LIMITS, MASKED_QUERY_VALUE, evidenceCandidatesRequestSchema, evidenceCandidatesResponseSchema,
   redactedExchangeSchema, specOperationSchema,

@@ -44,6 +44,11 @@ const WORKBENCH_EVENT_LABEL: Record<string, string> = {
   'workbench.environment.updated': 'Environment updated',
   'workbench.environment.deleted': 'Environment deleted',
   'workbench.settings.updated': 'Workbench setting updated',
+  'workbench.suite.created': 'Suite created',
+  'workbench.suite.saved': 'Suite saved',
+  'workbench.suite.approved': 'Suite approved',
+  'workbench.suite.renamed': 'Suite renamed',
+  'workbench.suite.deleted': 'Suite deleted',
 };
 
 const WORKBENCH_GROUPS = [
@@ -52,6 +57,7 @@ const WORKBENCH_GROUPS = [
   { id: 'workbench.collection.', label: 'Collections' },
   { id: 'workbench.environment.', label: 'Environments' },
   { id: 'workbench.settings.', label: 'Settings' },
+  { id: 'workbench.suite.', label: 'Suites' },
 ] as const;
 
 function eventLabel(entry: LogEntry): string | null {

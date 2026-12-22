@@ -237,6 +237,24 @@ message, an extension release and run variables kept in an MV3 service worker th
 removes that gap later. Registered extra check types are runtime-only and cannot be saved. Migration
 `20261231120000_api_saved_request_assertions.sql` must be applied before saving requests with checks.
 
+## ADR-020: Approval pins a suite revision, and the author cannot approve it
+
+**Context.** Plan 11 adds suites that CI and schedules will run. [ADR-010](#adr-010-immutable-revisions) already says
+revisions are immutable and approval pins one. See [plan 11](../plans/workbench/11-suites-and-approval.md).
+**Decision.**
+- `api_suites.approved_revision` points at one `api_suite_revisions` row; saving never moves it, so CI keeps the approved
+  version. Approval is stamped on the revision once (approver, time) and cannot be changed.
+- The approver cannot be the author of that revision (judged per revision, not per suite). Instead of an admin setting, a
+  workspace with a single member may approve its own work, since nobody else could: nothing to configure.
+- Steps pin `requestId` and `requestRevision`, never the head. A step whose request was deleted stays in the suite,
+  flagged on open, and blocks approval.
+- Data rows live in the revision (1 MB, 1,000 rows, 50 columns). Column names are identifiers and must not look like a
+  credential (same rule as variable names); the message points to secret references.
+- Reading uses the `request.run` action, saving `suite.write`, approving `suite.approve` (plan 06 matrix). Activity entries
+  carry the suite id and revision only.
+**Consequences.** Migration `20270101090000_api_suites.sql` must be applied before the page works. A revision that is
+approved and later has a request deleted stays approved; the runner (plan 12) must treat a missing request as a failed step.
+
 ## ADR-017 addendum: the OAuth 2.0 password grant asks for the password once and never keeps it
 
 **Context.** Some providers offer only the password grant (RFC 6749 section 4.3). RFC 9700 discourages it, because the

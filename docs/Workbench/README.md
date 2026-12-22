@@ -188,6 +188,16 @@ first, a note lists what they changed and lets you load theirs, save yours after
 Apply the migration `20261227090000_api_saved_requests.sql` before using it. See the
 [Saved requests design](../plans/2026-12-21-workbench-saved-requests.md).
 
+**API suites.** **Testing → API suites** lists suites: an ordered list of saved requests, each pinned to the revision you
+added (a later save of the request does not change the suite), and an optional CSV or JSON data file that runs the suite
+once per row (columns become `{{data.column}}`; up to 1 MB and 1,000 rows, and a column named like a credential, such as
+`password`, is refused: use a secret reference). Steps move with the Up and Down buttons. Every save is a new revision.
+A reviewer, admin or owner who did not write a revision presses **Approve**; the approved revision stays approved while
+others edit newer ones, and the editor says "Approved revision 4, you are editing revision 6." (A workspace with a single
+member can approve its own work.) A step whose request was deleted is flagged and blocks approval. Running a suite is plan
+12. Apply the migration `20270101090000_api_suites.sql` before using it. See
+[ADR-020](./09-decision-log.md#adr-020-approval-pins-a-suite-revision-and-the-author-cannot-approve-it).
+
 Build the extension with `WXT_WORKBENCH_BRIDGE=1` and `WXT_ADMIN_URL` set to the exact Console origin. For the Console, use its configured
 Chrome Web Store `WXT_EXTENSION_URL` or set `WXT_WORKBENCH_EXTENSION_ID` to the ID of the unpacked build under
 `chrome://extensions`. The local Console and extension need to use the same Supabase project and account.
@@ -259,7 +269,7 @@ says "Needs capture". See [plan 16](../plans/workbench/16-evidence-browser-to-ap
 | 06  | [Test strategy](./06-test-strategy-stlc.md)                    | STLC phases, levels, fixtures, traceability, defects                       |
 | 07  | [Agent work plan](./07-agent-work-plan.md)                     | Workstreams, path ownership, waves, briefs, integration                    |
 | 08  | [Deployment and operations](./08-deployment-and-operations.md) | Hosting stages, images, observability, recovery                            |
-| 09  | [Decision log](./09-decision-log.md)                           | ADR-001 to ADR-013                                                         |
+| 09  | [Decision log](./09-decision-log.md)                           | ADR-001 to ADR-020                                                         |
 
 **Reading order:** builders read 01 → 02 → 03 → 04 → 07. Testers read 02 → 06. Operators read 03 → 08.
 

@@ -15,11 +15,12 @@ import type { HistoryBodyRef, OpenedHistoryEntry, ShareHistoryInput, SharedHisto
 import type { DomainProof, HostedSecret, UsageDay } from '../domain/hostedAdmin';
 import type { EnvironmentSaveInput, EnvironmentSaveOutcome, EnvironmentSummary, OpenedEnvironment } from '../domain/environments';
 import type { OpenedRequest, RevisionSummary, SaveOutcome, SavedFolder, SavedTree } from '../domain/savedRequests';
+import type { ApiSuiteRevision, ApiSuiteSaveOutcome, ApiSuiteSummary, OpenedApiSuite } from '../domain/apiSuites';
 import type { CoverageRow, EvidenceLink, KeptOperation } from '../domain/evidence';
 import type { ReusableBlock } from '../shared-kernel/testCases';
 import type { EvidenceExchangeSource } from '@bhramastra/api-core';
 import type {
-  SavedRequestContent, BridgeDefinition, ExecutionEvent, WorkbenchAttachment, WorkbenchHelloResponse, WorkbenchOAuthStartRequest, WorkbenchPortReply, WorkbenchRunnerState,
+  SavedRequestContent, SuiteDefinition, BridgeDefinition, ExecutionEvent, WorkbenchAttachment, WorkbenchHelloResponse, WorkbenchOAuthStartRequest, WorkbenchPortReply, WorkbenchRunnerState,
 } from '@bhramastra/api-contracts';
 
 /**
@@ -293,6 +294,22 @@ export interface SavedRequestRepository {
   revisions(workspaceId: string, id: string, before?: number): Promise<RevisionSummary[]>;
 }
 
+/** API Workbench suites: ordered steps that pin saved-request revisions, each save an immutable revision. */
+export interface ApiSuiteRepository {
+  list(workspaceId: string): Promise<ApiSuiteSummary[]>;
+  /** The head, or a given revision. */
+  open(workspaceId: string, id: string, revision?: number): Promise<OpenedApiSuite>;
+  create(workspaceId: string, name: string, definition: SuiteDefinition): Promise<OpenedApiSuite>;
+  /** Saves as the next revision when nobody saved since `expectedRevision`. Never moves the approved revision. */
+  save(workspaceId: string, id: string, definition: SuiteDefinition, expectedRevision: number): Promise<ApiSuiteSaveOutcome>;
+  /** Needs a reviewer, admin or owner who did not write that revision. */
+  approve(workspaceId: string, id: string, revision: number): Promise<OpenedApiSuite>;
+  rename(workspaceId: string, id: string, name: string): Promise<void>;
+  remove(workspaceId: string, id: string): Promise<void>;
+  /** Newest first. Pass the oldest revision seen as `before` for the next page. */
+  revisions(workspaceId: string, id: string, before?: number): Promise<ApiSuiteRevision[]>;
+}
+
 export interface EnvironmentRepository {
   list(workspaceId: string): Promise<EnvironmentSummary[]>;
   get(workspaceId: string, id: string, revision?: number): Promise<OpenedEnvironment>;
@@ -348,6 +365,7 @@ export interface Services {
   /** Where redacted browser exchanges come from. Absent until the extension capture (Browser platform C2) is connected. */
   evidenceSource?: EvidenceExchangeSource;
   environments?: EnvironmentRepository;
+  apiSuites?: ApiSuiteRepository;
   history?: HistoryRepository;
   /** Not wired yet: sharing a body needs the Storage bucket. Without it the body option stays off. */
   historyBodies?: HistoryBodyUploader;
