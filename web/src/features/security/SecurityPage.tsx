@@ -254,7 +254,7 @@ function MfaPanel({
           {error && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-card)] border border-danger/35 bg-danger/5 px-3.5 py-3">
               <Note tone="error" icon live="assertive">{SAFE_ERROR}</Note>
-              <Button size="small" variant="ghost" disabled={busy} onClick={() => setReload((n) => n + 1)}>
+              <Button size="small" variant="primary" disabled={busy} onClick={() => setReload((n) => n + 1)}>
                 <RefreshCw size={14} aria-hidden="true" />
                 Retry
               </Button>
@@ -280,7 +280,7 @@ function MfaPanel({
             </div>
           )}
           {enrollment && (
-            <div className="flex flex-col gap-4 rounded-[var(--radius-card)] border border-accent/25 bg-bg p-4 sm:flex-row sm:items-start">
+            <div className="flex flex-col gap-4 rounded-[var(--radius-card)] border border-accent/45 bg-bg p-4 sm:flex-row sm:items-start">
               <div className="shrink-0">
                 {qrSrc ? (
                   <div className="rounded-[var(--radius-card)] border border-line bg-card p-2.5">
@@ -444,7 +444,7 @@ export function SecurityPage({ workspace, me, go }: ScreenProps) {
               </div>
             </div>
             {workspaceSecurity && (
-              <Button variant="ghost" size="small" onClick={() => setGateReload((n) => n + 1)}>
+              <Button variant="primary" size="small" onClick={() => setGateReload((n) => n + 1)}>
                 <RefreshCw size={14} aria-hidden="true" />
                 Retry workspace status
               </Button>
@@ -508,7 +508,7 @@ export function SecurityPage({ workspace, me, go }: ScreenProps) {
           </div>
           {(workspace.role === 'owner' || workspace.role === 'admin') && (
             <div className="mt-auto border-t border-line pt-3">
-              <Button size="small" variant="ghost" onClick={() => go('members')}>
+              <Button size="small" variant="primary" onClick={() => go('members')}>
                 Manage access and permissions
               </Button>
             </div>

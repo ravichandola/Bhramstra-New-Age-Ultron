@@ -744,7 +744,7 @@ form[data-variant='plain'] {
 }
 
 [data-app='console'] .theme-surface:hover {
-  border-color: color-mix(in srgb, var(--accent) 22%, var(--line));
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--line));
 }
 
 [data-app='console'] [class*='grid']>.theme-surface[data-testid]:hover,
