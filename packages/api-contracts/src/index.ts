@@ -120,6 +120,16 @@ export {
 } from './assertions.ts';
 export type { AssertionSpec, AssertionVerdict, ExtractionSpec } from './assertions.ts';
 export { isCredentialName, looksLikeCredentialLiteral } from './credentialNames.ts';
+export { scanPayloadForSecrets, suggestVaultReference } from './secretScanner.ts';
+export type {
+  SecretFindingAction,
+  SecretFindingClass,
+  SecretFindingConfidence,
+  SecretScanException,
+  SecretScanFinding,
+  SecretScanOptions,
+  SecretScanResult,
+} from './secretScanner.ts';
 
 export { SUITE_LIMITS, dataColumnNameSchema, dataSetSchema, suiteDefinitionSchema, suiteNameSchema, suiteStepSchema } from './suite.ts';
 export type { DataSet, SuiteDefinition, SuiteStep } from './suite.ts';
