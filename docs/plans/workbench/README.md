@@ -46,9 +46,13 @@ import (OpenAPI, Postman, cURL), saved requests with revisions and conflicts, va
 | 12 | [Runs, worker queue and schedules](./12-runs-worker-and-schedules.md) | WB-RUN-03 to 06, NFR-REL-02 | L | R2 | 11, 09 |
 | 13 | [CLI, Git pack and CI templates](./13-cli-git-pack-ci.md) | WB-CI-01 to 03, WB-IMP-05 | L | R2 | 11 |
 | 14 | [Hosted secrets, usage and retention](./14-hosted-secrets-usage-retention.md) | WB-ENV-03, WB-ADM-02, 03 | M | R2 | 09 |
-| 15 | [Shared history and kept response bodies](./15-history-and-kept-bodies.md) | WB-RES-02, 05, NFR-PRIV-01 | M | R1/R2 | 14 for storage |
+| 15 | [Shared history and kept response bodies](./15-history-and-kept-bodies.md) | WB-RES-02, 05, NFR-PRIV-01 | M | R1/R2 | 14 for storage. Built on `feature/workbench-history`, except the Storage upload and the hand-off of kept bytes to the viewer |
 | 16 | [Evidence: browser step to API call](./16-evidence-browser-to-api.md) | WB-EVD-01 to 03, WB-EXT-10 | L | R3 | 11, Browser platform C2 |
 | 17 | [R4 parity: password grant, more auth, scripts, protocols](./17-r4-parity.md) | WB-EXE-05b, 06, WB-IMP-06 | XL | R2 to R4 | decision per item |
+
+**Plan 16 (partly built, `feature/workbench-evidence`):** migration, matcher, exchange source port with a fake, bridge
+message schemas, drafts from spec examples, Console Evidence panel and Coverage view. The extension side that reads real
+exchanges from Browser platform C2 is not built; see the end of [plan 16](./16-evidence-browser-to-api.md).
 
 Order that keeps people out of each other's way: **01 to 06 in parallel**, then 07 and 08, then 09, 10, 11, then
 12, 13, 14, 15, then 16, then 17. Plans with "none" can start today.

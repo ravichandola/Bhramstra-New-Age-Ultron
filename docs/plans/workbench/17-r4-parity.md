@@ -7,6 +7,10 @@ Do not start an item without a short decision note from a person (marked **Decis
 
 ## A. OAuth 2.0 password grant (R2, about 80 lines)
 
+**Status: built** on `feature/workbench-password-grant` (recommended design, approved). See the ADR-017 addendum in
+`docs/Workbench/09-decision-log.md`. Migration `20270105090000_api_oauth_password_grant.sql` must be applied before merging.
+Needs a security review. Items B to F are not started.
+
 - **Decision:** how the person's password is asked for. Recommended: a one-time extension window (like Get token)
   that never saves the password, only the refresh token; RFC 9700 discourages the grant, so show a warning.
 - Work: extend `oauth2.ts` grant union and the token call in `packages/api-core/src/oauth.ts`; extend

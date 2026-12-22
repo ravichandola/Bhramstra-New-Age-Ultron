@@ -118,6 +118,12 @@ export {
 } from './assertions.ts';
 export type { AssertionSpec, AssertionVerdict, ExtractionSpec } from './assertions.ts';
 export { isCredentialName, looksLikeCredentialLiteral } from './credentialNames.ts';
+
+export {
+  EVIDENCE_LIMITS, MASKED_QUERY_VALUE, evidenceCandidatesRequestSchema, evidenceCandidatesResponseSchema,
+  redactedExchangeSchema, specOperationSchema,
+} from './evidence.ts';
+export type { EvidenceCandidatesRequest, EvidenceCandidatesResponse, RedactedExchange, SpecOperation } from './evidence.ts';
 export {
   COMPANION_API_PROTOCOL, companionApiStatusSchema, companionCancelSchema, companionExecuteSchema,
 } from './companionApi.ts';

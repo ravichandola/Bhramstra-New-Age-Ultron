@@ -83,8 +83,8 @@ allows). For authorization code, add the redirect URI shown under **Access token
 it gets a new token and sends once more, saying so. **Clear token** forgets it. Tokens are kept in the extension's memory
 only: they are never written to disk and are gone when you close the browser, so after a restart you sign in again
 (authorization code) or the next Send gets a new token (client credentials). **Tokens on this computer** in the
-extension lists them without values, with Remove. The password grant is not supported yet. Token addresses must be
-`https:`. Apply `20261229090000_api_saved_request_oauth.sql` before saving OAuth 2.0 requests.
+extension lists them without values, with Remove. The password grant (discouraged by RFC 9700) is a third grant: **Get token** opens an extension window that asks for the user name and password once, sends them only to the token address, never saves them (only the token is kept, in memory), and warns you. Token addresses must be
+`https:`. Apply `20261229090000_api_saved_request_oauth.sql` before saving OAuth 2.0 requests, and `20270105090000_api_oauth_password_grant.sql` before saving a password-grant request.
 
 **Tests and kept values.** Under **Tests** a request can hold checks on the response (status, header, JSON value, JSON
 Schema, response time, body text) and values to keep for later requests (for example a token from a login). They are saved
@@ -192,6 +192,21 @@ Build the extension with `WXT_WORKBENCH_BRIDGE=1` and `WXT_ADMIN_URL` set to the
 Chrome Web Store `WXT_EXTENSION_URL` or set `WXT_WORKBENCH_EXTENSION_ID` to the ID of the unpacked build under
 `chrome://extensions`. The local Console and extension need to use the same Supabase project and account.
 
+### Send history and kept response bodies
+
+Every send is remembered on this computer: the extension keeps the last 50 (method, address without query values, status, time, runner).
+If a person turns on **Keep response bodies on this computer**, the extension also keeps the body bytes in the browser database: 50 MB
+in all, 7 days each, never in synced storage. A body that was kept completely downloads as the exact bytes under a safe file name;
+over the cap the viewer says "Too large to keep" and offers no download. The Console never renders a body as HTML.
+
+The **Sends** button opens History with two tabs. **Mine** lists this computer's sends and can share one, on purpose, with the
+workspace. **Shared** lists what people shared (who and when), opens an entry as an unsaved draft, and lets the owner of an entry, or an
+admin, delete it. The shared copy holds the same request snapshot a saved request holds (secret names, never values), the status, the
+timings and the runner. A response body is stored only when the workspace allows it (`api_retention_days` above 0) and the sender ticks
+"Include the response body"; the database keeps a reference with an expiry, and an expired body leaves the entry with "Body expired".
+Uploading the body bytes to Storage is behind a port (`HistoryBodyUploader`) that has no real implementation yet, so the tick stays off
+until the Storage bucket and the extension-to-Console hand-off of kept bytes are added. Migration `20270103090000_api_history.sql`
+must be applied first.
 ## Send from this computer
 
 When the Bhramastra companion is running, a **Send from** choice appears beside Send. **This computer** sends with Node
@@ -222,6 +237,14 @@ flowchart LR
 - PostgreSQL is the only queue. Managed containers host the gateway and workers. Redis and Kubernetes wait for
   measured need.
 - Secrets are references. Imported scripts are kept but not run until a real sandbox exists.
+
+## API evidence (R3, in progress)
+
+For a recorded browser step the Console can suggest which API operations the browser called, say why, and let you
+confirm the match. Suggestions never use the values the browser sent (tokens, ids, cookies): a draft request is built
+from the spec's own examples, and nothing is saved until you save it. Only a link a person confirms counts toward the
+Coverage view. The suggestions need the extension to share the calls of a step; until browser capture exists the page
+says "Needs capture". See [plan 16](../plans/workbench/16-evidence-browser-to-api.md).
 
 ## Documents
 

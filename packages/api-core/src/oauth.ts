@@ -154,6 +154,7 @@ function basicCredentials(id: string, secret: string): string {
 export type TokenRequestInput =
   | { kind: 'client_credentials' }
   | { kind: 'authorization_code'; code: string; verifier: string; redirectUri: string }
+  | { kind: 'password'; username: string; password: string }
   | { kind: 'refresh_token'; refreshToken: string };
 
 export interface TokenRequest {
@@ -163,7 +164,7 @@ export interface TokenRequest {
 }
 
 /**
- * The POST for one of the three token calls. `clientSecret` is the value the extension resolved for the token URL's
+ * The POST for one of the four token calls. `clientSecret` is the value the extension resolved for the token URL's
  * origin, or undefined for a public client (which then sends only its client id).
  */
 export function buildTokenRequest(settings: OAuthSettings, input: TokenRequestInput, clientSecret: string | undefined): TokenRequest {
@@ -174,6 +175,13 @@ export function buildTokenRequest(settings: OAuthSettings, input: TokenRequestIn
   };
   if (input.kind === 'client_credentials') {
     form.set('grant_type', 'client_credentials');
+    if (settings.scopes) form.set('scope', settings.scopes);
+    if (settings.audience) form.set('audience', settings.audience);
+  } else if (input.kind === 'password') {
+    // RFC 6749 §4.3. RFC 9700 discourages this grant; the person types these once and they are never kept.
+    form.set('grant_type', 'password');
+    form.set('username', input.username);
+    form.set('password', input.password);
     if (settings.scopes) form.set('scope', settings.scopes);
     if (settings.audience) form.set('audience', settings.audience);
   } else if (input.kind === 'authorization_code') {

@@ -237,6 +237,24 @@ message, an extension release and run variables kept in an MV3 service worker th
 removes that gap later. Registered extra check types are runtime-only and cannot be saved. Migration
 `20261231120000_api_saved_request_assertions.sql` must be applied before saving requests with checks.
 
+## ADR-017 addendum: the OAuth 2.0 password grant asks for the password once and never keeps it
+
+**Context.** Some providers offer only the password grant (RFC 6749 section 4.3). RFC 9700 discourages it, because the
+app handles the person's password. Requirement WB-EXE-05b; plan [17 item A](../plans/workbench/17-r4-parity.md).
+**Decision.** A third grant, `password`, next to the two of [ADR-017](#adr-017-oauth-20-runs-in-the-extension-and-tokens-stay-in-memory).
+The saved settings are the same shape and gain no field: there is nowhere to put a user name or password. **Get token**
+opens the extension window, which shows a warning that RFC 9700 discourages the grant, where the password goes (the
+token address) and two fields. The window sends the two values once to the service worker in a message from the
+extension's own page, and empties the password at once. The worker sends them in the one token request and keeps only
+the tokens, under the existing in-memory rules. They are not in the pending entry, storage, logs, events, errors, the
+bridge replies or the Console; a provider's error text is masked of both values. A refused password leaves the window
+open to try again. The refresh token renews the access token later, so the password is not asked again until the
+refresh token is refused. The client secret is optional (a public client) and, when named, set for the token address
+like the other grants. No authorization URL is used. Importers still keep a Postman password grant as "needs manual setup".
+**Consequences.** The bridge version stays 1 and gains no message; the extension gets one internal page message,
+`BHRAMASTRA_WORKBENCH_OAUTH_PASSWORD`. Migration `20270105090000_api_oauth_password_grant.sql` replaces
+`private.api_oauth2_values_ok` so the database accepts the grant; it must be applied before merging, and needs a
+security review (it handles a password in the extension).
 ## ADR-020: Hosted secrets are write-only and reach Vault through three private functions
 
 **Context.** Plan 14 stores secret values for cloud and scheduled runs. See

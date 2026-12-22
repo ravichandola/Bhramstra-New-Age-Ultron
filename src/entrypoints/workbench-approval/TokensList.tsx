@@ -1,7 +1,7 @@
 import { Button, Card } from '@bhramastra/ui';
 import type { TokenListing } from '../../apiWorkbench/oauthTokens';
 
-const GRANT = { client_credentials: 'Client credentials', authorization_code: 'Authorization code' } as const;
+const GRANT = { client_credentials: 'Client credentials', authorization_code: 'Authorization code', password: 'Password' } as const;
 
 /** The OAuth 2.0 tokens this account holds on this computer. A token value is never shown or loaded here. */
 export function TokensList({ items, workspaceNames, onRemove, now = Date.now() }: {

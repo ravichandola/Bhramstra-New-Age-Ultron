@@ -35,15 +35,15 @@ export type DraftAuth =
   | { type: 'basic'; username: string; secret: string }
   | {
     type: 'oauth2';
-    grant: 'client_credentials' | 'authorization_code';
+    grant: 'client_credentials' | 'authorization_code' | 'password';
     tokenUrl: string;
-    /** Empty for client credentials. */
+    /** Empty for client credentials and password. */
     authUrl: string;
     clientId: string;
     scopes: string;
     audience: string;
     clientAuth: 'basic' | 'body';
-    /** The client secret's name. Empty is a public client, which authorization code allows. */
+    /** The client secret's name. Empty is a public client, which authorization code and password allow. */
     secret: string;
   };
 
@@ -137,7 +137,7 @@ export function authToDefinition(
   return { auth: { type: 'api_key', values: { location: auth.location, name, value: { secret: auth.secret } } } };
 }
 
-/** The saved form of OAuth 2.0 settings. A public client (authorization code only) may leave the secret name empty. */
+/** The saved form of OAuth 2.0 settings. A public client (authorization code and password) may leave the secret name empty. */
 function oauthToDefinition(auth: Extract<DraftAuth, { type: 'oauth2' }>): { auth: BridgeAuth } | { error: string } {
   const tokenUrl = auth.tokenUrl.trim();
   const authUrl = auth.grant === 'authorization_code' ? auth.authUrl.trim() : '';
@@ -185,7 +185,7 @@ export function describeAuth(auth: DraftAuth, authProfiles?: Readonly<Record<str
   if (auth.type === 'bearer') return `Bearer token (secret ${auth.secret})`;
   if (auth.type === 'basic') return `Basic (secret ${auth.secret})`;
   if (auth.type === 'oauth2') {
-    const grant = auth.grant === 'client_credentials' ? 'client credentials' : 'authorization code';
+    const grant = auth.grant === 'client_credentials' ? 'client credentials' : auth.grant === 'password' ? 'password' : 'authorization code';
     return `OAuth 2.0 ${grant}${auth.secret ? ` (client secret ${auth.secret})` : ''}`;
   }
   return `API key ${auth.name.trim()} in ${auth.location === 'header' ? 'a header' : 'the query'} (secret ${auth.secret})`;

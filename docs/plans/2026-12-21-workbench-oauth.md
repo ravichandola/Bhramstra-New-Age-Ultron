@@ -171,7 +171,7 @@ restore the previous `api_auth_ok` after checking no row uses `oauth2`.
 
 ## Open decisions
 
-1. Password grant: change WB-EXE-05 to list it as Should, R2, and skip it for now.
+1. Password grant: change WB-EXE-05 to list it as Should, R2, and skip it for now. (Built later: plan 17 item A.)
 2. Plain `http:` token endpoints on non-loopback hosts: refuse.
 3. Each customer adds `https://<extension-id>.chromiumapp.org/workbench-oauth` to their OAuth client; the UI shows it
    with Copy.
