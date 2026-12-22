@@ -107,6 +107,7 @@ export function createOAuthClient(deps: OAuthProviderDeps) {
       if (outer.aborted) return fail({ code: 'cancelled' });
       if (text === undefined) return fail({ code: 'oauth_token_unreachable' });
       const masked = [secret, input.kind === 'refresh_token' ? input.refreshToken : undefined,
+        input.kind === 'password' ? input.password : undefined, input.kind === 'password' ? input.username : undefined,
         input.kind === 'authorization_code' ? input.code : undefined, input.kind === 'authorization_code' ? input.verifier : undefined]
         .filter((value): value is string => typeof value === 'string');
       const parsed = parseTokenResponse(response.status, text, masked);
@@ -194,6 +195,22 @@ export function createOAuthClient(deps: OAuthProviderDeps) {
     return result.ok ? keep(values, target.origin, result) : result;
   }
 
+  /**
+   * The password grant: trades a user name and password, typed once in the extension's window, for tokens, and keeps
+   * only the tokens. The two values live in this call's arguments and in the one request body, nowhere else.
+   */
+  async function exchangePassword(
+    values: Readonly<OAuth2Values>, input: { username: string; password: string }, signal: AbortSignal,
+  ): Promise<TokenResult> {
+    if (values.grant !== 'password') return fail({ code: 'invalid_auth' });
+    const target = await tokenOriginFor(values);
+    if (!target.ok) return target;
+    const secret = await clientSecret(values, target.origin, signal);
+    if (!secret.ok) return secret;
+    const result = await call(settingsFrom(values), { kind: 'password', username: input.username, password: input.password }, secret.value, signal);
+    return result.ok ? keep(values, target.origin, result) : result;
+  }
+
   async function forget(values: Readonly<OAuth2Values>): Promise<void> {
     await deps.tokens.remove(scopeFor(values));
   }
@@ -234,7 +251,7 @@ export function createOAuthClient(deps: OAuthProviderDeps) {
     },
   };
 
-  return { provider, exchangeCode, forget, scopeFor, tokenOriginFor };
+  return { provider, exchangeCode, exchangePassword, forget, scopeFor, tokenOriginFor };
 }
 
 export type OAuthClient = ReturnType<typeof createOAuthClient>;

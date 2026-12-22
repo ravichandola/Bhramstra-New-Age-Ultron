@@ -29,6 +29,29 @@ describe('readPendingOAuth', () => {
   });
 });
 
+describe('readPendingOAuth: password grant', () => {
+  const password = { ...settings, grant: 'password', authUrl: '' } as const;
+  const entry = (over: object = {}) => ({ ...stored(), settings: password, state: '', verifier: '', authorizeUrl: '', redirectUri: '', ...over });
+
+  it('reads an entry that has no state, verifier or addresses, which only this grant may leave empty', () => {
+    expect(readPendingOAuth(entry(), 1000, 'p1')).toMatchObject({ settings: password });
+    expect(readPendingOAuth({ ...entry(), settings, state: '' }, 1000)).toBeNull();
+  });
+
+  it('still needs the account, workspace and API of the entry, and refuses non-text values', () => {
+    expect(readPendingOAuth(entry({ apiOrigin: '' }), 1000)).toBeNull();
+    expect(readPendingOAuth(entry({ state: 5 }), 1000)).toBeNull();
+  });
+
+  it('opens the window for it and stores no user name or password field', async () => {
+    const { prompt, data } = setup();
+    await expect(prompt.open(entry() as never)).resolves.toBe('opened');
+    expect(Object.keys(data[OAUTH_PENDING_KEY] as object).sort()).toEqual(
+      ['apiOrigin', 'authorizeUrl', 'consoleOrigin', 'expiresAt', 'id', 'redirectUri', 'settings', 'state', 'userId', 'verifier', 'windowId', 'workspaceId', 'workspaceName'],
+    );
+  });
+});
+
 function setup(over: { windowId?: number | undefined; getFails?: boolean } = {}) {
   const data: Record<string, unknown> = {};
   const session = {

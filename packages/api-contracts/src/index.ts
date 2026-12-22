@@ -151,6 +151,11 @@ export type {
   RunReport,
 } from './pack.ts';
 export {
+  EVIDENCE_LIMITS, MASKED_QUERY_VALUE, evidenceCandidatesRequestSchema, evidenceCandidatesResponseSchema,
+  redactedExchangeSchema, specOperationSchema,
+} from './evidence.ts';
+export type { EvidenceCandidatesRequest, EvidenceCandidatesResponse, RedactedExchange, SpecOperation } from './evidence.ts';
+export {
   COMPANION_API_PROTOCOL, companionApiStatusSchema, companionCancelSchema, companionExecuteSchema,
 } from './companionApi.ts';
 export type { CompanionApiStatus, CompanionCancel, CompanionExecute } from './companionApi.ts';
