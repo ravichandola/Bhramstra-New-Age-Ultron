@@ -10,9 +10,11 @@ export interface ExportFormat {
   serialize: () => string;
 }
 
-export function ReportDownload({ filenameBase, formats }: {
+export function ReportDownload({ filenameBase, formats, testIdPrefix = 'export' }: {
   filenameBase: string;
   formats: [ExportFormat, ...ExportFormat[]];
+  /** Starts every test id here, so two downloads on one screen can be told apart. */
+  testIdPrefix?: string;
 }) {
   const formatId = useId();
   const [extension, setExtension] = useState(formats[0].extension);
@@ -40,7 +42,7 @@ export function ReportDownload({ filenameBase, formats }: {
   return (
     <div className="flex min-w-0 flex-col gap-2.5">
       {formats.length > 1 && (
-      <fieldset disabled={exporting} data-testid="export-format" className="m-0 grid min-w-0 grid-cols-2 gap-2 border-0 p-0">
+      <fieldset disabled={exporting} data-testid={`${testIdPrefix}-format`} className="m-0 grid min-w-0 grid-cols-2 gap-2 border-0 p-0">
         <legend className="mb-1.5 text-[12px] font-semibold text-muted">File format</legend>
         {formats.map((format) => (
           <label key={format.extension} className="relative min-w-0">
@@ -68,7 +70,7 @@ export function ReportDownload({ filenameBase, formats }: {
       )}
       <button
         type="button"
-        data-testid="export-download-btn"
+        data-testid={`${testIdPrefix}-download-btn`}
         disabled={exporting}
         onClick={() => void exportReport()}
         className="theme-surface inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-btn)] bg-accent px-3 text-[13px] font-semibold text-accent-ink hover:opacity-95 disabled:opacity-45"
@@ -78,11 +80,11 @@ export function ReportDownload({ filenameBase, formats }: {
       </button>
       {error && <p role="alert" className="m-0 text-[12px] text-danger">{error}</p>}
       {downloaded && (
-        <p role="status" data-testid="export-status" className="m-0 text-[12px] text-success [overflow-wrap:anywhere]">
+        <p role="status" data-testid={`${testIdPrefix}-status`} className="m-0 text-[12px] text-success [overflow-wrap:anywhere]">
           Exported {downloaded}
         </p>
       )}
-      <ExportPreview key={title} title={title} content={content} />
+      <ExportPreview key={title} title={title} content={content} testId={`${testIdPrefix}-preview`} />
     </div>
   );
 }

@@ -27,7 +27,7 @@ describe('BugReportSection', () => {
 
   it('shows a report for a failed checkpoint with typed secrets replaced, even when export parameterization is off', () => {
     render(<BugReportSection session={session} actions={actions} checkpoints={[failing()]} variables={detectTestData(actions)} />);
-    const preview = screen.getByTestId('export-preview');
+    const preview = screen.getByTestId('bug-export-preview');
     expect(preview).toHaveTextContent('Steps to reproduce');
     expect(preview).toHaveTextContent('TEST_DATA.card');
     expect(preview.textContent).not.toContain('4111');
@@ -39,7 +39,7 @@ describe('BugReportSection', () => {
     render(<BugReportSection session={session} actions={actions} checkpoints={[failing()]} variables={[]} />);
     await userEvent.click(screen.getByTestId('bug-failure-select'));
     await userEvent.click(screen.getByRole('option', { name: /Replay failed at/ }));
-    expect(screen.getByTestId('export-preview')).toHaveTextContent('Timeout 5000ms');
+    expect(screen.getByTestId('bug-export-preview')).toHaveTextContent('Timeout 5000ms');
   });
 
   it('rewords the report with AI and can go back to plain wording', async () => {
@@ -49,8 +49,8 @@ describe('BugReportSection', () => {
     });
     render(<BugReportSection session={session} actions={actions} checkpoints={[failing()]} variables={[]} />);
     await userEvent.click(await screen.findByTestId('ai-bug-btn'));
-    await waitFor(() => expect(screen.getByTestId('export-preview')).toHaveTextContent('# Order confirmation never appears'));
+    await waitFor(() => expect(screen.getByTestId('bug-export-preview')).toHaveTextContent('# Order confirmation never appears'));
     await userEvent.click(screen.getByText('Use plain wording'));
-    expect(screen.getByTestId('export-preview')).not.toHaveTextContent('Order confirmation never appears');
+    expect(screen.getByTestId('bug-export-preview')).not.toHaveTextContent('Order confirmation never appears');
   });
 });

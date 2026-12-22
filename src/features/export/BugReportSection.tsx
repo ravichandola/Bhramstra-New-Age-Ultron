@@ -111,6 +111,7 @@ export function BugReportSection({ session, actions, checkpoints, variables }: {
       />
       <ReportDownload
         key={failure.id}
+        testIdPrefix="bug-export"
         filenameBase={`bhramastra-bug-${session.id.slice(0, 8)}`}
         formats={[{ extension: 'md', label: 'Bug report (.md)', mimeType: 'text/markdown;charset=utf-8', serialize: () => markdown }]}
       />
