@@ -28,8 +28,8 @@ import {
 import { validateScanRequest } from '../../src/scan/validate.ts';
 import { runDeepCrawl } from './crawler.ts';
 import { PayloadTooLargeError, readJsonBody as readJson, sendJson } from './http.ts';
-import { isLocalDevOrigin, MAX_REPLAY_ITEMS, replayBudgetMs, replayOrigin, runReplay, validateReplayRequest, type ReplayResult } from './replay.ts';
-import { BASE_BUDGET_MS, tooManyItemsMessage } from '../../src/regression/limits.ts';
+import { isLocalDevOrigin, MAX_REPLAY_ITEMS, replayOrigin, runReplay, validateReplayRequest, type ReplayResult } from './replay.ts';
+import { tooManyItemsMessage } from '../../src/regression/limits.ts';
 import { LONG_RECORDINGS_CAPABILITY } from '../../src/regression/longRecordings.ts';
 import { AuthStore, LoginOnceManager, profileForOrigin, type LoginLauncher } from './suite/auth.ts';
 import { humanLoginLauncher } from './suite/humanBrowser.ts';
@@ -99,6 +99,9 @@ interface CompanionJob {
 const MAX_RETAINED_JOBS = 25;
 /** A long replay that nobody has asked about for this long is stopped, so a closed panel does not leave the companion busy. */
 const REPLAY_ABANDONED_MS = 60_000;
+/** How many ids of replays cancelled before they started are remembered, so their late request does not run. */
+const MAX_CANCELLED_REPLAY_IDS = 100;
+const REPLAY_ID = /^[A-Za-z0-9-]{1,64}$/;
 const MAX_BODY_BYTES = 32 * 1024;
 const MAX_REPLAY_BODY_BYTES = 24 * 1024 * 1024;
 const EXTENSION_ORIGIN = /^chrome-extension:\/\/[a-p]{32}$/;
@@ -163,6 +166,10 @@ export async function startScanCompanionServer(
   let replayActive = false;
   const replayRunner = options.replayRunner ?? runReplay;
   const replayJobs = new Map<string, ReplayJob>();
+  // Ids the panel cancelled before its replay request arrived (Cancel pressed while the request was on its way).
+  const cancelledReplayIds = new Set<string>();
+  // Replays answered in the request itself, so close() can stop them too.
+  const inlineReplays = new Set<AbortController>();
   const authStore = new AuthStore(options.authDir);
   const suiteManager = new SuiteRunManager({ runsDir: options.runsDir, runner: options.suiteRunner, authStore });
   // A person signs in here, so the window is real Chrome without the automation switches (see humanBrowser.ts).
@@ -267,6 +274,13 @@ export async function startScanCompanionServer(
     const replayJobMatch = pathname.match(/^\/v1\/replays\/([A-Za-z0-9-]{1,64})$/);
     if (replayJobMatch && (method === 'GET' || method === 'DELETE')) {
       const job = replayJobs.get(replayJobMatch[1]!);
+      if (!job && method === 'DELETE') {
+        // Cancel can arrive before the replay it names: remember the id so that replay never starts.
+        cancelledReplayIds.add(replayJobMatch[1]!);
+        if (cancelledReplayIds.size > MAX_CANCELLED_REPLAY_IDS) cancelledReplayIds.delete(cancelledReplayIds.values().next().value!);
+        sendJson(res, 200, { ok: true });
+        return;
+      }
       if (!job) {
         sendJson(res, 404, { error: 'Replay was interrupted' });
         return;
@@ -310,6 +324,13 @@ export async function startScanCompanionServer(
         sendJson(res, 403, { error: blocked });
         return;
       }
+      const askedId = req.headers['x-bhramastra-replay-id'];
+      const panelId = typeof askedId === 'string' && REPLAY_ID.test(askedId) ? askedId : undefined;
+      if (panelId && cancelledReplayIds.has(panelId)) {
+        cancelledReplayIds.delete(panelId);
+        sendJson(res, 409, { error: 'This replay was cancelled before it started.' });
+        return;
+      }
       if (replayActive || suiteManager.active) {
         sendJson(res, 409, { error: 'Another replay is already running in companion.' });
         return;
@@ -317,9 +338,12 @@ export async function startScanCompanionServer(
       replayActive = true;
       const runOptions = { headless: options.headless ?? true, storageStatePath: options.storageStatePath };
       // Only a panel that sends the header knows how to poll; any other caller gets the answer in this request.
-      if (req.headers['x-bhramastra-replay-async'] === '1' && replayBudgetMs(replay) > BASE_BUDGET_MS) {
-        // Long: answer now with a job id, run in the background, and let the panel poll.
-        const jobId = crypto.randomUUID();
+      // The panel's replays always run as a job, however short: Cancel stops a job by its id. A request the browser
+      // abandons is not a reliable signal, because Chrome may keep the connection open after the fetch is aborted.
+      // The job takes the panel's own request id when it sends one, so Cancel can name it before the answer arrives.
+      if (req.headers['x-bhramastra-replay-async'] === '1') {
+        // Answer now with a job id, run in the background, and let the panel poll.
+        const jobId = panelId && !replayJobs.has(panelId) ? panelId : crypto.randomUUID();
         const job: ReplayJob = { status: 'running', abort: new AbortController(), lastPolled: Date.now() };
         const watchdog = setInterval(() => { if (job.status === 'running' && Date.now() - job.lastPolled > REPLAY_ABANDONED_MS) job.abort.abort(); }, 10_000);
         watchdog.unref();
@@ -337,6 +361,7 @@ export async function startScanCompanionServer(
         return;
       }
       const abort = new AbortController();
+      inlineReplays.add(abort);
       res.on('close', () => { if (!res.writableEnded) abort.abort(); });
       try {
         const result = await replayRunner(replay, { ...runOptions, signal: abort.signal });
@@ -344,6 +369,7 @@ export async function startScanCompanionServer(
       } catch {
         sendJson(res, 500, { error: 'Replay runner failed unexpectedly.' });
       } finally {
+        inlineReplays.delete(abort);
         replayActive = false;
       }
       return;
@@ -671,6 +697,9 @@ export async function startScanCompanionServer(
     baseUrl: `http://${host}:${port}`,
     pairingToken,
     close: async () => {
+      // A replay runs in its own process group, so it would outlive the companion if not stopped here.
+      for (const job of replayJobs.values()) if (job.status === 'running') job.abort.abort();
+      for (const abort of inlineReplays) abort.abort();
       await apiRoutes.close();
       await suiteManager.closeAll();
       await loginOnce.closeAll();
@@ -723,6 +752,13 @@ if (isMainModule) {
     allowPublicReadonly,
     allowedExtensionOrigin: extOrigin,
   });
+  // A replay's browser runs in its own process group, which Ctrl-C does not reach: stop it before leaving.
+  const shutDown = () => {
+    setTimeout(() => process.exit(0), 2000).unref();
+    void handle.close().finally(() => process.exit(0));
+  };
+  process.once('SIGINT', shutDown);
+  process.once('SIGTERM', shutDown);
   if (jsonReady) {
     console.log(
       JSON.stringify({

@@ -5,6 +5,7 @@ import { dataTemplateCsv } from '../services/exportService';
 import { ciEnvPlan, type CiEnvPlan } from './ciEnv';
 import { renderCiSetup, renderWorkflow } from './ciWorkflow';
 import { buildRegressionSpec } from './spec';
+import { RUN_TIMEOUTS } from './limits';
 import { enabledItems } from './suite';
 import type { Suite } from './types';
 
@@ -41,8 +42,8 @@ export default defineConfig({
   use: {
     trace: 'retain-on-failure',
     video: 'off',
-    actionTimeout: 15_000,
-    navigationTimeout: 30_000,
+    actionTimeout: ${RUN_TIMEOUTS.action},
+    navigationTimeout: ${RUN_TIMEOUTS.navigation},
     ...(process.env.AUTH_STATE_PATH ? { storageState: process.env.AUTH_STATE_PATH } : {}),
   },
 });

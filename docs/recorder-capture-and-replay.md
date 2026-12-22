@@ -157,6 +157,33 @@ The AI tester's page observation walks open shadow roots and same-origin frames 
 3. Replay against test data and confirm the resulting state, especially for point-based actions and lists whose contents change.
 4. Review sensitive data before exporting or sharing.
 
+## Replay in browser
+
+**What runs.** When the session has a test case, Export's **Replay in browser** and its Playwright download run the
+test case as Review shows it: kept steps, in Review's order, with the reviewer's edits, blocks and copied steps.
+A line above Replay says which one runs. An authorized case runs every check, as a suite does. A draft runs
+checkpoints evaluated in the page, checks on steps the reviewer edited, conditions, and checks an earlier authorized
+revision had. A check guessed from the recording is left out until someone reviews it, and the line says how many
+were left out. With no test case, or none of its steps can run, Replay runs the recording as captured. The other
+Export formats (HTML, Markdown, JSON, CSV) always describe the recording.
+
+**What Green means.** A Green replay with no checkpoint (If conditions do not count) says "Actions ran; nothing
+checked the outcome". The actions ran, but nothing proves the app accepted them.
+
+**Text checkpoints.** A new Text equals or Text contains checkpoint is found by a unique, solid locator that does not
+read the element's text (a stable id, test id or author-given name), when there is one. A wrong value then fails
+with expected versus received, not "element(s) not found". A Locator alternative chosen later is kept.
+
+**A missing element** fails after 15 s (30 s for a navigation) with the locator that was tried, the same limits a
+suite run and the CI project use (`RUN_TIMEOUTS` in `src/regression/limits.ts`). A step with its own longer wait
+returns to these limits afterwards.
+
+**Cancel replay** shows "Replay cancelled. Steps that already ran may have changed data." and never a result. The
+companion stops the run: a step that has not started does not run. See [Long recordings](#long-recordings) for how.
+
+When a replay fails, Export also offers the bug report. Its download uses the `bug-export-*` test ids
+(`bug-export-download-btn`, `bug-export-preview`), and the session export keeps `export-*`.
+
 For development, the focused unit tests are under `src/content/__tests__/`, `src/locators/__tests__/rowScoping.test.ts`, `src/shared/__tests__/deepDom.test.ts`, and `src/services/__tests__/exportCapture.test.ts`. The functional test `tests/functional-regression/extension/capture.spec.ts` exercises the real extension and companion replay path. It requires the local Docker/Supabase stack; run it with:
 
 ```sh
@@ -181,6 +208,8 @@ One limits module, `src/regression/limits.ts`, holds every number below; the pan
 
 While recording, a banner appears at 80% of the step limit with **Split here**. It stops this recording (it keeps its own test case) and starts part 2 on the same tab at the page it is on, titled "... (part 2)", with the precondition "Continues after <part 1>; starts in a fresh browser, signed in only". In-app state, such as a full cart, is not carried over.
 
-The companion reports the `long-recordings` capability in `/v1/health`. Without it the panel keeps to 500 steps, 20,000 characters and says "Update the companion to run long test cases". A replay whose time budget is over 60 s runs as a job when the panel asks for one with the header `X-Bhramastra-Replay-Async: 1` (an older panel never does): `POST /v1/replays` answers `202 {jobId}`, and the panel asks `GET /v1/replays/:id` every 2 s through short worker messages, so no message outlives the worker and a replay can take up to 30 minutes. **Cancel replay** calls `DELETE /v1/replays/:id`, and a job nobody polls for 60 s is stopped. A companion that restarted no longer knows the job, and the panel says "Replay was interrupted".
+The companion reports the `long-recordings` capability in `/v1/health`. Without it the panel keeps to 500 steps, 20,000 characters and says "Update the companion to run long test cases". Every panel replay runs as a job, however short. The panel sends the headers `X-Bhramastra-Replay-Async: 1` and `X-Bhramastra-Replay-Id: <its request id>` (an older panel sends neither and gets its answer in the same request). `POST /v1/replays` answers `202 {jobId}`, the job named after the request id. The panel asks `GET /v1/replays/:id` every second through short worker messages, so no message outlives the worker and a replay can take up to 30 minutes. It gives up after about 10 s with no answer.
+
+**Cancel replay** calls `DELETE /v1/replays/:id`, even before the 202 has arrived. A `DELETE` that reaches the companion before its replay request is remembered, and that replay never starts (409). The request closing is not used as a signal: Chrome keeps the localhost connection open after an extension aborts its fetch. The Playwright runner runs in its own process group. A stop sends SIGTERM to the whole group, workers included, then SIGKILL when the runner exits or after 5 s. Windows uses `taskkill /T /F`. Closing the companion, or Ctrl-C, stops a running replay. A job nobody polls for 60 s is stopped. A companion that restarted no longer knows the job, and the panel says "Replay was interrupted". With an older companion, Cancel stops only what closing the request stops.
 
 Measured with `scripts/bench-long-replay.ts` (clicks on a local page, headless Chromium): 100, 500, 1,000 and 2,000 steps ran in 4, 18, 35 and 68 s, and the companion process stayed under 75 MB. Time grows linearly. Real recordings with healing and waits take longer per step, which is what the time budget is for.

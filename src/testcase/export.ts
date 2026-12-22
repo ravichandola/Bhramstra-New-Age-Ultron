@@ -3,7 +3,8 @@ import { buildPlaywrightSpec, type SpecOptions } from '../services/exportService
 import { CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../shared/checkpointKinds';
 import { isAutomatedCheck } from './checks';
 import type { ActionItem, CheckpointItem, RecordingSession } from '../types/session';
-import type { TestCase, TestCaseStep } from './types';
+import type { TestCase, TestCaseRecording, TestCaseStep } from './types';
+import { withCopied } from './transfer';
 import { cleanStepWait } from './waits';
 
 /** A recorded table check takes the reviewer's edits of its details; other kinds never carry any. */
@@ -150,9 +151,14 @@ export function planTestCase(tc: TestCase, actions: ActionItem[], checkpoints: C
       if (cp && s.assertion) {
         step += 1;
         lastAt = action.timestamp;
-        outActions.push({ ...action, step, ...(s.optional ? { optional: true } : {}), ...guard });
+        // A target the reviewer changed replaces the recorded one, locator included. The step and its check keep the
+        // same selector, which is how the spec pairs them; otherwise the check would run at the end of the test.
+        const retargeted = !!s.target && s.target !== cp.selector;
+        const selector = retargeted ? s.target : cp.selector;
+        const { locator: _recorded, ...checkWithoutLocator } = withTable(cp, s);
+        outActions.push({ ...action, step, selector, ...(retargeted ? { locator: undefined } : {}), ...(s.optional ? { optional: true } : {}), ...guard });
         if (s.expected.trim()) expected[step] = s.expected.trim();
-        outChecks.push({ ...withTable(cp, s), kind: s.assertion, expectedValue: s.assertValue || cp.expectedValue, selector: s.target || cp.selector });
+        outChecks.push({ ...(retargeted ? checkWithoutLocator : withTable(cp, s)), kind: s.assertion, expectedValue: s.assertValue || cp.expectedValue, selector });
       }
       continue;
     }
@@ -222,4 +228,60 @@ export function planTestCase(tc: TestCase, actions: ActionItem[], checkpoints: C
   }
 
   return { outActions, outChecks, manual, fragile, expected };
+}
+
+/** Two versions of a step check the same thing. */
+const sameCheck = (a: TestCaseStep | undefined, b: TestCaseStep) =>
+  !!a && a.assertion === b.assertion && a.assertValue === b.assertValue && a.target === b.target;
+
+/**
+ * The test case with only the checks a person stands behind. An authorized case keeps all of them, as a suite runs
+ * it. A draft keeps checkpoints evaluated in the page, checks on steps the reviewer edited, conditions, and checks
+ * an earlier authorized revision already had; a check guessed from what the page did while recording is left out
+ * until someone reviews it, so an unreviewed recording does not fail on a guess.
+ */
+export function reviewedChecksOnly(tc: TestCase): TestCase {
+  if (tc.status === 'approved') return tc;
+  const authorized = new Map((tc.publishedSnapshot?.steps ?? []).map((s) => [s.id, s]));
+  const keeps = (s: TestCaseStep) =>
+    !s.assertion || !!s.decision || s.edited || s.validation === 'passed' || s.validation === 'failed' || sameCheck(authorized.get(s.id), s);
+  return { ...tc, steps: tc.steps.map((s) => (keeps(s) ? s : { ...s, assertion: null })) };
+}
+
+/**
+ * Where a prepared test case finds its steps' actions: its own recording when blocks were inlined into it, else the
+ * session's recording `base` with steps copied from other cases, else its own recording.
+ */
+export function caseRecording(stored: TestCase, prepared: TestCase, base: TestCaseRecording | null): TestCaseRecording | null {
+  if (stored.steps.some((st) => st.blockId) && prepared.recording) return prepared.recording;
+  if (base) return prepared.recording ? withCopied(base, prepared.recording) : base;
+  return prepared.recording ?? null;
+}
+
+export interface ReplayPlan {
+  /** `test-case`: the steps as reviewed. `recording`: the recording as captured (no test case, or none of its steps can run). */
+  source: 'test-case' | 'recording';
+  actions: ActionItem[];
+  checkpoints: CheckpointItem[];
+  /** Steps the test case replays; actions for a recording. */
+  steps: number;
+  /** Checks Review shows that this replay leaves out, because they were guessed and nobody has reviewed them yet. */
+  skippedChecks: number;
+}
+
+/**
+ * What a replay of this session runs. With a test case: its kept steps, in their order, with the reviewer's edits
+ * and the checks of {@link reviewedChecksOnly}. Without one: the recording.
+ */
+export function replayPlan(prepared: TestCase | null, recording: TestCaseRecording): ReplayPlan {
+  if (prepared) {
+    const reviewed = reviewedChecksOnly(prepared);
+    const plan = planTestCase(reviewed, recording.actions, recording.checkpoints);
+    if (plan.outActions.some((a) => a.kind !== 'checkpoint')) {
+      const kept = new Map(reviewed.steps.map((s) => [s.id, s]));
+      const skippedChecks = activeSteps(prepared.steps).filter((s) => s.assertion && !kept.get(s.id)?.assertion).length;
+      return { source: 'test-case', actions: plan.outActions, checkpoints: plan.outChecks, steps: activeSteps(reviewed.steps).length, skippedChecks };
+    }
+  }
+  return { source: 'recording', actions: recording.actions, checkpoints: recording.checkpoints, steps: recording.actions.length, skippedChecks: 0 };
 }

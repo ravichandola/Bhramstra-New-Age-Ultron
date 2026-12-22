@@ -7,11 +7,9 @@ import { useEffect, useRef, useState, type DragEvent, useMemo } from 'react';
 import { adminConsoleUrl, openAdminConsole, sharedCaseLink } from '../../backend/adminConsole';
 import { selectableKinds, CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../../shared/checkpointKinds';
 import { confirmAction, confirmAndDelete, notify } from '../../shared/confirm';
-import { db } from '../../storage/db';
 import { useSessionStore } from '../../store/useSessionStore';
 import { branchLabel } from '../../testcase/branches';
 import { useTestCaseStore } from '../../store/useTestCaseStore';
-import { withCopied } from '../../testcase/transfer';
 import { pageProblems, type PageProblem } from '../../testcase/pages';
 import { useSyncStore } from '../../store/useSyncStore';
 import { canReview, type ShareTarget } from '../../backend/shareTarget';
@@ -21,9 +19,10 @@ import { useFeature } from '../../store/useFeatureStore';
 import { BulkReviewPanel } from './BulkReviewPanel';
 import { snapshotRecording } from '../../testcase/recording';
 import type { TestCase, TestCaseStatus, TestCaseStep } from '../../testcase/types';
-import type { ActionItem, CheckpointItem, CheckpointKind, RecordingSession } from '../../types/session';
+import type { CheckpointKind } from '../../types/session';
 import { ReportDownload } from '../export/ReportDownload';
 import { DataSetsSection } from './DataSetsSection';
+import { useSource } from './useTestCaseSource';
 import { lowCoverage, testCaseCoverage } from '../../regression/coverage';
 import { isBlockStep } from '../../blocks/model';
 import { useElementStore } from '../../store/useElementStore';
@@ -540,30 +539,6 @@ function Decision({ testCase, error, onAttempt }: { testCase: TestCase; error: s
       )}
     </div>
   );
-}
-
-interface Source { session: RecordingSession; actions: ActionItem[]; checkpoints: CheckpointItem[] }
-
-/** The recording behind a test case: live if it is the current one, else its saved run snapshot. */
-function useSource(sessionId: string, shared?: TestCase['recording']): Source | null {
-  const session = useSessionStore((s) => s.session);
-  const actions = useSessionStore((s) => s.actions);
-  const checkpoints = useSessionStore((s) => s.checkpoints);
-  const [saved, setSaved] = useState<Source | null>(null);
-  const isCurrent = session?.id === sessionId;
-  useEffect(() => {
-    if (isCurrent) return;
-    let active = true;
-    void db.sessionRuns.get(sessionId).then((run) => {
-      if (active && run) setSaved({ session: run.session, actions: run.actions, checkpoints: run.checkpoints });
-    });
-    return () => { active = false; };
-  }, [isCurrent, sessionId]);
-  const base = isCurrent && session ? { session, actions, checkpoints } : saved;
-  // Steps copied from another test case live only in the test case's own recording.
-  if (base) return shared ? withCopied(base, shared) : base;
-  // A test case from a teammate carries its own (redacted) recording.
-  return shared ? { session: shared.session, actions: shared.actions, checkpoints: shared.checkpoints } : null;
 }
 
 function AuthorizedExport({ testCase: stored }: { testCase: TestCase }) {

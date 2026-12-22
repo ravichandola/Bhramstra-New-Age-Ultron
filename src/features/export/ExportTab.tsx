@@ -18,6 +18,11 @@ import { useAiStore } from '../../store/useAiStore';
 import { applyTestData, applyTestVariables } from '../../testdata/plan';
 import { loadLatestScanReport } from '../../store/useScanStore';
 import { useSessionStore } from '../../store/useSessionStore';
+import { readyBlocks, useBlockStore } from '../../store/useBlockStore';
+import { useElementStore } from '../../store/useElementStore';
+import { useTestCaseStore } from '../../store/useTestCaseStore';
+import { buildTestCasePlaywright, caseRecording, replayPlan, reviewedChecksOnly } from '../../testcase/export';
+import { createPreparer } from '../regression/preparer';
 import { AiAssistSection } from './AiAssistSection';
 import { CleanupSection } from './CleanupSection';
 import { BugReportSection } from './BugReportSection';
@@ -76,6 +81,12 @@ function ScanReportExport() {
   );
 }
 
+/** Says how many checks shown in Review a draft's replay leaves out, so a Green replay is not read as checking them. */
+function skippedChecksNote(count: number): string {
+  if (count === 0) return '';
+  return ` ${count} ${count === 1 ? 'check' : 'checks'} guessed from the recording ${count === 1 ? 'is' : 'are'} not run until reviewed.`;
+}
+
 function FunctionalReportExport() {
   const recordedSession = useSessionStore((state) => state.session);
   const recordedActions = useSessionStore((state) => state.actions);
@@ -93,13 +104,37 @@ function FunctionalReportExport() {
   const exportActions = useMemo(() => applyTestData(actions, testData.active), [actions, testData.active]);
   const exportSession = useMemo(() => (session ? applyTestVariables(session, testData.active) : null), [session, testData.active]);
 
-  if (!session || !exportSession || (actions.length === 0 && checkpoints.length === 0)) {
+  // The session's test case, as Review shows it, after blocks and shared elements. One replay runs recorded values,
+  // so data rows are not split out.
+  const storedCase = useTestCaseStore((state) => (recordedSession ? state.testCases.find((t) => t.id === recordedSession.id) : undefined));
+  const elements = useElementStore((state) => state.elements);
+  const blocks = useBlockStore((state) => state.blocks);
+  const preparedCase = useMemo(
+    () => (storedCase ? createPreparer({ elements, blocks: readyBlocks(blocks) })([{ ...storedCase, dataSets: undefined }])[0] ?? null : null),
+    [storedCase, elements, blocks]
+  );
+  // Replay and the Playwright file run what Review shows, as a suite run does; without a test case, the recording.
+  const replay = useMemo(() => {
+    if (!session) return null;
+    const base = { session, actions, checkpoints };
+    return replayPlan(preparedCase, (storedCase && preparedCase && caseRecording(storedCase, preparedCase, base)) || base);
+  }, [session, actions, checkpoints, storedCase, preparedCase]);
+
+  if (!session || !exportSession || !replay || (actions.length === 0 && checkpoints.length === 0)) {
     return (
       <p data-testid="export-empty-notice" className="m-0 text-[12px] text-muted">
         Nothing to export yet. Record at least one step on the Record tab, then come back here.
       </p>
     );
   }
+
+  const playwrightSpec = () => {
+    const base = { session: exportSession, actions: exportActions, checkpoints };
+    const source = replay.source === 'test-case' && storedCase && preparedCase ? caseRecording(storedCase, preparedCase, base) : null;
+    return source && preparedCase
+      ? buildTestCasePlaywright(reviewedChecksOnly(preparedCase), source.session, source.actions, source.checkpoints, { dataDriven: {} })
+      : buildPlaywrightSpec(base.session, base.actions, base.checkpoints, { dataDriven: {} });
+  };
 
   return (
     <>
@@ -110,14 +145,20 @@ function FunctionalReportExport() {
         activeDurationMs={activeDurationMs}
       />
       <CleanupSection suggestions={cleanup.suggestions} recordedActions={recordedActions} />
-      <ReplayButton session={session} actions={actions} checkpoints={checkpoints} />
+      <p data-testid="replay-source" className="m-0 text-[12px] text-muted">
+        {replay.source === 'test-case'
+          ? `Replay and the Playwright file run the test case from Review (${replay.steps} ${replay.steps === 1 ? 'step' : 'steps'}).${skippedChecksNote(replay.skippedChecks)} The other formats describe the recording.`
+          : 'Replay runs the recording as captured. Review the steps to change what runs.'}
+      </p>
+      <ReplayButton session={session} actions={replay.actions} checkpoints={replay.checkpoints} />
       <TestDataSection testData={testData} />
-      <BugReportSection session={session} actions={actions} checkpoints={checkpoints} variables={testData.detected} />
+      {/* The replay's own steps, so a failure names the step that ran. */}
+      <BugReportSection session={session} actions={replay.actions} checkpoints={replay.checkpoints} variables={testData.detected} />
       <AiAssistSection session={session} actions={workingActions} checkpoints={checkpoints} />
       <ReportDownload
         filenameBase={`bhramastra-session-${session.id.slice(0, 8)}`}
         formats={[
-          { extension: 'spec.ts', label: 'Playwright (.spec.ts)', mimeType: 'text/typescript;charset=utf-8', serialize: () => buildPlaywrightSpec(exportSession, exportActions, checkpoints, { dataDriven: {} }) },
+          { extension: 'spec.ts', label: 'Playwright (.spec.ts)', mimeType: 'text/typescript;charset=utf-8', serialize: playwrightSpec },
           { extension: 'html', label: 'Report (.html)', mimeType: 'text/html;charset=utf-8', serialize: () => buildTestCaseHtml(exportSession, exportActions, checkpoints) },
           { extension: 'md', label: 'Test Steps (.md)', mimeType: 'text/markdown;charset=utf-8', serialize: () => buildTestStepsMarkdown(exportSession, exportActions, checkpoints) },
           { extension: 'json', label: 'JSON (.json)', mimeType: 'application/json', serialize: () => buildSessionJson(exportSession, exportActions, checkpoints) },

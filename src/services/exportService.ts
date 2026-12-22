@@ -1,7 +1,7 @@
 import { looksLikeCredentialLiteral } from '@bhramastra/api-contracts';
 import { healCandidates, renderBodyLocator, renderLocator } from '../locators/playwright';
 import { gestureCall, gestureHelperLines, replayableGesture } from './gestureLines';
-import { BASE_BUDGET_MS, runBudgetMs } from '../regression/limits';
+import { BASE_BUDGET_MS, RUN_TIMEOUTS, runBudgetMs } from '../regression/limits';
 import { pdfCheckLines, pdfHelperLines, PDF_TRACK_LINE } from '../pdf/playwright';
 import { validatePdfSpec } from '../pdf/validate';
 import { tableCheckLines, tableHelperLines } from '../tables/playwright';
@@ -565,6 +565,11 @@ export interface SpecOptions {
    * recorded. Not for companion runs, which expect one test per spec.
    */
   dataDriven?: { file?: string };
+  /**
+   * The action and navigation timeouts the run's config sets, put back after a step that was given longer.
+   * Regression runs default to {@link RUN_TIMEOUTS}; a plain export without this has no limit of its own.
+   */
+  runTimeouts?: { action: number; navigation: number };
 }
 
 /** The expression for a typed value: exact when a data row gave it, else with relative dates and unique values worked out. */
@@ -1049,10 +1054,9 @@ export function typesSitePassword(actions: readonly ActionItem[]): boolean {
  * A step that was given longer: every action, page load and check inside it may take that long. The timeouts set
  * for the whole run are put back after it, also when the step is skipped.
  */
-function waitLonger(body: string[], sec: number, regression: boolean): string[] {
+function waitLonger(body: string[], sec: number, restore: { action: number; navigation: number }): string[] {
   const ms = sec * 1000;
-  // What the run's config sets (see ciExport and the companion); a plain spec has no limit of its own.
-  const [action, navigation] = regression ? [15000, 30000] : [0, 0];
+  const { action, navigation } = restore;
   return [
     `    // This step may take up to ${sec}s.`,
     `    page.context().setDefaultTimeout(${ms});`,
@@ -1098,6 +1102,8 @@ export function buildPlaywrightSpec(
 ): string {
   const baseOrigin = resolveBaseOrigin(session);
   const regression = options.regression === true;
+  // What the run's config sets (see ciExport and the companion); a plain spec has no limit of its own (0).
+  const restoreTimeouts = options.runTimeouts ?? (regression ? RUN_TIMEOUTS : { action: 0, navigation: 0 });
   const coverage = computeCoverage(actions);
   /** What each step does and expects, for the regression report. Filled while the steps are written. */
   const stepDetails: StepDetail[] = [];
@@ -1484,7 +1490,7 @@ export function buildPlaywrightSpec(
       if (shown && shown.length >= 3 && !variable?.secret) data.captured?.set(shown, fromRow(action, expr));
     }
     lines.push(...captureLines(captures.get(action.id) ?? [], '    '));
-    if (action.timeoutSec) lines.push(...waitLonger(lines.splice(bodyFrom), action.timeoutSec, regression));
+    if (action.timeoutSec) lines.push(...waitLonger(lines.splice(bodyFrom), action.timeoutSec, restoreTimeouts));
     lines.push(`  });`);
   }
 

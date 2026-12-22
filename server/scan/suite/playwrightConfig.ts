@@ -1,3 +1,4 @@
+import { RUN_TIMEOUTS } from '../../../src/regression/limits.ts';
 import type { BrowserChannel } from '../browserChannel.ts';
 
 export const SPEC_FILE_RE = /^t(\d{3,4})\.spec\.ts$/;
@@ -53,8 +54,8 @@ ${o.channel ? `    channel: ${JSON.stringify(o.channel)},\n` : ''}    // Screens
     screenshot: 'off',
     trace: 'retain-on-failure',
     video: 'off',
-    actionTimeout: 15000,
-    navigationTimeout: 30000,
+    actionTimeout: ${RUN_TIMEOUTS.action},
+    navigationTimeout: ${RUN_TIMEOUTS.navigation},
   },
   projects: ${projects},
 });

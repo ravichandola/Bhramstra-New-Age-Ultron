@@ -11,6 +11,7 @@ import {
 import {
   isExtensionPageSender,
   isScanMessageType,
+  REPLAY_CANCELLED_MESSAGE,
   validateScanPanelMessage,
   type ScanPanelToWorkerMessage,
   type ReplayPayload,
@@ -219,11 +220,16 @@ export async function saveCompanionSettings(
   return normalized;
 }
 
+/**
+ * One call to the companion. `cancelSignal` stops the request only until the answer's headers arrive: an answer
+ * already on its way (a replay's job id) is still read, so the caller can cancel what it names.
+ */
 async function fetchCompanionJson<T>(
   path: string,
   init: RequestInit = {},
-  timeoutMs = 2000
-): Promise<{ ok: boolean; status: number; data?: T; error?: string; networkError?: boolean }> {
+  timeoutMs = 2000,
+  cancelSignal?: AbortSignal
+): Promise<{ ok: boolean; status: number; data?: T; error?: string; networkError?: boolean; cancelled?: boolean }> {
   const settings = await loadCompanionSettings();
   if (!settings.pairingToken) {
     return {
@@ -243,6 +249,9 @@ async function fetchCompanionJson<T>(
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const cancel = () => controller.abort();
+  if (cancelSignal?.aborted) controller.abort();
+  cancelSignal?.addEventListener('abort', cancel, { once: true });
   try {
     const res = await fetch(`${settings.baseUrl}${path}`, {
       ...init,
@@ -255,6 +264,7 @@ async function fetchCompanionJson<T>(
         ...(init.headers ?? {}),
       },
     });
+    cancelSignal?.removeEventListener('abort', cancel);
     const text = await res.text();
     let parsed: unknown = undefined;
     try {
@@ -274,6 +284,8 @@ async function fetchCompanionJson<T>(
     }
     return { ok: true, status: res.status, data: parsed as T };
   } catch (err) {
+    // Cancelled on purpose: not a missing companion, so nothing may retry or start one.
+    if (cancelSignal?.aborted) return { ok: false, status: 0, cancelled: true, error: REPLAY_CANCELLED_MESSAGE };
     return {
       ok: false,
       status: 0,
@@ -285,6 +297,7 @@ async function fetchCompanionJson<T>(
     };
   } finally {
     clearTimeout(timer);
+    cancelSignal?.removeEventListener('abort', cancel);
   }
 }
 
@@ -791,8 +804,13 @@ async function refuseMissingCapabilities(payload: unknown): Promise<ScanWorkerRe
   return lacking ? { ok: false, code: 'companion_outdated', error: lacking.message } : null;
 }
 
-/** The header only this worker sends: a long replay may answer with a job id. An older panel never asks, so never gets one. */
-const REPLAY_ASYNC_HEADER = { 'X-Bhramastra-Replay-Async': '1' };
+/**
+ * The headers only this worker sends: the companion answers with a job id at once (an older one only for a long
+ * replay), named after the panel's request id when there is one, so Cancel can name the job before the answer comes.
+ */
+function replayHeaders(requestId?: string): Record<string, string> {
+  return { 'X-Bhramastra-Replay-Async': '1', ...(requestId ? { 'X-Bhramastra-Replay-Id': requestId } : {}) };
+}
 
 /** One short look at a replay job. The panel asks again every couple of seconds, so no single message is long. */
 async function handleReplayGet(jobId: string): Promise<ScanWorkerResponse> {
@@ -804,20 +822,51 @@ async function handleReplayGet(jobId: string): Promise<ScanWorkerResponse> {
   return { ok: true, replayJobId: jobId };
 }
 
-async function handleReplayCancel(jobId: string): Promise<ScanWorkerResponse> {
-  await fetchCompanionJson(`/v1/replays/${jobId}`, { method: 'DELETE' }, 10_000);
+const REPLAY_CANCELLED: ScanWorkerResponse = { ok: false, code: 'replay_cancelled', error: REPLAY_CANCELLED_MESSAGE };
+
+/**
+ * Replays this worker is sending now, by the panel's request id, so Cancel can stop one before (or without) a job
+ * id. In memory on purpose: the request lives only as long as this worker. The companion itself is told by DELETE.
+ */
+const replayRequests = new Map<string, AbortController>();
+
+async function handleReplayCancel(jobId?: string, requestId?: string): Promise<ScanWorkerResponse> {
+  if (requestId) replayRequests.get(requestId)?.abort();
+  // Without a job id yet, the job is named after the request id: this stops it, or keeps it from starting if the
+  // request has not reached the companion. An older companion answers 404, and only the abort above applies.
+  const id = jobId ?? requestId;
+  if (id) await fetchCompanionJson(`/v1/replays/${id}`, { method: 'DELETE' }, 10_000);
   return { ok: true };
 }
 
-async function handleReplay(payload: ReplayPayload): Promise<ScanWorkerResponse> {
+async function handleReplay(payload: ReplayPayload, requestId?: string): Promise<ScanWorkerResponse> {
+  // Registered before the first wait, so a Cancel pressed at once is not lost.
+  const controller = new AbortController();
+  if (requestId) replayRequests.set(requestId, controller);
+  try {
+    return await sendReplay(payload, controller.signal, requestId);
+  } finally {
+    if (requestId && replayRequests.get(requestId) === controller) replayRequests.delete(requestId);
+  }
+}
+
+async function sendReplay(payload: ReplayPayload, signal: AbortSignal, requestId?: string): Promise<ScanWorkerResponse> {
   const refused = await refuseMissingCapabilities(payload);
   if (refused) return refused;
   const body = JSON.stringify(payload);
-  const post = () =>
-    fetchCompanionJson<ReplayResult & { jobId?: string }>('/v1/replays', { method: 'POST', body, headers: REPLAY_ASYNC_HEADER }, 100_000);
+  const post = async () => {
+    const res = await fetchCompanionJson<ReplayResult & { jobId?: string }>('/v1/replays', { method: 'POST', body, headers: replayHeaders(requestId) }, 100_000, signal);
+    // A long replay that answered as Cancel was pressed: its job is running, so stop it by its id.
+    if (signal.aborted && res.ok && res.data?.jobId) await fetchCompanionJson(`/v1/replays/${res.data.jobId}`, { method: 'DELETE' }, 10_000);
+    return res;
+  };
+  if (signal.aborted) return REPLAY_CANCELLED;
   let res = await post();
+  if (signal.aborted) return REPLAY_CANCELLED;
   if (!res.ok && (res.networkError || res.status === 0 || res.status === 401)) {
     const launched = await ensureCompanionViaNativeHost();
+    // Starting the companion takes seconds: Cancel may have come meanwhile.
+    if (signal.aborted) return REPLAY_CANCELLED;
     if (launched.ok) res = await post();
     else if (launched.installCommand) {
       return {
@@ -827,6 +876,7 @@ async function handleReplay(payload: ReplayPayload): Promise<ScanWorkerResponse>
       };
     }
   }
+  if (signal.aborted) return REPLAY_CANCELLED;
   // A long replay runs on the companion as a job; the panel polls it with short messages.
   if (res.ok && res.data?.jobId) return { ok: true, replayJobId: res.data.jobId };
   if (res.ok && res.data) return { ok: true, replay: res.data };
@@ -1013,11 +1063,11 @@ export async function dispatchScanPanelMessage(
       }
     }
     case 'BHRAMASTRA_SCAN_REPLAY':
-      return handleReplay(msg.payload);
+      return handleReplay(msg.payload, msg.requestId);
     case 'BHRAMASTRA_SCAN_REPLAY_GET':
       return handleReplayGet(msg.jobId);
     case 'BHRAMASTRA_SCAN_REPLAY_CANCEL':
-      return handleReplayCancel(msg.jobId);
+      return handleReplayCancel(msg.jobId, msg.requestId);
     case 'BHRAMASTRA_SCAN_SUITE_START':
       return handleSuiteStart(msg.payload);
     case 'BHRAMASTRA_SCAN_AUTH':

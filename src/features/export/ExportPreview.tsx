@@ -4,13 +4,14 @@ import { CopyTextButton } from './CopyTextButton';
 interface ExportPreviewProps {
   title: string;
   content: string;
+  testId?: string;
 }
 
-export function ExportPreview({ title, content }: ExportPreviewProps) {
+export function ExportPreview({ title, content, testId = 'export-preview' }: ExportPreviewProps) {
   return (
     <section
       aria-label="Export preview"
-      data-testid="export-preview"
+      data-testid={testId}
       className="theme-surface min-w-0 rounded-[var(--radius-card)] border border-line bg-card"
     >
       <div className="flex items-center justify-between gap-2 border-b border-line px-3.5 py-2">

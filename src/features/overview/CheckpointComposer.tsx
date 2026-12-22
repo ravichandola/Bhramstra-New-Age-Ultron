@@ -1,6 +1,7 @@
 import { Button, Note, ThemedSelect } from '@bhramastra/ui';
 import { Crosshair, Table2 } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
+import { preferContentIndependent } from '../../locators/checkLocator';
 import { useSessionStore } from '../../store/useSessionStore';
 import { CHECKPOINT_KIND_LABELS, ELEMENT_CHECKPOINT_KINDS, kindNeedsValue } from '../../shared/checkpointKinds';
 import { describeTableCheck } from '../../tables/describe';
@@ -98,15 +99,20 @@ export function CheckpointComposer({ onSubmitted }: CheckpointComposerProps) {
       onSubmitted();
       return;
     }
+    // Keep the stable locator and frame the tester actually picked.
+    const fromPick = picked?.selector === selector ? picked : null;
+    // A text check must not find its element by that text, or a wrong value could only read as "not found".
+    const locator = fromPick?.locator && (kind === 'text_equals' || kind === 'text_contains')
+      ? preferContentIndependent(fromPick.locator, fromPick.sampleText)
+      : fromPick?.locator;
     await addCheckpoint({
       kind,
-      selector,
+      selector: locator && locator !== fromPick?.locator ? locator.selector : selector,
       expectedValue: kindNeedsValue(kind) ? expectedValue : '',
       ...(kind === 'hidden' ? { requireExists } : {}),
-      // Keep the stable locator and frame the tester actually picked.
-      locator: picked?.selector === selector ? picked.locator : undefined,
-      sourceTabId: picked?.selector === selector ? picked.sourceTabId : undefined,
-      sourceFrameId: picked?.selector === selector ? picked.sourceFrameId : undefined,
+      locator,
+      sourceTabId: fromPick?.sourceTabId,
+      sourceFrameId: fromPick?.sourceFrameId,
     });
     setExpectedValue('');
     setRequireExists(true);

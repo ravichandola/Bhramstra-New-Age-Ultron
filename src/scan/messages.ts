@@ -10,6 +10,9 @@ import type {
 import type { RunPlanEntry, RunSnapshot, SuiteRunRequest } from '../regression/protocol';
 import { validateScanRequest } from './validate';
 
+/** What a cancelled replay says: the panel and the worker show the same words. */
+export const REPLAY_CANCELLED_MESSAGE = 'Replay cancelled. Steps that already ran may have changed data.';
+
 export interface ReplayPayload {
   session: unknown;
   actions: unknown[];
@@ -33,9 +36,11 @@ export type ScanPanelToWorkerMessage =
   | { type: 'BHRAMASTRA_SCAN_GET_ACTIVE_TAB'; windowId?: number }
   | { type: 'BHRAMASTRA_SCAN_COMPANION_HEALTH' }
   | { type: 'BHRAMASTRA_SCAN_SAVE_COMPANION_SETTINGS'; settings: CompanionSettings }
-  | { type: 'BHRAMASTRA_SCAN_REPLAY'; payload: ReplayPayload }
+  /** `requestId` is made by the panel so Cancel can find this replay before the companion has given it a job id. */
+  | { type: 'BHRAMASTRA_SCAN_REPLAY'; payload: ReplayPayload; requestId?: string }
   | { type: 'BHRAMASTRA_SCAN_REPLAY_GET'; jobId: string }
-  | { type: 'BHRAMASTRA_SCAN_REPLAY_CANCEL'; jobId: string }
+  /** Cancels by request id (a replay still being sent), by job id (a long replay on the companion), or both. */
+  | { type: 'BHRAMASTRA_SCAN_REPLAY_CANCEL'; jobId?: string; requestId?: string }
   | { type: 'BHRAMASTRA_SCAN_SUITE_START'; payload: SuiteRunRequest }
   | { type: 'BHRAMASTRA_SCAN_RUN_GET'; runId: string }
   | { type: 'BHRAMASTRA_SCAN_RUN_STOP'; runId: string }
@@ -117,6 +122,11 @@ export function isExtensionPageSender(sender: chrome.runtime.MessageSender): boo
   return !sender.tab;
 }
 
+/** A replay job id or request id: what the companion's route and the panel's UUIDs both fit. */
+function isReplayId(val: unknown): val is string {
+  return typeof val === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(val);
+}
+
 function isPlainObject(val: unknown): val is Record<string, unknown> {
   return Boolean(val && typeof val === 'object' && !Array.isArray(val));
 }
@@ -180,14 +190,24 @@ export function validateScanPanelMessage(
       const p = raw.payload;
       if (!isPlainObject(p) || !isPlainObject(p.session)) return null;
       if (!Array.isArray(p.actions) || !Array.isArray(p.checkpoints)) return null;
+      if (raw.requestId !== undefined && !isReplayId(raw.requestId)) return null;
       return {
         type: 'BHRAMASTRA_SCAN_REPLAY',
         payload: { session: p.session, actions: p.actions, checkpoints: p.checkpoints },
+        ...(isReplayId(raw.requestId) ? { requestId: raw.requestId } : {}),
       };
     }
     case 'BHRAMASTRA_SCAN_REPLAY_GET':
-    case 'BHRAMASTRA_SCAN_REPLAY_CANCEL':
-      return typeof raw.jobId === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(raw.jobId) ? { type: raw.type, jobId: raw.jobId } : null;
+      return isReplayId(raw.jobId) ? { type: raw.type, jobId: raw.jobId } : null;
+    case 'BHRAMASTRA_SCAN_REPLAY_CANCEL': {
+      if ((raw.jobId !== undefined && !isReplayId(raw.jobId)) || (raw.requestId !== undefined && !isReplayId(raw.requestId))) return null;
+      if (!isReplayId(raw.jobId) && !isReplayId(raw.requestId)) return null;
+      return {
+        type: raw.type,
+        ...(isReplayId(raw.jobId) ? { jobId: raw.jobId } : {}),
+        ...(isReplayId(raw.requestId) ? { requestId: raw.requestId } : {}),
+      };
+    }
     case 'BHRAMASTRA_SCAN_SUITE_START': {
       const p = raw.payload;
       // Shallow check only: the companion validates every test case before building anything.
