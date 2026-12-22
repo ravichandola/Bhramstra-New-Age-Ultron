@@ -34,7 +34,7 @@ describe('replaySession', () => {
     expect(send.mock.calls.map((c) => c[0].type)).toEqual(['BHRAMASTRA_SCAN_REPLAY', 'BHRAMASTRA_SCAN_REPLAY_GET', 'BHRAMASTRA_SCAN_REPLAY_GET']);
   });
 
-  it('keeps asking while the worker restarts, and gives up after five lost answers in a row', async () => {
+  it('keeps asking while the worker restarts, and gives up after about ten seconds of lost answers in a row', async () => {
     send.mockResolvedValueOnce({ ok: true, replayJobId: 'j1' });
     send.mockRejectedValueOnce(new Error('port closed'));
     send.mockResolvedValueOnce(done);

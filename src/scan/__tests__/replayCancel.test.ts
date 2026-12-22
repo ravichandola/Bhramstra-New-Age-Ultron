@@ -16,7 +16,7 @@ async function send(message: unknown) {
   });
 }
 
-/** A companion that holds the replay request open until the request is aborted, as a running short replay does. */
+/** A companion that holds the replay request open until it is aborted: an older one answering a short replay inline. */
 function holdUntilAborted() {
   return (_url: string, init: RequestInit) =>
     new Promise<Response>((_resolve, reject) => {
@@ -45,8 +45,9 @@ describe('cancelling a replay in the worker', () => {
     vi.unstubAllGlobals();
   });
 
-  it('aborts the replay request it is sending, so the companion stops the run', async () => {
+  it('aborts the replay request it is sending, and tells the companion to stop the job named after it', async () => {
     fetchMock.mockImplementationOnce(holdUntilAborted());
+    fetchMock.mockResolvedValueOnce(json(200, { ok: true }));
     const pending = send(replay('req-1'));
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
 
@@ -54,10 +55,24 @@ describe('cancelling a replay in the worker', () => {
 
     expect(await pending).toMatchObject({ ok: false, code: 'replay_cancelled', error: expect.stringContaining('Replay cancelled') });
     expect((fetchMock.mock.calls[0]![1] as RequestInit).signal?.aborted).toBe(true);
+    expect(calls()).toEqual(['POST /v1/replays', 'DELETE /v1/replays/req-1']);
+  });
+
+  it('names the replay after the panel request, so the companion can stop it before its answer comes', async () => {
+    fetchMock.mockResolvedValueOnce(json(202, { jobId: 'req-5' }));
+    expect(await send(replay('req-5'))).toMatchObject({ ok: true, replayJobId: 'req-5' });
+    expect((fetchMock.mock.calls[0]![1] as RequestInit).headers).toMatchObject({ 'X-Bhramastra-Replay-Async': '1', 'X-Bhramastra-Replay-Id': 'req-5' });
+  });
+
+  it('stops a running job by its id', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { ok: true }));
+    expect(await send({ type: 'BHRAMASTRA_SCAN_REPLAY_CANCEL', jobId: 'job-7', requestId: 'req-7' })).toMatchObject({ ok: true });
+    expect(calls()).toEqual(['DELETE /v1/replays/job-7']);
   });
 
   it('does not start the companion through the native host after a cancelled request', async () => {
     fetchMock.mockImplementationOnce(holdUntilAborted());
+    fetchMock.mockResolvedValueOnce(json(200, { ok: true }));
     const pending = send(replay('req-2'));
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     await send({ type: 'BHRAMASTRA_SCAN_REPLAY_CANCEL', requestId: 'req-2' });
@@ -65,13 +80,13 @@ describe('cancelling a replay in the worker', () => {
     await pending;
 
     expect(sendNativeMessage).not.toHaveBeenCalled();
-    expect(calls()).toEqual(['POST /v1/replays']);
+    expect(calls()).toEqual(['POST /v1/replays', 'DELETE /v1/replays/req-2']);
   });
 
   it('stops the job of a long replay whose answer was already on its way when Cancel was pressed', async () => {
     let answer!: (res: Response) => void;
     fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { answer = resolve; }));
-    fetchMock.mockResolvedValueOnce(json(200, { ok: true }));
+    fetchMock.mockResolvedValue(json(200, { ok: true }));
     const pending = send(replay('req-3'));
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
 
@@ -88,12 +103,13 @@ describe('cancelling a replay in the worker', () => {
 
     expect(await pending).toMatchObject({ ok: false, code: 'replay_cancelled' });
     expect(replayCall.signal?.aborted).toBe(false);
-    expect(calls()).toEqual(['POST /v1/replays', 'DELETE /v1/replays/job-9']);
+    expect(calls()).toEqual(['POST /v1/replays', 'DELETE /v1/replays/req-3', 'DELETE /v1/replays/job-9']);
   });
 
-  it('answers a Cancel for a replay it does not know, and sends nothing', async () => {
+  it('passes on a Cancel for a replay it is not sending, as its request may still be on its way', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { ok: true }));
     expect(await send({ type: 'BHRAMASTRA_SCAN_REPLAY_CANCEL', requestId: 'gone' })).toMatchObject({ ok: true });
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(calls()).toEqual(['DELETE /v1/replays/gone']);
   });
 
   it('still returns the result of a replay nobody cancelled', async () => {

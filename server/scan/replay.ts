@@ -124,15 +124,17 @@ function collect(stream: NodeJS.ReadableStream | null): () => string {
 export const STOP_GRACE_MS = 5000;
 
 /**
- * Stops a replay and every process it started. The Playwright runner's workers keep running a test when only the
- * runner is stopped, and would still click, so the runner is started as the leader of its own process group and the
- * whole group is told to stop (its workers then close their browsers), then killed if it has not exited.
+ * Stops a replay and every process it started. A worker stopped only through its runner closes gracefully, so an
+ * action already under way can still finish. The runner is therefore started as the leader of its own process group
+ * and the whole group is told to stop (its workers then close their browsers), then killed if the runner has not
+ * exited. When the runner exits, whatever is left of its group is killed at once and the late kill is cancelled, so
+ * it can never reach a process that later reuses the number. Windows has no process groups: taskkill stops the tree.
  */
 export function stopProcessTree(child: ChildProcess, graceMs = STOP_GRACE_MS): void {
   const pid = child.pid;
   if (pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
   if (process.platform === 'win32') {
-    child.kill();
+    spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).once('error', () => child.kill());
     return;
   }
   const signalGroup = (signal: NodeJS.Signals) => {
@@ -143,7 +145,12 @@ export function stopProcessTree(child: ChildProcess, graceMs = STOP_GRACE_MS): v
     }
   };
   signalGroup('SIGTERM');
-  setTimeout(() => signalGroup('SIGKILL'), graceMs).unref();
+  const late = setTimeout(() => signalGroup('SIGKILL'), graceMs);
+  late.unref();
+  child.once('exit', () => {
+    clearTimeout(late);
+    signalGroup('SIGKILL');
+  });
 }
 
 /**
@@ -160,6 +167,8 @@ export async function runReplay(
   opts: { signal?: AbortSignal; headless?: boolean; storageStatePath?: string } = {}
 ): Promise<ReplayResult> {
   const started = Date.now();
+  // Cancelled before it began: nothing runs.
+  if (opts.signal?.aborted) return { passed: false, durationMs: 0, steps: [], error: 'Replay cancelled before it started.' };
   const root = findPackageRoot();
   const base = join(root, '.replay-tmp');
   mkdirSync(base, { recursive: true });

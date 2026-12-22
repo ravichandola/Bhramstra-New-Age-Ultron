@@ -5,6 +5,7 @@ export type { ReplayResult };
 
 /** Every panel replay runs as a companion job (so Cancel can stop it), so a short one is asked about often. */
 export const REPLAY_POLL_MS = 1000;
+const LOST_CONTACT_MS = 10_000;
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 const send = (message: unknown) => chrome.runtime.sendMessage(message) as Promise<ScanWorkerResponse | undefined>;
 
@@ -50,7 +51,8 @@ export async function replaySession(
       // A worker that was stopped answers the next message by starting again: only a real answer ends the loop.
       res = await send({ type: 'BHRAMASTRA_SCAN_REPLAY_GET', jobId: job.id }).catch(() => undefined);
       if (!res) {
-        if ((lost += 1) >= 5) throw new Error('Lost contact with the extension during the replay.');
+        // About ten seconds of silence, however often it asks.
+        if ((lost += 1) * REPLAY_POLL_MS >= LOST_CONTACT_MS) throw new Error('Lost contact with the extension during the replay.');
         continue;
       }
       lost = 0;

@@ -58,18 +58,20 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   release?.();
+  replaySignal = undefined;
   await handle.close();
   rmSync(runsDir, { recursive: true, force: true });
   rmSync(join(authDir, '..'), { recursive: true, force: true });
 });
 
-const call = (path: string, init: { method?: string; body?: unknown; token?: string | null; origin?: string; async?: boolean } = {}) =>
+const call = (path: string, init: { method?: string; body?: unknown; token?: string | null; origin?: string; async?: boolean; replayId?: string } = {}) =>
   fetch(`${handle.baseUrl}${path}`, {
     method: init.method ?? (init.body === undefined ? 'GET' : 'POST'),
     headers: {
       ...(init.token === null ? {} : { Authorization: `Bearer ${init.token ?? 'secret-token'}` }),
       ...(init.origin ? { Origin: init.origin } : {}),
       ...(init.async ? { 'X-Bhramastra-Replay-Async': '1' } : {}),
+      ...(init.replayId ? { 'X-Bhramastra-Replay-Id': init.replayId } : {}),
       'Content-Type': 'application/json',
     },
     ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
@@ -317,7 +319,6 @@ describe('replay routes: long recordings', () => {
     req.destroy();
 
     await expect.poll(() => stopped, { timeout: 2000 }).toBe(true);
-    replaySignal = undefined;
     // The stopped replay no longer holds the lock.
     const next = call('/v1/replays', { body: replayBody(3) });
     await new Promise((r) => setTimeout(r, 30));
@@ -335,7 +336,39 @@ describe('replay routes: long recordings', () => {
     expect((await call(`/v1/replays/${jobId}`, { method: 'DELETE' })).status).toBe(200);
 
     expect(stopped).toBe(true);
-    replaySignal = undefined;
+  });
+
+  it('names the job after the panel request id, so Cancel can name it before the answer arrives', async () => {
+    const started = await call('/v1/replays', { body: replayBody(3), async: true, replayId: 'panel-req-1' });
+    expect(await started.json()).toEqual({ jobId: 'panel-req-1' });
+    expect((await call('/v1/replays/panel-req-1', { method: 'DELETE' })).status).toBe(200);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(await (await call('/v1/replays/panel-req-1')).json()).toMatchObject({ status: 'done', result: { passed: false } });
+  });
+
+  it('never starts a replay whose Cancel arrived before its request', async () => {
+    let ran = false;
+    replaySignal = () => { ran = true; };
+    expect((await call('/v1/replays/panel-req-2', { method: 'DELETE' })).status).toBe(200);
+
+    const late = await call('/v1/replays', { body: replayBody(3), async: true, replayId: 'panel-req-2' });
+
+    expect(late.status).toBe(409);
+    expect(await late.json()).toMatchObject({ error: expect.stringContaining('cancelled before it started') });
+    expect(ran).toBe(false);
+    // The companion is free for the next replay.
+    expect((await call('/v1/replays', { body: replayBody(3), async: true })).status).toBe(202);
+  });
+
+  it('stops a running replay when the companion closes', async () => {
+    let stopped = false;
+    replaySignal = (signal) => signal?.addEventListener('abort', () => { stopped = true; }, { once: true });
+    expect((await call('/v1/replays', { body: replayBody(3), async: true })).status).toBe(202);
+
+    await handle.close();
+
+    expect(stopped).toBe(true);
+    handle = await startScanCompanionServer({ port: 0, pairingToken: 'secret-token', allowedExtensionOrigin: EXT, runsDir, authDir, replayRunner: fakeReplay as never });
   });
 
   it('runs a long replay as a job the panel polls, then reports the result', async () => {
