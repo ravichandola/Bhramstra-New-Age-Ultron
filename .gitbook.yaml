@@ -1,0 +1,5 @@
+root: ./docs/
+
+structure:
+  readme: gitbook-home.md
+  summary: SUMMARY.md

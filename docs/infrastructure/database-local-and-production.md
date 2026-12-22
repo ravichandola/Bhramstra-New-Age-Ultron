@@ -1,25 +1,25 @@
-# Database architecture: local aur production
+# Database Architecture: Local and Production
 
-Ye guide batati hai ki Bhramastra ka database kahan-kahan hai, local (aapke computer par Docker mein) aur production (hosted Supabase) mein kya same hai, kya alag hai, aur ek se doosre tak migrations kaise jaati hain. Table-by-table schema ke liye [Supabase backend](../supabase-backend.md) dekho.
+This guide explains where Bhramastra's databases live, what differs between the local Docker stack and hosted production Supabase, and how migrations safely move from local development to production. For table-by-table schema details, see [Supabase backend](../supabase-backend.md).
 
-## Ek nazar mein
+## Overview
 
 ```mermaid
 flowchart LR
-  subgraph Laptop["Aapka computer"]
-    Ext["Extension<br/>Dexie / IndexedDB<br/>(asli source of truth)"]
+  subgraph Laptop["Developer Workstation"]
+    Ext["Chrome Extension<br/>Dexie / IndexedDB<br/>(local source of truth)"]
     Console["Admin Console<br/>pnpm admin:dev"]
-    subgraph Docker["Docker: local Supabase"]
+    subgraph Docker["Docker: Local Supabase"]
       LAuth["Auth"]
       LApi["REST API :54321"]
       LDb[("Postgres 17 :54322")]
-      LMail["Mailpit :54324<br/>(6-digit code yahan aata hai)"]
+      LMail["Mailpit :54324<br/>(6-digit OTP inbox)"]
     end
   end
-  subgraph Cloud["Production: hosted Supabase (Tokyo, ap-northeast-1)"]
-    PAuth["Auth: Google, Microsoft, GitHub, email"]
+  subgraph Cloud["Production: Hosted Supabase (Tokyo, ap-northeast-1)"]
+    PAuth["Auth: Google, Microsoft, GitHub, Email"]
     PApi["REST + Realtime"]
-    PDb[("Postgres + RLS")]
+    PDb[("Postgres 17 + RLS")]
     PStore["Storage: failure screenshots, recordings"]
     PFn["Edge Functions: send-invites, jira, mcp, ci-suites, purge-storage"]
   end
@@ -31,50 +31,49 @@ flowchart LR
   PApi --> PDb
 ```
 
-Extension local-first hai: recording, test cases, suites sab pehle aapke computer (Dexie) mein rehte hain. Supabase sirf team ke saath share karne ki **optional** copy hai. Isliye database kharab ho jaye, tab bhi aapke computer ka data nahi jaata.
+Bhramastra is **local-first**: recordings, local drafts, and suites live in Dexie (IndexedDB) on each machine. Supabase is an **optional** shared team copy—if the remote backend is unreachable or reset, local work remains intact.
 
-## Local vs production
+## Local vs. Production
 
-| Cheez | Local (Docker) | Production (hosted) |
+| Aspect | Local (Docker) | Production (Hosted) |
 | --- | --- | --- |
-| Kahan chalta hai | Aapke computer par, `supabase start` | Supabase cloud, project **Bhramastra**, Tokyo (ap-northeast-1) |
-| Kisne banaya | `pnpm db:start` ya `pnpm start` | Pehle se bana hai, aap dashboard se dekhte ho |
-| Postgres | Version 17, port 54322 | Supabase ka managed Postgres |
-| REST API | `http://127.0.0.1:54321` | Project ka apna `https://….supabase.co` address |
-| Keys | Demo keys, har start par `supabase status` se milti hain. `.env.e2e` mein jaati hain (git-ignored) | Asli URL aur anon key `.env` mein (git-ignored) |
-| Migrations kaun lagata hai | `supabase start` / `db reset` apne aap saari `supabase/migrations/*.sql` lagata hai | **Aap haath se**: SQL Editor mein paste, ya `supabase db push` (aapki settings mein `db push` blocked hai) |
-| Data | Sirf test data. `pnpm db:reset` sab mita deta hai | **Asli users aur asli kaam.** Kabhi reset nahi |
-| Sign-in | Sirf email + password. 6-digit code Mailpit mein: `http://127.0.0.1:54324` | Google, Microsoft, GitHub aur email + password |
-| Edge Functions | **Band.** Invite email nahi jaata, Jira, MCP, CI token endpoint nahi chalte | Chalte hain |
-| Storage (screenshots) | **Band** by default | Chalta hai, retention rules ke hisaab se purane files hat jaate hain |
-| Realtime | Band | Chalta hai |
-| Studio (database UI) | Band by default (port 54323 par on kar sakte ho) | Supabase dashboard |
-| Daily cleanup (`apply_retention`) | Nahi chalta | `pg_cron` on ho toh roz 03:17 UTC, warna `purge-storage` Edge Function chalata hai |
-| Email confirmation | On, 6-digit code ke saath | On |
+| **Host** | Developer machine via `supabase start` | Supabase Cloud, project **Bhramastra** (`ap-northeast-1`) |
+| **Provisioning** | `pnpm db:start` or `pnpm start` | Managed project via Supabase Dashboard / CLI |
+| **PostgreSQL** | Version 17, port `54322` | Managed PostgreSQL 17 |
+| **REST API** | `http://127.0.0.1:54321` | Project URL `https://<project-ref>.supabase.co` |
+| **Keys** | Ephemeral demo keys from `supabase status` written to `.env.e2e` (git-ignored) | Production URL and public anon key in `.env` (git-ignored) |
+| **Migrations** | `supabase start` / `pnpm db:reset` applies `supabase/migrations/*.sql` automatically | Explicit deployment via `supabase db push --remote` (or SQL Editor + `migration repair`) |
+| **Data** | Disposable test fixtures (`pnpm db:reset` wipes local state) | **Live user & workspace data** — never reset |
+| **Sign-in** | Email + password; 6-digit codes captured in Mailpit (`http://127.0.0.1:54324`) | Google, Microsoft, GitHub, and email + password |
+| **Edge Functions** | **Off** by default (`edge_runtime.enabled = false` in `supabase/config.jsonc`) | **Active** (`send-invites`, `jira`, `mcp`, `ci-suites`, `ci-api-publish`, `purge-storage`, etc.) |
+| **Storage** | **Off** by default (`storage.enabled = false`) | **Active** (`workspace` private bucket + retention purge) |
+| **Realtime** | **Off** by default (`realtime.enabled = false`) | **Active** (`test_cases` + private `runs:` broadcast channel) |
+| **Studio UI** | **Off** by default (configurable on port `54323`) | Supabase Dashboard |
+| **Daily retention** | Not scheduled locally | `pg_cron` (`03:17 UTC`+) or daily `purge-storage` Edge Function |
+| **Email confirmation** | Enabled (6-digit OTP) | Enabled (6-digit OTP) |
 
-Rule of thumb: **local mein jo kuch bhi todo, kuch nahi bigadta. Production mein har change asli logon par asar karta hai.**
+> **Rule of thumb:** Anything broken locally is disposable; every change against production affects real users and workspaces.
 
-## Local database kab use karna hai
+## When to Use the Local Database
 
-| Kaam | Command |
+| Task | Command |
 | --- | --- |
-| Database + extension + console ek saath, haath se try karne ke liye | `pnpm start` |
-| Sirf database start / stop | `pnpm db:start` / `pnpm db:stop` (data bacha rehta hai) |
-| Database ko khaali karke migrations dobara lagana | `pnpm db:reset` ⚠️ **saara local data mit jata hai** |
-| Backend tests (sign-in, workspaces, access rules) | `pnpm test:e2e:backend` |
-| Functional regression tests | `pnpm test:functional` ya console ka **Functional tests** page |
-| Database ke rules ke unit tests (Docker nahi chahiye) | `pnpm test`, ye PGlite mein chalta hai (`supabase/tests/`) |
+| Run database, extension, and Admin Console together | `pnpm start` |
+| Start / stop local Supabase (preserves local data) | `pnpm db:start` / `pnpm db:stop` |
+| Wipe local database and replay all migrations from scratch | `pnpm db:reset` *(destroys local test data)* |
+| Backend E2E suite (sign-in, workspaces, access control) | `pnpm test:e2e:backend` |
+| Functional regression suite | `pnpm test:functional` or the Console **Functional tests** page |
+| Fast SQL / RLS tests without Docker (PGlite) | `pnpm test` (`supabase/tests/`) |
 
-`pnpm start --cloud` production wale project ko use karta hai (`.env` se). Tests ko kabhi cloud par mat chalao: functional suite aur `scripts/e2e-env.mjs` dono localhost ke alawa kuch bhi use karne se mana kar dete hain.
+`pnpm start --cloud` targets the hosted project configured in `.env`. Never run automated tests against production—both the functional runner and `scripts/e2e-env.mjs` reject non-localhost targets.
 
-## Schema kya hai
+## Schema Layout
 
-Dono jagah **ek hi schema** hona chahiye, kyunki dono ek hi `supabase/migrations/` folder se bante hain.
+Both environments share the exact same schema built sequentially from `supabase/migrations/`:
 
-- `public` schema: workspaces, members, invites, test cases, reviews, suites, runs, scan reports, shared elements, reusable blocks, environments, page labels, activity log, workspace settings.
-- `private` schema: andar ke helper functions aur tables (feature ids, disabled features, retention, storage trash). Ye API se bahar hai, sirf `security definer` functions use karte hain.
-- **Row-level security (RLS)** har `public` table par on hai. Asli access rules database mein hain. Console ya extension mein kuch chhupa dene se koi protect nahi hota, sirf database protect karta hai ([Feature access](../feature-access.md)).
-- Naya feature ho toh `private.features` mein ek row bhi chahiye, warna `set_feature` use mana kar deta hai.
+- **`public` schema**: API-exposed tables (`workspaces`, `workspace_members`, `workspace_settings`, `test_cases`, `suites`, `regression_runs`, `scan_reports`, `activity_log`, `security_audit_events`, etc.) and `SECURITY DEFINER` RPC entrypoints.
+- **`private` schema**: Internal helper functions, feature flags (`private.features`, `private.disabled_features`), retention/storage cleanup (`private.storage_trash`), API Workbench tables (`private.api_*`), and security controls (`private.security_*`). Direct access is revoked from `public`, `anon`, and `authenticated`.
+- **Row-Level Security (RLS)**: Enabled across `public` and `private` tables. Real authorization lives in the database; hiding UI tabs only controls visibility ([Feature access](../feature-access.md)).
 
 ```mermaid
 erDiagram
@@ -86,67 +85,67 @@ erDiagram
   workspaces ||--o{ activity_log : logs
 ```
 
-## Migrations: local se production tak
+## Migration Lifecycle: Local to Production
 
-Migration ek SQL file hai `supabase/migrations/<timestamp>_<naam>.sql`. Merge hui file ko **kabhi edit mat karo**, nayi file banao.
+Every database change must be a new timestamped SQL file in `supabase/migrations/<YYYYMMDDHHMMSS>_<slug>.sql`. **Never edit an already-merged or applied migration**; create a new forward migration instead.
 
 ```mermaid
 flowchart TD
-  A["Nayi migration file likho<br/>(RLS ke saath)"] --> B["PGlite test likho<br/>supabase/tests/"]
+  A["Author forward migration<br/>(with RLS + grants)"] --> B["Add PGlite tests<br/>supabase/tests/"]
   B --> C["pnpm test"]
-  C --> D["Local DB par lagao<br/>pnpm db:reset ya psql"]
+  C --> D["Apply locally<br/>pnpm db:reset or supabase db push"]
   D --> E["pnpm test:functional"]
-  E --> F["PR mein likho: 'merge se pehle production par lagao'"]
-  F --> G["Production par lagao<br/>SQL Editor ya db push"]
-  G --> H["Migration list mein record dalo<br/>migration repair"]
-  H --> I["Check: migration list --linked"]
+  E --> F["Note in PR: apply before merging"]
+  F --> G["Dry-run & push to production<br/>supabase db push --remote --dry-run"]
+  G --> H["Verify parity<br/>supabase migration list --remote"]
 ```
 
-### Production par lagane ke 4 steps
+### Applying Migrations Safely to Production
 
-1. **SQL Editor kholo**: Supabase dashboard → project Bhramastra → **SQL Editor** → New query.
-2. Migration file **poori copy karke paste karo**, **Run** dabao. "Success. No rows returned" aana chahiye.
-3. **Record dalo**, kyunki SQL Editor database badalta hai par Supabase ki migration list update nahi karta:
+1. **Inspect pending migrations first**:
    ```sh
-   pnpm exec supabase migration repair --status applied <timestamp> --linked
+   pnpm exec supabase migration list --remote
+   pnpm exec supabase db push --remote --dry-run
    ```
-   Production par badlav hone ki wajah se ye command confirmation maangti hai. Terminal mein khud chalao (agent mode mein ye ruk jaata hai).
-4. **Check karo**:
+2. **Apply via Supabase CLI** (preferred, updates `schema_migrations` atomically):
    ```sh
-   pnpm exec supabase migration list --linked
+   pnpm exec supabase db push --remote
    ```
-   Har migration ka **Local** aur **Remote**, dono column bhare hone chahiye.
+3. **If you ever run a migration manually in Supabase SQL Editor**, record it immediately so future `db push` runs do not re-execute it:
+   ```sh
+   pnpm exec supabase migration repair --remote --status applied <timestamp>
+   ```
+4. **Verify local and remote match**:
+   ```sh
+   pnpm exec supabase migration list --remote
+   ```
+   Every migration timestamp should match across both **Local** and **Remote** columns.
 
-Agar step 3 chhod diya, toh agla `supabase db push` wahi migration dobara chalane ki koshish karega aur "already exists" par ruk sakta hai.
+### Applying a Single Migration Locally When Switching Branches
 
-### Local par kaise lagayein jab `supabase migration up` na chale
-
-Agar local database mein doosri branch ki migrations lagi hon, toh `supabase migration up` `MigrationMissingLocalError` deta hai. Tab ek file seedhi lagao:
+If your local database has migrations from another branch, `supabase migration up` may report `MigrationMissingLocalError`. Apply a file directly or reset:
 
 ```sh
 docker exec -i supabase_db_bhramastra psql -U postgres -v ON_ERROR_STOP=1 -q < supabase/migrations/<file>.sql
 ```
 
-Ya `pnpm db:reset` chalao (ye local data mita deta hai).
+Or run `pnpm db:reset` to rebuild a clean local database from `main` (wipes local test data).
 
-## Dhyan rakhne wali baatein
+## Common Pitfalls & Safeguards
 
-| Galti | Nateeja | Kaise bachein |
+| Mistake | Consequence | Prevention |
 | --- | --- | --- |
-| Production migration SQL Editor se lagayi, repair nahi kiya | Agla `db push` atakta hai | Step 3 hamesha karo |
-| Local mein migration lagi, production mein nahi | Naya feature production par error deta hai | PR mein "Before merging" likho, merge ke baad turant lagao |
-| `supabase db reset --linked` chala diya | **Production ka poora database mit sakta hai** | Kabhi mat chalana. `pnpm db:reset` sirf local ko chhuta hai |
-| Test ne data banaya aur chhoda | Local database mein kachra | Functional suite ka DisposalContext ye khud saaf karta hai |
-| Account delete fail hona | Shared rows par `created_by` ka foreign key | `20261223100000` ke baad theek hai |
-| `.env` ya `.env.*` print / commit | Production keys leak | Kabhi nahi padhna, kabhi commit nahi karna. Sirf `.env.example` |
-| Production par `supabase db push` | Bina dekhe sab pending migrations lag jaati hain | Pehle `migration list --linked` se dekho kya pending hai |
+| Running SQL Editor manually without `migration repair` | Next `db push` retries the SQL and fails with `already exists` | Run `supabase db push --remote`, or run `migration repair` right after SQL Editor |
+| Merging app code before applying its migration | Production clients call missing RPCs or columns | Document required migrations in the PR's **Before merging** section |
+| Running `supabase db reset --linked` | **Wipes the remote/production database** | Never pass `--linked` or `--remote` to `db reset` |
+| Leaving test fixtures in local DB | Dirty local state during manual QA | The functional suite cleans up via `DisposalContext` |
+| Exposing or printing `.env` / `.env.*` | Leaks project credentials | Never read, print, or commit `.env*` (use `.env.example` only) |
 
-## Kis cheez ke liye kahan dekhein
+## Further Reading
 
-| Sawal | Jagah |
+| Topic | Document |
 | --- | --- |
-| Table aur columns kya hain | [Supabase backend](../supabase-backend.md) |
-| Access rules aur feature switches | [Feature access](../feature-access.md) |
-| Database aur functions ka setup | [Admin Console guide](../admin-console.md#set-up-the-database-and-functions) |
-| Local database ke saath testing | [Testing](../testing.md#backend-e2e-against-a-local-supabase) |
-| Functional tests console se chalana | [Functional regression suite](../../tests/functional-regression/README.md) |
+| Tables, columns, and sync design | [Supabase backend](../supabase-backend.md) |
+| Role enforcement and feature flags | [Feature access](../feature-access.md) |
+| Admin Console & Edge Function setup | [Admin Console](../admin-console.md#set-up-the-database-and-functions) |
+| Local backend E2E & functional tests | [Testing](../testing.md#backend-e2e-against-a-local-supabase) |

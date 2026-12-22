@@ -32,7 +32,7 @@ flowchart TB
 | Understand companion architecture, performance and future improvements | [The Bhramastra Companion](./infrastructure/companion-complete-guide.md) |
 | Publish a version | [Releasing](./releasing.md), [store listing](./store/listing.md), [permissions](./store/permissions.md) |
 | Know what data is handled | [Privacy policy](./privacy-policy.md) |
-| Samajhna ki database local aur production mein kaise alag hai, migrations kaise lagti hain | [Database: local aur production](./infrastructure/database-local-and-production.md) |
+| Understand how local and hosted databases differ and how migrations flow | [Database: local and production](./infrastructure/database-local-and-production.md) |
 | Set up sign-in | [Sign-in](./sign-in.md) |
 | Inspect security control evidence, release gates and incident runbooks | [Security controls](./security-controls.md) |
 | See what a team shares | [Supabase backend](./supabase-backend.md) |
