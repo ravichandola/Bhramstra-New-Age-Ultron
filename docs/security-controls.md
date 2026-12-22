@@ -1,49 +1,164 @@
 # Security controls and evidence
 
-This is a partial foundation for the supplied security implementation brief. SEC-01–SEC-11 and T01–T22 are not complete. Source inspection, offline contracts, database simulation and deployed verification are distinct evidence levels. No production migration, identity provider activation or customer deletion was performed.
+This page explains how security works across Bhramastra on branch `feature/security-controls-sec-01-11` (`PR #140`). It is written in plain language so anyone on the team can understand what is built, what is tested, and what still needs staging proof before turning features on.
+
+> **Short summary:** All risky features stay **off by default** (fail-closed) until live staging checks pass. Code tests, local PostgreSQL checks, and live production/staging checks are tracked separately.
 
 ## Current release status
 
-The gateway executable remains unwired and unavailable. The new SQL migration blocks cloud enqueue, claims and lease renewal, unbound hosted secret resolution, and unsafe metadata-first retention cleanup. Production execution, enterprise SSO enforcement and arbitrary hosted scripts are unavailable. Existing local execution remains available; these changes do not establish compliance of every local/legacy route.
+| Feature | Status | Why |
+| --- | --- | --- |
+| Shared hosted execution | **Disabled** | Waiting for live staging proof of Storage, Realtime, Vault, and egress rules |
+| Production execution | **Disabled** | Needs independent approval, production grants, and live MFA drills |
+| Enterprise SSO (`SAML` / `OIDC`) | **Unavailable** | Policy and DB schema are ready; customer tenant login and offboarding are not tested live yet |
+| Untrusted hosted scripts | **Disabled** | Imported scripts are stored as disabled text only and never run |
+| Local Chrome / companion execution | **Available** | Existing local flow stays usable; `chrome.storage.local` is labeled `chrome_local_unencrypted` alongside the new in-memory ephemeral store |
 
-Secret changes remain closed after AAL2 until server-confirmed action-bound challenge support exists. Refreshing a token is not a fresh challenge. Security Center enrollment/verification uses the supported Auth API, but live provider validation remains pending.
+## Big picture: trust boundaries
 
-Membership removal, role changes, ownership transfer and new CI/MCP credential issuance are also deliberately unavailable without a fresh proof. Existing invitations, settings and approval mutations still have legacy role checks and require further MFA integration. Local job revocation checks are incomplete. The Security Center does not activate those missing controls.
+Every user request passes through server-side checks. The browser can show permissions, but it never decides them.
 
-## Permission mapping
+```mermaid
+flowchart LR
+  UI["Admin Console / Extension"] --> Auth["Supabase Auth (JWT + MFA)"]
+  UI --> Scan["Local Secret Scanner"]
+  Scan --> DB["PostgreSQL (RLS + Policies)"]
+  DB --> Audit["Append-only Security Audit"]
+  DB --> Jobs["Durable Job Queue"]
+  Jobs --> Broker["Managed Execution Broker"]
+  Broker --> Vault["Secret Vault (Approved Template Only)"]
+  Broker --> Guard["DNS-pinned HTTPS Guard (No Redirects)"]
+  UI --> Download["security-download Gateway"]
+  Download --> DB
+  Download --> Storage["Private Storage (No Signed URLs)"]
+```
 
-| Checkout role | Mapping and limit |
-| --- | --- |
-| Owner | Single owner; administration gives no production or secret-reveal grant |
-| Admin | Existing delegated administration; no ownership transfer or self-promotion |
-| Reviewer | Existing editing/approval role; not an independent production execution grant |
-| Tester | Existing combined editor/runner; not equivalent to a restricted Executor |
-| Editor / Executor / Viewer / Auditor | Separate scoped actions/grants still required; not new aliases of tester |
-| CI | Existing verifier tokens; expiry and narrow execution policy still required |
+## How key security flows work
 
-Canonical action names live in `packages/api-contracts/src/security.ts` and the additive SQL policy. Unknown actions deny; non-null resources are denied until a scoped loader exists. Browser permission displays cannot mint authority. Existing legacy mutation boundaries still need comprehensive integration with the new contract; the decision endpoint alone does not protect every operation.
+### 1. Fresh MFA check for sensitive actions (`SEC-03`)
 
-## Threat model and inventory
+Being signed in with MFA (`AAL2`) is not enough for critical changes like rotating a secret or removing a member. Sensitive actions need a fresh, single-use proof tied to the exact session, action, and item.
 
-| Boundary/store | Threat and required evidence |
-| --- | --- |
-| Browser → Auth/SQL | Forged identity/role/tenant; verify session server-side and derive membership from storage |
-| Console → extension/companion | Forged runner/destination; authenticated pairing and single-use bound tickets pending |
-| SQL → worker | Revocation after enqueue; immutable durable job exists, current actor/worker checks per step pending |
-| Worker → Vault/target | Confused deputy, credential forwarding, SSRF; approved template/output binding and egress deployment evidence pending |
-| Target → evidence | Credential echo, arbitrary extraction; output allowlists and bounded trusted assertions pending |
-| Recorder → Dexie/local/sync | Sensitive DOM/screenshots persist; pre-write capture review and universal allowlists pending |
-| Storage → reports/exports | Cross-tenant/expired/bearer access; authenticated download gateway and expiry gates pending |
-| Imports → AI/scripts | Prompt/script injection; untrusted data cannot authorize tools; retained blocked dependencies still required |
-| Cleanup → DB/objects/backups | Lost deletion intent; ledger, holds, retry and restore replay pending; old cleanup closed |
+```mermaid
+sequenceDiagram
+  actor User
+  participant UI as "Security Center"
+  participant Edge as "security-challenge"
+  participant Auth as "Supabase Auth"
+  participant DB as "PostgreSQL"
 
-Provider encryption has not been verified. Inventory includes Supabase Auth, PostgreSQL, private Storage, Vault, backups, Chrome storage/Dexie, OS keychain, worker memory/temp/cookies, exports, caches, logs, traces and dead letters. For each hosted store obtain TLS/encryption settings, key owner/access/rotation/recovery, backup expiry and disposable restore evidence. Login passwords stay with Auth. Device/offline/exported copies cannot be promised immediate deletion. Use supported libraries and provider key management; no custom cryptography.
+  User->>UI: Start sensitive action
+  UI->>DB: Create short-lived action intent
+  UI->>Edge: Send intent and TOTP factor ID
+  Edge->>Auth: Create MFA challenge
+  Edge->>DB: Bind challenge to intent (security_verifier role)
+  User->>UI: Enter 6-digit authenticator code
+  UI->>Edge: Submit code for intent
+  Edge->>Auth: Verify code and confirm AAL2 session
+  Edge->>DB: Mint single-use proof
+  UI->>DB: Run action with intent and proof
+  DB->>DB: Check proof, expiry, session, and policy; mark proof used
+```
 
-Source inspection found that `src/apiWorkbench/secretStore.ts` persists device secret values in trusted-context Chrome local storage, not an OS keychain. That existing behavior is not compliant with the requested keychain/ephemeral-input control and remains a release gap. `src/entrypoints/content.ts` and `src/backend/redactForUpload.ts` include field-sensitive masking, but that is not evidence for every sink. `src/ai/sessionSummarizer.ts` redacts action outlines while retaining other context; `src/ai/bugReportDrafter.ts` builds prompts from failure facts. Full prompt allowlisting is pending. `src/services/exportService.ts` and `server/api/cli/publish.ts` are additional export/publication boundaries. CI publication now requires a clean HTTPS origin, rejects redirects and has a deadline; its summary still requires comprehensive content-policy review.
+### 2. Controlled secret use during a run (`SEC-04`, `SEC-11`)
 
-## Sanitized settings example
+Testers never see a target API secret. The broker checks permission three times: on claim, before reading the secret, and right before sending the request.
 
-Documentation only; these are not enabling switches or activated deletion periods.
+```mermaid
+sequenceDiagram
+  participant Worker as "Execution Broker"
+  participant DB as "PostgreSQL"
+  participant DNS as "Destination Guard"
+  participant Vault as "Secret Store"
+  participant Target as "Approved HTTPS API"
+
+  Worker->>DB: Claim job using opaque job ID
+  Worker->>DB: Check current member, approval, and environment
+  Worker->>DNS: Confirm public HTTPS and pin resolved IP
+  Worker->>DB: Recheck permission before secret lookup
+  Worker->>Vault: Read secret for approved binding only
+  Worker->>DB: Recheck permission right before send
+  Worker->>Target: Send request (redirects disabled)
+  Target-->>Worker: Response body (max 64 KB)
+  Worker->>Worker: Keep approved output fields only; drop echoed secrets
+  Worker->>DB: Save safe verdict and secret version metadata
+```
+
+### 3. Secret scanning before save and import (`SEC-09`)
+
+Secrets are checked in the browser first, and checked again inside PostgreSQL triggers. Error messages only show the field location and finding type—never the secret value.
+
+```mermaid
+flowchart LR
+  Input["Request, Environment, Suite, Import, or cURL"] --> ClientScan["Browser Scanner (scanPayloadForSecrets)"]
+  ClientScan -->|"High-confidence secret"| Block1["Block locally (no raw value shown)"]
+  ClientScan -->|"Placeholder like {{secret.NAME}}"| Save["Save to PostgreSQL"]
+  Save --> DbTrigger["SQL Trigger (security_enforce_no_secrets)"]
+  DbTrigger -->|"High-confidence secret"| Block2["Reject save and log metadata only"]
+  DbTrigger -->|"Clean"| Stored["Saved revision"]
+```
+
+### 4. Evidence downloads and retention cleanup (`SEC-08`, `SEC-10`)
+
+Reviewed evidence is served only through `security-download`. No public links or signed URLs are handed out for sensitive evidence, and expired items are blocked immediately even before cleanup runs.
+
+```mermaid
+flowchart LR
+  User["Signed-in Member"] --> Gw["security-download Edge Function"]
+  Gw --> Check1["Check access, hold, and expiry in DB"]
+  Check1 -->|"Allowed"| Fetch["Fetch bytes from private Storage"]
+  Fetch --> Check2["Recheck access right before returning bytes"]
+  Check2 -->|"Still allowed"| Out["Return with Cache-Control: no-store"]
+  Check2 -->|"Revoked or expired"| Deny["Return 404"]
+  Expired["Expired, not held"] --> Ledger["Multi-store Cleanup Ledger"]
+  Ledger --> Maintenance["bhramastra_retention_maintenance role"]
+  Maintenance --> Stores["object, metadata, index, cache, temp"]
+```
+
+### 5. Enterprise SSO policy (`SEC-02`)
+
+Matching someone's email domain never grants access to a workspace. Access requires an explicit binding between the verified identity provider, stable user subject, and workspace membership.
+
+```mermaid
+flowchart TD
+  SignIn["User signs in"] --> Mode{"SSO-only enabled?"}
+  Mode -->|"Yes, password session"| DenyPw["Deny (sso_required)"]
+  Mode -->|"Yes, recovery unverified"| BlockEnforce["Blocked by DB constraint"]
+  Mode -->|"SAML / OIDC"| CheckProv{"Provider matches workspace?"}
+  CheckProv -->|"No"| DenyProv["Deny (provider_mismatch)"]
+  CheckProv -->|"Yes"| CheckBind{"Active binding and membership?"}
+  CheckBind -->|"No"| DenyBind["Deny (binding_missing)"]
+  CheckBind -->|"Yes"| Allow["Allow workspace access"]
+```
+
+## Roles and permission mapping
+
+| Checkout role | What it allows | Important limit |
+| --- | --- | --- |
+| Owner | Workspace policy, membership, ownership transfer, audit, retention | No secret reveal; no automatic production execution |
+| Admin | Delegated member and settings management | Cannot promote self, transfer ownership, or grant beyond scope |
+| Reviewer | Existing edit and approval role | No automatic production execution grant |
+| Tester | Existing combined edit/run role | Not equivalent to a restricted Executor |
+| Editor / Executor / Viewer / Auditor | Scoped execution policy actions and roles (`security_execution_roles`) | Assigned explicitly; never inferred from legacy roles |
+| CI service account | Scoped suite trigger and sanitized summary publish | No interactive login or admin routes |
+
+Canonical action names live in [security.ts](../packages/api-contracts/src/security.ts). Unknown actions and unchecked resource IDs always deny.
+
+## Data stores and protection inventory
+
+| Store | What lives there | Notes |
+| --- | --- | --- |
+| Supabase Auth | Login credentials, TOTP factors, sessions | Passwords stay in Auth; never stored in app tables |
+| PostgreSQL (`public` / `private`) | Memberships, policies, approvals, audit, findings, jobs | Row-level security enabled; private tables revoked from clients |
+| Private Storage (`workspace`) | Reviewed evidence and reports | Direct evidence access blocked by restrictive policies; served via `security-download` |
+| Supabase Vault | Hosted API target secrets | Unbound `api_secret_resolve` is closed even to `service_role` |
+| Chrome local storage / Dexie | Recordings, local device secrets | `src/apiWorkbench/secretStore.ts` marks legacy storage `chrome_local_unencrypted`; `createEphemeralSecretStorage()` keeps secrets in memory only |
+| Exports & AI prompts | JSON/CSV exports, AI summaries, bug report drafts | Secrets scrubbed; AI input wrapped inside `<untrusted_data>` tags |
+| Backups & offline copies | Provider backups, downloaded files | Cannot promise instant deletion from backups or offline devices |
+
+## Safe settings example
+
+Documentation only. These are not active switches.
 
 ```json
 {
@@ -59,114 +174,104 @@ Documentation only; these are not enabling switches or activated deletion period
 }
 ```
 
-## Test evidence and limits
+## Security Center UI and theme updates
 
-`supabase/tests/securityFoundation.test.ts` tests current schema and disposable upgrades. `apiRuns.test.ts` and `apiHostedSecrets.test.ts` explicitly test the historical schema; they do not count as current-schema permission successes. Gateway tests use fake DNS/transport; identity and MFA adapters use simulated provider contracts. None establishes live federation, Vault, Storage, Realtime, encrypted restore or staging egress.
+- **Shared UI rebuild:** [SecurityPage.tsx](../web/src/features/security/SecurityPage.tsx) now uses `@bhramastra/ui` and shared console layout primitives (`PageHead`, `Card`, `Badge`, `Button`, `Field`, `Input`, `Note`, `Loading`, `ROW`).
+- **Clearer layout:** 4 compact stat tiles, equal-height 2-column cards, icon chips (`lucide-react`), a bordered policy-unavailable banner, a 2×2 release-gates grid, and side-by-side MFA QR + setup key enrollment.
+- **MFA QR fix (`c2abf663`):** `safeQrImageSrc()` handles Supabase's pre-prefixed `data:image/svg+xml;utf-8,...` data URIs without double-prefixing or breaking on `#` colours, and rejects unsafe schemes (`https:`, `javascript:`).
+- **Light and reading theme contrast (`45fbf12e`, `85194138`, `2fa1e9d1`):**
+  - `--line` updated in [tokens.css](../packages/ui/src/tokens.css) for `[data-theme='light']`, `[data-app='console'][data-theme='light']` (`#c7cedd`), and `[data-theme='reading']` (`#c9b995`).
+  - Inner panels use full `bg-bg` and `border-line` instead of faded opacity.
+  - Card hover border uses a stronger orange accent mix (`48%`) in [index.css](../web/src/index.css), and clickable Security Center buttons use orange `variant="primary"`.
 
-Validation recorded on 2026-12-22:
+## Deployment order and Edge Functions
 
-| Command | Result |
-| --- | --- |
-| `pnpm exec vitest run --maxWorkers=1 supabase/tests/securityFoundation.test.ts supabase/tests/workspaces.test.ts supabase/tests/connectors.test.ts supabase/tests/metricsAndCi.test.ts supabase/tests/dataSets.test.ts supabase/tests/apiCiPublish.test.ts` | 64 passed; workspace ownership suite is explicitly historical; current public privileged endpoints covered separately |
-| `pnpm exec vitest run server/api/gateway/server.test.ts server/api/gateway/guardedTransport.test.ts server/api/gateway/supabaseAuthorizer.test.ts --maxWorkers=1` | 42 passed with local HTTP port permission; subsequent HTTPS/downgrade addition passed all 9 guarded-transport tests; fake DNS/transport/provider |
-| `pnpm exec vitest run server/api/cli/publish.test.ts server/api/cli/main.test.ts --maxWorkers=1` | 28 passed; synthetic CI token destinations, no redirects, bounded publication |
-| `pnpm exec vitest run packages/api-node/src/tlsPolicy.test.ts --maxWorkers=1` | 1 passed; disposable self-signed HTTPS server receives no application input; explicit certificate verification in connector |
-| `pnpm exec vitest run src/backend/__tests__/workspaces.test.ts --maxWorkers=1` | 4 passed; includes readable security prerequisite errors |
-| UI, accountSecurity and web architecture focused Vitest run | 17 passed; simulated services |
-| `pnpm verify --dry-run` | Check selection inspected; typed declarations and route/service registration lack adjacent tests but are exercised by typecheck, architecture and UI tests |
-| `pnpm verify` and initial `pnpm verify --full` | Interrupted duplicate runs after resource contention; not passes |
-| `VITEST_MAX_FORKS=2 VITEST_MIN_FORKS=1 pnpm verify --full` | 5,204 passed / 2 failed; one source snapshot changed during run, focused latest mapper tests pass; default-browser deep scan failed |
-| `BHRAMASTRA_BROWSER_CHANNEL=chrome pnpm exec vitest run server/scan/__tests__/deepAccess.test.ts --maxWorkers=1` | 2 passed with installed Chrome; no production scan |
-| `pnpm typecheck`, `pnpm build`, `pnpm admin:build` | Passed after final source edits; console build has existing large-chunk warning |
-| `BHRAMASTRA_BROWSER_CHANNEL=chrome VITEST_MAX_FORKS=2 VITEST_MIN_FORKS=1 pnpm verify --full` | Passed: 497 files / 5,212 tests, workflow/design lint, typecheck, extension build and console build. TLS fixture added afterward passed separately; its types are covered by the completed build |
-| `pnpm test:e2e -c tests/security-ui/playwright.config.ts --project=installed-chrome --workers=1` | 2 passed: offline member navigation/keyboard enrollment and unconfigured-provider states; disposable Chrome contexts, no live identity or workspace service |
-| `pnpm exec tsc -p tests/security-ui/tsconfig.json --noEmit` | Passed; isolated browser fixture and imported application types |
-| CI workflow YAML parsing; `git diff --check` | Passed |
-| Real Supabase/PostgreSQL, Storage, federation, restore and rollback deployment | Pending; not executed |
+Apply migrations in order on a **disposable staging database first** (never straight to production):
 
-Existing CI `unit` job runs `pnpm test`, typecheck and both builds, including the new Vitest tests. A named offline Security Center browser step selects the installed Playwright `chromium` project. Local browser evidence used the separate `installed-chrome` project. Hosted CI has not been triggered by this local work.
+1. `supabase/migrations/20270110090000_security_foundation.sql`
+2. `supabase/migrations/20270111090000_security_action_proofs.sql`
+3. `supabase/migrations/20270112090000_security_execution_policy.sql`
+4. `supabase/migrations/20270113090000_security_evidence_lifecycle.sql`
+5. `supabase/migrations/20270114090000_security_secret_findings.sql`
+6. `supabase/migrations/20270115090000_security_enterprise_sso.sql`
 
-Verification's adjacent-test warning concerns shared type declarations, page/service registration and the intentionally unavailable gateway executable. They are covered by typecheck, web architecture/UI tests and gateway contract tests rather than duplicate tests of declarations or startup wiring. Separate architecture and code reviews found two major issues (cancellation and direct membership mutation enforcement); both were fixed and covered before the final passing run.
+Edge Function environment variable **names** (never commit values):
 
-| IDs | Evidence in this change | Remaining acceptance evidence |
+| Function | Variable | Purpose |
 | --- | --- | --- |
-| T01–T02 | Foundation denies shared enqueue; upgrades block existing cloud claims; ownership safeguards | Restricted Executor success, Viewer surfaces, real concurrent owner operations, revoked expiring CI |
-| T03–T04 | Explicit unavailable SSO UI | Provider adapter, verified federation, SSO-only sessions and offboarding |
-| T05–T06 | Secret writes deny AAL1 and remain closed without freshness; TOTP contracts | Successful action-bound proof, expiry/replay, recovery/removal audit |
-| T07–T08 | Unbound service-role secret resolution closed | Approved synthetic credential delivery, echo suppression and rotation |
-| T09–T10 | HTTPS identity/CLI/hosted target policy and local untrusted-TLS rejection fixture | Hosted transport wiring and configured encrypted restore/rotation |
-| T11–T12 | Safe correlated decision events, scoped reads, denied event mutations, audit outage denial | Transactional actual privileged changes and denials outside rollbacks |
-| T13–T14 | Existing redaction/assertion modules inspected | All sinks/recorder/AI/export marker inspection, malformed/oversized/binary omission |
-| T15–T16 | Ordinary-identity audit/policy scoping; resource decisions closed | Real DB/Storage/events/export mixed roles, composite parents, download/dispatch revocation |
-| T17–T18 | Existing Native Git detector inspected | Universal client/server persistence/import/export policy and marker inspection |
-| T19–T20 | Unsafe old cleanup disabled | Expiry read gates, holds, retryable ledger, object outage, restore replay |
-| T21–T22 | Gateway fake DNS destination/redirect and revocation tests | Deployed restricted egress, script-dependent blocking, ticket replay and per-run cleanup |
+| `security-challenge` | `SUPABASE_URL`, `SUPABASE_ANON_KEY` | Calls supported Auth APIs for TOTP verification |
+| `security-challenge` | `SECURITY_ALLOWED_ORIGINS` | Comma-separated exact HTTPS origins allowed by CORS |
+| `security-challenge` | `SECURITY_VERIFIER_TOKEN` | Dedicated non-bypass token for `security_verifier` role (never share with browser/runner) |
+| `security-download` | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | Checks caller JWT via SQL RPC, then streams private Storage bytes |
+| `security-download` | `SECURITY_ALLOWED_ORIGINS` | Comma-separated exact HTTPS origins allowed by CORS |
 
-## Operational runbooks
+## How to verify locally
 
-**Leaked credentials:** stop affected runs; revoke at provider; rotate through a protected write route once available. Find affected opaque run/revision IDs without copying values into issues. Invalidate changed bindings. Exported/offline copies require customer follow-up.
+Run the rolled-back synthetic verification script against a local Supabase Postgres container:
 
-**User removal:** revoke membership and scoped machine credentials/sessions. Check next claim, dispatch and sensitive download using a synthetic case. Cancel active work and close streams. Delivered requests cannot be undone. Use a trusted maintenance route if the privileged challenge adapter is unavailable; never reopen broad client access.
+```bash
+docker exec -i supabase_db_bhramastra psql -v ON_ERROR_STOP=1 -U postgres -d postgres < scripts/security/verify-live-postgres.sql
+```
 
-**Suspected tenant exposure:** close the affected execution/download paths; preserve scoped safe audit evidence; identify affected workspaces. Reproduce with isolated synthetic tenants and verify direct SQL/RPC/Storage boundaries before reopening.
+This script creates temporary `Alpha` and `Beta` workspaces, checks the security rules as ordinary roles, and rolls everything back so no test data stays behind.
 
-**Provider failure:** keep dependent actions unavailable. Do not substitute cached authority, plaintext secrets, fake MFA or another runner. Record safe correlation IDs; retry after configuration and contract checks recover.
+Run the offline Security Center browser E2E:
 
-**Failed deletion:** keep expired content inaccessible; preserve pending cleanup markers and holds. Retry scoped idempotent work across rows/bytes/indexes/caches/temp files. Record pending stores and last success. Replay deletions after restore before reopening. Current cleanup remains unavailable until this ledger is implemented.
+```bash
+pnpm test:e2e -c tests/security-ui/playwright.config.ts --project=installed-chrome --workers=1
+```
 
-## Rollout and rollback
+## Incident runbooks
 
-Apply the additive migration before its callers, first on disposable data. Verify ordinary-role grants and upgrade behavior. Do not apply to production automatically. Rolling back clients must keep restrictions closed; do not restore the unbound secret resolver or count-only cleanup. Live encryption, recovery, egress, Storage and federation evidence is required before the corresponding release gate opens.
+- **Leaked credential:** Stop affected runs, revoke at the provider, rotate through the protected write flow, and inspect affected opaque run/revision IDs without copying secret values into tickets. Remind customers about exported or offline copies.
+- **User removal:** Revoke membership, SSO binding, and machine tokens. Cancel active work and close streams. Delivered HTTP requests cannot be undone.
+- **Suspected cross-tenant exposure:** Keep execution and download paths closed, save safe correlated audit events, and reproduce with isolated synthetic `Alpha`/`Beta` workspaces before reopening.
+- **Provider failure:** Keep dependent actions unavailable. Never fall back to cached authority, plaintext secrets, fake MFA, or another runner.
+- **Failed deletion:** Keep expired items blocked, preserve cleanup ledger markers and holds, retry idempotently across all stores, and replay deletions after any restore before reopening access.
 
-## Official guidance
+## Rollback rules
 
-- [Supabase RLS](https://supabase.com/docs/guides/database/postgres/row-level-security), [MFA](https://supabase.com/docs/guides/auth/auth-mfa), [SAML](https://supabase.com/docs/guides/auth/enterprise-sso/auth-sso-saml), [Storage access](https://supabase.com/docs/guides/storage/security/access-control)
-- [OWASP Authorization](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html), [Secrets Management](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html), [Logging](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html), [SSRF](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html)
-- [Node VM security warning](https://nodejs.org/api/vm.html): use versioned runtime guidance when implementing adapters; a VM context is not an untrusted-code security boundary.
+If a client release needs to roll back, keep the stricter SQL guards, closed secret resolver, and append-only audit table in place. Never reopen unbound secret resolution or count-only cleanup during a rollback.
 
-## Control delivery table
+## Control delivery table (`SEC-01`–`SEC-11`, `T01`–`T22`)
 
-All controls remain blocked for shared pilot or production release until live staging/deployment evidence is collected. Results below reflect verified local code, PGlite ordinary-role database tests, and offline contract tests on branch `feature/security-controls-sec-01-11`.
+All controls remain **Blocked** for shared pilot/production release until the external evidence column is completed.
 
-**Release gates:**
-- **Shared execution:** Disabled (`shared_execution_enabled = false`)
-- **Production execution:** Disabled (`production_execution_enabled = false`)
-- **Enterprise SSO:** Unavailable until live customer tenant federation/offboarding verified (`sso_enabled = false`)
-- **Untrusted hosted scripts:** Disabled (`untrusted_scripts_enabled = false`)
-
-| Control | Changed / verified paths | Test IDs | Result | External evidence needed | Release |
+| Control | Key paths | Test IDs | Verified locally | Still needed on staging | Release |
 | --- | --- | --- | --- | --- | --- |
-| SEC-01 | `packages/api-contracts/src/security.ts`, `20270110090000_security_foundation.sql`, `20270112090000_security_execution_policy.sql`, `securityFoundation.test.ts`, `securityExecutionPolicy.test.ts` | T01–T02 | Verified in PGlite: explicit Executor grant required, Viewer/ungranted denied, ownership safeguards | Real PostgreSQL concurrency test and expiring CI service account rollout | Blocked |
-| SEC-02 | `packages/api-contracts/src/ssoPolicy.ts`, `20270115090000_security_enterprise_sso.sql`, `ssoPolicy.test.ts`, `securityEnterpriseSso.test.ts`, `SecurityPage.tsx` | T03–T04 | Verified offline/PGlite: `(provider, subject)` binding, no domain-only join, password blocked under SSO-only, recovery gate before enforcement, deprovisioning blocks access | Live customer SAML/OIDC federation, recovery drill, and offboarding test | Blocked |
-| SEC-03 | `20270111090000_security_action_proofs.sql`, `supabase/functions/security-challenge/`, `supabase/functions/_shared/securityChallenge*.ts`, `accountSecurity.ts`, `SecurityPage.tsx` | T05–T06 | Verified offline/PGlite: action-bound challenge intents, single-use proof consumption, session revocation check, AAL2 != fresh proof | Live Supabase TOTP verification, factor removal, and audited recovery drill | Blocked |
-| SEC-04 | `packages/api-contracts/src/executionPolicy.ts`, `20270112090000_security_execution_policy.sql`, `server/api/security/executionBroker.ts`, `executionRpc.ts` | T07–T08 | Verified offline/PGlite: unbound resolver closed, immutable template/environment binding, finite output allowlist, echo suppression, revocation check before dispatch | Live Vault provider identity, staging fixture rotation, and OS keychain replacement for Chrome local storage (`src/apiWorkbench/secretStore.ts`) | Blocked |
-| SEC-05 | `supabaseAuthorizer.ts`, `guardedTransport.ts`, `server/api/cli/publish.ts`, `packages/api-node/src/connect.ts`, `tlsPolicy.test.ts` | T09–T10 | HTTPS and local untrusted-TLS refusal tested | Hosted transport wiring, provider encryption verification, KMS key rotation, and encrypted restore rehearsal | Blocked |
-| SEC-06 | `20270110090000_security_foundation.sql`, `20270111090000_security_action_proofs.sql`, `securityFoundation.test.ts` | T11–T12 | Verified in PGlite: append-only safe event schema, scoped reads, mutations denied, audit write failure blocks allow decision | Transactional coverage for all legacy RPCs and durable outbox for rolled-back denials | Blocked |
-| SEC-07 | `packages/api-core/src/evidence/safety.ts`, `safety.test.ts`, `packages/api-core/src/responseRedaction.ts`, `src/backend/redactForUpload.ts` | T13–T14 | Verified offline: mixed-case headers, cookies, nested JSON, URLs, form bodies masked; raw body off by default; malformed/oversized/binary omitted; skipped/truncated/blocked required checks never pass; AI untrusted-data framing | Full sink inspection across recorder storage, exports, traces, support bundles, and Jira/AI flows | Blocked |
-| SEC-08 | `20270113090000_security_evidence_lifecycle.sql`, `supabase/functions/security-download/`, `web/src/infrastructure/supabase/reportRepository.ts` | T15–T16 | Verified offline/PGlite: server-derived path, restrictive Storage policies, no signed URLs, double-checked authorization around download, cross-tenant denial | Live Supabase Storage/Realtime/RLS verification across mixed-role users | Blocked |
-| SEC-09 | `packages/api-contracts/src/secretScanner.ts`, `20270114090000_security_secret_findings.sql`, `secretScanner.test.ts`, `securitySecretScanning.test.ts` | T17–T18 | Verified offline/PGlite: blocks high-confidence vendor keys/JWT/Bearer/private keys/URL userinfo, allows `{{secret.NAME}}` placeholders, warns on uncertain assignments, expiring exceptions, SQL triggers on request/environment/suite revisions, zero raw values in errors/findings | Wire scanner into every client autosave, sync, export, and AI draft entrypoint | Blocked |
-| SEC-10 | `20270113090000_security_evidence_lifecycle.sql`, `server/api/security/evidenceCleanup.ts`, `securityEvidenceLifecycle.test.ts`, `evidenceCleanup.test.ts` | T19–T20 | Verified offline/PGlite: fake UTC clock expiry blocks reads before purge, holds remain inaccessible, multi-store cleanup ledger fences retries across outages | Customer retention agreement, provider backup expiry windows, and live restore deletion replay | Blocked |
-| SEC-11 | `packages/api-contracts/src/agentTicket.ts`, `server/api/security/executionNetwork.ts`, `guardedTransport.ts`, `agentTicket.test.ts`, `executionNetwork.test.ts` | T21–T22 | Verified offline: pinned DNS destination guard, redirects disabled, single-use actor/workspace/revision/runner tickets, no cloud fallback, imported scripts classified disabled/blocked | Deployed network egress controls, ephemeral isolation runtime (if scripts ever enabled), and cookie/temp cleanup verification | Blocked |
+| SEC-01 | `security.ts`, `20270110...`, `20270112...`, `securityFoundation.test.ts`, `securityExecutionPolicy.test.ts` | T01–T02 | PGlite + live Postgres: explicit Executor grant required, last owner denied, gates closed | Parallel two-connection race test and expiring CI token rollout | Blocked |
+| SEC-02 | `ssoPolicy.ts`, `20270115...`, `ssoPolicy.test.ts`, `securityEnterpriseSso.test.ts` | T03–T04 | Unit + PGlite + live Postgres: `(provider, subject)` binding, no domain-only join, SSO-only blocks password, recovery required before enforce | Live customer SAML/OIDC federation, recovery drill, and offboarding | Blocked |
+| SEC-03 | `20270111...`, `supabase/functions/security-challenge/`, `accountSecurity.ts`, `SecurityPage.tsx` | T05–T06 | Unit + PGlite + live Postgres + browser E2E: AAL1 step-up, AAL2 != fresh proof, single-use proof, QR SVG normalization fix | Live Supabase TOTP verification, factor removal, and recovery audit drill | Blocked |
+| SEC-04 | `executionPolicy.ts`, `20270112...`, `executionBroker.ts`, `secretStore.ts` | T07–T08 | Unit + PGlite + live Postgres: unbound resolver closed even to `service_role`, approved template/output binding, echo suppression, ephemeral memory store | Live Vault provider identity, rotation drill, and native OS keychain adapter | Blocked |
+| SEC-05 | `supabaseAuthorizer.ts`, `guardedTransport.ts`, `publish.ts`, `connect.ts`, `tlsPolicy.test.ts` | T09–T10 | HTTPS enforcement and untrusted self-signed TLS refusal | Hosted transport wiring, KMS key ownership/rotation, and encrypted restore rehearsal | Blocked |
+| SEC-06 | `20270110...`, `20270111...`, `securityFoundation.test.ts` | T11–T12 | PGlite + live Postgres: append-only safe event table, mutations blocked, audit outage fails allow decision | Transactional coverage on all legacy RPCs and durable outbox for rolled-back denials | Blocked |
+| SEC-07 | `evidence/safety.ts`, `src/ai/text.ts`, `sessionSummarizer.ts`, `bugReportDrafter.ts`, `exportService.ts` | T13–T14 | Unit tests: headers/cookies/JSON/forms masked, raw body off by default, malformed/oversized/binary omitted, skipped/truncated required checks never pass, AI `<untrusted_data>` framing, JSON/CSV export redaction | Full sink audit across recorder storage, traces, support bundles, and Jira drafts | Blocked |
+| SEC-08 | `20270113...`, `supabase/functions/security-download/`, `reportRepository.ts` | T15–T16 | Unit + PGlite + live Postgres: cross-tenant audit & findings isolated, composite FK and parent trigger verified, no signed URLs, double-checked downloads | Live `storage.objects` restrictive policy test (absent in local DB container) and Realtime test | Blocked |
+| SEC-09 | `secretScanner.ts`, `20270114...`, `savedRequestRepository.ts`, `environmentRepository.ts`, `apiSuiteRepository.ts` | T17–T18 | Unit + PGlite + live Postgres: blocks synthetic secrets with safe error only, allows `{{secret.NAME}}`, expiring exceptions, client pre-save scan on requests/environments/suites | Wire scanner into remaining local autosave, recorder, and import/export flows | Blocked |
+| SEC-10 | `20270113...`, `evidenceCleanup.ts`, `securityEvidenceLifecycle.test.ts` | T19–T20 | Unit + PGlite + live Postgres: UTC clock expiry blocks reads before purge, holds stay blocked, retryable ledger, maintenance role grant fencing verified | Customer retention agreement, backup expiry window, and live restore deletion replay | Blocked |
+| SEC-11 | `agentTicket.ts`, `executionNetwork.ts`, `guardedTransport.ts` | T21–T22 | Unit tests: pinned DNS, redirects disabled, single-use actor/workspace/revision/runner tickets, no cloud fallback, imported scripts marked disabled/blocked | Deployed egress network controls, isolated script runtime (if ever enabled), and temp/cookie cleanup check | Blocked |
 
-## Additional verification on 2026-12-22 (vertical slices)
+## Verification recorded on 2026-12-22
 
-| Commit / check | Result |
+| Check | Result |
 | --- | --- |
-| `b86f0c2c` Action-bound MFA proofs (`securityActionProofs.test.ts`, `securityChallenge*.test.ts`) | Passed (8 DB + 11 function tests) |
-| `d7d3c377` Managed execution policy & broker (`securityExecutionPolicy.test.ts`, `executionBroker.test.ts`, `executionNetwork.test.ts`) | Passed (4 DB + 7 broker/network tests; null expiry guard fixed) |
-| `81c455fe` Evidence download gateway & retention ledger (`securityEvidenceLifecycle.test.ts`, `securityDownload.test.ts`, `evidenceCleanup.test.ts`, `reportRepository.test.ts`) | Passed (3 DB + 5 function/cleanup/repo tests) |
-| `fde900a5` Universal secret scanning (`secretScanner.test.ts`, `securitySecretScanning.test.ts`) | Passed (5 unit + 2 DB tests) |
-| `9b52f2f0` Enterprise SSO binding & policy (`ssoPolicy.test.ts`, `securityEnterpriseSso.test.ts`) | Passed (3 unit + 1 DB test) |
-| `a1b621d9` Single-use agent tickets & script blocking (`agentTicket.test.ts`) | Passed (2 unit tests) |
-| `c7ba343a` Evidence payload sanitizer & verdict guards (`safety.test.ts`) | Passed (4 unit tests) |
-| Security Center UI (`SecurityPage.test.tsx`, `architecture.test.ts`, `pnpm lint:design`, `pnpm admin:build`) | Passed (12 tests, 0 new hard-coded colours, console build green) |
-| `c2abf663` MFA QR code SVG data URI normalization (`SecurityPage.test.tsx`, `pnpm admin:build`) | Passed (6 tests; prevents double-prefixing and `#` fragment truncation) |
-| `32616793` Pre-save secret scan on saved requests & environments (`savedRequestRepository.test.ts`, `environmentRepository.test.ts`, `architecture.test.ts`, `pnpm typecheck`) | Passed (18 tests) |
-| `5dab5540` AI prompt secret redaction & `<untrusted_data>` framing (`src/ai/__tests__/`) | Passed (27 tests across 7 files, `pnpm typecheck`) |
-| `8e340dc5` Pre-save secret scan on API suites & data sets (`apiSuiteRepository.test.ts`, `architecture.test.ts`, `pnpm build`, `pnpm admin:build`) | Passed (13 tests, both builds green) |
-| `96a63cfe` Defense-in-depth JSON/CSV export redaction (`exportService.security.test.ts`, `plan.test.ts`, `pnpm typecheck`) | Passed (9 tests) |
-| Live local Supabase PostgreSQL (`127.0.0.1:54322`) migration upgrade (`supabase migration up --local`) | Passed: `20270109090000` through `20270115090000` applied cleanly |
-| Live local PostgreSQL & PostgREST probes (rolled-back synthetic Alpha/Beta transactions + `pg_roles` + `curl`) | Passed: `T01` gates closed, `T03`/`T04` SSO binding & SSO-only check constraint, `T05` AAL1 step-up & AAL2 != fresh proof, `T08` `api_secret_resolve` closed to `service_role`, `T12` audit immutable, `T15` cross-tenant audit & secret findings isolated, `T17`/`T18` SQL secret trigger safe error & placeholder pass, unauthenticated RPCs return `401`, non-bypass roles confirmed (`security_verifier`, `bhramastra_retention_maintenance` have `rolsuper=f, rolbypassrls=f`). **Gap:** `storage.objects` is absent in this local DB container, so live Storage restrictive policy remains unverified |
-| Security Center browser E2E (`tests/security-ui/playwright.config.ts --project=installed-chrome --workers=1`) | Passed (2 tests, offline contract) |
-| Ephemeral device secret store (`src/apiWorkbench/secretStore.ts`, `secretStore.test.ts`) | Added `createEphemeralSecretStorage()` (`storageKind: 'ephemeral_memory'`) and labeled legacy `chrome.storage.local` explicitly as `chrome_local_unencrypted`; OS keychain integration remains pending |
-| Reproducible live Postgres script (`scripts/security/verify-live-postgres.sql`) | Verified `T01`, `T02`, `T03`/`T04`, `T05`, `T08`, `T12`, `T15`, `T16` (composite FK + evidence parent trigger), `T17`/`T18`, `T20` (maintenance role fencing) in rolled-back transaction |
+| Foundation & full baseline (`pnpm verify --full`) | Passed prior to later slices: 497 files / 5,212 tests, lints, typecheck, extension & console builds |
+| Slice unit + PGlite tests (`b86f0c2c`–`3b56b569`) | Passed (`securityActionProofs`, `securityExecutionPolicy`, `securityEvidenceLifecycle`, `securitySecretScanning`, `securityEnterpriseSso`, `secretScanner`, `ssoPolicy`, `agentTicket`, `evidence/safety`, `savedRequestRepository`, `environmentRepository`, `apiSuiteRepository`, `src/ai/__tests__/`, `exportService.security`, `secretStore`, `secretBridge`, `packages/ui/`, `SecurityPage`, `architecture`) |
+| Live local PostgreSQL (`scripts/security/verify-live-postgres.sql`) | Passed: `T01`, `T02`, `T03`/`T04`, `T05`, `T08`, `T12`, `T15`, `T16`, `T17`/`T18`, `T20`; unauthenticated PostgREST RPCs returned `401`; non-bypass roles confirmed (`rolsuper=f, rolbypassrls=f`). **Gap:** `storage.objects` absent locally |
+| Security Center UI & browser E2E (`c2abf663`–`2fa1e9d1`) | Passed: `SecurityPage.test.tsx` (6 tests), `pnpm lint:design` (0 new hard-coded colours), `pnpm typecheck`, `pnpm build`, `pnpm admin:build`, `tests/security-ui` (2 Playwright tests) |
+
+## Official references
+
+- [Supabase row-level security](https://supabase.com/docs/guides/database/postgres/row-level-security)
+- [Supabase MFA and assurance levels](https://supabase.com/docs/guides/auth/auth-mfa)
+- [Supabase enterprise SAML sign-in](https://supabase.com/docs/guides/auth/enterprise-sso/auth-sso-saml)
+- [Supabase Storage access control](https://supabase.com/docs/guides/storage/security/access-control)
+- [Supabase private downloads and signed URL revocation](https://supabase.com/docs/guides/storage/serving/downloads)
+- [Supabase session lifecycle](https://supabase.com/docs/guides/auth/sessions)
+- [OWASP Secrets Management](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html)
+- [OWASP Logging](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html)
+- [OWASP SSRF Prevention](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html)
+- [OWASP Authorization](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html)
+- [OWASP Cryptographic Storage](https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html)
+- [Node.js VM security warning](https://nodejs.org/api/vm.html)
+- [GitHub secret scanning](https://docs.github.com/en/code-security/secret-scanning/introduction/about-secret-scanning)
