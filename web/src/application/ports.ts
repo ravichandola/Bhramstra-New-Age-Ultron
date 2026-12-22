@@ -1,4 +1,5 @@
 import type { FeatureId } from '../shared-kernel/features';
+import type { AccountSecurity, WorkspaceSecurity } from './security';
 import type { IssueTracker } from '../shared-kernel/issues';
 import type { LogEntry } from '../domain/activity';
 import type { ConnectorSettings, JiraAppInfo, JiraIssueLink, JiraIssueTypeOption, JiraProjectOption, McpTokenInfo } from '../domain/connectors';
@@ -412,6 +413,8 @@ export interface HostedAdminRepository {
 }
 
 export interface Services {
+  accountSecurity?: AccountSecurity;
+  workspaceSecurity?: WorkspaceSecurity;
   config: AppConfig;
   auth: AuthGateway;
   workspaces: WorkspaceRepository;

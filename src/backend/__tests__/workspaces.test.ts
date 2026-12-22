@@ -2,6 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { friendlyRpcError } from '../workspaces';
 
 describe('friendlyRpcError', () => {
+  it('explains enforced security prerequisites without displaying internal codes', () => {
+    expect(friendlyRpcError({ code: '42501', message: 'mfa_required' }).message).toMatch(/authenticator in Security Center/);
+    for (const reason of ['fresh_challenge_unavailable', 'shared_execution_disabled', 'retention_cleanup_unavailable']) {
+      const message = friendlyRpcError({ code: '42501', message: reason }).message;
+      expect(message).toMatch(/unavailable/);
+      expect(message).not.toContain(reason);
+    }
+  });
   it('passes on the messages the database writes for people', () => {
     expect(friendlyRpcError({ code: '42501', message: 'Only the owner can invite admins.' }).message).toBe('Only the owner can invite admins.');
   });

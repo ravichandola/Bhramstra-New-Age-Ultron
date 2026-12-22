@@ -29,7 +29,9 @@ const start = (u: TestUser, key: string, runner = 'cloud', revision = 1) =>
   call<{ id: string; deduplicated: boolean; state: string }>(u, 'api_run_start', t.ws, suite, revision, null, runner, key);
 
 beforeEach(async () => {
-  t = await teamDb();
+  // Historical migration contract: these success paths precede the security release gate.
+  // securityFoundation.test.ts exercises current API denial and upgrade of already queued jobs.
+  t = await teamDb({ throughMigration: '20270109090000_api_artifacts_created_at.sql' });
   await t.db.as(t.ravi, 'update public.workspace_settings set api_workbench = true where workspace_id = $1', [t.ws]);
   const folder = (await call<{ id: string }>(t.asha, 'api_create_folder', t.ws, null, 'Shop')).id;
   const content = { format: 1, definition: { method: 'GET', url: 'https://api.test/x', query: [], headers: [], auth: { type: 'none' }, body: { kind: 'none' },
@@ -41,7 +43,7 @@ beforeEach(async () => {
 }, 30_000);
 afterEach(async () => { await t?.db.pg.close(); });
 
-describe('runs: access', () => {
+describe('historical pre-security runs: access', () => {
   it('refuses outsiders and signed-out callers, and is off with the switch', async () => {
     const run = await start(t.asha, 'k1');
     const calls: ((u: TestUser | null) => Promise<unknown>)[] = [
@@ -76,7 +78,7 @@ describe('runs: access', () => {
   });
 });
 
-describe('runs: start and idempotency', () => {
+describe('historical pre-security runs: start and idempotency', () => {
   it('makes one run for a double click', async () => {
     const [a, b] = await Promise.all([start(t.asha, 'same'), start(t.asha, 'same')]);
     expect(a.id).toBe(b.id);
@@ -180,7 +182,7 @@ describe('queue: claim, lease and fencing', () => {
   });
 });
 
-describe('runs: events, cancel and compare', () => {
+describe('historical pre-security runs: events, cancel and compare', () => {
   it('reads events after a sequence number and keeps order', async () => {
     const run = await start(t.asha, 'k1');
     const j = (await svc<Claimed>('api_cloud_job_claim', 'w1'))!;

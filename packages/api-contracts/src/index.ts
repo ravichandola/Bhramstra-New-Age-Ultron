@@ -1,4 +1,21 @@
 export { OAUTH_LIMITS, oauth2ValuesSchema, oauthClientAuthSchema, oauthGrantSchema } from './oauth2.ts';
+export { classifyImportedScripts, createAgentTicketVerifier } from './agentTicket.ts';
+export type {
+  AgentTicket,
+  AgentTicketContext,
+  ImportedScriptAssessment,
+  TicketVerificationResult,
+} from './agentTicket.ts';
+export { canEnforceSsoOnly, evaluateSsoAccess, validateSsoCallbackUrl } from './ssoPolicy.ts';
+export type {
+  SsoBinding,
+  SsoConfigState,
+  SsoConfiguration,
+  SsoDecision,
+  SsoIdentityClaim,
+} from './ssoPolicy.ts';
+export { SECURITY_ACTIONS } from './security.ts';
+export type { SecurityAction, SecurityDecision } from './security.ts';
 export type { OAuthClientAuth, OAuthGrant } from './oauth2.ts';
 
 export {
@@ -118,6 +135,16 @@ export {
 } from './assertions.ts';
 export type { AssertionSpec, AssertionVerdict, ExtractionSpec } from './assertions.ts';
 export { isCredentialName, looksLikeCredentialLiteral } from './credentialNames.ts';
+export { scanPayloadForSecrets, suggestVaultReference } from './secretScanner.ts';
+export type {
+  SecretFindingAction,
+  SecretFindingClass,
+  SecretFindingConfidence,
+  SecretScanException,
+  SecretScanFinding,
+  SecretScanOptions,
+  SecretScanResult,
+} from './secretScanner.ts';
 
 export { SUITE_LIMITS, dataColumnNameSchema, dataSetSchema, suiteDefinitionSchema, suiteNameSchema, suiteStepSchema } from './suite.ts';
 export type { DataSet, SuiteDefinition, SuiteStep } from './suite.ts';

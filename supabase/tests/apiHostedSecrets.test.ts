@@ -36,7 +36,9 @@ const FAKE_VAULT = `
 `;
 
 beforeEach(async () => {
-  t = await teamDb();
+  // Historical migration contract: these success paths precede the security release gate.
+  // securityFoundation.test.ts exercises current API denial and upgrade of already queued jobs.
+  t = await teamDb({ throughMigration: '20270109090000_api_artifacts_created_at.sql' });
   await t.db.pg.exec(FAKE_VAULT);
   await t.db.as(t.ravi, 'update public.workspace_settings set api_workbench = true where workspace_id = $1', [t.ws]);
   const [row] = await t.db.as<{ out: { environment: { id: string } } }>(
@@ -72,7 +74,7 @@ async function asService<T = unknown>(fn: string, ...args: unknown[]): Promise<T
 
 const setSecret = (user: TestUser | null, key = 'API_TOKEN', value = CANARY) => call(user, 'api_secret_set', t.ws, env, key, value);
 
-describe('hosted secrets (WB-ENV-03)', () => {
+describe('historical pre-security hosted secrets (WB-ENV-03)', () => {
   it('stores a value, lists only names and has_value, replaces and deletes', async () => {
     await setSecret(t.ravi);
     await setSecret(t.meera, 'OTHER', 'another');

@@ -15,7 +15,7 @@ const sql = async <T = Record<string, unknown>>(query: string, params: unknown[]
 const save = (user: TestUser, patch: Record<string, unknown>) =>
   t.db.as(user, 'select public.save_connector_settings($1, $2)', [t.ws, JSON.stringify(patch)]);
 const newToken = async (user: TestUser) =>
-  (await t.db.as<{ id: string; token: string }>(user, 'select * from public.create_mcp_token($1, $2)', [t.ws, 'Laptop']))[0]!;
+  (await t.db.trustedFixtureAs<{ id: string; token: string }>(user, 'select * from private.security_original_create_mcp_token($1, $2)', [t.ws, 'Laptop']))[0]!;
 const authorize = async (token: string, tool: string | null = 'runs') =>
   (await sql<{ a: { ok: boolean; code?: string } }>('select public.mcp_authorize($1, $2) as a', [hash(token), tool]))[0]!.a;
 
@@ -48,7 +48,7 @@ describe('what the Edge Functions read directly', () => {
   });
 });
 
-describe('MCP tokens', () => {
+describe('preexisting MCP tokens (trusted issuer fixture; public issuance is tested in securityFoundation)', () => {
   it('can be created before any setting was saved, and work once an admin turns MCP on', async () => {
     const { token } = await newToken(t.asha);
     expect(await authorize(token)).toMatchObject({ ok: false, code: 'mcp_disabled' });
@@ -60,7 +60,8 @@ describe('MCP tokens', () => {
   it('end for good when the person is removed, even if they join again', async () => {
     await save(t.ravi, { mcpEnabled: true });
     const { token } = await newToken(t.asha);
-    await t.db.as(t.ravi, 'select public.remove_member($1, $2)', [t.ws, t.asha.id]);
+    // Trusted deprovisioning fixture; the public admin endpoint requires unavailable fresh MFA.
+    await t.db.trustedFixtureAs(t.ravi, 'select private.security_original_remove_member($1, $2)', [t.ws, t.asha.id]);
     await t.join(t.asha, 'tester');
     expect(await authorize(token)).toMatchObject({ ok: false, code: 'invalid_token' });
   });

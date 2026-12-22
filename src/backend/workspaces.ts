@@ -36,6 +36,13 @@ interface RpcError {
 
 /** The database's own messages are written for people; network and server faults are not. */
 export function friendlyRpcError(error: RpcError): Error {
+  const securityMessages: Record<string, string> = {
+    mfa_required: 'Verify your authenticator in Security Center before requesting this sensitive change.',
+    fresh_challenge_unavailable: 'This sensitive change is unavailable until secure action verification is configured. Contact your administrator.',
+    shared_execution_disabled: 'Shared execution is unavailable until its security requirements are validated.',
+    retention_cleanup_unavailable: 'Cleanup is unavailable until reliable deletion tracking is configured. No cleanup was performed.',
+  };
+  if (Object.hasOwn(securityMessages, error.message)) return new Error(securityMessages[error.message]);
   const known = ['28000', '40001', '42501', '22023', 'P0002'];
   if (error.code && known.includes(error.code)) return new Error(error.message);
   if (/fetch|network/i.test(error.message)) return new Error('Could not reach the server. Check your connection and try again.');

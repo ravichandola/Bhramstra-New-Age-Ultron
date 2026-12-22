@@ -5,7 +5,7 @@ interface InviteRow {
   id: string;
 }
 
-test('owner signs in to the Admin Console, invites, changes a role, revokes an invite, saves a rule, and sees it all in the log', async ({ page }) => {
+test('owner signs in to the Admin Console, invites, enforces MFA step-up on role changes, revokes an invite, saves a rule, and sees it all in the log', async ({ page }) => {
   const owner = await createAccount('admin-owner');
   const member = await createAccount('admin-member');
   const workspaceId = await rpcOk<string>(owner.client, 'create_workspace', { p_name: 'Console E2E' });
@@ -35,12 +35,15 @@ test('owner signs in to the Admin Console, invites, changes a role, revokes an i
   const pending = page.getByRole('button', { name: `Manage invite to ${outsider}` });
   await expect(pending).toBeVisible();
 
+  // Password-only (AAL1) sessions cannot perform privileged role changes without action-bound MFA verification.
   const memberRow = page.getByTestId('member-row').filter({ hasText: member.name });
   await memberRow.click();
   await page.getByRole('radiogroup', { name: `Role for ${member.name}` }).getByText('Reviewer', { exact: true }).click();
   await page.getByRole('button', { name: 'Save access' }).click();
-  await expect(page.getByTestId('members-note')).toHaveText(`${member.name} is now Reviewer.`);
-  await expect(memberRow).toContainText('Reviewer');
+  await expect(page.getByTestId('members-note')).toHaveText(
+    'Verify your authenticator in Security Center before requesting this sensitive change.',
+  );
+  await expect(memberRow).toContainText('Tester');
 
   await pending.click();
   await page.getByRole('button', { name: 'Revoke', exact: true }).click();
@@ -68,7 +71,7 @@ test('owner signs in to the Admin Console, invites, changes a role, revokes an i
   await expect(log.filter({ hasText: 'Created workspace Console E2E' })).toHaveCount(1);
   await expect(log.filter({ hasText: `${member.name} joined as Tester` })).toHaveCount(1);
   await expect(log.filter({ hasText: `Invited ${outsider} as Reviewer` })).toHaveCount(1);
-  await expect(log.filter({ hasText: `Changed ${member.name} from Tester to Reviewer` })).toHaveCount(1);
+  await expect(log.filter({ hasText: `Changed ${member.name} from Tester to Reviewer` })).toHaveCount(0);
   await expect(log.filter({ hasText: `Revoked the invite to ${outsider}` })).toHaveCount(1);
   await expect(log.filter({ hasText: 'Changed self-approval' })).toHaveCount(1);
 });

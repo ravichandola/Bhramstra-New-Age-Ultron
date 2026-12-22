@@ -45,6 +45,8 @@ jobs:
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test
+      - name: Security Center browser contracts (offline providers)
+        run: pnpm test:e2e -c tests/security-ui/playwright.config.ts --project=chromium
       - name: Design tokens (no new hard-coded colours)
         run: pnpm lint:design
       - run: pnpm typecheck

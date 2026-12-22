@@ -63,6 +63,19 @@ describe('health', () => {
 });
 
 describe('authorization', () => {
+  it('stops an open execution when current membership is revoked', async () => {
+    let active = true;
+    const authorizer = { authorize: async () => active
+      ? { ok: true as const, userId: 'user-1', role: 'tester' }
+      : { ok: false as const, reason: 'forbidden' as const } };
+    const hang = fakeTransport(({ options }) => new Promise((resolve) => options.signal.addEventListener('abort', () => resolve({ outcome: 'transport_error', phase: 'transfer' }))));
+    const { post } = await start({ authorizer, authorizationRecheckMs: 10 }, { transport: hang });
+    const running = post('/v1/execute', executeBody());
+    await vi.waitFor(() => expect(hang.calls).toHaveLength(1));
+    active = false;
+    const list = await events(await running);
+    expect(list.at(-1)).toMatchObject({ type: 'error', data: { outcome: 'cancelled' } });
+  });
   it.each([
     ['no header', {}],
     ['not a bearer token', { authorization: 'Basic abc' }],
@@ -95,7 +108,8 @@ describe('authorization', () => {
   it('passes the token and the workspace to the authorizer', async () => {
     const { post, auth } = await start();
     await (await post('/v1/execute', executeBody())).text();
-    expect(auth.calls).toEqual([{ token: JWT, workspaceId: WORKSPACE }]);
+    expect(auth.calls.length).toBeGreaterThanOrEqual(3);
+    expect(auth.calls.every((call) => call.token === JWT && call.workspaceId === WORKSPACE)).toBe(true);
   });
 });
 
@@ -236,6 +250,13 @@ describe('cancel by another user inside one gateway', () => {
 });
 
 describe('browser access', () => {
+  it('rejects a real mutation from an unapproved origin before authorization or transport', async () => {
+    const { post, auth, transport } = await start();
+    const result = await post('/v1/execute', executeBody(), { authorization: `Bearer ${JWT}`, origin: 'https://evil.test' });
+    expect(result.status).toBe(403);
+    expect(auth.calls).toEqual([]);
+    expect(transport.calls).toEqual([]);
+  });
   it('answers a preflight only for an allowed console origin', async () => {
     const { base } = await start();
     const allowed = await fetch(`${base}/v1/execute`, { method: 'OPTIONS', headers: { origin: 'https://console.example.test', 'access-control-request-method': 'POST' } });

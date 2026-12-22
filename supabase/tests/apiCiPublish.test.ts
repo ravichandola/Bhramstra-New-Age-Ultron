@@ -28,7 +28,7 @@ beforeEach(async () => {
   const req = (await call<{ id: string }>(t.asha, 'api_create_request', t.ws, folder, 'List', JSON.stringify(content))).id;
   const def = { format: 1, steps: [{ id: 's1', requestId: req, requestRevision: 1, onFail: 'stop' }], data: null };
   suiteId = (await call<{ id: string }>(t.asha, 'api_suite_create', t.ws, 'Smoke', JSON.stringify(def))).id;
-  const [row] = await t.db.as<{ token: string }>(t.meera, 'select * from public.create_ci_token($1, $2)', [t.ws, 'GitHub']);
+  const [row] = await t.db.trustedFixtureAs<{ token: string }>(t.meera, 'select * from private.security_original_create_ci_token($1, $2)', [t.ws, 'GitHub']);
   token = row!.token;
 }, 30_000);
 

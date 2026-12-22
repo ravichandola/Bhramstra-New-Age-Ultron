@@ -73,6 +73,8 @@ export function createPinnedConnector(options: ConnectorOptions): buildConnector
       if (secure) {
         const secureSocket = tls.connect({
           socket,
+          // Do not inherit a process-wide attempt to disable certificate verification.
+          rejectUnauthorized: true,
           servername: net.isIP(opts.servername ?? hostname) ? undefined : (opts.servername ?? hostname),
           ALPNProtocols: options.http2 ? ['h2', 'http/1.1'] : ['http/1.1'],
         });

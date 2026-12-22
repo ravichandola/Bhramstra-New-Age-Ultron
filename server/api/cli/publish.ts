@@ -37,10 +37,21 @@ export async function publishSummary(
   summary: PublishSummary,
   fetchImpl: typeof fetch = fetch,
 ): Promise<PublishResult> {
-  const url = `${baseUrl.replace(/\/+$/, '')}/functions/v1/ci-api-publish`;
+  let url: string;
+  try {
+    const base = new URL(baseUrl);
+    if (base.protocol !== 'https:' || base.username || base.password || base.search || base.hash || base.pathname !== '/') {
+      return { ok: false, message: 'Publishing requires an HTTPS workspace origin without credentials, a path or query.' };
+    }
+    url = `${base.origin}/functions/v1/ci-api-publish`;
+  } catch {
+    return { ok: false, message: 'Publishing requires a valid HTTPS workspace origin.' };
+  }
   try {
     const response = await fetchImpl(url, {
       method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(15_000),
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       body: JSON.stringify(summary),
     });

@@ -4,6 +4,7 @@ import type { Services } from '../application/ports';
 import type { PageId, ScreenProps } from '../application/screen';
 import type { FeatureId } from '../shared-kernel/features';
 import { ActivityPage } from '../features/activity/ActivityPage';
+import { SecurityPage } from '../features/security/SecurityPage';
 import { ApiSuitesPage } from '../features/api-suites/ApiSuitesPage';
 import { EvidencePage } from '../features/api-evidence/EvidencePage';
 import { SpecHubPage } from '../features/spec-hub/SpecHubPage';
@@ -67,6 +68,7 @@ export const PAGES: ReadonlyArray<PageEntry> = [
   { id: 'scans', feature: 'scan', label: 'Scans', group: 'Insights', icon: ScanLine, adminOnly: false, Screen: ScansPage },
   { id: 'metrics', feature: 'metrics', label: 'Team metrics', group: 'Insights', icon: BarChart3, adminOnly: false, Screen: MetricsPage },
   { id: 'members', label: 'Access and permissions', group: 'Manage', icon: Users, adminOnly: true, Screen: MembersPage },
+  { id: 'security', label: 'Security Center', group: 'Manage', icon: ShieldCheck, adminOnly: false, Screen: SecurityPage },
   { id: 'features', label: 'Features', group: 'Manage', icon: ToggleRight, adminOnly: true, Screen: FeaturesPage },
   { id: 'connectors', feature: 'connectors', label: 'Connectors', group: 'Manage', icon: Plug, adminOnly: false, Screen: ConnectorsPage },
   { id: 'ci', label: 'CI tokens', group: 'Manage', icon: KeyRound, adminOnly: true, Screen: CiTokensPage },
