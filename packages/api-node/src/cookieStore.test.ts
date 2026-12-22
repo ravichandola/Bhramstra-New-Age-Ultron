@@ -1,7 +1,7 @@
 // @vitest-environment node
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { createFileCookieStore } from './cookieStore.ts';
 
@@ -79,4 +79,20 @@ it('keeps every cookie when separate store instances of one environment write at
   await Promise.all(stores.map((store, i) => store.apply(url, [`c${i}=v${i}; Path=/`])));
   const sent = await createFileCookieStore({ directory: dir, environmentId: 'env-a' }).read(url);
   expect(sent.map((c) => c.name).sort()).toEqual(['c0', 'c1', 'c2', 'c3']);
+});
+
+it('serialises concurrent writes even when the directory is spelled differently', async () => {
+  const sameDir = join(dir, '..', basename(dir));
+  const a = createFileCookieStore({ directory: dir, environmentId: 'env-a' });
+  const b = createFileCookieStore({ directory: sameDir, environmentId: 'env-a' });
+  await Promise.all([a.apply(url, ['one=1; Path=/']), b.apply(url, ['two=2; Path=/'])]);
+  expect((await a.read(url)).map((c) => c.name).sort()).toEqual(['one', 'two']);
+});
+
+it('removes its temporary file when replacing the cookie jar fails', async () => {
+  const store = createFileCookieStore({ directory: dir, environmentId: 'env-a' });
+  // Make rename fail deterministically by putting a directory at the destination path.
+  await mkdir(store.path);
+  await expect(store.apply(url, ['sid=abc; Path=/'])).rejects.toThrow();
+  expect((await readdir(dir)).filter((name) => name.endsWith('.tmp'))).toEqual([]);
 });

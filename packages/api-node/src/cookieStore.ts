@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { resolve } from 'node:path';
 import { applySetCookies, matchCookies, type CookieStore, type StoredCookie } from '@bhramastra/api-core';
 
 export interface FileCookieStore extends CookieStore {
@@ -44,7 +44,7 @@ function serialFor<T>(path: string, work: () => Promise<T>): Promise<T> {
 }
 
 export function createFileCookieStore(options: { directory: string; environmentId: string; now?: () => number }): FileCookieStore {
-  const path = join(options.directory, cookieFileName(options.environmentId));
+  const path = resolve(options.directory, cookieFileName(options.environmentId));
   const now = options.now ?? Date.now;
   const serial = <T>(work: () => Promise<T>): Promise<T> => serialFor(path, work);
 
@@ -62,9 +62,14 @@ export function createFileCookieStore(options: { directory: string; environmentI
     await mkdir(options.directory, { recursive: true, mode: 0o700 });
     // A name of its own, so a write can never land in another write's half-written file.
     const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`;
-    await writeFile(temporary, JSON.stringify({ version: 1, cookies }), { mode: 0o600 });
-    await chmod(temporary, 0o600);
-    await rename(temporary, path);
+    try {
+      await writeFile(temporary, JSON.stringify({ version: 1, cookies }), { mode: 0o600 });
+      await chmod(temporary, 0o600);
+      await rename(temporary, path);
+    } catch (error) {
+      await rm(temporary, { force: true }).catch(() => undefined);
+      throw error;
+    }
   }
 
   return {
