@@ -109,7 +109,9 @@ function Console() {
   return (
     <div className="flex min-h-screen max-[860px]:flex-col">
       {!isWorkbenchStandalone && (
-        <Sidebar workspace={workspace} workspaces={eligible} onPick={(id) => void pick(id)} pages={visiblePages} current={openCase ? null : current.id} me={me} />
+        <div className={current.id === 'workbench' ? 'wb-sidebar-return flex flex-none max-[860px]:w-full max-[860px]:flex-col' : 'contents'}>
+          <Sidebar workspace={workspace} workspaces={eligible} onPick={(id) => void pick(id)} pages={visiblePages} current={openCase ? null : current.id} me={me} />
+        </div>
       )}
       <main className="min-w-0 flex-1" key={workspace.id}>
         <PageSection.Provider value={openCase ? 'Testing' : current.group ?? 'Workspace'}>

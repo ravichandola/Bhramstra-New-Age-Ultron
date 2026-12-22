@@ -702,7 +702,7 @@ describe('saved workbench: overflow menu and recent history', () => {
 
     cleanup();
     const onExit = vi.fn();
-    renderWithServicesAndExtra(
+    const { container } = renderWithServicesAndExtra(
       <SavedWorkbench
         workspaceId="w1"
         send={{ available: true, state: IDLE, elapsedMs: null, busy: false, send: vi.fn(), cancel: vi.fn(), reset: vi.fn() }}
@@ -711,6 +711,8 @@ describe('saved workbench: overflow menu and recent history', () => {
       />,
       { savedRequests: fakeRepository(sampleTree) } as unknown as Services,
     );
+    expect(container.querySelector('[data-wb-focus="true"]')).toBeInTheDocument();
+    expect(container.querySelector('.wb-focus-beam')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Open API Workbench in new tab' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Back to Console' }));
     expect(onExit).toHaveBeenCalledOnce();

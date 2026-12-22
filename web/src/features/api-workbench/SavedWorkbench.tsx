@@ -441,9 +441,9 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
               onClick={onExitStandalone}
               aria-label="Back to Console"
               title="Show Console sidebar"
-              className="flex size-8 flex-none items-center justify-center rounded-lg border border-wb-line bg-wb-elevated text-wb-muted transition hover:border-wb-line-strong hover:bg-wb-hover hover:text-wb-text"
+              className="group flex size-8 flex-none items-center justify-center rounded-lg border border-wb-line bg-wb-elevated text-wb-muted transition hover:border-wb-accent/45 hover:bg-wb-hover hover:text-wb-text"
             >
-              <ArrowLeft size={14} aria-hidden="true" />
+              <ArrowLeft size={14} aria-hidden="true" className="transition-transform duration-150 group-hover:-translate-x-0.5" />
             </button>
           )
         ) : (
@@ -453,9 +453,9 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
             rel="noopener noreferrer"
             aria-label="Open API Workbench in new tab"
             title="Open in separate distraction-free tab"
-            className="flex size-8 flex-none items-center justify-center rounded-lg border border-wb-line bg-wb-elevated text-wb-muted no-underline transition hover:border-wb-line-strong hover:bg-wb-hover hover:text-wb-text"
+            className="group flex size-8 flex-none items-center justify-center rounded-lg border border-wb-line bg-wb-elevated text-wb-muted no-underline transition hover:border-wb-accent/45 hover:bg-wb-hover hover:text-wb-accent-soft"
           >
-            <ExternalLink size={14} aria-hidden="true" />
+            <ExternalLink size={14} aria-hidden="true" className="transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
           </a>
         )}
       </div>
@@ -463,7 +463,11 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
   );
 
   return (
-    <div className="wb-shell flex h-full min-h-[calc(100vh-1rem)] w-full flex-col overflow-hidden">
+    <div
+      data-wb-focus={standalone ? 'true' : undefined}
+      className="wb-shell wb-focus-shell flex h-full min-h-[calc(100vh-1rem)] w-full flex-col overflow-hidden"
+    >
+      {standalone && <span className="wb-focus-beam" aria-hidden="true" />}
       {topHeader}
 
       {extStatus && extStatus !== 'checking' && extStatus !== 'ready' && (
@@ -491,7 +495,7 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      <div className="wb-focus-body flex min-h-0 flex-1 overflow-hidden">
         {!sidebarHidden && (
           <SavedRequestsPanel
             state={doc.tree}
@@ -505,7 +509,7 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
           />
         )}
 
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <div className="wb-focus-workspace flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <WorkbenchTabBar
             tabs={doc.tabs}
             activeId={doc.activeId}

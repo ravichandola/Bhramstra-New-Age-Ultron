@@ -6,6 +6,17 @@ import { SavedWorkbench } from './SavedWorkbench';
 import { useWorkbenchSecrets } from './useWorkbenchSecrets';
 import { useWorkbenchSend } from './useWorkbenchSend';
 
+function runWithViewTransition(action: () => void) {
+  const reduced = typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const doc = document as Document & { startViewTransition?: (cb: () => void) => void };
+  if (!reduced && typeof doc.startViewTransition === 'function') {
+    doc.startViewTransition(action);
+    return;
+  }
+  action();
+}
+
 export function WorkbenchPage({ workspace, workbench, me, go, standalone = false }: ScreenProps) {
   const send = useWorkbenchSend(me.id, workspace.id);
   const secrets = useWorkbenchSecrets(me.id, workspace.id);
@@ -21,7 +32,7 @@ export function WorkbenchPage({ workspace, workbench, me, go, standalone = false
           send={send}
           secrets={secrets}
           standalone={standalone}
-          onExitStandalone={standalone ? () => go('workbench') : undefined}
+          onExitStandalone={standalone ? () => runWithViewTransition(() => go('workbench')) : undefined}
         />
       </div>
     );
