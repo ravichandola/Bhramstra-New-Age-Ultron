@@ -19,6 +19,7 @@ import { supabaseRunRequestRepository } from './runRequestRepository';
 import { supabaseSuiteRepository } from './suiteRepository';
 import { supabaseTestCaseRepository } from './testCaseRepository';
 import { supabaseWorkspaceRepository } from './workspaceRepository';
+import { createLocalSpecHubRepository } from '../workbench/localSpecHubRepository';
 
 export function createSupabaseServices(db: ClientProvider = browserClient, config: AppConfig = appConfig): Services {
   return {
@@ -34,6 +35,7 @@ export function createSupabaseServices(db: ClientProvider = browserClient, confi
     connectors: supabaseConnectorRepository(db),
     features: supabaseFeatureRepository(db),
     savedRequests: supabaseSavedRequestRepository(db),
+    specHub: createLocalSpecHubRepository(),
     evidence: supabaseEvidenceRepository(db),
     environments: supabaseEnvironmentRepository(db),
     apiSuites: supabaseApiSuiteRepository(db),

@@ -103,3 +103,15 @@ export type {
 
 export { MAX_SCHEDULE_MINUTES, MIN_SCHEDULE_MINUTES, dueSchedules, nextSlotAfter, validEveryMinutes } from './suites/schedule.ts';
 export type { DueRun, ScheduleState } from './suites/schedule.ts';
+
+export {
+  analyzeSpecImpact,
+  diffSpecSnapshots,
+  extractFieldsFromSchema,
+  generateTestsFromSpec,
+  normalizeOpenApiSpec,
+  requestMatchesEndpoint,
+  snapshotToOpenApiObject,
+  validateOpenApiSpec,
+} from './specHub/index.ts';
+export type { GenerateTestsOptions, ImpactCandidateRequest, ImpactCandidateSuite } from './specHub/index.ts';

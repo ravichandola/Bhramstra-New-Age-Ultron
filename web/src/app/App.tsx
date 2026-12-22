@@ -41,7 +41,7 @@ function Console() {
   /** The switched-off features of the shown workspace, so one workspace's answer is never used for another. */
   const [access, setAccess] = useState<{ workspaceId: string; off: string[] } | null>(null);
   const [shownId, setShownId] = useState<string | undefined>(undefined);
-  const workbench = useWorkbenchSettings(shownId, me?.id, page === 'workbench' || page === 'evidence');
+  const workbench = useWorkbenchSettings(shownId, me?.id, page === 'workbench' || page === 'evidence' || page === 'spec-hub');
   useEffect(() => {
     if (!shownId) return;
     let stale = false;
@@ -101,7 +101,7 @@ function Console() {
   const activeWorkbench = workbenchMatchesWorkspace ? workbench : undefined;
   const workbenchEnabled = activeWorkbench?.access.state === 'ready' && activeWorkbench.access.enabled;
   const visiblePages = PAGES.filter((p) => (!p.adminOnly || isAdmin(workspace.role)) && allowed(p.feature) && present(p)
-    && ((p.id !== 'workbench' && p.id !== 'evidence') || workbenchEnabled));
+    && ((p.id !== 'workbench' && p.id !== 'evidence' && p.id !== 'spec-hub') || workbenchEnabled));
   const blocked = !allowed(openCase ? 'review' : current.feature);
   const props: ScreenProps = { workspace, me, reloadWorkspaces: reload, go, off, workbench: activeWorkbench, ...(openRun ? { runId: openRun } : {}) };
 

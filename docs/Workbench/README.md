@@ -236,6 +236,20 @@ mid-send you see a tool error, not an API error. Secrets from the operating syst
 (see [spike S5](./spikes/s5-keyring.md)), so a request that needs a secret is not sent from this computer.
 Details: [Companion](../companion.md#api-workbench-the-computer-runner).
 
+## Spec Hub (Design & Build)
+
+Under **Testing → Spec Hub** (shown when API Workbench is enabled for the workspace), teams can design and manage
+OpenAPI 3.0/3.1 and Swagger 2.0 blueprints before writing code:
+
+- **Import & starter blueprint:** upload a JSON/YAML file, paste text, fetch a spec URL, or start from the built-in `/api/login` blueprint.
+- **Automatic validation:** checks structure, required `info` fields, paths, duplicate `operationId`s, undeclared path parameters, missing security schemes, invalid status codes, external `$ref`s (skipped safely), and credential-like example values.
+- **Dual-mode editor:** edit endpoints visually in **Structured blueprint** mode or switch to **OpenAPI source (YAML / JSON)** with live validation, format conversion, download, and immutable revision history (`Rev 1`, `Rev 2`, …).
+- **Version comparison & breaking change detection:** compare any two revisions to classify breaking, warning, and non-breaking changes, including likely field renames (such as `userId` → `customerId`).
+- **Impacted test cases:** scans workspace saved requests and API suites to pinpoint requests whose URL, query/header parameters, request body fields, JSONPath/JSON Schema/body assertions, or extractions are impacted by a spec change.
+- **Automatic test case generation:** generates validated happy-path (`2xx`), negative validation (`400`/`422`), and unauthorized (`401`/`403`) request drafts (credential fields cleared) and saves them straight into a target collection.
+
+Specifications are currently stored per workspace in this browser (`localStorage`) behind the `SpecHubRepository` port so a Supabase-backed team adapter can replace it later.
+
 ## The plan in one view
 
 ```mermaid
