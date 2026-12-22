@@ -3,6 +3,7 @@ import {
   ChevronRight,
   Copy,
   Download,
+  Folder,
   FolderInput,
   FolderPlus,
   MoreVertical,
@@ -97,7 +98,7 @@ function FolderItem({ node, openId, collapsed, searching, onToggle, onOpen, onAc
   const total = countRequests(node);
   return (
     <li>
-      <div className="group/row flex items-center gap-0.5 rounded-md pr-0.5">
+      <div className="group/row flex items-center gap-1 rounded-md pr-0.5">
         <button
           type="button"
           aria-expanded={expanded}
@@ -109,9 +110,10 @@ function FolderItem({ node, openId, collapsed, searching, onToggle, onOpen, onAc
             aria-hidden="true"
             className={`flex-none transition-transform duration-150 ${expanded ? 'rotate-90' : ''}`}
           />
+          <Folder size={13} aria-hidden="true" className="flex-none text-wb-dim" />
           <span className="min-w-0 truncate">{node.name}</span>
         </button>
-        <span className="flex-none px-1 font-mono text-[10px] text-wb-dim" aria-hidden="true">{total}</span>
+        <span className="flex-none rounded-full bg-wb-elevated px-1.5 py-px font-mono text-[10px] text-wb-muted" aria-hidden="true">{total}</span>
         <RowMenu label={`Actions for ${node.name}`}>
           {node.depth < 6 && <MenuItem icon={FolderPlus} onSelect={() => onAction({ kind: 'new-folder', folder: node })}>New folder inside</MenuItem>}
           <MenuItem icon={Pencil} onSelect={() => onAction({ kind: 'rename-folder', folder: node })}>Rename</MenuItem>
@@ -141,10 +143,14 @@ function FolderItem({ node, openId, collapsed, searching, onToggle, onOpen, onAc
                 type="button"
                 aria-current={request.id === openId ? 'true' : undefined}
                 onClick={() => onOpen(request.id)}
-                className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border-0 bg-transparent px-2 py-1.5 text-left text-[12px] text-wb-muted transition hover:bg-wb-elevated hover:text-wb-text aria-[current=true]:bg-wb-elevated aria-[current=true]:text-wb-text"
+                className={`flex min-w-0 flex-1 items-center gap-2 rounded-lg border-0 px-2.5 py-1.5 text-left text-[12px] transition ${
+                  request.id === openId
+                    ? 'wb-row-active font-medium'
+                    : 'bg-transparent text-wb-muted hover:bg-wb-elevated/70 hover:text-wb-text'
+                }`}
               >
                 {!requestNameIncludesMethod(request.name, request.method) && (
-                  <span className={`inline-flex w-12 flex-none items-center justify-center rounded px-1.5 py-0.5 font-mono text-[9.5px] font-semibold leading-tight ${methodBadgeClass(request.method)}`}>
+                  <span className={`inline-flex w-11 flex-none items-center justify-center rounded px-1 py-0.5 font-mono text-[9px] font-semibold leading-tight tracking-tight ${methodBadgeClass(request.method)}`}>
                     {request.method}
                   </span>
                 )}

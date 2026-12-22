@@ -215,6 +215,14 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
         ? 'Extension issue'
         : 'Check extension';
 
+  const extShortLabel = extStatus === 'checking'
+    ? 'Checking…'
+    : extStatus === 'ready'
+      ? 'Ready'
+      : extStatus
+        ? 'Issue'
+        : 'Extension';
+
   const hasExtensionCheck = Boolean(workbenchConnection && userId);
 
   useEffect(() => {
@@ -227,9 +235,9 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
   }, [overflowOpen]);
 
   const topHeader = (
-    <header className="relative z-40 flex h-[52px] flex-none items-center justify-between gap-3 border-b border-wb-line bg-wb-panel/80 px-3 backdrop-blur-xl sm:px-4">
+    <header className="relative z-40 flex h-[52px] flex-none items-center justify-between gap-2.5 border-b border-wb-line bg-wb-panel/85 px-3 backdrop-blur-xl sm:px-4">
       {/* Left: Toggle + Brand + Open Request */}
-      <div className="flex min-w-0 items-center gap-2.5">
+      <div className="flex min-w-0 items-center gap-2">
         <button
           type="button"
           aria-label="Toggle saved requests"
@@ -245,24 +253,28 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
           <span className="wb-btn-send flex size-6 flex-none items-center justify-center rounded-md">
             <Zap size={13} aria-hidden="true" />
           </span>
-          <span className="min-w-0 truncate text-[13.5px] font-semibold tracking-tight text-wb-text">API Workbench</span>
+          <span className="whitespace-nowrap text-[13.5px] font-semibold tracking-tight text-wb-text">API Workbench</span>
           <span className="hidden rounded-full border border-wb-accent/25 bg-wb-accent/15 px-1.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-wider text-wb-accent-end sm:inline-block">
             BETA
           </span>
         </div>
 
-        <span className="hidden h-4 w-px bg-wb-line-strong md:block" aria-hidden="true" />
+        <span className="hidden h-4 w-px flex-none bg-wb-line-strong md:block" aria-hidden="true" />
         <h2 className="m-0 hidden min-w-0 truncate text-[12.5px] font-medium text-wb-muted md:block">
           {opened ? opened.name : 'New request'}
         </h2>
         {opened && (
           <span className="hidden flex-none rounded-full border border-wb-line bg-wb-elevated px-2 py-0.5 font-mono text-[10px] text-wb-muted lg:inline-block">
-            Revision {opened.revision}
+            <span aria-hidden="true">Rev {opened.revision}</span>
+            <span className="sr-only">Revision {opened.revision}</span>
           </span>
         )}
         {dirty && (
-          <span className="hidden flex-none rounded-full border border-wb-method-post/25 bg-wb-method-post/12 px-2 py-0.5 text-[10px] font-semibold text-wb-method-post sm:inline-block">
-            Unsaved changes
+          <span
+            title="Unsaved changes"
+            className="hidden size-2 flex-none rounded-full bg-wb-method-post sm:inline-block"
+          >
+            <span className="sr-only">Unsaved changes</span>
           </span>
         )}
       </div>
@@ -271,27 +283,28 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
       <button
         type="button"
         onClick={() => setPaletteOpen(true)}
-        className="hidden w-64 items-center justify-between rounded-lg border border-wb-line bg-wb-obsidian/70 px-3 py-1.5 text-[12px] text-wb-muted transition hover:border-wb-line-strong hover:bg-wb-elevated lg:flex xl:w-80"
+        className="hidden w-52 flex-none items-center justify-between gap-2 rounded-lg border border-wb-line bg-wb-obsidian/75 px-3 py-1.5 text-[12px] text-wb-muted transition hover:border-wb-line-strong hover:bg-wb-elevated lg:flex xl:w-64"
       >
-        <span className="flex items-center gap-2">
-          <Search size={13} className="text-wb-dim" aria-hidden="true" />
-          <span>Search requests or press ⌘K...</span>
+        <span className="flex min-w-0 items-center gap-2">
+          <Search size={13} className="flex-none text-wb-dim" aria-hidden="true" />
+          <span className="truncate">Search requests…</span>
         </span>
-        <kbd className="rounded border border-wb-line bg-wb-elevated px-1.5 py-0.5 font-mono text-[10px] text-wb-muted">⌘K</kbd>
+        <kbd className="flex-none rounded border border-wb-line bg-wb-elevated px-1.5 py-0.5 font-mono text-[10px] text-wb-muted">⌘K</kbd>
       </button>
 
-      {/* Right: Extension status pill + History / Save as (collapsed into overflow menu below 1280px) + Profile + Save */}
+      {/* Right: Extension status pill + History / Sends / Save as (collapsed into overflow menu below 1280px) + Profile + Save */}
       <div className="flex flex-none items-center gap-1.5">
         {hasExtensionCheck && (
           <button
             type="button"
             disabled={extStatus === 'checking'}
+            aria-label={extLabel}
             title={extStatus && extStatus !== 'checking' ? CONNECTION_MESSAGE[extStatus] : 'Check browser extension connection'}
             onClick={() => void checkExtension()}
-            className="hidden items-center gap-1.5 rounded-full border border-wb-line bg-wb-elevated px-2.5 py-1 text-[11px] font-medium text-wb-muted transition hover:border-wb-line-strong hover:text-wb-text xl:inline-flex"
+            className="hidden flex-none items-center gap-1.5 whitespace-nowrap rounded-full border border-wb-line bg-wb-elevated px-2.5 py-1 text-[11px] font-medium text-wb-muted transition hover:border-wb-line-strong hover:text-wb-text xl:inline-flex"
           >
-            <span className={`size-1.5 rounded-full ${extDotClass}`} aria-hidden="true" />
-            <span>{extLabel}</span>
+            <span className={`size-1.5 flex-none rounded-full ${extDotClass}`} aria-hidden="true" />
+            <span>{extShortLabel}</span>
           </button>
         )}
 
@@ -299,7 +312,7 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
           <button
             type="button"
             onClick={() => setHistoryOpen(true)}
-            className="hidden items-center gap-1.5 rounded-lg border border-transparent bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-wb-muted transition hover:bg-wb-elevated hover:text-wb-text xl:inline-flex"
+            className="hidden flex-none items-center gap-1.5 whitespace-nowrap rounded-lg border border-transparent bg-transparent px-2 py-1 text-[11.5px] font-medium text-wb-muted transition hover:bg-wb-elevated hover:text-wb-text xl:inline-flex"
           >
             <History size={13} aria-hidden="true" />
             History
@@ -309,7 +322,7 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
         <button
           type="button"
           onClick={() => setSendHistoryOpen(true)}
-          className="hidden items-center gap-1.5 rounded-lg border border-transparent bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-wb-muted transition hover:bg-wb-elevated hover:text-wb-text xl:inline-flex"
+          className="hidden flex-none items-center gap-1.5 whitespace-nowrap rounded-lg border border-transparent bg-transparent px-2 py-1 text-[11.5px] font-medium text-wb-muted transition hover:bg-wb-elevated hover:text-wb-text xl:inline-flex"
         >
           <History size={13} aria-hidden="true" />
           Sends
@@ -318,19 +331,19 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
         <button
           type="button"
           onClick={() => setImportOpen(true)}
-          className="hidden items-center gap-1.5 rounded-lg border border-transparent bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-wb-muted transition hover:bg-wb-elevated hover:text-wb-text xl:inline-flex"
+          className="hidden flex-none items-center gap-1.5 whitespace-nowrap rounded-lg border border-transparent bg-transparent px-2 py-1 text-[11.5px] font-medium text-wb-muted transition hover:bg-wb-elevated hover:text-wb-text xl:inline-flex"
         >
           <Upload size={13} aria-hidden="true" />
-          Import…
+          Import
         </button>
 
         <button
           type="button"
           onClick={() => setCookiesOpen(true)}
-          className="hidden items-center gap-1.5 rounded-lg border border-transparent bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-wb-muted transition hover:bg-wb-elevated hover:text-wb-text xl:inline-flex"
+          className="hidden flex-none items-center gap-1.5 whitespace-nowrap rounded-lg border border-transparent bg-transparent px-2 py-1 text-[11.5px] font-medium text-wb-muted transition hover:bg-wb-elevated hover:text-wb-text xl:inline-flex"
         >
           <Cookie size={13} aria-hidden="true" />
-          Cookies{cookieJar.cookies.length > 0 ? ` (${cookieJar.cookies.length})` : ''}
+          <span>Cookies{cookieJar.cookies.length > 0 ? ` (${cookieJar.cookies.length})` : ''}</span>
         </button>
 
         {opened && (

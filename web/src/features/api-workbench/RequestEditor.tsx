@@ -2,8 +2,8 @@ import type { AuthProfile, EnvironmentKind } from '@bhramastra/api-contracts';
 import { isUrlAllowedByHosts } from '@bhramastra/api-contracts';
 import { checkResponse, compileRequest, isCredentialName, type CheckReport } from '@bhramastra/api-core';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@bhramastra/ui';
-import { ArrowRight, Check, ChevronDown, Copy, Loader2, MoreVertical, Paperclip, Terminal, X } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { ArrowRight, Check, ChevronDown, Copy, Loader2, MoreVertical, Paperclip, Settings, Terminal, X } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { rowsToSpecs, testErrors } from '../../domain/requestTests';
 import { displayValue, type RunVariables } from '../../domain/runVariables';
 import { nextRowId } from './draftContent';
@@ -40,12 +40,13 @@ import { SendProgress } from './SendProgress';
 import { RunnerPicker } from './RunnerPicker';
 import type { WorkbenchSend } from './useWorkbenchSend';
 import { profileVariableMap, type VariableProfile } from './variableProfiles';
-import { buildCurlCommand, formatBytesCompact, methodTextClass, prettyJson, resolveInlineUrl, type CurlShell } from './workbenchFormat';
+import { buildCurlCommand, formatBytesCompact, methodBadgeClass, methodTextClass, prettyJson, resolveInlineUrl, type CurlShell } from './workbenchFormat';
 
 type RequestTab = 'params' | 'auth' | 'headers' | 'body' | 'variables' | 'tests' | 'settings' | 'preview';
 type ResponseLayout = 'bottom' | 'right';
 
 const LAYOUT_KEY = 'bhramastra:wb:response-layout';
+const SPLIT_KEY = 'bhramastra:wb:split-ratio';
 
 function readLayout(): ResponseLayout {
   try {
@@ -58,6 +59,25 @@ function readLayout(): ResponseLayout {
 function saveLayout(next: ResponseLayout) {
   try {
     window.localStorage.setItem(LAYOUT_KEY, next);
+  } catch {
+    // Ignore storage errors (private browsing, quota).
+  }
+}
+
+function readSplitRatio(): number {
+  try {
+    const stored = window.localStorage.getItem(SPLIT_KEY);
+    if (stored === null) return 58;
+    const raw = Number(stored);
+    return Number.isFinite(raw) && raw > 0 ? Math.min(72, Math.max(38, raw)) : 58;
+  } catch {
+    return 58;
+  }
+}
+
+function saveSplitRatio(next: number) {
+  try {
+    window.localStorage.setItem(SPLIT_KEY, String(next));
   } catch {
     // Ignore storage errors (private browsing, quota).
   }
@@ -137,9 +157,12 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
   const [sentBody, setSentBody] = useState<SentBodySummary | null>(null);
   const [activeTab, setActiveTab] = useState<RequestTab>('params');
   const [responseLayout, setResponseLayout] = useState<ResponseLayout>(readLayout);
+  const [splitRatio, setSplitRatio] = useState<number>(readSplitRatio);
+  const [draggingSplit, setDraggingSplit] = useState(false);
   const [bodyFormatError, setBodyFormatError] = useState<string | null>(null);
   const [copiedCurl, setCopiedCurl] = useState(false);
   const [checks, setChecks] = useState<CheckReport | null>(null);
+  const splitContainerRef = useRef<HTMLDivElement | null>(null);
   // The checks of the draft Send started with, so editing while it runs does not change what is checked.
   const sentChecksRef = useRef<{ tests: ReturnType<typeof rowsToSpecs>; from: string } | null>(null);
   const checkedStateRef = useRef<unknown>(null);
@@ -150,6 +173,32 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
       saveLayout(next);
       return next;
     });
+  };
+
+  const updateSplit = (next: number) => {
+    const clamped = Math.min(72, Math.max(38, Math.round(next)));
+    setSplitRatio(clamped);
+    saveSplitRatio(clamped);
+  };
+
+  const onSplitPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (responseLayout !== 'right') return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDraggingSplit(true);
+  };
+
+  const onSplitPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!draggingSplit || !splitContainerRef.current) return;
+    const rect = splitContainerRef.current.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    updateSplit(((event.clientX - rect.left) / rect.width) * 100);
+  };
+
+  const onSplitKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'ArrowLeft') { event.preventDefault(); updateSplit(splitRatio - 2); }
+    else if (event.key === 'ArrowRight') { event.preventDefault(); updateSplit(splitRatio + 2); }
+    else if (event.key === 'Home') { event.preventDefault(); updateSplit(38); }
+    else if (event.key === 'End') { event.preventDefault(); updateSplit(72); }
   };
   const gutterRef = useRef<HTMLDivElement | null>(null);
   const copyTimerRef = useRef<number | null>(null);
@@ -183,6 +232,12 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
   const add = (group: RowGroup) => {
     const row = { id: nextRowId(draft), key: '', value: '', enabled: true };
     change({ [group]: [...draft[group], row] });
+  };
+
+  const quickAdd = (group: RowGroup, patch: Partial<{ key: string; value: string }>) => {
+    const id = nextRowId(draft);
+    change({ [group]: [...draft[group], { id, key: '', value: '', enabled: true, ...patch }] });
+    return id;
   };
 
   const addMultipartPart = () => {
@@ -393,14 +448,18 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden" onKeyDown={onEditorKeyDown}>
       {toolbar}
 
-      {/* Split Workspace: Postman Bottom default, toggleable to Right side-by-side */}
-      <div className={`flex min-h-0 flex-1 flex-col overflow-hidden ${responseLayout === 'right' ? 'lg:flex-row' : ''}`}>
+      {/* Split Workspace: Bottom default, toggleable to resizable Right side-by-side (58/42 default) */}
+      <div
+        ref={splitContainerRef}
+        className={`flex min-h-0 flex-1 flex-col overflow-hidden ${responseLayout === 'right' ? 'lg:flex-row' : ''}`}
+      >
         {/* Request Pane: Floating Request Bar + Single-tab Editor */}
         <section
           aria-labelledby="workbench-request-title"
-          className={`relative z-20 flex min-w-0 flex-col bg-wb-obsidian/40 ${
+          style={responseLayout === 'right' ? ({ flexBasis: `${splitRatio}%` } as const) : undefined}
+          className={`relative z-20 flex min-w-0 flex-col bg-wb-obsidian/45 ${
             responseLayout === 'right'
-              ? 'min-h-[min(320px,58%)] flex-1 border-b border-wb-line lg:min-h-0 lg:border-b-0 lg:border-r'
+              ? 'min-h-[min(320px,58%)] flex-1 border-b border-wb-line lg:min-h-0 lg:flex-none lg:shrink-0 lg:grow-0 lg:border-b-0'
               : 'h-[47%] min-h-[min(320px,58%)] flex-none border-b border-wb-line'
           }`}
         >
@@ -409,14 +468,14 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
           {/* Unified Floating Request Bar */}
           <form onSubmit={submit} className="flex-none p-3.5 sm:p-4">
             <fieldset disabled={readOnly} className="m-0 min-w-0 border-0 p-0">
-            <div className="wb-glass-bar flex flex-col items-stretch gap-2 rounded-2xl border border-wb-line bg-wb-panel p-1.5 transition focus-within:border-wb-accent/45 focus-within:ring-1 focus-within:ring-wb-accent/20 sm:flex-row sm:items-center">
-              <div className="flex min-w-0 flex-1 items-center">
-                <div className="relative flex-none">
+            <div className="wb-glass-bar flex flex-col items-stretch gap-2 rounded-2xl border border-wb-line bg-wb-panel p-1.5 transition focus-within:border-wb-accent/50 focus-within:ring-2 focus-within:ring-wb-accent/15 sm:flex-row sm:items-center">
+              <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                <div className={`relative ml-0.5 flex-none rounded-xl ${methodBadgeClass(draft.method)}`}>
                   <select
                     aria-label="Method"
                     value={draft.method}
                     onChange={(event) => change({ method: event.target.value })}
-                    className={`appearance-none border-0 bg-transparent py-2 pl-3 pr-7 font-mono text-[12px] font-semibold outline-none cursor-pointer ${methodTextClass(draft.method)}`}
+                    className="cursor-pointer appearance-none border-0 bg-transparent py-1.5 pl-3 pr-7 font-mono text-[12px] font-semibold text-inherit outline-none"
                   >
                     {METHODS.map((method) => (
                       <option key={method} value={method} className="bg-wb-panel text-wb-text">
@@ -424,10 +483,10 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
                       </option>
                     ))}
                   </select>
-                  <ChevronDown size={12} aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-wb-dim" />
+                  <ChevronDown size={12} aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 opacity-75" />
                 </div>
 
-                <span className="h-5 w-px flex-none bg-wb-line-strong" aria-hidden="true" />
+                <span className="h-5 w-px flex-none bg-wb-line-strong/80" aria-hidden="true" />
 
                 <VariableUrlInput
                   value={draft.url}
@@ -541,30 +600,31 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
           >
             {TABS.map((tab, index) => {
               const selected = activeTab === tab.id;
-              const count = counts[tab.id];
+              const count = counts[tab.id] ?? 0;
+              const isSettings = tab.id === 'settings';
               return (
                 <button
                   key={tab.id}
                   id={`${tabsId}-tab-${tab.id}`}
                   type="button"
                   role="tab"
+                  aria-label={isSettings ? 'Settings' : undefined}
+                  title={isSettings ? 'Settings' : undefined}
                   aria-selected={selected}
                   aria-controls={selected ? `${tabsId}-panel-${tab.id}` : undefined}
                   {...(selected ? ({ focusgroupstart: '' } as Record<string, string>) : {})}
                   tabIndex={selected ? 0 : -1}
                   onKeyDown={(event) => onTabKeyDown(event, index)}
                   onClick={() => setActiveTab(tab.id)}
-                  className="relative flex flex-none items-center gap-1.5 whitespace-nowrap border-0 bg-transparent px-3 py-2.5 text-[12px] font-medium text-wb-muted transition hover:text-wb-text aria-[selected=true]:text-wb-text aria-[selected=true]:after:absolute aria-[selected=true]:after:inset-x-0 aria-[selected=true]:after:bottom-0 aria-[selected=true]:after:border-b-2 aria-[selected=true]:after:border-wb-accent"
+                  className="relative flex flex-none items-center gap-1.5 whitespace-nowrap border-0 bg-transparent px-2.5 py-2.5 text-[12px] font-medium text-wb-muted transition hover:text-wb-text aria-[selected=true]:text-wb-text aria-[selected=true]:after:absolute aria-[selected=true]:after:inset-x-1 aria-[selected=true]:after:bottom-0 aria-[selected=true]:after:border-b-2 aria-[selected=true]:after:border-wb-accent"
                 >
-                  {tab.label}
-                  {count !== undefined && (
+                  {isSettings ? <Settings size={14} aria-hidden="true" /> : tab.label}
+                  {count > 0 && (
                     <span
                       className={`rounded-full px-1.5 py-px font-mono text-[10px] ${
-                        tab.id === 'variables' && count > 0
+                        tab.id === 'variables'
                           ? 'bg-wb-accent/15 text-wb-accent-soft'
-                          : count > 0
-                            ? 'bg-wb-elevated text-wb-muted'
-                            : 'bg-wb-elevated/60 text-wb-dim'
+                          : 'bg-wb-elevated text-wb-muted'
                       }`}
                     >
                       {count}
@@ -591,7 +651,7 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
           >
             <fieldset disabled={readOnly} className="m-0 flex min-w-0 flex-1 flex-col border-0 p-0">
             {activeTab === 'params' && (
-              <RequestRows title="Query parameters" item="Parameter" rows={draft.query} onChange={(query) => change({ query })} onAdd={() => add('query')} />
+              <RequestRows title="Query parameters" item="Parameter" rows={draft.query} onChange={(query) => change({ query })} onAdd={() => add('query')} onQuickAdd={(patch) => quickAdd('query', patch)} />
             )}
 
             {activeTab === 'auth' && (
@@ -605,7 +665,7 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
             )}
 
             {activeTab === 'headers' && (
-              <RequestRows title="Headers" item="Header" rows={draft.headers} onChange={(headers) => change({ headers })} onAdd={() => add('headers')} />
+              <RequestRows title="Headers" item="Header" rows={draft.headers} onChange={(headers) => change({ headers })} onAdd={() => add('headers')} onQuickAdd={(patch) => quickAdd('headers', patch)} />
             )}
 
             {activeTab === 'body' && (
@@ -757,7 +817,7 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
                 <p className="m-0 text-[11.5px] text-wb-dim">
                   Use <code className="rounded bg-wb-elevated px-1 py-0.5 font-mono text-wb-accent-soft">{'{{name}}'}</code> anywhere. Request draft variables override active Profile values.
                 </p>
-                <RequestRows title="Draft variables" item="Variable" rows={draft.variables} toggleRows={false} onChange={(variables) => change({ variables })} onAdd={() => add('variables')} />
+                <RequestRows title="Draft variables" item="Variable" rows={draft.variables} toggleRows={false} onChange={(variables) => change({ variables })} onAdd={() => add('variables')} onQuickAdd={(patch) => quickAdd('variables', patch)} />
                 {runVariables && Object.keys(runVariables).length > 0 && (
                   <div className="rounded-xl border border-wb-line bg-wb-panel/65 p-3">
                     <div className="mb-2 flex items-center justify-between gap-2">
@@ -909,10 +969,31 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
           </div>
         </section>
 
-        {/* Response Pane: Below Request (Postman default) or Right (45% when toggled) */}
+        {responseLayout === 'right' && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize request and response panes"
+            aria-valuemin={38}
+            aria-valuemax={72}
+            aria-valuenow={splitRatio}
+            tabIndex={0}
+            title="Drag to resize · Double-click to reset"
+            data-dragging={draggingSplit}
+            onPointerDown={onSplitPointerDown}
+            onPointerMove={onSplitPointerMove}
+            onPointerUp={() => setDraggingSplit(false)}
+            onPointerCancel={() => setDraggingSplit(false)}
+            onDoubleClick={() => updateSplit(58)}
+            onKeyDown={onSplitKeyDown}
+            className="wb-split-handle hidden lg:block"
+          />
+        )}
+
+        {/* Response Pane: Below Request or resizable Right split */}
         <div
           className={`flex min-h-0 flex-col overflow-hidden ${
-            responseLayout === 'right' ? 'min-h-[220px] w-full flex-none lg:min-h-0 lg:w-[45%]' : 'flex-1 w-full'
+            responseLayout === 'right' ? 'min-h-[220px] w-full flex-none lg:min-h-0 lg:w-auto lg:min-w-0 lg:flex-1' : 'flex-1 w-full'
           }`}
         >
           {send ? (

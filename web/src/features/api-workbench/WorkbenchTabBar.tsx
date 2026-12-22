@@ -3,7 +3,7 @@ import { ChevronDown, Plus, X } from 'lucide-react';
 import { useRef, type KeyboardEvent } from 'react';
 import type { WorkbenchTab } from '../../application/workbenchTabs';
 import type { Draft } from './draftRequest';
-import { methodTextClass } from './workbenchFormat';
+import { methodBadgeClass, methodTextClass } from './workbenchFormat';
 
 /** Horizontal open-requests tab strip with keyboard navigation, dirty/conflict indicators, and an overflow menu. */
 export function WorkbenchTabBar({ tabs, activeId, onSelect, onClose, onNew }: {
@@ -34,7 +34,7 @@ export function WorkbenchTabBar({ tabs, activeId, onSelect, onClose, onNew }: {
       <div
         role="tablist"
         aria-label="Open requests"
-        className="wb-scroll flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto"
+        className="wb-scroll flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
       >
         {tabs.map((tab, index) => {
           const selected = tab.id === activeId;
@@ -48,9 +48,9 @@ export function WorkbenchTabBar({ tabs, activeId, onSelect, onClose, onNew }: {
           return (
             <div
               key={tab.id}
-              className={`group flex h-7 max-w-[13rem] flex-none items-center rounded-md border text-[11.5px] transition ${
+              className={`group relative flex h-7 max-w-[13rem] flex-none items-center rounded-md border text-[11.5px] transition ${
                 selected
-                  ? 'border-wb-line-strong bg-wb-elevated text-wb-text'
+                  ? 'border-wb-line-strong bg-wb-elevated text-wb-text after:absolute after:inset-x-2 after:-bottom-[5px] after:h-[2px] after:rounded-full after:bg-wb-accent'
                   : 'border-transparent bg-transparent text-wb-muted hover:bg-wb-elevated/60 hover:text-wb-text'
               }`}
             >
@@ -65,16 +65,15 @@ export function WorkbenchTabBar({ tabs, activeId, onSelect, onClose, onNew }: {
                 onClick={() => onSelect(tab.id)}
                 className="flex h-full min-w-0 flex-1 items-center gap-1.5 border-0 bg-transparent pl-2 pr-1 text-left text-inherit outline-none focus-visible:ring-1 focus-visible:ring-wb-accent/55"
               >
-                <span className={`flex-none font-mono text-[9.5px] font-semibold ${methodTextClass(tab.draft.method)}`}>
+                <span className={`flex-none rounded px-1 py-px font-mono text-[9.5px] font-semibold ${methodBadgeClass(tab.draft.method)}`}>
                   {tab.draft.method.toUpperCase()}
                 </span>
                 <span className="min-w-0 truncate">{tab.title}</span>
                 {(tab.dirty || tab.changedElsewhere || tab.deletedElsewhere) && (
                   <span
                     aria-label={statusTitle}
-                    className={`size-1.5 flex-none rounded-full ${
-                      tab.deletedElsewhere ? 'bg-wb-method-delete' : 'bg-wb-method-post'
-                    }`}
+                    className={`size-1.5 flex-none rounded-full ${tab.deletedElsewhere ? 'bg-wb-method-delete' : 'bg-wb-method-post'
+                      }`}
                   />
                 )}
               </button>
@@ -90,19 +89,20 @@ export function WorkbenchTabBar({ tabs, activeId, onSelect, onClose, onNew }: {
             </div>
           );
         })}
-      </div>
 
-      <div className="ml-1 flex flex-none items-center gap-0.5 border-l border-wb-line pl-1">
         <button
           type="button"
           aria-label="New tab"
           title="New tab (⌘T)"
           onClick={onNew}
-          className="flex size-7 items-center justify-center rounded-md border-0 bg-transparent text-wb-muted transition hover:bg-wb-hover hover:text-wb-text"
+          className="ml-0.5 flex size-7 flex-none items-center justify-center rounded-md border-0 bg-transparent text-wb-muted transition hover:bg-wb-hover hover:text-wb-text"
         >
           <Plus size={14} aria-hidden="true" />
         </button>
-        {tabs.length > 1 && (
+      </div>
+
+      {tabs.length > 1 && (
+        <div className="ml-1 flex flex-none items-center border-l border-wb-line pl-1">
           <Menu>
             <MenuTrigger asChild>
               <button
@@ -128,8 +128,8 @@ export function WorkbenchTabBar({ tabs, activeId, onSelect, onClose, onNew }: {
               ))}
             </MenuContent>
           </Menu>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
