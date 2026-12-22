@@ -221,6 +221,122 @@ export function ResponseViewer({ send, curl, sentBody, embedded = false, layout 
     }
   };
 
+  const viewTabs = (['pretty', 'raw', 'headers', 'redirects', 'timing', 'tests', 'request', 'curl'] as ViewMode[]).map((tab) => {
+    if (tab === 'curl' && !curl) return null;
+    if (tab === 'request' && !showRequestTab) return null;
+    if (tab === 'redirects' && !showRedirectsTab) return null;
+    if (tab === 'tests' && !showTests) return null;
+    const active = effectiveMode === tab;
+    const label = tab === 'curl'
+      ? 'cURL'
+      : tab === 'redirects'
+        ? `Redirects (${state.redirects.length})`
+        : tab.charAt(0).toUpperCase() + tab.slice(1);
+    return (
+      <button
+        key={tab}
+        type="button"
+        aria-pressed={active}
+        onClick={() => setMode(tab)}
+        className={
+          layout === 'right'
+            ? 'relative flex-none whitespace-nowrap border-0 bg-transparent px-2.5 py-2 text-[12px] font-medium text-wb-muted transition hover:text-wb-text aria-[pressed=true]:text-wb-text aria-[pressed=true]:after:absolute aria-[pressed=true]:after:inset-x-1 aria-[pressed=true]:after:bottom-0 aria-[pressed=true]:after:border-b-2 aria-[pressed=true]:after:border-wb-accent'
+            : 'whitespace-nowrap rounded-md border-0 bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-wb-muted transition hover:text-wb-text aria-[pressed=true]:bg-wb-elevated aria-[pressed=true]:text-wb-text'
+        }
+      >
+        {label}
+      </button>
+    );
+  });
+
+  const statusMetrics = hasResponse && result?.outcome === 'response' ? (
+    <>
+      <span
+        className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 font-semibold ${
+          isOk
+            ? 'border-wb-method-get/25 bg-wb-method-get/12 text-wb-method-get'
+            : 'border-wb-method-delete/25 bg-wb-method-delete/12 text-wb-method-delete'
+        }`}
+      >
+        <span
+          className={`size-1.5 rounded-full ${isOk ? 'wb-dot-glow bg-wb-method-get' : 'bg-wb-method-delete'}`}
+          aria-hidden="true"
+        />
+        Status {result.status}
+      </span>
+      {elapsedMs !== null && (
+        <span
+          title="Console elapsed time"
+          className={
+            layout === 'right'
+              ? 'whitespace-nowrap rounded-full border border-wb-line bg-wb-elevated px-2 py-0.5 text-wb-muted'
+              : 'hidden whitespace-nowrap rounded-full border border-wb-line bg-wb-elevated px-2 py-0.5 text-wb-muted sm:inline'
+          }
+        >
+          {elapsedMs} ms
+        </span>
+      )}
+      <span
+        className={
+          layout === 'right'
+            ? 'whitespace-nowrap rounded-full border border-wb-line bg-wb-elevated px-2 py-0.5 text-wb-muted'
+            : 'hidden whitespace-nowrap rounded-full border border-wb-line bg-wb-elevated px-2 py-0.5 text-wb-muted sm:inline'
+        }
+      >
+        {formatBytesCompact(byteLength(state.body))}
+      </span>
+    </>
+  ) : null;
+
+  const responseActions = (
+    <>
+      {hasResponse && result?.outcome === 'response' && (
+        <>
+          {keptBody?.bytes && keptBody.complete && <button
+            type="button"
+            aria-label="Download response"
+            title="Download response"
+            onClick={() => downloadKeptBody(keptBody.bytes!, safeDownloadName(state.headers))}
+            className="flex size-7 items-center justify-center rounded-md border-0 bg-transparent text-wb-muted transition hover:bg-wb-hover hover:text-wb-text"
+          >
+            <Download size={14} aria-hidden="true" />
+          </button>}
+          {keptBody && keptBodyNotice(keptBody) && <span className="whitespace-nowrap rounded-full border border-wb-line bg-wb-elevated px-2 py-0.5 text-wb-muted">{keptBodyNotice(keptBody)}</span>}
+          {canDownloadText && <button
+            type="button"
+            aria-label="Download response text"
+            title="Download response text"
+            onClick={() => downloadResponseText(state.body)}
+            className="flex size-7 items-center justify-center rounded-md border-0 bg-transparent text-wb-muted transition hover:bg-wb-hover hover:text-wb-text"
+          >
+            <Download size={14} aria-hidden="true" />
+          </button>}
+          {effectiveMode !== 'timing' && effectiveMode !== 'tests' && effectiveMode !== 'request' && effectiveMode !== 'redirects' && <button
+            type="button"
+            aria-label={copied ? 'Copied' : 'Copy response'}
+            title={copied ? 'Copied' : 'Copy response'}
+            onClick={() => void onCopy()}
+            className="flex size-7 items-center justify-center rounded-md border-0 bg-transparent text-wb-muted transition hover:bg-wb-hover hover:text-wb-text"
+          >
+            {copied ? <Check size={14} className="text-wb-method-get" aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+          </button>}
+        </>
+      )}
+
+      {onToggleLayout && (
+        <button
+          type="button"
+          onClick={onToggleLayout}
+          aria-label={layout === 'bottom' ? 'Move response to right pane' : 'Move response below request'}
+          title={layout === 'bottom' ? 'Dock response to right' : 'Dock response below request'}
+          className="hidden size-7 items-center justify-center rounded-md border border-wb-line bg-wb-elevated text-wb-muted transition hover:border-wb-line-strong hover:text-wb-text lg:inline-flex"
+        >
+          {layout === 'bottom' ? <Columns2 size={13} aria-hidden="true" /> : <Rows2 size={13} aria-hidden="true" />}
+        </button>
+      )}
+    </>
+  );
+
   return (
     <section
       aria-labelledby="workbench-response-title"
@@ -228,104 +344,40 @@ export function ResponseViewer({ send, curl, sentBody, embedded = false, layout 
     >
       <h2 id="workbench-response-title" className="sr-only">Response</h2>
 
-      {/* Single-line 44px Segmented Response Header */}
-      <div className="flex h-[44px] flex-none flex-nowrap items-center justify-between gap-2 border-b border-wb-line bg-wb-panel/75 px-3">
-        <div className="wb-scroll flex min-w-0 items-center overflow-x-auto">
-          <div className="wb-segmented inline-flex flex-none items-center gap-0.5 rounded-lg p-0.5">
-            {(['pretty', 'raw', 'headers', 'redirects', 'timing', 'tests', 'request', 'curl'] as ViewMode[]).map((tab) => {
-              if (tab === 'curl' && !curl) return null;
-              if (tab === 'request' && !showRequestTab) return null;
-              if (tab === 'redirects' && !showRedirectsTab) return null;
-              if (tab === 'tests' && !showTests) return null;
-              const active = effectiveMode === tab;
-              const label = tab === 'curl'
-                ? 'cURL'
-                : tab === 'redirects'
-                  ? `Redirects (${state.redirects.length})`
-                  : tab.charAt(0).toUpperCase() + tab.slice(1);
-              return (
-                <button
-                  key={tab}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setMode(tab)}
-                  className="whitespace-nowrap rounded-md border-0 bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-wb-muted transition hover:text-wb-text aria-[pressed=true]:bg-wb-elevated aria-[pressed=true]:text-wb-text"
-                >
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="flex flex-none items-center gap-1.5 font-mono text-[11px]">
-          {hasResponse && result?.outcome === 'response' && (
-            <>
-              <span
-                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 font-semibold ${
-                  isOk
-                    ? 'border-wb-method-get/25 bg-wb-method-get/12 text-wb-method-get'
-                    : 'border-wb-method-delete/25 bg-wb-method-delete/12 text-wb-method-delete'
-                }`}
-              >
-                <span
-                  className={`size-1.5 rounded-full ${isOk ? 'wb-dot-glow bg-wb-method-get' : 'bg-wb-method-delete'}`}
-                  aria-hidden="true"
-                />
-                Status {result.status}
-              </span>
-              {elapsedMs !== null && (
-                <span title="Console elapsed time" className="hidden whitespace-nowrap rounded-full border border-wb-line bg-wb-elevated px-2 py-0.5 text-wb-muted sm:inline">
-                  {elapsedMs} ms
+      {layout === 'right' ? (
+        /* Two-row compact header for side-by-side layout: metrics + actions on top, full-width view tabs below */
+        <div className="flex flex-none flex-col border-b border-wb-line bg-wb-panel/75">
+          <div className="flex h-[40px] items-center justify-between gap-2 border-b border-wb-line/60 px-3">
+            <div className="flex min-w-0 items-center gap-1.5 font-mono text-[11px]">
+              {statusMetrics ?? (
+                <span className="font-sans text-[11px] font-semibold uppercase tracking-wider text-wb-dim">
+                  Response
                 </span>
               )}
-              <span className="hidden whitespace-nowrap rounded-full border border-wb-line bg-wb-elevated px-2 py-0.5 text-wb-muted sm:inline">
-                {formatBytesCompact(byteLength(state.body))}
-              </span>
-              {keptBody?.bytes && keptBody.complete && <button
-                type="button"
-                aria-label="Download response"
-                title="Download response"
-                onClick={() => downloadKeptBody(keptBody.bytes!, safeDownloadName(state.headers))}
-                className="flex size-7 items-center justify-center rounded-md border-0 bg-transparent text-wb-muted transition hover:bg-wb-hover hover:text-wb-text"
-              >
-                <Download size={14} aria-hidden="true" />
-              </button>}
-              {keptBody && keptBodyNotice(keptBody) && <span className="whitespace-nowrap rounded-full border border-wb-line bg-wb-elevated px-2 py-0.5 text-wb-muted">{keptBodyNotice(keptBody)}</span>}
-              {canDownloadText && <button
-                type="button"
-                aria-label="Download response text"
-                title="Download response text"
-                onClick={() => downloadResponseText(state.body)}
-                className="flex size-7 items-center justify-center rounded-md border-0 bg-transparent text-wb-muted transition hover:bg-wb-hover hover:text-wb-text"
-              >
-                <Download size={14} aria-hidden="true" />
-              </button>}
-              {effectiveMode !== 'timing' && effectiveMode !== 'tests' && effectiveMode !== 'request' && effectiveMode !== 'redirects' && <button
-                type="button"
-                aria-label={copied ? 'Copied' : 'Copy response'}
-                title={copied ? 'Copied' : 'Copy response'}
-                onClick={() => void onCopy()}
-                className="flex size-7 items-center justify-center rounded-md border-0 bg-transparent text-wb-muted transition hover:bg-wb-hover hover:text-wb-text"
-              >
-                {copied ? <Check size={14} className="text-wb-method-get" aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-              </button>}
-            </>
-          )}
-
-          {onToggleLayout && (
-            <button
-              type="button"
-              onClick={onToggleLayout}
-              aria-label={layout === 'bottom' ? 'Move response to right pane' : 'Move response below request'}
-              title={layout === 'bottom' ? 'Dock response to right' : 'Dock response below request'}
-              className="hidden size-7 items-center justify-center rounded-md border border-wb-line bg-wb-elevated text-wb-muted transition hover:border-wb-line-strong hover:text-wb-text lg:inline-flex"
-            >
-              {layout === 'bottom' ? <Columns2 size={13} aria-hidden="true" /> : <Rows2 size={13} aria-hidden="true" />}
-            </button>
-          )}
+            </div>
+            <div className="flex flex-none items-center gap-1 font-mono text-[11px]">
+              {responseActions}
+            </div>
+          </div>
+          <div className="wb-scroll flex items-center gap-1 overflow-x-auto px-2.5">
+            {viewTabs}
+          </div>
         </div>
-      </div>
+      ) : (
+        /* Single-line 44px Segmented Response Header for bottom layout */
+        <div className="flex h-[44px] flex-none flex-nowrap items-center justify-between gap-2 border-b border-wb-line bg-wb-panel/75 px-3">
+          <div className="wb-scroll flex min-w-0 items-center overflow-x-auto">
+            <div className="wb-segmented inline-flex flex-none items-center gap-0.5 rounded-lg p-0.5">
+              {viewTabs}
+            </div>
+          </div>
+
+          <div className="flex flex-none items-center gap-1.5 font-mono text-[11px]">
+            {statusMetrics}
+            {responseActions}
+          </div>
+        </div>
+      )}
 
       {/* Main Content Area */}
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-4">

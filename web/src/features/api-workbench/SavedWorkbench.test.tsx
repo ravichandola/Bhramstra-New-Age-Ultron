@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -690,6 +690,35 @@ describe('saved workbench: overflow menu and recent history', () => {
       revokeObjectURL.mockRestore();
       click.mockRestore();
     }
+  });
+
+  it('links to a distraction-free separate tab and offers Back to Console in standalone mode', async () => {
+    const user = userEvent.setup();
+    show();
+    const link = await screen.findByRole('link', { name: 'Open API Workbench in new tab' });
+    expect(link).toHaveAttribute('href', '#/workbench?focus=1');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+
+    cleanup();
+    const onExit = vi.fn();
+    const { container } = renderWithServicesAndExtra(
+      <SavedWorkbench
+        workspaceId="w1"
+        send={{ available: true, state: IDLE, elapsedMs: null, busy: false, send: vi.fn(), cancel: vi.fn(), reset: vi.fn() }}
+        standalone
+        onExitStandalone={onExit}
+      />,
+      { savedRequests: fakeRepository(sampleTree) } as unknown as Services,
+    );
+    expect(container.querySelector('[data-wb-focus="true"]')).toBeInTheDocument();
+    expect(container.querySelector('.wb-focus-beam')).toBeInTheDocument();
+    const splash = screen.getByRole('status', { name: 'Launching API Workbench' });
+    await user.click(splash);
+    expect(screen.queryByRole('status', { name: 'Launching API Workbench' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open API Workbench in new tab' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Back to Console' }));
+    expect(onExit).toHaveBeenCalledOnce();
   });
 });
 

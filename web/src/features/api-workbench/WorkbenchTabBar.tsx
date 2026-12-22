@@ -3,7 +3,7 @@ import { ChevronDown, Plus, X } from 'lucide-react';
 import { useRef, type KeyboardEvent } from 'react';
 import type { WorkbenchTab } from '../../application/workbenchTabs';
 import type { Draft } from './draftRequest';
-import { methodBadgeClass, methodTextClass } from './workbenchFormat';
+import { methodBadgeClass, methodTextClass, stripLeadingMethodPrefix } from './workbenchFormat';
 
 /** Horizontal open-requests tab strip with keyboard navigation, dirty/conflict indicators, and an overflow menu. */
 export function WorkbenchTabBar({ tabs, activeId, onSelect, onClose, onNew }: {
@@ -68,7 +68,7 @@ export function WorkbenchTabBar({ tabs, activeId, onSelect, onClose, onNew }: {
                 <span className={`flex-none rounded px-1 py-px font-mono text-[9.5px] font-semibold ${methodBadgeClass(tab.draft.method)}`}>
                   {tab.draft.method.toUpperCase()}
                 </span>
-                <span className="min-w-0 truncate">{tab.title}</span>
+                <span className="min-w-0 truncate">{stripLeadingMethodPrefix(tab.title, tab.draft.method)}</span>
                 {(tab.dirty || tab.changedElsewhere || tab.deletedElsewhere) && (
                   <span
                     aria-label={statusTitle}
@@ -121,7 +121,7 @@ export function WorkbenchTabBar({ tabs, activeId, onSelect, onClose, onNew }: {
                     <span className={`font-mono text-[9.5px] font-semibold ${methodTextClass(tab.draft.method)}`}>
                       {tab.draft.method.toUpperCase()}
                     </span>
-                    <span className="max-w-[14rem] truncate">{tab.title}</span>
+                    <span className="max-w-[14rem] truncate">{stripLeadingMethodPrefix(tab.title, tab.draft.method)}</span>
                     {tab.dirty && <span className="size-1.5 flex-none rounded-full bg-wb-method-post" aria-hidden="true" />}
                   </span>
                 </MenuItem>

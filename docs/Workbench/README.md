@@ -157,7 +157,7 @@ before enabling profile editing.
 
 **Auth profiles and run overrides.** Shared environments can store named **auth profiles** (up to 20, 32 KiB total,
 managed by owners and admins under `secret_ref.write`) holding secret slots only — never secret values and never nested
-profile references. In a request's **Authentication** tab, choose **Use profile…** to reference a profile by name
+profile references. In a request's **Authentication** tab, choose **Profile** to reference a profile by name
 (`{ type: 'profile', values: { name } }`); the Console resolves it against the active shared environment before sending
 over the unchanged v1 browser bridge, while `packages/api-core` supports one-shot run `overrides` (`authOverride`,
 `variablesOverride`, `extraHeaders`), mutable secret redaction (`createRedactor().addSecret(...)`), runner capability

@@ -1,7 +1,7 @@
 import { roleAllows, type WorkbenchRole } from '@bhramastra/api-contracts';
 import { isCredentialName } from '@bhramastra/api-core';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@bhramastra/ui';
-import { Check, Cookie, History, Menu as MenuIcon, MoreVertical, Save, Search, Upload, X, Zap } from 'lucide-react';
+import { ArrowLeft, Check, Clock, Cookie, ExternalLink, History, Menu as MenuIcon, MoreVertical, Save, Search, Upload, X, Zap } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ExtensionConnectionStatus } from '../../application/ports';
 import { useServices } from '../../application/services';
@@ -10,6 +10,7 @@ import { folderOptions } from '../../domain/savedRequests';
 import { useFeedback } from '../../shared/feedback';
 import { CommandPalette } from './CommandPalette';
 import { CookiesDrawer } from './CookiesDrawer';
+import { FocusLaunchSplash } from './FocusLaunchSplash';
 import { useCookieJar } from './cookieJarStorage';
 import { CONNECTION_MESSAGE } from './connectionMessages';
 import { cloneDraft, type Draft } from './draftRequest';
@@ -33,13 +34,17 @@ import { buildCurlCommand, type CurlShell } from './workbenchFormat';
 import { WorkbenchTabBar } from './WorkbenchTabBar';
 
 /** Sleek full-height Obsidian API Workbench: single 52px header, 260px sidebar, edge-to-edge split pane. */
-export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, send, secrets }: {
+export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, send, secrets, standalone = false, onExitStandalone }: {
   workspaceId: string;
   workspaceRole?: WorkbenchRole;
   userId?: string;
   send: WorkbenchSend;
   /** Asks the extension which secrets are set. */
   secrets?: WorkbenchSecrets;
+  /** True when opened in a distraction-free tab without the Console sidebar. */
+  standalone?: boolean;
+  /** Returns to the full Admin Console layout from standalone mode. */
+  onExitStandalone?: () => void;
 }) {
   const { workbenchConnection } = useServices();
   const { toast } = useFeedback();
@@ -227,7 +232,7 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
 
   useEffect(() => {
     if (!overflowOpen || typeof window.matchMedia !== 'function') return;
-    const query = window.matchMedia('(min-width: 1280px)');
+    const query = window.matchMedia('(min-width: 1536px)');
     const closeIfWide = () => { if (query.matches) setOverflowOpen(false); };
     closeIfWide();
     query.addEventListener?.('change', closeIfWide);
@@ -235,9 +240,9 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
   }, [overflowOpen]);
 
   const topHeader = (
-    <header className="relative z-40 flex h-[52px] flex-none items-center justify-between gap-2.5 border-b border-wb-line bg-wb-panel/85 px-3 backdrop-blur-xl sm:px-4">
-      {/* Left: Toggle + Brand + Open Request */}
-      <div className="flex min-w-0 items-center gap-2">
+    <header className="relative z-40 flex h-[52px] flex-none flex-nowrap items-center justify-between gap-3 border-b border-wb-line bg-wb-panel/85 px-3 backdrop-blur-xl sm:px-4">
+      {/* Left: Toggle + Non-shrinking Brand + Truncating Request Title */}
+      <div className="flex min-w-0 flex-1 items-center gap-2.5">
         <button
           type="button"
           aria-label="Toggle saved requests"
@@ -249,22 +254,22 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
           <MenuIcon size={16} aria-hidden="true" />
         </button>
 
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex flex-none items-center gap-2">
           <span className="wb-btn-send flex size-6 flex-none items-center justify-center rounded-md">
             <Zap size={13} aria-hidden="true" />
           </span>
           <span className="whitespace-nowrap text-[13.5px] font-semibold tracking-tight text-wb-text">API Workbench</span>
-          <span className="hidden rounded-full border border-wb-accent/25 bg-wb-accent/15 px-1.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-wider text-wb-accent-end sm:inline-block">
+          <span className="hidden flex-none rounded-full border border-wb-accent/25 bg-wb-accent/15 px-1.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-wider text-wb-accent-end sm:inline-block">
             BETA
           </span>
         </div>
 
-        <span className="hidden h-4 w-px flex-none bg-wb-line-strong md:block" aria-hidden="true" />
-        <h2 className="m-0 hidden min-w-0 truncate text-[12.5px] font-medium text-wb-muted md:block">
+        <span className="mx-0.5 hidden h-4 w-px flex-none bg-wb-line-strong md:block" aria-hidden="true" />
+        <h2 className="m-0 hidden min-w-0 max-w-[14rem] truncate text-[12.5px] font-medium text-wb-muted md:block">
           {opened ? opened.name : 'New request'}
         </h2>
         {opened && (
-          <span className="hidden flex-none rounded-full border border-wb-line bg-wb-elevated px-2 py-0.5 font-mono text-[10px] text-wb-muted lg:inline-block">
+          <span className="hidden flex-none whitespace-nowrap rounded-full border border-wb-line bg-wb-elevated px-2 py-0.5 font-mono text-[10px] text-wb-muted xl:inline-block">
             <span aria-hidden="true">Rev {opened.revision}</span>
             <span className="sr-only">Revision {opened.revision}</span>
           </span>
@@ -272,27 +277,27 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
         {dirty && (
           <span
             title="Unsaved changes"
-            className="hidden size-2 flex-none rounded-full bg-wb-method-post sm:inline-block"
+            className="hidden size-2 flex-none rounded-full bg-wb-method-post ring-2 ring-wb-method-post/20 sm:inline-block"
           >
             <span className="sr-only">Unsaved changes</span>
           </span>
         )}
       </div>
 
-      {/* Center: Clickable Command Palette Trigger */}
+      {/* Center: Compact Command Palette Trigger */}
       <button
         type="button"
         onClick={() => setPaletteOpen(true)}
-        className="hidden w-52 flex-none items-center justify-between gap-2 rounded-lg border border-wb-line bg-wb-obsidian/75 px-3 py-1.5 text-[12px] text-wb-muted transition hover:border-wb-line-strong hover:bg-wb-elevated lg:flex xl:w-64"
+        className="hidden w-48 flex-none items-center justify-between gap-2 rounded-lg border border-wb-line bg-wb-obsidian/75 px-3 py-1.5 text-[12px] text-wb-muted transition hover:border-wb-line-strong hover:bg-wb-elevated lg:flex xl:w-52 2xl:w-64"
       >
         <span className="flex min-w-0 items-center gap-2">
           <Search size={13} className="flex-none text-wb-dim" aria-hidden="true" />
-          <span className="truncate">Search requests…</span>
+          <span className="truncate whitespace-nowrap">Search requests…</span>
         </span>
         <kbd className="flex-none rounded border border-wb-line bg-wb-elevated px-1.5 py-0.5 font-mono text-[10px] text-wb-muted">⌘K</kbd>
       </button>
 
-      {/* Right: Extension status pill + History / Sends / Save as (collapsed into overflow menu below 1280px) + Profile + Save */}
+      {/* Right: Extension + Import/Cookies + Overflow (History/Sends/Save as below 2xl) | Profile + Save */}
       <div className="flex flex-none items-center gap-1.5">
         {hasExtensionCheck && (
           <button
@@ -312,7 +317,7 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
           <button
             type="button"
             onClick={() => setHistoryOpen(true)}
-            className="hidden flex-none items-center gap-1.5 whitespace-nowrap rounded-lg border border-transparent bg-transparent px-2 py-1 text-[11.5px] font-medium text-wb-muted transition hover:bg-wb-elevated hover:text-wb-text xl:inline-flex"
+            className="hidden flex-none items-center gap-1.5 whitespace-nowrap rounded-lg border border-transparent bg-transparent px-2 py-1 text-[11.5px] font-medium text-wb-muted transition hover:bg-wb-elevated hover:text-wb-text 2xl:inline-flex"
           >
             <History size={13} aria-hidden="true" />
             History
@@ -322,9 +327,9 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
         <button
           type="button"
           onClick={() => setSendHistoryOpen(true)}
-          className="hidden flex-none items-center gap-1.5 whitespace-nowrap rounded-lg border border-transparent bg-transparent px-2 py-1 text-[11.5px] font-medium text-wb-muted transition hover:bg-wb-elevated hover:text-wb-text xl:inline-flex"
+          className="hidden flex-none items-center gap-1.5 whitespace-nowrap rounded-lg border border-transparent bg-transparent px-2 py-1 text-[11.5px] font-medium text-wb-muted transition hover:bg-wb-elevated hover:text-wb-text 2xl:inline-flex"
         >
-          <History size={13} aria-hidden="true" />
+          <Clock size={13} aria-hidden="true" />
           Sends
         </button>
 
@@ -351,7 +356,7 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
             type="button"
             disabled={saving || unreadable}
             onClick={() => setSaveAsOpen(true)}
-            className="hidden rounded-lg border border-transparent bg-transparent px-2.5 py-1 text-[11.5px] font-medium text-wb-muted transition hover:bg-wb-elevated hover:text-wb-text xl:inline-flex"
+            className="hidden flex-none whitespace-nowrap rounded-lg border border-transparent bg-transparent px-2 py-1 text-[11.5px] font-medium text-wb-muted transition hover:bg-wb-elevated hover:text-wb-text 2xl:inline-flex"
           >
             Save as…
           </button>
@@ -363,7 +368,7 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
               type="button"
               aria-label="More actions"
               title="More actions"
-              className="flex size-8 flex-none items-center justify-center rounded-lg border border-wb-line bg-wb-elevated text-wb-muted transition hover:border-wb-line-strong hover:bg-wb-hover hover:text-wb-text xl:hidden"
+              className="flex size-8 flex-none items-center justify-center rounded-lg border border-wb-line bg-wb-elevated text-wb-muted transition hover:border-wb-line-strong hover:bg-wb-hover hover:text-wb-text 2xl:hidden"
             >
               <MoreVertical size={15} aria-hidden="true" />
             </button>
@@ -382,7 +387,7 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
               </MenuItem>
             )}
             {hasExtensionCheck && <MenuSeparator />}
-            <MenuItem icon={History} onSelect={() => setSendHistoryOpen(true)}>
+            <MenuItem icon={Clock} onSelect={() => setSendHistoryOpen(true)}>
               Send history
             </MenuItem>
             <MenuItem icon={Upload} onSelect={() => setImportOpen(true)}>
@@ -404,6 +409,8 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
           </MenuContent>
         </Menu>
 
+        <span className="mx-0.5 hidden h-4 w-px flex-none bg-wb-line-strong sm:block" aria-hidden="true" />
+
         <ProfileSwitcher
           profiles={profileStore.profiles}
           activeProfile={profileStore.activeProfile}
@@ -418,17 +425,51 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
           type="button"
           disabled={saving || unreadable}
           onClick={save}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-wb-line bg-wb-elevated px-2.5 py-1 text-[11.5px] font-medium text-wb-text transition hover:bg-wb-hover disabled:opacity-50"
+          className={`inline-flex flex-none items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11.5px] font-medium text-wb-text transition disabled:opacity-50 ${
+            dirty
+              ? 'border-wb-method-post/40 bg-wb-method-post/12 hover:bg-wb-method-post/18'
+              : 'border-wb-line bg-wb-elevated hover:bg-wb-hover'
+          }`}
         >
           {dirty ? <Save size={13} className="text-wb-method-post" aria-hidden="true" /> : <Check size={13} className="text-wb-method-get" aria-hidden="true" />}
           <span>{saving ? 'Saving…' : 'Save'}</span>
         </button>
+
+        {standalone ? (
+          onExitStandalone && (
+            <button
+              type="button"
+              onClick={onExitStandalone}
+              aria-label="Back to Console"
+              title="Show Console sidebar"
+              className="group flex size-8 flex-none items-center justify-center rounded-lg border border-wb-line bg-wb-elevated text-wb-muted transition hover:border-wb-accent/45 hover:bg-wb-hover hover:text-wb-text"
+            >
+              <ArrowLeft size={14} aria-hidden="true" className="transition-transform duration-150 group-hover:-translate-x-0.5" />
+            </button>
+          )
+        ) : (
+          <a
+            href="#/workbench?focus=1"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Open API Workbench in new tab"
+            title="Open in separate distraction-free tab"
+            className="group flex size-8 flex-none items-center justify-center rounded-lg border border-wb-line bg-wb-elevated text-wb-muted no-underline transition hover:border-wb-accent/45 hover:bg-wb-hover hover:text-wb-accent-soft"
+          >
+            <ExternalLink size={14} aria-hidden="true" className="transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+          </a>
+        )}
       </div>
     </header>
   );
 
   return (
-    <div className="wb-shell flex h-full min-h-[calc(100vh-1rem)] w-full flex-col overflow-hidden">
+    <div
+      data-wb-focus={standalone ? 'true' : undefined}
+      className="wb-shell wb-focus-shell flex h-full min-h-[calc(100vh-1rem)] w-full flex-col overflow-hidden"
+    >
+      {standalone && <FocusLaunchSplash />}
+      {standalone && <span className="wb-focus-beam" aria-hidden="true" />}
       {topHeader}
 
       {extStatus && extStatus !== 'checking' && extStatus !== 'ready' && (
@@ -456,7 +497,7 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      <div className="wb-focus-body flex min-h-0 flex-1 overflow-hidden">
         {!sidebarHidden && (
           <SavedRequestsPanel
             state={doc.tree}
@@ -470,7 +511,7 @@ export function SavedWorkbench({ workspaceId, workspaceRole = 'tester', userId, 
           />
         )}
 
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <div className="wb-focus-workspace flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <WorkbenchTabBar
             tabs={doc.tabs}
             activeId={doc.activeId}

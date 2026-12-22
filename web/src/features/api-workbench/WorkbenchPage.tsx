@@ -6,14 +6,34 @@ import { SavedWorkbench } from './SavedWorkbench';
 import { useWorkbenchSecrets } from './useWorkbenchSecrets';
 import { useWorkbenchSend } from './useWorkbenchSend';
 
-export function WorkbenchPage({ workspace, workbench, me, go }: ScreenProps) {
+function runWithViewTransition(action: () => void) {
+  const reduced = typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const doc = document as Document & { startViewTransition?: (cb: () => void) => void };
+  if (!reduced && typeof doc.startViewTransition === 'function') {
+    doc.startViewTransition(action);
+    return;
+  }
+  action();
+}
+
+export function WorkbenchPage({ workspace, workbench, me, go, standalone = false }: ScreenProps) {
   const send = useWorkbenchSend(me.id, workspace.id);
   const secrets = useWorkbenchSecrets(me.id, workspace.id);
   const access = workbench?.access;
   if (access?.state === 'ready' && access.enabled) {
     return (
       <div className="flex h-screen min-h-[600px] w-full flex-col overflow-hidden">
-        <SavedWorkbench key={workspace.id} workspaceId={workspace.id} workspaceRole={workspace.role} userId={me.id} send={send} secrets={secrets} />
+        <SavedWorkbench
+          key={workspace.id}
+          workspaceId={workspace.id}
+          workspaceRole={workspace.role}
+          userId={me.id}
+          send={send}
+          secrets={secrets}
+          standalone={standalone}
+          onExitStandalone={standalone ? () => runWithViewTransition(() => go('workbench')) : undefined}
+        />
       </div>
     );
   }

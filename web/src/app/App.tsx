@@ -33,7 +33,7 @@ export function App({ services }: { services: Services }) {
 function Console() {
   const me = useSession();
   const { workspaces, error, reload } = useWorkspaces(me?.id);
-  const { page, openCase, openCases, openRun, go } = useRoute();
+  const { page, openCase, openCases, openRun, focus, go } = useRoute();
   const [activeId, setActiveId] = useState<string | null>(() => localStorage.getItem(WS_KEY));
   const services = useServices();
   const { features } = services;
@@ -103,11 +103,16 @@ function Console() {
   const visiblePages = PAGES.filter((p) => (!p.adminOnly || isAdmin(workspace.role)) && allowed(p.feature) && present(p)
     && ((p.id !== 'workbench' && p.id !== 'evidence') || workbenchEnabled));
   const blocked = !allowed(openCase ? 'review' : current.feature);
-  const props: ScreenProps = { workspace, me, reloadWorkspaces: reload, go, off, workbench: activeWorkbench, ...(openRun ? { runId: openRun } : {}) };
+  const isWorkbenchStandalone = current.id === 'workbench' && !openCase && focus;
+  const props: ScreenProps = { workspace, me, reloadWorkspaces: reload, go, off, workbench: activeWorkbench, ...(openRun ? { runId: openRun } : {}), ...(isWorkbenchStandalone ? { standalone: true } : {}) };
 
   return (
     <div className="flex min-h-screen max-[860px]:flex-col">
-      <Sidebar workspace={workspace} workspaces={eligible} onPick={(id) => void pick(id)} pages={visiblePages} current={openCase ? null : current.id} me={me} />
+      {!isWorkbenchStandalone && (
+        <div className={current.id === 'workbench' ? 'wb-sidebar-return flex flex-none max-[860px]:w-full max-[860px]:flex-col' : 'contents'}>
+          <Sidebar workspace={workspace} workspaces={eligible} onPick={(id) => void pick(id)} pages={visiblePages} current={openCase ? null : current.id} me={me} />
+        </div>
+      )}
       <main className="min-w-0 flex-1" key={workspace.id}>
         <PageSection.Provider value={openCase ? 'Testing' : current.group ?? 'Workspace'}>
         <div className={current.id === 'workbench' && !openCase ? 'flex min-h-screen w-full flex-col' : 'stagger mx-auto flex max-w-[1180px] flex-col gap-5 px-8 pt-8 pb-12 max-[860px]:px-4 max-[860px]:pt-5'}>

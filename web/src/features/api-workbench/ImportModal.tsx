@@ -16,7 +16,7 @@ import { buildTree, type SavedTree } from '../../domain/savedRequests';
 import { useFeedback } from '../../shared/feedback';
 import { message } from '../../shared/useLoad';
 import { useSpecUrlFetch } from './useSpecUrlFetch';
-import { methodBadgeClass, requestNameIncludesMethod } from './workbenchFormat';
+import { methodBadgeClass, requestNameIncludesMethod, stripLeadingMethodPrefix } from './workbenchFormat';
 
 const STATUS_BADGE = {
   supported: { label: 'Ready', className: 'border-wb-method-get/30 bg-wb-method-get/12 text-wb-method-get' },
@@ -616,13 +616,11 @@ export function ImportModal({
                       onChange={() => toggleItem(item.id)}
                       className="flex-none"
                     />
-                    {!requestNameIncludesMethod(item.name, item.method) && (
-                      <span className={`inline-flex w-12 flex-none items-center justify-center rounded px-1.5 py-0.5 font-mono text-[9.5px] font-semibold leading-tight ${methodBadgeClass(item.method)}`}>
-                        {item.method}
-                      </span>
-                    )}
-                    <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-wb-text">
-                      {item.name}
+                    <span className={`inline-flex w-12 flex-none items-center justify-center rounded px-1 py-0.5 font-mono text-[9px] font-semibold leading-tight tracking-tight ${methodBadgeClass(item.method)}`}>
+                      {item.method}
+                    </span>
+                    <span className={`min-w-0 flex-1 truncate font-medium text-wb-text ${requestNameIncludesMethod(item.name, item.method) ? 'font-mono text-[12px]' : 'text-[12.5px]'}`}>
+                      {stripLeadingMethodPrefix(item.name, item.method)}
                     </span>
                     {item.folderPath.length > 0 && (
                       <span className="hidden max-w-[9rem] truncate rounded bg-wb-elevated px-2 py-0.5 text-[10.5px] text-wb-dim sm:inline-block">

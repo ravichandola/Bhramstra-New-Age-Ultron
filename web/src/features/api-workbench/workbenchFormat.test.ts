@@ -9,6 +9,7 @@ import {
   prettyJson,
   resolveInlineUrl,
   shellQuote,
+  stripLeadingMethodPrefix,
   tokenizeJsonLines,
 } from './workbenchFormat';
 
@@ -129,6 +130,13 @@ describe('workbench formatting helpers', () => {
     expect(curl).toContain('--form-string " api_key =$API_KEY"');
     expect(curl).toContain("--form-string 'note=@/etc/passwd'");
     expect(curl).toContain("-F 'doc=@report.pdf;type=application/pdf'");
+  });
+
+  it('strips redundant leading method prefixes only when they match the request method and path', () => {
+    expect(stripLeadingMethodPrefix('DELETE /pet/{petId}', 'DELETE')).toBe('/pet/{petId}');
+    expect(stripLeadingMethodPrefix('POST /pet', 'post')).toBe('/pet');
+    expect(stripLeadingMethodPrefix('GET /users', 'POST')).toBe('GET /users');
+    expect(stripLeadingMethodPrefix('Testing', 'GET')).toBe('Testing');
   });
 });
 
