@@ -3,7 +3,8 @@ import { buildPlaywrightSpec, type SpecOptions } from '../services/exportService
 import { CHECKPOINT_KIND_LABELS, kindNeedsValue } from '../shared/checkpointKinds';
 import { isAutomatedCheck } from './checks';
 import type { ActionItem, CheckpointItem, RecordingSession } from '../types/session';
-import type { TestCase, TestCaseStep } from './types';
+import type { TestCase, TestCaseRecording, TestCaseStep } from './types';
+import { withCopied } from './transfer';
 import { cleanStepWait } from './waits';
 
 /** A recorded table check takes the reviewer's edits of its details; other kinds never carry any. */
@@ -227,4 +228,56 @@ export function planTestCase(tc: TestCase, actions: ActionItem[], checkpoints: C
   }
 
   return { outActions, outChecks, manual, fragile, expected };
+}
+
+/** Two versions of a step check the same thing. */
+const sameCheck = (a: TestCaseStep | undefined, b: TestCaseStep) =>
+  !!a && a.assertion === b.assertion && a.assertValue === b.assertValue && a.target === b.target;
+
+/**
+ * The test case with only the checks a person stands behind. An authorized case keeps all of them, as a suite runs
+ * it. A draft keeps checkpoints evaluated in the page, checks on steps the reviewer edited, conditions, and checks
+ * an earlier authorized revision already had; a check guessed from what the page did while recording is left out
+ * until someone reviews it, so an unreviewed recording does not fail on a guess.
+ */
+export function reviewedChecksOnly(tc: TestCase): TestCase {
+  if (tc.status === 'approved') return tc;
+  const authorized = new Map((tc.publishedSnapshot?.steps ?? []).map((s) => [s.id, s]));
+  const keeps = (s: TestCaseStep) =>
+    !s.assertion || !!s.decision || s.edited || s.validation === 'passed' || s.validation === 'failed' || sameCheck(authorized.get(s.id), s);
+  return { ...tc, steps: tc.steps.map((s) => (keeps(s) ? s : { ...s, assertion: null })) };
+}
+
+/**
+ * Where a prepared test case finds its steps' actions: its own recording when blocks were inlined into it, else the
+ * session's recording `base` with steps copied from other cases, else its own recording.
+ */
+export function caseRecording(stored: TestCase, prepared: TestCase, base: TestCaseRecording | null): TestCaseRecording | null {
+  if (stored.steps.some((st) => st.blockId) && prepared.recording) return prepared.recording;
+  if (base) return prepared.recording ? withCopied(base, prepared.recording) : base;
+  return prepared.recording ?? null;
+}
+
+export interface ReplayPlan {
+  /** `test-case`: the steps as reviewed. `recording`: the recording as captured (no test case, or none of its steps can run). */
+  source: 'test-case' | 'recording';
+  actions: ActionItem[];
+  checkpoints: CheckpointItem[];
+  /** Steps the test case replays; actions for a recording. */
+  steps: number;
+}
+
+/**
+ * What a replay of this session runs. With a test case: its kept steps, in their order, with the reviewer's edits
+ * and the checks of {@link reviewedChecksOnly}. Without one: the recording.
+ */
+export function replayPlan(prepared: TestCase | null, recording: TestCaseRecording): ReplayPlan {
+  if (prepared) {
+    const reviewed = reviewedChecksOnly(prepared);
+    const plan = planTestCase(reviewed, recording.actions, recording.checkpoints);
+    if (plan.outActions.some((a) => a.kind !== 'checkpoint')) {
+      return { source: 'test-case', actions: plan.outActions, checkpoints: plan.outChecks, steps: activeSteps(reviewed.steps).length };
+    }
+  }
+  return { source: 'recording', actions: recording.actions, checkpoints: recording.checkpoints, steps: recording.actions.length };
 }
