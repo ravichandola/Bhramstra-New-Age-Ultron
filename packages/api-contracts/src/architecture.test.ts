@@ -31,3 +31,27 @@ it.each([
 
   expect(invalidImports).toEqual([]);
 });
+
+it('lets only the companion server import api-node, and keeps undici out of api-core and api-contracts', () => {
+  const repo = resolve(import.meta.dirname, '../../..');
+  const offenders: string[] = [];
+  const scan = (root: string, allowed: (path: string) => boolean) => {
+    for (const path of readdirSync(root, { encoding: 'utf8', recursive: true })) {
+      if (path.includes('node_modules') || !/\.tsx?$/.test(path) || allowed(path)) continue;
+      const file = resolve(root, path);
+      if (readFileSync(file, 'utf8').includes('@bhramastra/api-node')) offenders.push(relative(repo, file));
+    }
+  };
+  scan(resolve(repo, 'packages'), (path) => path.startsWith('api-node/') || path === 'api-contracts/src/architecture.test.ts');
+  scan(resolve(repo, 'src'), () => false);
+  scan(resolve(repo, 'web/src'), () => false);
+  expect(offenders).toEqual([]);
+
+  const manifest = JSON.parse(readFileSync(resolve(repo, 'packages/api-node/package.json'), 'utf8'));
+  expect(Object.keys(manifest.dependencies).sort()).toEqual(['@bhramastra/api-contracts', '@bhramastra/api-core', 'undici']);
+  for (const name of ['api-contracts', 'api-core']) {
+    const dependencies = JSON.parse(readFileSync(resolve(repo, 'packages', name, 'package.json'), 'utf8')).dependencies ?? {};
+    expect(Object.keys(dependencies)).not.toContain('@bhramastra/api-node');
+    expect(Object.keys(dependencies)).not.toContain('undici');
+  }
+});

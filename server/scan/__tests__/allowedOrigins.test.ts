@@ -173,7 +173,7 @@ describe('health fingerprint', () => {
     const handle = await startScanCompanionServer({ port: 0, pairingToken: 'secret-token', allowedExtensionOrigin: EXT, buildId: 'build-xyz', allowedOriginsFile: join(dir, 'a.json'), runsDir: join(dir, 'runs'), authDir: join(dir, 'auth') });
     try {
       const res = await fetch(`${handle.baseUrl}/v1/health`, { headers: { Authorization: 'Bearer secret-token', 'X-Bhramastra-Extension-Origin': EXT } });
-      expect(await res.json()).toMatchObject({ ok: true, buildId: 'build-xyz', pid: process.pid, busy: false, capabilities: ['table-checks', 'closed-shadow', 'pdf-checks', 'long-recordings', 'pointer-gestures'] });
+      expect(await res.json()).toMatchObject({ ok: true, buildId: 'build-xyz', pid: process.pid, busy: false, capabilities: ['table-checks', 'closed-shadow', 'pdf-checks', 'long-recordings', 'pointer-gestures', 'api-workbench'] });
     } finally {
       await handle.close();
       rmSync(dir, { recursive: true, force: true });
