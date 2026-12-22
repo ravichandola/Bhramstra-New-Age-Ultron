@@ -1,0 +1,8 @@
+import { runCli } from './main.ts';
+
+const code = await runCli(process.argv.slice(2), {
+  env: process.env,
+  stdout: (text) => { process.stdout.write(text); },
+  stderr: (text) => { process.stderr.write(text); },
+});
+process.exitCode = code;

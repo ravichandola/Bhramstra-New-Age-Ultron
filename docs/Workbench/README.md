@@ -279,6 +279,7 @@ says "Needs capture". See [plan 16](../plans/workbench/16-evidence-browser-to-ap
 | 07  | [Agent work plan](./07-agent-work-plan.md)                     | Workstreams, path ownership, waves, briefs, integration                    |
 | 08  | [Deployment and operations](./08-deployment-and-operations.md) | Hosting stages, images, observability, recovery                            |
 | 09  | [Decision log](./09-decision-log.md)                           | ADR-001 to ADR-020                                                         |
+| 10  | [CLI, Git packs and CI](./10-cli-and-ci.md)                    | Running a suite in CI, the pack format, exit codes, templates               |
 
 **Reading order:** builders read 01 → 02 → 03 → 04 → 07. Testers read 02 → 06. Operators read 03 → 08.
 
