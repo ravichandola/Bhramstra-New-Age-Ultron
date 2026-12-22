@@ -181,9 +181,10 @@ describe('hosted secrets (WB-ENV-03)', () => {
       select p.proname as name from pg_proc p join pg_namespace n on n.oid = p.pronamespace
        where n.nspname = 'public' and p.proname like 'api\\_%' and not has_function_privilege('authenticated', p.oid, 'execute')
          and has_function_privilege('service_role', p.oid, 'execute') order by 1`);
-    expect(service.rows.map((r) => r.name)).toEqual([
+    // Other plans add their own service-only functions (the run queue), so check that these five are among them.
+    expect(service.rows.map((r) => r.name)).toEqual(expect.arrayContaining([
       'api_domain_proof_record', 'api_host_verified', 'api_retention_cleanup', 'api_secret_resolve', 'api_usage_add',
-    ]);
+    ]));
   });
 
   it('the migration names Vault only inside the three private doors', () => {
@@ -232,12 +233,11 @@ describe('retention (WB-ADM-02)', () => {
   });
 
   it('cleanup deletes bodies older than each workspace setting, with a fake clock', async () => {
-    await t.db.pg.exec(`create table private.api_artifacts (id uuid primary key default gen_random_uuid(),
-      workspace_id uuid not null, created_at timestamptz not null, bytes bigint not null)`);
     await call(t.ravi, 'api_retention_set', t.ws, 7);
     const old = '2027-01-01T00:00:00Z';
     const fresh = '2027-01-09T00:00:00Z';
-    await t.db.pg.query('insert into private.api_artifacts (workspace_id, created_at, bytes) values ($1,$2,100),($1,$3,50)', [t.ws, old, fresh]);
+    await t.db.pg.query(`insert into private.api_artifacts (workspace_id, object_key, media_type, sha256, created_at, bytes)
+      values ($1,'a','text/plain','x',$2,100),($1,'b','text/plain','x',$3,50)`, [t.ws, old, fresh]);
     expect(await asService('api_retention_cleanup', '2027-01-05T00:00:00Z')).toEqual({ deleted: 0, bytes: 0 });
     expect(await asService('api_retention_cleanup', '2027-01-10T00:00:00Z')).toEqual({ deleted: 1, bytes: 100 });
     expect((await t.db.pg.query('select 1 from private.api_artifacts')).rows).toHaveLength(1);
@@ -246,7 +246,7 @@ describe('retention (WB-ADM-02)', () => {
     expect(await asService('api_retention_cleanup', '2027-01-10T00:00:00Z')).toEqual({ deleted: 1, bytes: 50 });
   });
 
-  it('cleanup does nothing before plan 15 creates api_artifacts', async () => {
+  it('cleanup does nothing when no artifact is kept', async () => {
     expect(await asService('api_retention_cleanup', '2027-01-10T00:00:00Z')).toEqual({ deleted: 0, bytes: 0 });
   });
 });
