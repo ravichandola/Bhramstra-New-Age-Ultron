@@ -11,10 +11,14 @@ import type { DraftContent, ReviewDecision, SharedTestCase, TestCaseSummary, Wai
 import type { Me, Person, Settings, Workspace, WorkspaceRole } from '../domain/workspace';
 import type { ProviderId } from '../shared-kernel/providers';
 import type { LibraryCase } from '../domain/stepLibrary';
+import type { HistoryBodyRef, OpenedHistoryEntry, ShareHistoryInput, SharedHistoryEntry } from '../domain/apiHistory';
+import type { DomainProof, HostedSecret, UsageDay } from '../domain/hostedAdmin';
 import type { EnvironmentSaveInput, EnvironmentSaveOutcome, EnvironmentSummary, OpenedEnvironment } from '../domain/environments';
 import type { OpenedRequest, RevisionSummary, SaveOutcome, SavedFolder, SavedTree } from '../domain/savedRequests';
 import type { ApiSuiteRevision, ApiSuiteSaveOutcome, ApiSuiteSummary, OpenedApiSuite } from '../domain/apiSuites';
+import type { CoverageRow, EvidenceLink, KeptOperation } from '../domain/evidence';
 import type { ReusableBlock } from '../shared-kernel/testCases';
+import type { EvidenceExchangeSource } from '@bhramastra/api-core';
 import type {
   SavedRequestContent, SuiteDefinition, BridgeDefinition, ExecutionEvent, WorkbenchAttachment, WorkbenchHelloResponse, WorkbenchOAuthStartRequest, WorkbenchPortReply, WorkbenchRunnerState,
 } from '@bhramastra/api-contracts';
@@ -261,6 +265,15 @@ export interface WorkbenchConnection {
   send(input: WorkbenchSendInput, onUpdate: (update: WorkbenchSendUpdate) => void): { cancel(): void };
 }
 
+/** Kept spec operations and the evidence links a person confirmed (plan 16). */
+export interface EvidenceRepository {
+  operations(workspaceId: string): Promise<KeptOperation[]>;
+  links(workspaceId: string, stepRef?: string): Promise<EvidenceLink[]>;
+  confirm(workspaceId: string, input: { operationId: string; stepRef: string; confidence: number; reason: string; requestId?: string }): Promise<{ id: string }>;
+  remove(workspaceId: string, linkId: string): Promise<void>;
+  coverage(workspaceId: string): Promise<CoverageRow[]>;
+}
+
 /** Saved API Workbench requests, in folders, each save an immutable revision. */
 export interface SavedRequestRepository {
   tree(workspaceId: string): Promise<SavedTree>;
@@ -304,6 +317,33 @@ export interface EnvironmentRepository {
   remove(workspaceId: string, id: string): Promise<void>;
 }
 
+export interface HistoryRepository {
+  settings(workspaceId: string): Promise<{ retentionDays: number }>;
+  list(workspaceId: string, before?: string): Promise<SharedHistoryEntry[]>;
+  get(workspaceId: string, id: string): Promise<OpenedHistoryEntry>;
+  share(workspaceId: string, input: ShareHistoryInput): Promise<{ id: string }>;
+  remove(workspaceId: string, id: string): Promise<void>;
+}
+
+/** Puts a response body into workspace Storage and returns the reference. Behind a port so tests use a fake. */
+export interface HistoryBodyUploader {
+  upload(workspaceId: string, bytes: Uint8Array, contentType: string): Promise<HistoryBodyRef>;
+}
+
+/** Admin-only hosted secrets, usage, retention and proof of domain control (plan 14). No method returns a secret value. */
+export interface HostedAdminRepository {
+  listSecrets(workspaceId: string, environmentId: string): Promise<HostedSecret[]>;
+  /** Write-only: the value goes to the server and is not returned. */
+  setSecret(workspaceId: string, environmentId: string, key: string, value: string): Promise<void>;
+  deleteSecret(workspaceId: string, environmentId: string, key: string): Promise<void>;
+  usage(workspaceId: string, days?: number): Promise<UsageDay[]>;
+  retentionDays(workspaceId: string): Promise<number>;
+  setRetentionDays(workspaceId: string, days: number): Promise<number>;
+  listDomains(workspaceId: string): Promise<DomainProof[]>;
+  startDomainProof(workspaceId: string, host: string): Promise<DomainProof>;
+  removeDomain(workspaceId: string, host: string): Promise<void>;
+}
+
 export interface Services {
   config: AppConfig;
   auth: AuthGateway;
@@ -321,6 +361,13 @@ export interface Services {
   functional?: FunctionalRunner;
   workbenchConnection?: WorkbenchConnection;
   savedRequests: SavedRequestRepository;
+  evidence: EvidenceRepository;
+  /** Where redacted browser exchanges come from. Absent until the extension capture (Browser platform C2) is connected. */
+  evidenceSource?: EvidenceExchangeSource;
   environments?: EnvironmentRepository;
   apiSuites?: ApiSuiteRepository;
+  history?: HistoryRepository;
+  /** Not wired yet: sharing a body needs the Storage bucket. Without it the body option stays off. */
+  historyBodies?: HistoryBodyUploader;
+  hostedAdmin?: HostedAdminRepository;
 }

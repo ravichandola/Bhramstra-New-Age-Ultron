@@ -39,6 +39,28 @@ describe('OAuth 2.0 in a draft', () => {
     expect(secretNameOf(filled())).toBe('client_secret');
   });
 
+  it('saves the password grant with no authorization URL, and a public client may leave the secret empty', () => {
+    const result = authToDefinition(filled({ grant: 'password', authUrl: 'https://auth.test/authorize', secret: '' }));
+    expect(result).toEqual({
+      auth: {
+        type: 'oauth2',
+        values: {
+          grant: 'password', tokenUrl: 'https://auth.test/token', authUrl: '', clientId: '{{client_id}}', scopes: 'read write', audience: '',
+          clientAuth: 'basic', clientSecret: null,
+        },
+      },
+    });
+    expect(authToDefinition(filled({ grant: 'password' }))).toMatchObject({ auth: { values: { clientSecret: { secret: 'client_secret' } } } });
+    expect(authToDefinition(filled({ grant: 'password', secret: 'Bad Name' }))).toMatchObject({ error: expect.stringContaining('secret') });
+  });
+
+  it('has no place for a user name or password, so none is saved or described', () => {
+    const draft = { ...EMPTY_DRAFT, url: 'https://api.test/x', auth: filled({ grant: 'password' }) };
+    const built = draftRequest(draft, { client_id: 'abc' });
+    expect(JSON.stringify(built)).not.toMatch(/username|"password":/i);
+    expect(describeAuth(filled({ grant: 'password', secret: '' }))).toBe('OAuth 2.0 password');
+  });
+
   it('drops the authorization URL for client credentials', () => {
     const result = authToDefinition(filled({ authUrl: 'https://auth.test/authorize' }));
     expect(result).toMatchObject({ auth: { values: { authUrl: '' } } });

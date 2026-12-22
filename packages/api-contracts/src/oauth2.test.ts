@@ -70,7 +70,7 @@ describe('OAuth 2.0 request settings', () => {
 
   it('refuses extra keys, unknown grants and unknown client authentication', () => {
     expect(bridgeAuthSchema.safeParse(withValues(clientCredentials, { accessToken: 'abc' })).success).toBe(false);
-    expect(bridgeAuthSchema.safeParse(withValues(clientCredentials, { grant: 'password' })).success).toBe(false);
+    expect(bridgeAuthSchema.safeParse(withValues(clientCredentials, { grant: 'implicit' })).success).toBe(false);
     expect(bridgeAuthSchema.safeParse(withValues(clientCredentials, { clientAuth: 'jwt' })).success).toBe(false);
   });
 
@@ -152,5 +152,22 @@ describe('OAuth 2.0 bridge messages', () => {
     const base = { type: 'BHRAMASTRA_WORKBENCH_OAUTH_CLEAR_RESULT', version: 1 };
     expect(workbenchOAuthClearResponseSchema.safeParse({ ...base, status: 'ready' }).success).toBe(true);
     expect(workbenchOAuthClearResponseSchema.safeParse({ ...base, status: 'ready', extra: 1 }).success).toBe(false);
+  });
+});
+
+describe('OAuth 2.0 password grant', () => {
+  const pw = (values: Record<string, unknown> = {}) =>
+    ({ ...clientCredentials, values: { ...clientCredentials.values, grant: 'password', clientSecret: null, ...values } });
+
+  it('accepts the grant with or without a client secret name, and holds no user name or password', () => {
+    expect(bridgeAuthSchema.safeParse(pw()).success).toBe(true);
+    expect(bridgeAuthSchema.safeParse(pw({ clientSecret: { secret: 'client_secret' } })).success).toBe(true);
+    expect(bridgeAuthSchema.safeParse(pw({ username: 'ana' })).success).toBe(false);
+    expect(bridgeAuthSchema.safeParse(pw({ password: 'pw' })).success).toBe(false);
+  });
+
+  it('does not ask for an authorization URL, and still checks a client secret that is given', () => {
+    expect(bridgeAuthSchema.safeParse(pw({ authUrl: '' })).success).toBe(true);
+    expect(bridgeAuthSchema.safeParse(pw({ clientSecret: { secret: 'Not A Name' } })).success).toBe(false);
   });
 });

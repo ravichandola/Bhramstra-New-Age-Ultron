@@ -1,5 +1,5 @@
 import {
-  BarChart3, Database, FlaskConical, ToggleRight, FileText, History, KeyRound, Layers, LayoutDashboard, ListChecks, ListTree, Play, Plug, ScanLine, ShieldCheck, Terminal, Users, type LucideIcon,
+  BarChart3, Cloud, Database, FlaskConical, ToggleRight, FileText, History, KeyRound, Layers, LayoutDashboard, ListChecks, ListTree, Link2, Play, Plug, ScanLine, ShieldCheck, Terminal, Users, type LucideIcon,
 } from 'lucide-react';
 import type { ComponentType } from 'react';
 import type { Services } from '../application/ports';
@@ -7,6 +7,8 @@ import type { PageId, ScreenProps } from '../application/screen';
 import type { FeatureId } from '../shared-kernel/features';
 import { ActivityPage } from '../features/activity/ActivityPage';
 import { ApiSuitesPage } from '../features/api-suites/ApiSuitesPage';
+import { EvidencePage } from '../features/api-evidence/EvidencePage';
+import { HostedAdminPage } from '../features/api-workbench/hosted/HostedAdminPage';
 import { WorkbenchPage } from '../features/api-workbench/WorkbenchPage';
 import { FeaturesPage } from '../features/feature-access/FeaturesPage';
 import { FunctionalTestsPage } from '../features/functional-tests/FunctionalTestsPage';
@@ -53,6 +55,7 @@ export const PAGES: ReadonlyArray<PageEntry> = [
   { id: 'runs', feature: 'runs', label: 'Test runs', group: 'Testing', icon: Play, adminOnly: false, Screen: RunsPage },
   { id: 'workbench', label: 'API Workbench', group: 'Testing', icon: Terminal, adminOnly: false, Screen: WorkbenchPage },
   { id: 'api-suites', label: 'API suites', group: 'Testing', icon: ListTree, adminOnly: false, requires: 'apiSuites', Screen: ApiSuitesPage },
+  { id: 'evidence', label: 'API evidence', group: 'Testing', icon: Link2, adminOnly: false, Screen: EvidencePage },
   ...DEV_PAGES,
   { id: 'reports', feature: 'reports', label: 'Reports', group: 'Insights', icon: FileText, adminOnly: false, Screen: ReportsPage },
   { id: 'scans', feature: 'scan', label: 'Scans', group: 'Insights', icon: ScanLine, adminOnly: false, Screen: ScansPage },
@@ -64,4 +67,5 @@ export const PAGES: ReadonlyArray<PageEntry> = [
   { id: 'rules', label: 'Sign-in and review rules', group: 'Manage', icon: ShieldCheck, adminOnly: true, Screen: ReviewRulesPage },
   { id: 'data', label: 'Data and region', group: 'Manage', icon: Database, adminOnly: true, Screen: DataRegionPage },
   { id: 'activity', label: 'Activity log', group: 'Manage', icon: History, adminOnly: true, Screen: ActivityPage },
+  { id: 'workbench-admin', label: 'Workbench hosted', group: 'Manage', icon: Cloud, adminOnly: true, requires: 'hostedAdmin', Screen: HostedAdminPage },
 ];

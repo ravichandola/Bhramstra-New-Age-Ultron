@@ -8,6 +8,7 @@ import type { WorkbenchSend } from './useWorkbenchSend';
 import { ResponseChecksPanel } from './ResponseChecksPanel';
 import { ResponseTimingPanel } from './ResponseTimingPanel';
 import { TestResultsPanel } from './TestResultsPanel';
+import { downloadKeptBody, keptBodyNotice, safeDownloadName, type KeptBody } from './keptBodyDownload';
 import { downloadResponseText, isTextResponse } from './responseTextDownload';
 import { formatBytesCompact, tokenizeJsonLines, type JsonTokenKind } from './workbenchFormat';
 
@@ -162,8 +163,10 @@ type ViewMode = 'pretty' | 'raw' | 'headers' | 'redirects' | 'timing' | 'tests' 
  * single 46px header with response views and status, elapsed-time, and size pills.
  * When `embedded` is false (standalone unit tests), returns null until a send completes.
  */
-export function ResponseViewer({ send, curl, sentBody, embedded = false, onQuickSend, layout = 'bottom', onToggleLayout, checks = null }: {
+export function ResponseViewer({ send, curl, sentBody, embedded = false, onQuickSend, layout = 'bottom', onToggleLayout, checks = null, keptBody = null }: {
   send: WorkbenchSend;
+  /** The body as bytes when it was kept completely; never rendered, only downloaded. */
+  keptBody?: KeptBody | null;
   curl?: string;
   /** Metadata-only summary of the multipart/binary body last sent (never holds bytes). */
   sentBody?: SentBodySummary | null;
@@ -281,6 +284,16 @@ export function ResponseViewer({ send, curl, sentBody, embedded = false, onQuick
               <span className="hidden rounded-full border border-wb-line bg-wb-elevated px-2 py-0.5 text-wb-muted sm:inline">
                 {formatBytesCompact(byteLength(state.body))}
               </span>
+              {keptBody?.bytes && keptBody.complete && <button
+                type="button"
+                aria-label="Download response"
+                title="Download response"
+                onClick={() => downloadKeptBody(keptBody.bytes!, safeDownloadName(state.headers))}
+                className="flex size-7 items-center justify-center rounded-md border-0 bg-transparent text-wb-muted transition hover:bg-wb-hover hover:text-wb-text"
+              >
+                <Download size={14} aria-hidden="true" />
+              </button>}
+              {keptBody && keptBodyNotice(keptBody) && <span className="rounded-full border border-wb-line bg-wb-elevated px-2 py-0.5 text-wb-muted">{keptBodyNotice(keptBody)}</span>}
               {canDownloadText && <button
                 type="button"
                 aria-label="Download response text"

@@ -52,4 +52,20 @@ describe('AuthSection: OAuth 2.0', () => {
     render(<Harness start={{ type: 'profile', name: 'missing' }} authProfiles={authProfiles} />);
     expect(screen.getByRole('alert')).toHaveTextContent(/not found in the active environment/i);
   });
+
+  it('offers the password grant with a warning, no authorization URL, and no place to type a password', async () => {
+    render(<Harness start={authForType('oauth2')} />);
+    await userEvent.selectOptions(screen.getByLabelText('Grant type'), 'password');
+    expect(screen.getByRole('option', { name: /Password/ })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Authorization URL')).not.toBeInTheDocument();
+    expect(screen.getByText(/RFC 9700/)).toBeInTheDocument();
+    expect(screen.getByText(/never saved/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^(User name|Username|Password)$/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Leave it empty for a public client/)).toBeInTheDocument();
+  });
+
+  it('shows no warning for the other grants', async () => {
+    render(<Harness start={authForType('oauth2')} />);
+    expect(screen.queryByText(/RFC 9700/)).not.toBeInTheDocument();
+  });
 });
