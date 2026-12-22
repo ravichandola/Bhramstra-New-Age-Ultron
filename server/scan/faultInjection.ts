@@ -57,6 +57,10 @@ export interface FaultPassOptions {
 
 export type { FaultPassResult };
 
+/** How long a faulted load waits for an API the page calls late, and the time it always leaves for the rest. */
+const LATE_CALL_WAIT_MS = 2500;
+const LATE_CALL_RESERVE_MS = 4000;
+
 async function loadWithFault(
   opts: FaultPassOptions,
   candidate: FaultCandidate,
@@ -73,6 +77,7 @@ async function loadWithFault(
     pageOrigin = undefined;
   }
   page.on('pageerror', (err) => seen.push(describeException(err, pageOrigin)));
+  let faultedRequests = 0;
 
   try {
     // Faulted requests are answered here and never reach the network. Everything else falls
@@ -82,6 +87,7 @@ async function loadWithFault(
       const method = req.method();
       const type = req.resourceType();
       if ((method === 'GET' || method === 'HEAD') && (type === 'xhr' || type === 'fetch') && endpointKey(req.url()) === key) {
+        faultedRequests += 1;
         if (kind === 'network_error') {
           await route.abort('failed');
         } else if (kind === 'empty_body') {
@@ -100,12 +106,18 @@ async function loadWithFault(
 
     const remaining = opts.deadlineAt - Date.now();
     const nav = await opts.navigate(page, candidate.navigateUrl, Math.min(4000, remaining));
-    if (nav.kind !== 'loaded') return { faulted: null, newExceptions: [] };
+    if (nav.kind !== 'loaded') return { faulted: null, newExceptions: [], faultedRequests };
 
     await page
       .waitForLoadState('networkidle', { timeout: Math.min(1500, Math.max(200, opts.deadlineAt - Date.now())) })
       .catch(() => {});
     await page.waitForTimeout(Math.min(300, Math.max(0, opts.deadlineAt - Date.now())));
+    if (faultedRequests === 0) {
+      // An API called late in the crawl would otherwise be judged before its fault happens: a pass for nothing.
+      const until = Date.now() + Math.min(LATE_CALL_WAIT_MS, Math.max(0, opts.deadlineAt - Date.now() - LATE_CALL_RESERVE_MS));
+      while (faultedRequests === 0 && Date.now() < until) await page.waitForTimeout(200);
+      if (faultedRequests > 0) await page.waitForTimeout(Math.min(800, Math.max(0, opts.deadlineAt - Date.now())));
+    }
 
     const faulted = await page.evaluate(collectResilienceProbe).catch(() => null);
     const fresh = new Map<string, FaultException>();
@@ -114,9 +126,9 @@ async function loadWithFault(
         fresh.set(e.key, { errorClass: e.errorClass, where: e.where });
       }
     }
-    return { faulted, newExceptions: [...fresh.values()] };
+    return { faulted, newExceptions: [...fresh.values()], faultedRequests };
   } catch {
-    return { faulted: null, newExceptions: [] };
+    return { faulted: null, newExceptions: [], faultedRequests };
   } finally {
     await page.close().catch(() => {});
   }

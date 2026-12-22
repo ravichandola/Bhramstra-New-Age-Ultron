@@ -6,7 +6,7 @@ import { validateScanRequest } from '../validate';
 
 const probe = (over: Partial<FaultRun['baseline']> = {}) => ({ textLength: 1000, interactiveCount: 10, errorUiCount: 0, busyCount: 0, ...over });
 const run = (over: Partial<FaultRun> = {}): FaultRun => ({
-  kind: 'http_500', endpoint: 'GET /api/products', baseline: probe(), faulted: probe(), newExceptions: [], ...over,
+  kind: 'http_500', endpoint: 'GET /api/products', baseline: probe(), faulted: probe(), newExceptions: [], faultedRequests: 1, ...over,
 });
 const evalRun = (r: FaultRun) => evaluateFaultRun({ pageId: 'p1', pageUrl: 'http://x/shop', run: r, failSeverity: 'medium' });
 
@@ -64,6 +64,19 @@ describe('evaluateFaultRun', () => {
     const r = evalRun(run({ faulted: null }));
     expect(r.outcomes).toEqual([]);
     expect(r.coverageEvents[0]).toMatchObject({ code: 'resilience_skipped' });
+  });
+
+  it('reports coverage, not a pass, when the page never made the request that was set to fail', () => {
+    const r = evalRun(run({ faultedRequests: 0 }));
+    expect(r.outcomes).toEqual([]);
+    expect(r.coverageEvents).toEqual([
+      expect.objectContaining({ code: 'resilience_skipped', message: expect.stringContaining('never requested GET /api/products') }),
+    ]);
+  });
+
+  it('does not blame an exception on a fault that never fired', () => {
+    const r = evalRun(run({ faultedRequests: 0, faulted: probe({ textLength: 0 }), newExceptions: [{ errorClass: 'TypeError' }] }));
+    expect(r.outcomes).toEqual([]);
   });
 });
 

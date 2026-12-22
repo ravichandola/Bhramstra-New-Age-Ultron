@@ -52,6 +52,8 @@ export interface FaultLoad {
   /** Null when the page could not be inspected while the fault was active. */
   faulted: ResilienceProbe | null;
   newExceptions: FaultException[];
+  /** Requests to the endpoint that were answered with the fault during this load. */
+  faultedRequests: number;
 }
 
 export interface FaultPassResult {
@@ -105,12 +107,12 @@ export async function runFaultLoop<C extends FaultCandidate>(opts: FaultLoopOpti
         const endpoint = `GET ${sanitizeScanPath(new URL(key).pathname)}`;
         opts.onProgress(`Simulating failure of ${endpoint}`);
         result.loads += 1;
-        const { faulted, newExceptions } = await opts.loadFaulted(candidate, baseline, key, kind);
+        const { faulted, newExceptions, faultedRequests } = await opts.loadFaulted(candidate, baseline, key, kind);
         const evaluated = evaluateFaultRun({
           pageId: candidate.pageId,
           pageUrl: candidate.navigateUrl,
           failSeverity: opts.domainProfile.severityDefaults.FAULT_HANDLING,
-          run: { kind, endpoint, baseline: baseline.baseline, faulted, newExceptions },
+          run: { kind, endpoint, baseline: baseline.baseline, faulted, newExceptions, faultedRequests },
         });
         const outcomes = result.outcomesByPage.get(candidate.pageId) ?? [];
         outcomes.push(...evaluated.outcomes);

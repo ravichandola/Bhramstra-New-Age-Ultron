@@ -25,6 +25,8 @@ export interface FaultRun {
   faulted: ResilienceProbe | null;
   /** Exceptions that were absent from the baseline visit. */
   newExceptions: FaultException[];
+  /** Requests that were actually answered with the fault. Zero means nothing was tested. */
+  faultedRequests: number;
 }
 
 export interface FaultEvaluationInput {
@@ -66,19 +68,14 @@ export function evaluateFaultRun(input: FaultEvaluationInput): FaultEvaluationRe
     occurrenceCount: 1,
   };
 
-  if (!run.faulted) {
-    return {
-      outcomes: [],
-      coverageEvents: [
-        {
-          code: 'resilience_skipped',
-          message: `The page could not be inspected while ${run.endpoint} was failing`,
-          pageId: input.pageId,
-          target: pageUrl,
-          count: 1,
-        },
-      ],
-    };
+  const skipped = (message: string): FaultEvaluationResult => ({
+    outcomes: [],
+    coverageEvents: [{ code: 'resilience_skipped', message, pageId: input.pageId, target: pageUrl, count: 1 }],
+  });
+  if (!run.faulted) return skipped(`The page could not be inspected while ${run.endpoint} was failing`);
+  // The same page with no failure looks usable, so judging it would report a pass for a test that never ran.
+  if (run.faultedRequests === 0) {
+    return skipped(`The page never requested ${run.endpoint} while it was set to fail, so its failure handling was not tested`);
   }
 
   const outcomes: CheckOutcome[] = [];
