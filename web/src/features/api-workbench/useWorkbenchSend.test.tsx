@@ -93,3 +93,49 @@ describe('useWorkbenchSend', () => {
     expect(result.current.state.phase).toBe('idle');
   });
 });
+
+describe('useWorkbenchSend: runners', () => {
+  const caps = {
+    runner: 'companion', protocol: 1, forbiddenHeaders: true, redirectHops: true, cookieJar: true, phaseTiming: true, http2: true,
+    maxBodyBytes: 100, privateNetwork: true, cookieHeader: true, rawCapture: false, concurrentSends: false,
+  } as const;
+
+  function withRunners(list: unknown) {
+    const sendMock = vi.fn((_input, _onUpdate) => ({ cancel: vi.fn() }));
+    const runners = vi.fn(async () => list as never);
+    const services = { workbenchConnection: { check: vi.fn(), send: sendMock, runners } } as unknown as Services;
+    const wrapper = ({ children }: { children: ReactNode }) => <ServicesProvider services={services}>{children}</ServicesProvider>;
+    return { ...renderHook(() => useWorkbenchSend('u1', 'w1'), { wrapper }), sendMock, runners };
+  }
+
+  it('sends from the browser unless the Computer runner is chosen and ready', async () => {
+    const { result, sendMock } = withRunners([{ runner: 'browser', state: 'ready' }, { runner: 'companion', state: 'ready', capabilities: caps, keyring: 'unavailable' }]);
+    await vi.waitFor(() => expect(result.current.runners).toHaveLength(2));
+    expect(result.current.runner).toBe('browser');
+    act(() => { result.current.send(request); });
+    expect(sendMock.mock.calls[0]![0]).not.toHaveProperty('runner');
+    act(() => result.current.reset());
+
+    act(() => result.current.chooseRunner!('companion'));
+    expect(result.current.runner).toBe('companion');
+    act(() => { result.current.send(request); });
+    expect(sendMock.mock.calls[1]![0]).toMatchObject({ runner: 'companion' });
+  });
+
+  it('falls back to the browser when the companion is not ready, even if it was chosen', async () => {
+    const { result, sendMock } = withRunners([{ runner: 'browser', state: 'ready' }, { runner: 'companion', state: 'unavailable' }]);
+    await vi.waitFor(() => expect(result.current.runners).toHaveLength(2));
+    act(() => result.current.chooseRunner!('companion'));
+    expect(result.current.runner).toBe('browser');
+    act(() => { result.current.send(request); });
+    expect(sendMock.mock.calls[0]![0]).not.toHaveProperty('runner');
+  });
+
+  it('has no runners when the extension cannot list them, and asks again on refresh', async () => {
+    const { result, runners } = withRunners('unavailable');
+    await vi.waitFor(() => expect(runners).toHaveBeenCalledOnce());
+    expect(result.current.runners).toEqual([]);
+    act(() => result.current.refreshRunners!());
+    await vi.waitFor(() => expect(runners).toHaveBeenCalledTimes(2));
+  });
+});

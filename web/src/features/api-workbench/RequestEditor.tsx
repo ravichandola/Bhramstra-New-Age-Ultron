@@ -37,6 +37,7 @@ import { ResponseViewer } from './ResponseViewer';
 import { VariableUrlInput } from './VariableUrlInput';
 import { isBusy } from './sendState';
 import { SendProgress } from './SendProgress';
+import { RunnerPicker } from './RunnerPicker';
 import type { WorkbenchSend } from './useWorkbenchSend';
 import { profileVariableMap, type VariableProfile } from './variableProfiles';
 import { buildCurlCommand, formatBytesCompact, methodTextClass, prettyJson, resolveInlineUrl, type CurlShell } from './workbenchFormat';
@@ -469,6 +470,8 @@ export function RequestEditor({ draft, onChange, send, onSendStarted, onCopyCurl
                     <MenuItem icon={Terminal} onSelect={() => void handleCopyCurl('cmd')}>Copy as cURL (cmd.exe)</MenuItem>
                   </MenuContent>
                 </Menu>
+
+                <RunnerPicker send={send} />
 
                 {send?.busy ? (
                   <button

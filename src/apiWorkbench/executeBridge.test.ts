@@ -721,3 +721,79 @@ describe('execute bridge: OAuth 2.0', () => {
     expect(JSON.stringify(port.posted)).toContain('host_not_allowed');
   });
 });
+
+describe('execute bridge: the Computer runner', () => {
+  const approved = () => withApproval({ v: 1, items: [] }, userId, 'https://api.test', 1);
+
+  function withCompanion(opts: { store?: ApprovalStore; outcome?: ApprovalOutcome } = {}) {
+    const base = setup({ store: opts.store ?? approved(), ...(opts.outcome ? { outcome: opts.outcome } : {}) });
+    const companionExecute = vi.fn(async (_request: unknown, sink: { emit(e: ExecutionEvent): void }) => {
+      sink.emit({ executionId, seq: 1, type: 'accepted', data: {} });
+      sink.emit({ executionId, seq: 2, type: 'completed', data: { outcome: 'response', status: 200, truncated: false } });
+    });
+    const onConnect = createExecuteBridge({
+      origin, access: base.access, approvals: base.approvals, prompt: base.prompt, createRunner: base.createRunner,
+      companion: { execute: companionExecute as never },
+    });
+    return { ...base, onConnect, companionExecute };
+  }
+
+  it('forwards an approved request to the companion with the origins this extension approved', async () => {
+    const { onConnect, companionExecute, createRunner } = withCompanion();
+    const p = fakePort();
+    onConnect(p.port);
+    p.send(execute({ runner: 'companion', environmentId: 'env-7' }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(createRunner).not.toHaveBeenCalled();
+    expect(companionExecute).toHaveBeenCalledOnce();
+    const [request] = companionExecute.mock.calls[0] as unknown as [{ protocol: number; environmentId: string; approvedOrigins: string[] }];
+    expect(request).toMatchObject({ protocol: 1, environmentId: 'env-7', approvedOrigins: ['https://api.test'] });
+    expect(p.posted.map((m) => m.event?.type)).toEqual(['accepted', 'completed']);
+  });
+
+  it('still asks the person to approve a new destination, and refuses when they say no', async () => {
+    const { onConnect, companionExecute, prompt } = withCompanion({ store: { v: 1, items: [] }, outcome: 'denied' });
+    const p = fakePort();
+    onConnect(p.port);
+    p.send(execute({ runner: 'companion' }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(prompt.request).toHaveBeenCalled();
+    expect(companionExecute).not.toHaveBeenCalled();
+    expect(p.posted.at(-1)).toEqual(refused('approval_denied'));
+  });
+
+  it('refuses when this build has no companion, instead of sending from the browser', async () => {
+    const { onConnect, createRunner } = setup({ store: approved() });
+    const p = fakePort();
+    onConnect(p.port);
+    p.send(execute({ runner: 'companion' }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(createRunner).not.toHaveBeenCalled();
+    expect(p.posted).toEqual([refused('incompatible')]);
+  });
+
+  it('lets a request that cannot be compiled fail the usual way, without reaching the companion', async () => {
+    const { onConnect, companionExecute, createRunner } = withCompanion();
+    const p = fakePort();
+    onConnect(p.port);
+    p.send(execute({ runner: 'companion', definition: { ...definition, url: 'not a url' } }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(companionExecute).not.toHaveBeenCalled();
+    expect(createRunner).toHaveBeenCalledWith([], undefined);
+  });
+
+  it('stops the companion when the Console cancels', async () => {
+    const base = withCompanion();
+    let signal: AbortSignal | undefined;
+    const onConnect = createExecuteBridge({
+      origin, access: base.access, approvals: base.approvals, prompt: base.prompt, createRunner: base.createRunner,
+      companion: { execute: (async (_request: unknown, _sink: unknown, s: AbortSignal) => { signal = s; await new Promise(() => undefined); }) as never },
+    });
+    const p = fakePort();
+    onConnect(p.port);
+    p.send(execute({ runner: 'companion' }));
+    await vi.advanceTimersByTimeAsync(0);
+    p.send({ type: 'BHRAMASTRA_WORKBENCH_CANCEL', version: 1, executionId });
+    expect(signal?.aborted).toBe(true);
+  });
+});

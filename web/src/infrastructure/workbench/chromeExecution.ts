@@ -38,6 +38,8 @@ export function startExecution(
     userId: input.userId, workspaceId: input.workspaceId, definition: input.definition, variables: input.variables,
     ...(input.attachments?.length ? { attachments: input.attachments } : {}),
     ...(input.allowedHosts?.length ? { allowedHosts: input.allowedHosts } : {}),
+    ...(input.runner === 'companion' ? { runner: input.runner } : {}),
+    ...(input.runner === 'companion' && input.environmentId ? { environmentId: input.environmentId } : {}),
   });
   let finished = false;
   const finish = (update: WorkbenchSendUpdate) => {

@@ -10,7 +10,7 @@
     "zip": "node scripts/store/package.mjs",
     "typecheck": "wxt prepare && tsc --noEmit && tsc -p server/tsconfig.json --noEmit",
     "typecheck:server": "tsc -p server/tsconfig.json --noEmit",
-    "build:server": "esbuild cli=server/scan/cli.ts companion=server/scan/companion.ts fixtureServer=server/scan/fixtureServer.ts nativeHost=server/scan/nativeHost.ts install=server/install/cli.ts --bundle --platform=node --format=esm --packages=external --outdir=dist-server --out-extension:.js=.mjs",
+    "build:server": "esbuild cli=server/scan/cli.ts companion=server/scan/companion.ts fixtureServer=server/scan/fixtureServer.ts nativeHost=server/scan/nativeHost.ts install=server/install/cli.ts --bundle --platform=node --format=esm --external:playwright --external:playwright-core --external:@playwright/test --external:pdfjs-dist --external:undici --outdir=dist-server --out-extension:.js=.mjs",
     "build:cli": "esbuild bhramastra-api=server/api/cli/cli.ts --bundle --platform=node --format=esm --target=node20 --banner:js=\"import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);\" --outdir=dist-server --out-extension:.js=.mjs",
     "companion:install-host": "pnpm run build:server && node dist-server/install.mjs install",
     "scan:cli": "pnpm run build:server && node dist-server/cli.mjs",
@@ -41,6 +41,7 @@
   "dependencies": {
     "@bhramastra/api-contracts": "workspace:*",
     "@bhramastra/api-core": "workspace:*",
+    "@bhramastra/api-node": "workspace:*",
     "@bhramastra/ui": "workspace:*",
     "@fontsource/inter": "^5.2.5",
     "@fontsource/jetbrains-mono": "^5.2.5",
