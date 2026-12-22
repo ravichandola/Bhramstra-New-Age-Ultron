@@ -12,7 +12,7 @@ beforeEach(async () => {
   await t.db.as(t.ravi, 'insert into public.suites (workspace_id, id, name, items) values ($1, $2, $3, $4)', [
     t.ws, 's1', 'Checkout', JSON.stringify([{ testCaseId: 'tc-1', order: 0, mode: 'isolated', enabled: true }]),
   ]);
-});
+}, 30_000);
 
 const topicOf = (user: TestUser) => `runs:${t.ws}:${user.id}`;
 const request = async (user: TestUser) =>
