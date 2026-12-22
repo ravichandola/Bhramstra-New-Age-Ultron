@@ -10,8 +10,8 @@
 --     unnecessary write amplification.)
 -- ---------------------------------------------------------------------------------------------------------
 
-create index if not exists api_artifacts_workspace_created
-  on private.api_artifacts (workspace_id, created_at desc);
+create index if not exists api_artifacts_workspace
+  on private.api_artifacts (workspace_id);
 
 create index if not exists api_history_bodies_workspace
   on private.api_history_bodies (workspace_id);
