@@ -622,8 +622,13 @@ export function dataTemplateCsv(columns: readonly DataColumn[]): string {
   return `${columns.map((c) => cell(c.column)).join(',')}\n${columns.map((c) => cell(c.recorded)).join(',')}\n`;
 }
 
-/** Reads the data file at run time. Generated into data-driven specs; the panel's paste reads tables the same way. */
-const DATA_ROW_LOADER = String.raw`// Data-driven: one run per row of DATA_FILE (.csv or .json). Columns are field names, matched ignoring case and
+
+/**
+ * The data-file reader of a data-driven spec, for these column names. It reads a table the way the panel's paste does.
+ * The text lives in the function so bundles that never export a spec (the ci-suites function) leave it out.
+ */
+export function dataRowLines(file: string | undefined, columns: readonly string[]): string[] {
+  const loader = String.raw`// Data-driven: one run per row of DATA_FILE (.csv or .json). Columns are field names, matched ignoring case and
 // extra spaces; an empty cell keeps the recorded value. Without a file the test runs once with the recorded values.
 const columnKey = (header: string) => header.trim().replace(/\s+/g, ' ').toLowerCase();
 const csvRows = (text: string): string[][] => {
@@ -670,12 +675,9 @@ const loadRows = (file: string | undefined, columns: readonly string[]): Record<
   if (unknown.size) throw new Error(file + ': no field is called ' + [...unknown].map((n) => JSON.stringify(n)).join(', ') + '. Columns: ' + columns.join(', ') + '.');
   return rows.length ? rows : [{}];
 };`;
-
-/** The data-file reader of a data-driven spec, for these column names. */
-export function dataRowLines(file: string | undefined, columns: readonly string[]): string[] {
   return [
     `const ROW_NAME = /${ROW_NAME_HEADER.source}/;`,
-    ...DATA_ROW_LOADER.split('\n'),
+    ...loader.split('\n'),
     `const DATA_ROWS = loadRows(process.env.DATA_FILE${file ? ` ?? ${JSON.stringify(file)}` : ''}, ${JSON.stringify(columns)});`,
     'const pick = (row: Record<string, string>, column: string, recorded: string) => row[column] ?? recorded;',
     '',
