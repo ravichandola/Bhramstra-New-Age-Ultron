@@ -1,5 +1,5 @@
 import { BRIDGE_LIMITS } from '@bhramastra/api-contracts';
-import type { Transport, TransportAttachment, TransportResult } from '@bhramastra/api-core';
+import { encodeMultipart, type Transport, type TransportAttachment, type TransportResult } from '@bhramastra/api-core';
 
 const maxRequestBytes = 2 * 1024 * 1024;
 const maxTimerDelay = 2_147_483_647;
@@ -14,10 +14,14 @@ function toOwnedBytes(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
   return copy;
 }
 
+function randomHex(bytes: number): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 function buildRequestBody(
   body: Parameters<Transport['send']>[0]['body'],
   attachments: readonly TransportAttachment[] = [],
-): { ok: true; body?: BodyInit; contentType?: string; dropContentType?: boolean } | { ok: false; error: TransportResult } {
+): { ok: true; body?: BodyInit; contentType?: string; forceContentType?: boolean } | { ok: false; error: TransportResult } {
   if (!body) return { ok: true };
   if (body.kind === 'raw' || body.kind === 'urlencoded') {
     if (body.text.length > maxRequestBytes || new TextEncoder().encode(body.text).byteLength > maxRequestBytes) {
@@ -47,24 +51,11 @@ function buildRequestBody(
       contentType: body.contentType || file.contentType || 'application/octet-stream',
     };
   }
-  const form = new FormData();
-  for (let i = 0; i < body.parts.length; i++) {
-    const part = body.parts[i]!;
-    if (part.kind === 'text') {
-      if (part.contentType) {
-        form.append(part.key, new Blob([part.value], { type: part.contentType }));
-      } else {
-        form.append(part.key, part.value);
-      }
-      continue;
-    }
-    const file = byIndex.get(i);
-    if (!file) return { ok: false, error: { outcome: 'config_error', code: 'missing_file', name: part.key } };
-    const blob = new Blob([toOwnedBytes(file.bytes)], { type: part.contentType || file.contentType || 'application/octet-stream' });
-    form.append(part.key, blob, file.fileName);
-  }
-  // Fetch must generate the multipart boundary itself; never send a caller-supplied Content-Type.
-  return { ok: true, body: form, dropContentType: true };
+  // Encoded here rather than by FormData, which turns a typed text part into a file called "blob": the companion
+  // sends the same request as a field, and a server can accept one and refuse the other.
+  const encoded = encodeMultipart(body, attachments, `----bhramastra${randomHex(12)}`);
+  if (!encoded.ok) return { ok: false, error: { outcome: 'config_error', code: 'missing_file', name: encoded.missingPart } };
+  return { ok: true, body: toOwnedBytes(encoded.bytes), contentType: encoded.contentType, forceContentType: true };
 }
 
 interface Options {
@@ -107,8 +98,9 @@ export function createBrowserTransport({ isApproved, fetchRequest }: Options): T
       let outgoing: Request;
       try {
         const headers = new Headers(request.headers);
-        if (built.dropContentType) {
-          headers.delete('Content-Type');
+        if (built.forceContentType && built.contentType) {
+          // Multipart carries its boundary in the Content-Type, so the caller's own value cannot be kept.
+          headers.set('Content-Type', built.contentType);
         } else if (built.contentType && !headers.has('Content-Type')) {
           headers.set('Content-Type', built.contentType);
         }

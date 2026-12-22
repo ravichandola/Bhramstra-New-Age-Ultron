@@ -76,7 +76,7 @@ describe('Workbench browser Fetch transport', () => {
     expect(explicitType.headers.get('Content-Type')).toBe('application/custom');
   });
 
-  it('sends multipart text and file parts with Fetch-generated boundary and omits caller Content-Type', async () => {
+  it('sends multipart text and file parts with its own boundary in place of the caller Content-Type', async () => {
     const { send, fetchRequest } = setup();
     const bytes = new Uint8Array([0x41, 0x42, 0x43]);
     const multipart: TransportRequest = {
@@ -96,13 +96,14 @@ describe('Workbench browser Fetch transport', () => {
     ]);
     const outgoing = fetchRequest.mock.calls[0]?.[0];
     if (!(outgoing instanceof Request)) throw new Error('Expected a native Request');
-    expect(outgoing.headers.get('Content-Type')).toMatch(/^multipart\/form-data; boundary=/);
+    expect(outgoing.headers.get('Content-Type')).toMatch(/^multipart\/form-data; boundary=-{4}bhramastra[0-9a-f]{24}$/);
+    const raw = await outgoing.clone().text();
+    // Like the companion: a typed text part is a field (no file name), so servers read it as a form value.
+    expect(raw).toContain('Content-Disposition: form-data; name="meta"\r\nContent-Type: application/json\r\n\r\n{"ok":true}\r\n');
+    expect(raw).not.toContain('filename="blob"');
     const parsed = await outgoing.formData();
     expect(parsed.get('tag')).toBe('first');
-    const meta = parsed.get('meta');
-    expect(meta).toBeInstanceOf(Blob);
-    expect((meta as Blob).type).toBe('application/json');
-    expect(await (meta as Blob).text()).toBe('{"ok":true}');
+    expect(parsed.get('meta')).toBe('{"ok":true}');
     const file = parsed.get('doc');
     expect(file).toBeInstanceOf(File);
     expect((file as File).name).toBe('sample.bin');
