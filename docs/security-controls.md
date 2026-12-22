@@ -126,18 +126,37 @@ Apply the additive migration before its callers, first on disposable data. Verif
 
 ## Control delivery table
 
-All controls remain blocked for shared pilot release. Results describe partial evidence only.
+All controls remain blocked for shared pilot or production release until live staging/deployment evidence is collected. Results below reflect verified local code, PGlite ordinary-role database tests, and offline contract tests on branch `feature/security-controls-sec-01-11`.
 
-| Control | Changed / inspected paths | Test IDs | Result | External evidence needed | Release |
+**Release gates:**
+- **Shared execution:** Disabled (`shared_execution_enabled = false`)
+- **Production execution:** Disabled (`production_execution_enabled = false`)
+- **Enterprise SSO:** Unavailable until live customer tenant federation/offboarding verified (`sso_enabled = false`)
+- **Untrusted hosted scripts:** Disabled (`untrusted_scripts_enabled = false`)
+
+| Control | Changed / verified paths | Test IDs | Result | External evidence needed | Release |
 | --- | --- | --- | --- | --- | --- |
-| SEC-01 | `security.ts`, security foundation SQL/tests | T01–T02 | Partial policy and closure | Concurrent PostgreSQL and scoped CI | Blocked |
-| SEC-02 | Security Center; existing auth gateway inspected | T03–T04 | Missing adapter, explicit unavailable | Customer federation/offboarding | Blocked |
-| SEC-03 | SQL privileged guards; `accountSecurity.ts`, Security Center | T05–T06 | Partial; fresh proof unavailable | Live MFA/recovery | Blocked |
-| SEC-04 | SQL resolver and secret-change guards | T07–T08 | Partial; resolution closed | Provider and approved injection/output | Blocked |
-| SEC-05 | `supabaseAuthorizer.ts`, guarded transport, CLI `publish.ts`, Node `connect.ts` / `tlsPolicy.test.ts` | T09–T10 | HTTPS and local TLS refusal tested; infrastructure unverified | Hosted wiring, encryption, restore, rotation | Blocked |
-| SEC-06 | Security audit table and policy RPC | T11–T12 | Partial safe decision events | Durable mutation/denial coverage | Blocked |
-| SEC-07 | Existing redaction and recorder inspected | T13–T14 | Partial existing controls | Comprehensive sink inspection | Blocked |
-| SEC-08 | SQL policy scope; existing RLS/storage inspected | T15–T16 | Partial; downloads remain gap | Real Storage/events/DB | Blocked |
-| SEC-09 | Existing Native Git scanner inspected | T17–T18 | Partial existing detector | Universal persistence enforcement | Blocked |
-| SEC-10 | Unsafe cleanup closed | T19–T20 | Partial containment; ledger missing | Backup windows and restore replay | Blocked |
-| SEC-11 | Gateway origin/dispatch/redirect checks | T21–T22 | Partial fake transport evidence | Network isolation, tickets, cleanup | Blocked |
+| SEC-01 | `packages/api-contracts/src/security.ts`, `20270110090000_security_foundation.sql`, `20270112090000_security_execution_policy.sql`, `securityFoundation.test.ts`, `securityExecutionPolicy.test.ts` | T01–T02 | Verified in PGlite: explicit Executor grant required, Viewer/ungranted denied, ownership safeguards | Real PostgreSQL concurrency test and expiring CI service account rollout | Blocked |
+| SEC-02 | `packages/api-contracts/src/ssoPolicy.ts`, `20270115090000_security_enterprise_sso.sql`, `ssoPolicy.test.ts`, `securityEnterpriseSso.test.ts`, `SecurityPage.tsx` | T03–T04 | Verified offline/PGlite: `(provider, subject)` binding, no domain-only join, password blocked under SSO-only, recovery gate before enforcement, deprovisioning blocks access | Live customer SAML/OIDC federation, recovery drill, and offboarding test | Blocked |
+| SEC-03 | `20270111090000_security_action_proofs.sql`, `supabase/functions/security-challenge/`, `supabase/functions/_shared/securityChallenge*.ts`, `accountSecurity.ts`, `SecurityPage.tsx` | T05–T06 | Verified offline/PGlite: action-bound challenge intents, single-use proof consumption, session revocation check, AAL2 != fresh proof | Live Supabase TOTP verification, factor removal, and audited recovery drill | Blocked |
+| SEC-04 | `packages/api-contracts/src/executionPolicy.ts`, `20270112090000_security_execution_policy.sql`, `server/api/security/executionBroker.ts`, `executionRpc.ts` | T07–T08 | Verified offline/PGlite: unbound resolver closed, immutable template/environment binding, finite output allowlist, echo suppression, revocation check before dispatch | Live Vault provider identity, staging fixture rotation, and OS keychain replacement for Chrome local storage (`src/apiWorkbench/secretStore.ts`) | Blocked |
+| SEC-05 | `supabaseAuthorizer.ts`, `guardedTransport.ts`, `server/api/cli/publish.ts`, `packages/api-node/src/connect.ts`, `tlsPolicy.test.ts` | T09–T10 | HTTPS and local untrusted-TLS refusal tested | Hosted transport wiring, provider encryption verification, KMS key rotation, and encrypted restore rehearsal | Blocked |
+| SEC-06 | `20270110090000_security_foundation.sql`, `20270111090000_security_action_proofs.sql`, `securityFoundation.test.ts` | T11–T12 | Verified in PGlite: append-only safe event schema, scoped reads, mutations denied, audit write failure blocks allow decision | Transactional coverage for all legacy RPCs and durable outbox for rolled-back denials | Blocked |
+| SEC-07 | `packages/api-core/src/evidence/safety.ts`, `safety.test.ts`, `packages/api-core/src/responseRedaction.ts`, `src/backend/redactForUpload.ts` | T13–T14 | Verified offline: mixed-case headers, cookies, nested JSON, URLs, form bodies masked; raw body off by default; malformed/oversized/binary omitted; skipped/truncated/blocked required checks never pass; AI untrusted-data framing | Full sink inspection across recorder storage, exports, traces, support bundles, and Jira/AI flows | Blocked |
+| SEC-08 | `20270113090000_security_evidence_lifecycle.sql`, `supabase/functions/security-download/`, `web/src/infrastructure/supabase/reportRepository.ts` | T15–T16 | Verified offline/PGlite: server-derived path, restrictive Storage policies, no signed URLs, double-checked authorization around download, cross-tenant denial | Live Supabase Storage/Realtime/RLS verification across mixed-role users | Blocked |
+| SEC-09 | `packages/api-contracts/src/secretScanner.ts`, `20270114090000_security_secret_findings.sql`, `secretScanner.test.ts`, `securitySecretScanning.test.ts` | T17–T18 | Verified offline/PGlite: blocks high-confidence vendor keys/JWT/Bearer/private keys/URL userinfo, allows `{{secret.NAME}}` placeholders, warns on uncertain assignments, expiring exceptions, SQL triggers on request/environment/suite revisions, zero raw values in errors/findings | Wire scanner into every client autosave, sync, export, and AI draft entrypoint | Blocked |
+| SEC-10 | `20270113090000_security_evidence_lifecycle.sql`, `server/api/security/evidenceCleanup.ts`, `securityEvidenceLifecycle.test.ts`, `evidenceCleanup.test.ts` | T19–T20 | Verified offline/PGlite: fake UTC clock expiry blocks reads before purge, holds remain inaccessible, multi-store cleanup ledger fences retries across outages | Customer retention agreement, provider backup expiry windows, and live restore deletion replay | Blocked |
+| SEC-11 | `packages/api-contracts/src/agentTicket.ts`, `server/api/security/executionNetwork.ts`, `guardedTransport.ts`, `agentTicket.test.ts`, `executionNetwork.test.ts` | T21–T22 | Verified offline: pinned DNS destination guard, redirects disabled, single-use actor/workspace/revision/runner tickets, no cloud fallback, imported scripts classified disabled/blocked | Deployed network egress controls, ephemeral isolation runtime (if scripts ever enabled), and cookie/temp cleanup verification | Blocked |
+
+## Additional verification on 2026-12-22 (vertical slices)
+
+| Commit / check | Result |
+| --- | --- |
+| `b86f0c2c` Action-bound MFA proofs (`securityActionProofs.test.ts`, `securityChallenge*.test.ts`) | Passed (8 DB + 11 function tests) |
+| `d7d3c377` Managed execution policy & broker (`securityExecutionPolicy.test.ts`, `executionBroker.test.ts`, `executionNetwork.test.ts`) | Passed (4 DB + 7 broker/network tests; null expiry guard fixed) |
+| `81c455fe` Evidence download gateway & retention ledger (`securityEvidenceLifecycle.test.ts`, `securityDownload.test.ts`, `evidenceCleanup.test.ts`, `reportRepository.test.ts`) | Passed (3 DB + 5 function/cleanup/repo tests) |
+| `fde900a5` Universal secret scanning (`secretScanner.test.ts`, `securitySecretScanning.test.ts`) | Passed (5 unit + 2 DB tests) |
+| `9b52f2f0` Enterprise SSO binding & policy (`ssoPolicy.test.ts`, `securityEnterpriseSso.test.ts`) | Passed (3 unit + 1 DB test) |
+| `a1b621d9` Single-use agent tickets & script blocking (`agentTicket.test.ts`) | Passed (2 unit tests) |
+| `c7ba343a` Evidence payload sanitizer & verdict guards (`safety.test.ts`) | Passed (4 unit tests) |
+| Security Center UI (`SecurityPage.test.tsx`, `architecture.test.ts`, `pnpm lint:design`, `pnpm admin:build`) | Passed (12 tests, 0 new hard-coded colours, console build green) |
