@@ -173,8 +173,9 @@ This broke the audit's HTML report test. It is not a user-facing bug.
 - **Actual.** The generated step reads its file from `process.env.UPLOAD_1`. The companion never sets that variable, so
   the step calls `setInputFiles([])` and passes. The fixture's upload field stayed empty while the replay was Green
   (`uploadReplayed: false` in the after-fix frame case).
-- **Impact.** A false pass on any journey that uploads a file. **Not fixed** on `fix/replay-trust`, because it was
-  outside the approved scope. It needs its own fix.
+- **Impact.** A false pass on any journey that uploads a file.
+- **Fixed** on `fix/upload-replay`. Without `UPLOAD_n`, the step uploads a stand-in with the recorded name, and the
+  replay says so. With no recorded name, it fails and names the input. The audit spec now asserts the upload.
 
 ## F. Highest-value fixes for the test engineer
 

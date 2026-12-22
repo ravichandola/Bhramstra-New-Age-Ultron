@@ -181,6 +181,8 @@ returns to these limits afterwards.
 **Cancel replay** shows "Replay cancelled. Steps that already ran may have changed data." and never a result. The
 companion stops the run: a step that has not started does not run. See [Long recordings](#long-recordings) for how.
 
+**Uploads.** The recording keeps a file's name, not the file. A replay uploads a stand-in with that name (a valid PNG or PDF for those types, text otherwise) unless `UPLOAD_n` gives paths, and the result says "Uploads used a stand-in file with the recorded name". An app that reads the file's content may refuse the stand-in. That failure is real, and `UPLOAD_n` fixes it.
+
 When a replay fails, Export also offers the bug report. Its download uses the `bug-export-*` test ids
 (`bug-export-download-btn`, `bug-export-preview`), and the session export keeps `export-*`.
 
