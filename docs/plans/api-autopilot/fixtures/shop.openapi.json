@@ -1,0 +1,248 @@
+{
+  "openapi": "3.0.3",
+  "info": { "title": "Autopilot Shop", "version": "1.0.0" },
+  "servers": [{ "url": "https://shop.example.test/v1" }],
+  "security": [{ "bearerAuth": [] }],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": { "type": "http", "scheme": "bearer" }
+    },
+    "schemas": {
+      "Customer": {
+        "type": "object",
+        "required": ["id", "email", "name"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "email": { "type": "string", "format": "email" },
+          "name": { "type": "string" },
+          "tier": { "type": "string", "enum": ["basic", "gold"] }
+        }
+      },
+      "Product": {
+        "type": "object",
+        "required": ["id", "sku", "price"],
+        "properties": {
+          "id": { "type": "integer" },
+          "sku": { "type": "string" },
+          "price": { "type": "number" }
+        }
+      },
+      "Order": {
+        "type": "object",
+        "required": ["id", "status"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "status": { "type": "string", "enum": ["pending", "paid", "cancelled"] }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/customers": {
+      "post": {
+        "operationId": "createCustomer",
+        "tags": ["Customers"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["email", "name"],
+                "properties": {
+                  "email": { "type": "string", "format": "email" },
+                  "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+                  "tier": { "type": "string", "enum": ["basic", "gold"] }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Customer" } } } },
+          "400": { "description": "Invalid input" },
+          "401": { "description": "No or bad token" }
+        }
+      }
+    },
+    "/customers/{customerId}": {
+      "parameters": [{ "name": "customerId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+      "get": {
+        "operationId": "getCustomer",
+        "tags": ["Customers"],
+        "responses": {
+          "200": { "description": "Found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Customer" } } } },
+          "401": { "description": "No or bad token" },
+          "404": { "description": "Not found" }
+        }
+      },
+      "delete": {
+        "operationId": "deleteCustomer",
+        "tags": ["Customers"],
+        "responses": {
+          "204": { "description": "Deleted" },
+          "401": { "description": "No or bad token" },
+          "404": { "description": "Not found" }
+        }
+      }
+    },
+    "/products": {
+      "get": {
+        "operationId": "listProducts",
+        "tags": ["Products"],
+        "security": [],
+        "parameters": [{ "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 100 } }],
+        "responses": {
+          "200": { "description": "A page", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Product" } } } } }
+        }
+      },
+      "post": {
+        "operationId": "createProduct",
+        "tags": ["Products"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["sku", "price"],
+                "properties": {
+                  "sku": { "type": "string", "pattern": "^[A-Z]{3}-[0-9]{4}$" },
+                  "price": { "type": "number", "minimum": 0.01, "maximum": 100000 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Product" } } } },
+          "401": { "description": "No or bad token" },
+          "422": { "description": "Validation failed" }
+        }
+      }
+    },
+    "/products/{productId}": {
+      "get": {
+        "operationId": "getProduct",
+        "tags": ["Products"],
+        "parameters": [{ "name": "productId", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": {
+          "200": { "description": "Found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Product" } } } },
+          "401": { "description": "No or bad token" }
+        }
+      }
+    },
+    "/catalog/imports": {
+      "post": {
+        "operationId": "importProduct",
+        "tags": ["Products"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["sourceUrl"],
+                "properties": { "sourceUrl": { "type": "string", "format": "uri" } }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Imported",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["importId", "productId"],
+                  "properties": { "importId": { "type": "string" }, "productId": { "type": "integer" } }
+                }
+              }
+            }
+          },
+          "400": { "description": "Invalid input" },
+          "401": { "description": "No or bad token" }
+        }
+      }
+    },
+    "/orders": {
+      "post": {
+        "operationId": "createOrder",
+        "tags": ["Orders"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["customerId", "items"],
+                "properties": {
+                  "customerId": { "type": "string", "format": "uuid" },
+                  "items": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "required": ["productId", "quantity"],
+                      "properties": {
+                        "productId": { "type": "integer" },
+                        "quantity": { "type": "integer", "minimum": 1, "maximum": 50 }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Order" } } },
+            "links": {
+              "GetOrder": { "operationId": "getOrder", "parameters": { "orderId": "$response.body#/id" } }
+            }
+          },
+          "401": { "description": "No or bad token" }
+        }
+      }
+    },
+    "/orders/{orderId}": {
+      "get": {
+        "operationId": "getOrder",
+        "tags": ["Orders"],
+        "parameters": [{ "name": "orderId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": {
+          "200": { "description": "Found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Order" } } } },
+          "401": { "description": "No or bad token" },
+          "404": { "description": "Not found" }
+        }
+      }
+    },
+    "/orders/{orderId}/cancel": {
+      "post": {
+        "operationId": "cancelOrder",
+        "tags": ["Orders"],
+        "parameters": [{ "name": "orderId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": {
+          "200": { "description": "Cancelled", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Order" } } } },
+          "401": { "description": "No or bad token" },
+          "409": { "description": "Order cannot be cancelled" }
+        }
+      }
+    },
+    "/stores/{storeCode}": {
+      "get": {
+        "operationId": "getStore",
+        "tags": ["Stores"],
+        "parameters": [{ "name": "storeCode", "in": "path", "required": true, "schema": { "type": "string" }, "example": "BLR-01" }],
+        "responses": {
+          "200": { "description": "Found", "content": { "application/json": { "schema": { "type": "object", "properties": { "code": { "type": "string" }, "city": { "type": "string" } } } } } },
+          "401": { "description": "No or bad token" },
+          "404": { "description": "Not found" }
+        }
+      }
+    }
+  }
+}
