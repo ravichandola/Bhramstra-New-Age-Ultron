@@ -6,6 +6,9 @@ import { sanitizeScanDisplayUrl } from '../redact';
 const MAX_NETWORK_FINDINGS = 10;
 const STATIC_TYPES = new Set(['Script', 'Stylesheet', 'Font', 'Image']);
 const COMPRESSIBLE = /^(text\/|application\/(javascript|x-javascript|json|xml|manifest\+json)|image\/svg\+xml)/i;
+/** Connections that stay open by design: their duration is how long the page listened, not how slow the server was. */
+const STREAMING_TYPES = new Set(['EventSource', 'WebSocket', 'Media']);
+const isStream = (r: ObservedResponse) => STREAMING_TYPES.has(r.type) || /^text\/event-stream\b/i.test(r.mimeType);
 
 export interface NetworkEvaluationInput {
   pageId: string;
@@ -133,7 +136,7 @@ function assetFindings(responses: ObservedResponse[], budget: PerfBudget): Findi
         });
       }
     }
-    if (typeof r.durationMs === 'number' && r.durationMs >= budget.slowRequestMs && !r.fromCache) {
+    if (typeof r.durationMs === 'number' && r.durationMs >= budget.slowRequestMs && !r.fromCache && !isStream(r)) {
       out.push({
         rule: 'slow',
         severity: 'low',
