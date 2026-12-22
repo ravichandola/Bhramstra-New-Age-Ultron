@@ -124,7 +124,7 @@ describe('data files and environments', () => {
   it('ships a CSV per spec with a column per typed field and the recorded row; generated values start empty', () => {
     expect(get('data/001-order.csv')).toBe('Customer name,Quantity,Delivery\n"Asha, R",3,\n');
     const spec = get('tests/001-order.spec.ts');
-    expect(spec).toContain('const DATA_ROWS = loadRows(process.env.DATA_FILE ?? "data/001-order.csv");');
+    expect(spec).toContain('const DATA_ROWS = loadRows(process.env.DATA_FILE ?? "data/001-order.csv", ["Customer name","Quantity","Delivery"]);');
     expect(spec).toContain('for (const [rowIndex, row] of DATA_ROWS.entries()) {');
     expect(spec).toContain('.fill(pick(row, "Quantity", "3"));');
     expect(spec).toContain('.fill(pick(row, "Delivery", relativeDate(1, "YYYY-MM-DD")));');

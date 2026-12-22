@@ -1,5 +1,6 @@
 import { dataColumns } from '../services/exportService';
 import { CHECKPOINT_KIND_LABELS } from '../shared/checkpointKinds';
+import { columnKey, ROW_NAME_HEADER } from '../testdata/columns';
 import type { ActionItem } from '../types/session';
 import { planTestCase } from './export';
 import type { TestCaseTransform } from './prepare';
@@ -222,8 +223,6 @@ export interface ParsedDataTable {
   problems: string[];
 }
 
-/** Headers that name the row rather than a field. */
-const ROW_NAME_HEADER = /^(row|row name|name of (the )?row|data ?set|scenario|case|test case)$/i;
 
 /** Cells of delimited text: quotes may hold the delimiter, line breaks and doubled quotes. */
 export function splitDelimited(text: string, delimiter: ',' | '\t'): string[][] {
@@ -254,8 +253,6 @@ export function splitDelimited(text: string, delimiter: ',' | '\t'): string[][] 
   return rows.filter((r) => r.some((c) => c.trim() !== ''));
 }
 
-const normalize = (header: string) => header.trim().replace(/\s+/g, ' ').toLowerCase();
-
 /**
  * Rows from text copied out of a spreadsheet (tab-separated) or a CSV file. The first line names the columns:
  * field names as the table shows them, plus an optional "Row" (or "Scenario") column for the row's name.
@@ -269,11 +266,11 @@ export function parseDataTable(text: string, columns: readonly DataSetColumn[]):
   if (!header) return { rows: [], problems: ['Nothing to paste. Copy the table with its header row.'] };
 
   const problems: string[] = [];
-  const byName = new Map(columns.map((c) => [normalize(c.column), c]));
+  const byName = new Map(columns.map((c) => [columnKey(c.column), c]));
   const used = new Set<string>();
   let nameAt = -1;
   const targets = header.map((cell, i) => {
-    const key = normalize(cell);
+    const key = columnKey(cell);
     const column = byName.get(key);
     if (column && !used.has(column.actionId)) {
       used.add(column.actionId);
