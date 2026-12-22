@@ -55,6 +55,25 @@ and Cloud runners under [Spike S3](./spikes/s3-cookies.md) (Option B: no extra C
 The response's **Timing** tab shows the browser runner's wait for visible headers and the Console's separate elapsed
 time. Phases the runner cannot measure, such as DNS, TCP, TLS, time to first byte and body transfer, show **Unavailable**.
 
+**Hosted settings (admins).** Owners and admins see **Manage → Workbench hosted** with four tabs. **Secrets** stores values for
+cloud and scheduled runs in Supabase Vault, per environment: you can set, replace and delete a secret, but the value is
+write-only and nobody, including admins, can read it back; the list only says "Set on <date>". **Usage** shows requests sent,
+run minutes and stored size per day, and notes that nothing is billed yet. **Retention** sets how long kept response bodies stay
+(0 to 90 days; 0, the default, keeps none) and every change is in the activity log. **Domains** gives a DNS TXT record
+(`_bhramastra-verify.<host>`) or a well-known file to prove you control a host, which will raise its rate limit for cloud runs;
+proof lasts 30 days. What an admin can do: set, replace, delete secrets, change retention, start and remove proofs. What nobody
+can do: read a stored value. Local runs keep using the secrets on each person's computer. To rotate the Vault key, use Supabase's
+Vault key rotation for the project; values are re-encrypted by Supabase and need no change here. The cloud gateway and worker
+that use these settings come with plans 09 and 12. Apply `20270102090000_api_hosted_secrets_usage.sql` first.
+
+**Cloud runner (code only, not turned on).** A [cloud gateway](../../server/api/gateway/server.ts) streams a request's
+events to the Console after checking the person's sign-in and workspace. A
+[destination guard](../../packages/api-core/src/destinationGuard.ts) refuses private, loopback, link-local, metadata and
+other internal addresses, resolves a name once and connects to the address it checked, and checks every redirect. A
+workspace is limited to 5 requests per second to one host. The gateway's network connection and sign-in check are not
+wired yet, so it refuses every request, and the egress firewall has not been verified. See
+[Deployment and operations, section 10](./08-deployment-and-operations.md#10-cloud-gateway-r1-code-state).
+
 **OAuth 2.0.** Choose **OAuth 2.0** under **Authentication**, then a grant: **Client credentials** (the extension gets a
 token with the client ID and secret) or **Authorization code (with PKCE)** (you sign in once in a window the extension
 opens). Enter the token URL (and the authorization URL for authorization code), the client ID, optional scopes, and the
@@ -173,6 +192,21 @@ Build the extension with `WXT_WORKBENCH_BRIDGE=1` and `WXT_ADMIN_URL` set to the
 Chrome Web Store `WXT_EXTENSION_URL` or set `WXT_WORKBENCH_EXTENSION_ID` to the ID of the unpacked build under
 `chrome://extensions`. The local Console and extension need to use the same Supabase project and account.
 
+### Send history and kept response bodies
+
+Every send is remembered on this computer: the extension keeps the last 50 (method, address without query values, status, time, runner).
+If a person turns on **Keep response bodies on this computer**, the extension also keeps the body bytes in the browser database: 50 MB
+in all, 7 days each, never in synced storage. A body that was kept completely downloads as the exact bytes under a safe file name;
+over the cap the viewer says "Too large to keep" and offers no download. The Console never renders a body as HTML.
+
+The **Sends** button opens History with two tabs. **Mine** lists this computer's sends and can share one, on purpose, with the
+workspace. **Shared** lists what people shared (who and when), opens an entry as an unsaved draft, and lets the owner of an entry, or an
+admin, delete it. The shared copy holds the same request snapshot a saved request holds (secret names, never values), the status, the
+timings and the runner. A response body is stored only when the workspace allows it (`api_retention_days` above 0) and the sender ticks
+"Include the response body"; the database keeps a reference with an expiry, and an expired body leaves the entry with "Body expired".
+Uploading the body bytes to Storage is behind a port (`HistoryBodyUploader`) that has no real implementation yet, so the tick stays off
+until the Storage bucket and the extension-to-Console hand-off of kept bytes are added. Migration `20270103090000_api_history.sql`
+must be applied first.
 ## Send from this computer
 
 When the Bhramastra companion is running, a **Send from** choice appears beside Send. **This computer** sends with Node

@@ -23,7 +23,7 @@ import (OpenAPI, Postman, cURL), saved requests with revisions and conflicts, va
 | 08–09 | Browser execution remains available | Companion and Cloud Workbench runners |
 | 10 | Typed checks and extractions saved with a request (migration `20261231120000`), the Tests editor, results in the response's Tests tab, kept values for later requests, `checkResponse` shared with the future suite runner, `not_checked` instead of a false pass | Suggestions from a schema or the last response; extraction inside the runner (closes the brief streaming gap) |
 | 11–13 | Saved requests and shared environments | Suites, approvals, scheduling, and CI packaging |
-| 14 | Existing local secret storage | Hosted secrets, metering, and retention |
+| 14 | Migration `20270102090000` (hosted secret references over Supabase Vault, write-only set/list/delete, a service-role-only resolver, daily usage, `api_retention_days`, retention cleanup, proof of domain control), admin panels under **Workbench hosted** | Gateway and worker calls (plans 09, 12): resolve, usage increments, cleanup schedule, DNS and well-known lookup; cost per suite run (plan 12); Vault key rotation is Supabase's and is described in the Workbench README |
 | 15 | Download a complete displayed text response | Binary downloads, local body retention, and shared history |
 | 16 | Existing recorder and OpenAPI import | Browser-to-API evidence integration and operation coverage |
 | 17 | Existing OAuth client credentials and authorization code flows | Each parity item requires the decision in its plan |
@@ -40,13 +40,13 @@ import (OpenAPI, Postman, cURL), saved requests with revisions and conflicts, va
 | 06 | [Roles and the activity log](./06-roles-and-activity-log.md) | WB-ACC-02, 03 | M | R1 | none |
 | 07 | [Auth profiles and run overrides](./07-auth-profiles-and-overrides.md) | WB-EXT-01, 02, 03, 07, 09 | L | R1 | 05 |
 | 08 | [Companion runner](./08-companion-runner.md) | WB-EXE-01, 03, 04, 06 (Digest, mTLS later) | L | R1 | 02 |
-| 09 | [Cloud gateway and destination guard](./09-cloud-gateway.md) | WB-EXE-08, WB-ADM-04 | L | R1 | 08 |
+| 09 | [Cloud gateway and destination guard](./09-cloud-gateway.md) | WB-EXE-08, WB-ADM-04 | L | R1 | 08 (code part built, see its Status) |
 | 10 | [Assertions and extraction](./10-assertions-and-extraction.md) | WB-AST-01 to 04 | L | R2 | none |
 | 11 | [Suites, data rows and approval](./11-suites-and-approval.md) | WB-RUN-01, 02 | L | R2 | 10, 05 |
 | 12 | [Runs, worker queue and schedules](./12-runs-worker-and-schedules.md) | WB-RUN-03 to 06, NFR-REL-02 | L | R2 | 11, 09 |
 | 13 | [CLI, Git pack and CI templates](./13-cli-git-pack-ci.md) | WB-CI-01 to 03, WB-IMP-05 | L | R2 | 11 |
 | 14 | [Hosted secrets, usage and retention](./14-hosted-secrets-usage-retention.md) | WB-ENV-03, WB-ADM-02, 03 | M | R2 | 09 |
-| 15 | [Shared history and kept response bodies](./15-history-and-kept-bodies.md) | WB-RES-02, 05, NFR-PRIV-01 | M | R1/R2 | 14 for storage |
+| 15 | [Shared history and kept response bodies](./15-history-and-kept-bodies.md) | WB-RES-02, 05, NFR-PRIV-01 | M | R1/R2 | 14 for storage. Built on `feature/workbench-history`, except the Storage upload and the hand-off of kept bytes to the viewer |
 | 16 | [Evidence: browser step to API call](./16-evidence-browser-to-api.md) | WB-EVD-01 to 03, WB-EXT-10 | L | R3 | 11, Browser platform C2 |
 | 17 | [R4 parity: password grant, more auth, scripts, protocols](./17-r4-parity.md) | WB-EXE-05b, 06, WB-IMP-06 | XL | R2 to R4 | decision per item |
 

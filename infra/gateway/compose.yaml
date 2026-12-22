@@ -1,0 +1,45 @@
+# Local cloud gateway (plan 09). Start with:  docker compose -f infra/gateway/compose.yaml up --build
+# The egress rules in ./egress make the network itself refuse private ranges; see ./egress/README.md. Without them the
+# app-level destination guard is the only line of defence, so do not expose this service to other people without them.
+services:
+  gateway:
+    build:
+      context: ../..
+      dockerfile: infra/gateway/Dockerfile
+    image: bhramastra/api-gateway:local
+    environment:
+      PORT: "8080"
+      # Exact console origins, comma separated.
+      WB_ALLOWED_ORIGINS: "http://localhost:5173"
+      # Never set HTTP_PROXY, HTTPS_PROXY or NO_PROXY: the gateway must connect directly to the address it checked.
+    ports:
+      - "127.0.0.1:8080:8080"
+    networks:
+      - gateway_egress
+    # Public resolvers only: the container must not ask a private DNS server, so internal names cannot be probed.
+    dns:
+      - 1.1.1.1
+      - 9.9.9.9
+    read_only: true
+    user: "65532:65532"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "/nodejs/bin/node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+
+networks:
+  gateway_egress:
+    name: bhramastra_gateway_egress
+    driver: bridge
+    ipam:
+      config:
+        # Fixed range so the egress rules can name it.
+        - subnet: 172.30.50.0/24
+          gateway: 172.30.50.1

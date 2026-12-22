@@ -255,6 +255,24 @@ like the other grants. No authorization URL is used. Importers still keep a Post
 `BHRAMASTRA_WORKBENCH_OAUTH_PASSWORD`. Migration `20270105090000_api_oauth_password_grant.sql` replaces
 `private.api_oauth2_values_ok` so the database accepts the grant; it must be applied before merging, and needs a
 security review (it handles a password in the extension).
+## ADR-020: Hosted secrets are write-only and reach Vault through three private functions
+
+**Context.** Plan 14 stores secret values for cloud and scheduled runs. See
+[plan 14](../plans/workbench/14-hosted-secrets-usage-retention.md).
+**Decision.**
+- Values live only in Supabase Vault. The database keeps names (`private.api_secret_refs`) and the Vault id.
+- Only `private.api_vault_put`, `api_vault_get` and `api_vault_remove` name the vault schema. Tests run without Vault by
+  replacing those three functions with a fake; a test fails if anything else in the migration names Vault.
+- `api_secret_set`, `api_secret_list` and `api_secret_delete` are for owners and admins (`secret_ref.write`) and never return a
+  value, even to the person who set it. Errors from Vault are replaced by a fixed sentence so a value cannot leak through them.
+- `api_secret_resolve` is the only function that returns values. Only the service role can run it (the hosted worker). It logs
+  the name and run of each resolution and returns the names it could not find, so a run stops before sending.
+- Usage is per workspace per day, added by the service role. With retention 0 no stored bytes are counted.
+- Proof of domain control: a random token with DNS TXT and well-known instructions. The gateway reports the result through a
+  service-role function; a pass lasts 30 days.
+**Consequences.** Migration `20270102090000_api_hosted_secrets_usage.sql` must be applied before the Workbench hosted page
+works, and the hosted project must have Vault enabled. Until plans 09 and 12 exist, nothing calls the resolver, usage or proof
+recording. `api_retention_cleanup` deletes from `private.api_artifacts` (workspace_id, created_at, bytes) once plan 15 creates it.
 ## ADR-020: The Computer runner sends through the companion; approval stays in the extension
 
 **Context.** Plan 08 adds a second runner with undici on the person's computer. The Console is not trusted, and the
