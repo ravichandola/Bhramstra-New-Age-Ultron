@@ -20,6 +20,13 @@ describe('aggregateAttempts', () => {
     expect(aggregateAttempts(entry, [attempt({ status: 'failed', error: 'plain' })], runDir).error).toBe('plain');
   });
 
+  it('a failure after a stand-in upload says the app may have refused the stand-in; a pass says nothing', () => {
+    const upload = { type: 'upload', description: 'Stand-in file with the recorded name: avatar.jpg' };
+    const r = aggregateAttempts(entry, [attempt({ status: 'failed', error: 'Text equals: Profile saved', annotations: [upload] })], runDir);
+    expect(r.error).toBe('This run uploaded stand-in files, not the recorded ones (Stand-in file with the recorded name: avatar.jpg). The app may have refused them. Text equals: Profile saved');
+    expect(aggregateAttempts(entry, [attempt({ annotations: [upload] })], runDir).error).toBeUndefined();
+  });
+
   it('a run that landed on a site\'s captcha page says so instead of a bare timeout', () => {
     const error = 'page.waitForURL: Test ended. navigated to "https://www.google.com/sorry/index?continue=https://www.google.com/search%3Fq%3Dx"';
     const r = aggregateAttempts(entry, [attempt({ status: 'failed', error })], runDir);

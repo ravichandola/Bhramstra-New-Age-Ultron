@@ -1,3 +1,4 @@
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { buildPlaywrightSpec, isConsentStep } from '../exportService';
 
@@ -69,7 +70,7 @@ describe('interaction export', () => {
     const out = buildPlaywrightSpec(session, [
       act(1, 1000, { kind: 'input', elementType: 'file', inputValue: 'invoice.pdf', label: 'Upload "invoice.pdf" to "Invoice" file input' }),
     ], []);
-    expect(out).toContain('setInputFiles(uploadFiles("UPLOAD_1", ["invoice.pdf"]))');
+    expect(out).toContain('setInputFiles(await uploadFiles(page.getByTestId("b1"), "UPLOAD_1", ["invoice.pdf"]))');
     expect(out).toContain('//   UPLOAD_1: path(s) of the file(s) to upload, comma-separated; without it a stand-in file with the recorded name is uploaded (recorded: invoice.pdf)');
   });
 
@@ -79,33 +80,53 @@ describe('interaction export', () => {
 
   describe('the upload helper in the spec', () => {
     const spec = buildPlaywrightSpec(session, [act(1, 1000, { kind: 'input', elementType: 'file', inputValue: 'a.txt' })], []);
-    const source = spec.slice(spec.indexOf('const uploadFiles'), spec.indexOf('\n};\n', spec.indexOf('const uploadFiles')) + 3)
-      .replace('(input: string, recorded: string[])', '(input, recorded)');
+    const from = spec.indexOf('const STAND_INS');
+    const source = ts.transpileModule(spec.slice(from, spec.indexOf('\n};\n', from) + 3), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
     type File = { name: string; mimeType: string; buffer: Buffer };
-    const run = (env: Record<string, string>, recorded: string[]) => {
+    const run = async (env: Record<string, string>, recorded: string[], multiple = true) => {
       const annotations: { type: string; description: string }[] = [];
       const test = { info: () => ({ annotations }) };
-      // The generated helper, run as the spec would run it (its two type annotations removed).
-      const files = new Function('process', 'test', 'Buffer', `${source}; return uploadFiles;`)({ env }, test, Buffer)('UPLOAD_1', recorded) as string[] | File[];
+      const target = { evaluate: async () => multiple };
+      // The generated helper, run as the spec runs it.
+      const uploadFiles = new Function('process', 'test', 'Buffer', `${source}; return uploadFiles;`)({ env }, test, Buffer);
+      const files = (await uploadFiles(target, 'UPLOAD_1', recorded)) as string[] | File[];
       return { files, annotations };
     };
 
-    it('uses the paths given in the runtime input', () => {
-      expect(run({ UPLOAD_1: '/tmp/a.txt, /tmp/b.pdf' }, ['a.txt']).files).toEqual(['/tmp/a.txt', '/tmp/b.pdf']);
+    it('uses the paths given in the runtime input', async () => {
+      expect((await run({ UPLOAD_1: '/tmp/a.txt, /tmp/b.pdf' }, ['a.txt'])).files).toEqual(['/tmp/a.txt', '/tmp/b.pdf']);
     });
 
-    it('uploads a stand-in with each recorded name when no path is given, and notes it on the test', () => {
-      const { files, annotations } = run({}, ['photo.PNG', 'invoice.pdf', 'rows.csv', 'notes']);
+    it('uploads a stand-in with each recorded name when no path is given, and notes it on the test', async () => {
+      const { files, annotations } = await run({}, ['photo.PNG', 'invoice.pdf', 'rows.csv', 'notes']);
       const out = files as File[];
       expect(out.map((f) => [f.name, f.mimeType])).toEqual([['photo.PNG', 'image/png'], ['invoice.pdf', 'application/pdf'], ['rows.csv', 'text/csv'], ['notes', 'text/plain']]);
-      expect(out[0]!.buffer.subarray(1, 4).toString()).toBe('PNG');
-      expect(out[1]!.buffer.toString().startsWith('%PDF-1.4\n')).toBe(true);
       expect(out.every((f) => f.buffer.length > 0)).toBe(true);
       expect(annotations).toEqual([{ type: 'upload', description: 'Stand-in file with the recorded name: photo.PNG, invoice.pdf, rows.csv, notes' }]);
     });
 
-    it('fails, naming the input to set, when no name was recorded either', () => {
-      expect(() => run({}, [])).toThrow('set UPLOAD_1 to its path');
+    it('sends real image and PDF bytes, so a check of the file type passes', async () => {
+      const out = (await run({}, ['a.png', 'b.jpg', 'c.jpeg', 'd.gif', 'e.webp', 'f.pdf'])).files as File[];
+      expect(out.map((f) => f.mimeType)).toEqual(['image/png', 'image/jpeg', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf']);
+      const head = (f: File, n: number) => f.buffer.subarray(0, n).toString('latin1');
+      expect(head(out[0]!, 4)).toBe('\x89PNG');
+      expect(out[1]!.buffer.subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]));
+      expect(head(out[3]!, 6)).toBe('GIF89a');
+      expect(out[4]!.buffer.subarray(8, 12).toString()).toBe('WEBP');
+      const pdf = out[5]!.buffer.toString('latin1');
+      expect(pdf.startsWith('%PDF-1.4')).toBe(true);
+      expect(pdf).toContain('/Count 1');
+      expect(pdf).toMatch(/startxref\n\d+\n%%EOF\n$/);
+    });
+
+    it('keeps a recorded name with a comma as one file when the input takes one file', async () => {
+      const { files, annotations } = await run({}, ['Smith', 'John - CV.pdf'], false);
+      expect((files as File[]).map((f) => f.name)).toEqual(['Smith, John - CV.pdf']);
+      expect(annotations[0]!.description).toBe('Stand-in file with the recorded name: Smith, John - CV.pdf');
+    });
+
+    it('fails, naming the input to set, when no name was recorded either', async () => {
+      await expect(run({}, [])).rejects.toThrow('set UPLOAD_1 to its path');
     });
   });
 
@@ -177,7 +198,7 @@ describe('interaction export', () => {
     const out = buildPlaywrightSpec(session, [
       act(1, 1000, { kind: 'input', elementType: 'file', inputValue: 'a.txt, b.pdf', label: 'Upload "a.txt, b.pdf"' }),
     ], []);
-    expect(out).toContain('uploadFiles("UPLOAD_1", ["a.txt","b.pdf"])');
+    expect(out).toContain('"UPLOAD_1", ["a.txt","b.pdf"])');
   });
 });
 

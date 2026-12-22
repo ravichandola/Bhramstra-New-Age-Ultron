@@ -69,7 +69,7 @@ export function ReplayButton({ session, actions, checkpoints }: {
           )}
           {uploads && (
             <Note icon data-testid="replay-upload-stand-in" className="text-[12px]">
-              Uploads used a stand-in file with the recorded name, not the original file.
+              Upload steps send a stand-in file with the recorded name, not the original file.
             </Note>
           )}
           <ul className="m-0 flex list-none flex-col gap-1 p-0">

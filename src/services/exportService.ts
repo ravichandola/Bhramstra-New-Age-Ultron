@@ -781,24 +781,37 @@ const selectRecordedLines = (): string[] => [
   '',
 ];
 
+/** Tiny valid files a stand-in upload sends for these types (1x1 images, a one-page PDF), as base64. */
+const STAND_IN_FILES: Record<string, { mimeType: string; base64: string }> = {
+  png: { mimeType: 'image/png', base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=' },
+  gif: { mimeType: 'image/gif', base64: 'R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==' },
+  webp: { mimeType: 'image/webp', base64: 'UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==' },
+  jpg: { mimeType: 'image/jpeg', base64: '/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAAAaADAAQAAAABAAAAAQAAAAD/7QA4UGhvdG9zaG9wIDMuMAA4QklNBAQAAAAAAAA4QklNBCUAAAAAABDUHYzZjwCyBOmACZjs+EJ+/8AAEQgAAQABAwEiAAIRAQMRAf/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/EAB8BAAMBAQEBAQEBAQEAAAAAAAABAgMEBQYHCAkKC//EALURAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/bAEMAAgICAgICAwICAwUDAwMFBgUFBQUGCAYGBgYGCAoICAgICAgKCgoKCgoKCgwMDAwMDA4ODg4ODw8PDw8PDw8PD//bAEMBAgICBAQEBwQEBxALCQsQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEP/dAAQAAf/aAAwDAQACEQMRAD8A/fyiiigD/9k=' },
+  pdf: { mimeType: 'application/pdf', base64: 'JVBERi0xLjQKMSAwIG9iago8PC9UeXBlL0NhdGFsb2cvUGFnZXMgMiAwIFI+PgplbmRvYmoKMiAwIG9iago8PC9UeXBlL1BhZ2VzL0tpZHNbMyAwIFJdL0NvdW50IDE+PgplbmRvYmoKMyAwIG9iago8PC9UeXBlL1BhZ2UvUGFyZW50IDIgMCBSL01lZGlhQm94WzAgMCA3MiA3Ml0+PgplbmRvYmoKeHJlZgowIDQKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDA5IDAwMDAwIG4gCjAwMDAwMDAwNTQgMDAwMDAgbiAKMDAwMDAwMDEwNSAwMDAwMCBuIAp0cmFpbGVyCjw8L1NpemUgNC9Sb290IDEgMCBSPj4Kc3RhcnR4cmVmCjE2OAolJUVPRgo=' },
+};
+
 /**
  * The files of an upload step: the paths in its runtime input when given, else a small stand-in file with each
- * recorded name (a valid PNG or PDF for those types, text for the rest), noted on the test. The recording keeps
- * only the names, never the files, and an upload of nothing must not pass as an upload.
+ * recorded name, noted on the test. A stand-in is a valid image or PDF for those types, text for the rest. The
+ * recording keeps only the names, never the files, and an upload of nothing must not pass as an upload. Names are
+ * recorded joined by commas, so an input that takes one file gets one stand-in, named as recorded.
  */
 const uploadFilesLines = (): string[] => [
   '// An upload uses the files named in its runtime input, else a stand-in with each recorded name, never nothing.',
-  'const uploadFiles = (input: string, recorded: string[]) => {',
+  `const STAND_INS: Record<string, { mimeType: string; base64: string }> = ${JSON.stringify({ ...STAND_IN_FILES, jpeg: STAND_IN_FILES.jpg })};`,
+  "const TEXT_TYPES: Record<string, string> = { csv: 'text/csv', json: 'application/json', xml: 'application/xml', html: 'text/html' };",
+  'const uploadFiles = async (target: Locator, input: string, recorded: string[]) => {',
   "  const paths = (process.env[input] ?? '').split(',').map((p) => p.trim()).filter(Boolean);",
   '  if (paths.length > 0) return paths;',
   '  if (recorded.length === 0) throw new Error(`This step uploads a file and no name was recorded: set ${input} to its path`);',
-  "  test.info().annotations.push({ type: 'upload', description: `Stand-in file with the recorded name: ${recorded.join(', ')}` });",
-  '  return recorded.map((name) => {',
-  "    const type = name.toLowerCase().split('.').pop();",
-  "    if (type === 'png') return { name, mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64') };",
-  "    if (type === 'pdf') return { name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\\ntrailer<</Root 1 0 R>>\\n%%EOF\\n') };",
-  "    const mimeType = type === 'csv' ? 'text/csv' : type === 'json' ? 'application/json' : 'text/plain';",
-  '    return { name, mimeType, buffer: Buffer.from(`Stand-in for ${name}, uploaded by a Bhramastra replay.\\n`) };',
+  '  const multiple = await target.evaluate((el) => (el as HTMLInputElement).multiple).catch(() => true);',
+  "  const names = multiple ? recorded : [recorded.join(', ')];",
+  "  test.info().annotations.push({ type: 'upload', description: `Stand-in file with the recorded name: ${names.join(', ')}` });",
+  '  return names.map((name) => {',
+  "    const type = name.toLowerCase().split('.').pop() ?? '';",
+  '    const file = STAND_INS[type];',
+  "    if (file) return { name, mimeType: file.mimeType, buffer: Buffer.from(file.base64, 'base64') };",
+  "    return { name, mimeType: TEXT_TYPES[type] ?? 'text/plain', buffer: Buffer.from(`Stand-in for ${name}, uploaded by a Bhramastra replay.\\n`) };",
   '  });',
   '};',
   '',
@@ -1141,7 +1154,8 @@ export function buildPlaywrightSpec(
   const hasEnter = steps.some(pressesEnter);
   const hasTables = checkpoints.some((c) => c.kind === 'table');
   const hasPdfs = checkpoints.some((c) => c.kind === 'pdf');
-  const needsLocatorType = hasDropdowns || hasDrags || gestures.length > 0 || heals || hasEnter || hasTables;
+  const hasUploads = actions.some((a) => a.kind === 'input' && a.elementType === 'file');
+  const needsLocatorType = hasDropdowns || hasDrags || gestures.length > 0 || heals || hasEnter || hasTables || hasUploads;
   const captures = findCaptures(steps);
   /** Optional steps written so far: action id -> the spec variable that says whether it appeared. */
   const optionalFlags = new Map<string, string>();
@@ -1192,7 +1206,7 @@ export function buildPlaywrightSpec(
     ...(regression && !typesOwnPassword(actions) && typesSitePassword(actions) ? [`test.use({ trace: 'off' });`, ''] : []),
     DATA_HELPERS_AT,
     ...(hasDropdowns ? selectRecordedLines() : []),
-    ...(actions.some((a) => a.kind === 'input' && a.elementType === 'file') ? uploadFilesLines() : []),
+    ...(hasUploads ? uploadFilesLines() : []),
     ...(hasDrags ? dragAndDropLines() : []),
     ...gestureHelperLines(gestures),
     ...(actions.some((a) => !!a.position) ? clickAtLines() : []),
@@ -1420,7 +1434,7 @@ export function buildPlaywrightSpec(
         const name = `UPLOAD_${uploadCounter}`;
         runtimeInputs.push(`${name}: path(s) of the file(s) to upload, comma-separated; without it a stand-in file with the recorded name is uploaded (recorded: ${(action.inputValue ?? '').replace(/\s+/g, ' ')})`);
         const recorded = (action.inputValue ?? '').split(/,\s*/).map((n) => n.trim()).filter(Boolean);
-        lines.push(`    await ${loc}.setInputFiles(uploadFiles(${JSON.stringify(name)}, ${JSON.stringify(recorded)}));`);
+        lines.push(`    await ${loc}.setInputFiles(await uploadFiles(${loc}, ${JSON.stringify(name)}, ${JSON.stringify(recorded)}));`);
       } else if (action.elementType === 'dropdown' && action.inputValue) {
         lines.push(`    await selectRecorded(${loc}, ${fromRow(action, typedExpression(action, data))});`);
       } else if (action.dataRef) {

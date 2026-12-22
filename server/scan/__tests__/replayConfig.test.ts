@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { RUN_TIMEOUTS } from '../../../src/regression/limits.ts';
-import { replayConfig } from '../replay.ts';
+import { replayConfig, replayEnvironment } from '../replay.ts';
 
 const useOf = (config: string) => JSON.parse(config.match(/use: (\{.*\}) \}\);$/)![1]!) as Record<string, unknown>;
 
@@ -20,5 +20,12 @@ describe('the replay Playwright config', () => {
 
   it('fails an action well before the smallest test budget runs out', () => {
     expect(RUN_TIMEOUTS.action).toBeLessThan(60_000 / 2);
+  });
+});
+
+describe('the replay environment', () => {
+  it('drops runtime inputs left in the companion shell, and keeps the rest', () => {
+    const env = replayEnvironment({ PATH: '/bin', UPLOAD_1: '/home/me/real.pdf', PARAM_2: 'x', UPLOAD_X: 'kept' }, '/tmp/auth.json');
+    expect(env).toEqual({ PATH: '/bin', UPLOAD_X: 'kept', AUTH_STATE_PATH: '/tmp/auth.json' });
   });
 });
