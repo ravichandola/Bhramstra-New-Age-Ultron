@@ -275,6 +275,7 @@ export function MockServersPage({ workspace, workbench }: ScreenProps) {
 
               {tab === 'routes' && (
                 <MockRoutesTab
+                  key={active.id}
                   routes={active.routes}
                   onChange={(routes) => void persistServer({ ...active, routes })}
                 />
@@ -282,6 +283,7 @@ export function MockServersPage({ workspace, workbench }: ScreenProps) {
 
               {tab === 'tester' && (
                 <MockTesterTab
+                  key={active.id}
                   server={active}
                   sequences={sequencesRef.current}
                   onRecordHistory={recordHistory}
@@ -337,9 +339,13 @@ export function MockServersPage({ workspace, workbench }: ScreenProps) {
           onClose={() => setShowSpecModal(false)}
           onGenerated={(generated) => {
             setShowSpecModal(false);
-            void persistServer(generated).then(() => {
-              toast(`Generated ${generated.routes.length} mock routes from OpenAPI spec.`, 'success');
-            });
+            void persistServer(generated)
+              .then(() => {
+                toast(`Generated ${generated.routes.length} mock routes from OpenAPI spec.`, 'success');
+              })
+              .catch((err) => {
+                toast(message(err), 'error');
+              });
           }}
         />
       )}

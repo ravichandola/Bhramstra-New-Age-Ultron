@@ -61,4 +61,29 @@ describe('MockServersPage', () => {
     await waitFor(() => expect(screen.getByText(/"paymentId": "PAY1"/)).toBeInTheDocument());
     expect(screen.getByRole('tab', { name: 'Request History (1)' })).toBeInTheDocument();
   });
+
+  it('generates a mock server from pasted Swagger/OpenAPI YAML and renders it immediately', async () => {
+    const user = userEvent.setup();
+    render(
+      <ServicesProvider services={makeServices()}>
+        <FeedbackProvider>
+          <MockServersPage
+            workspace={{ id: 'ws-1', name: 'QA', role: 'owner', createdAt: '' } as never}
+            me={{ id: 'u-1', name: 'Ravi', email: 'ravi@example.com' } as never}
+            reloadWorkspaces={async () => {}}
+            go={() => {}}
+            workbench={{ access: { state: 'ready', enabled: true }, reload: () => {}, save: async () => {} }}
+          />
+        </FeedbackProvider>
+      </ServicesProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /From Swagger \/ OpenAPI/i })).toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: /From Swagger \/ OpenAPI/i }));
+    await user.click(screen.getByRole('button', { name: 'Generate Mock Server' }));
+
+    await waitFor(() => expect(screen.getByText('http://127.0.0.1:4010/mock/payment-api-mock')).toBeInTheDocument());
+    expect(screen.getByText('/payments')).toBeInTheDocument();
+    expect(screen.getByText('Create payment')).toBeInTheDocument();
+  });
 });
