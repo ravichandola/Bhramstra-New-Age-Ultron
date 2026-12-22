@@ -14,3 +14,4 @@ Feature plans for work that is not built yet, written so any AI or person can pi
 
 - [API Workbench plans](./workbench/README.md)
 - [Browser platform plans](./browser-platform/README.md)
+- [API Autopilot plans](./api-autopilot/README.md): from a Swagger/OpenAPI spec to dependencies, scenarios, data, checks and coverage, asking people instead of guessing business rules
