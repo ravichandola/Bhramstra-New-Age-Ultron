@@ -43,7 +43,6 @@ test('owner signs in to the Admin Console, invites, enforces MFA step-up on role
   await expect(page.getByTestId('members-note')).toHaveText(
     'Verify your authenticator in Security Center before requesting this sensitive change.',
   );
-  await page.getByRole('button', { name: 'Close' }).click();
   await expect(memberRow).toContainText('Tester');
 
   await pending.click();
