@@ -1,4 +1,4 @@
-import { environmentSummarySchema, openedEnvironmentSchema } from '@bhramastra/api-contracts';
+import { environmentSummarySchema, openedEnvironmentSchema, scanPayloadForSecrets } from '@bhramastra/api-contracts';
 import type { EnvironmentRepository } from '../../application/ports';
 import type { EnvironmentSaveOutcome, EnvironmentSummary, OpenedEnvironment } from '../../domain/environments';
 import { check, type ClientProvider } from './client';
@@ -20,6 +20,10 @@ export function supabaseEnvironmentRepository(db: ClientProvider): EnvironmentRe
       return openedEnvironmentSchema.parse(row);
     },
     async save(workspaceId, input): Promise<EnvironmentSaveOutcome> {
+      const scan = scanPayloadForSecrets(input.values, { source: 'environment' });
+      if (!scan.allowed) {
+        throw new Error(scan.findings.find((f) => f.action === 'block')?.message ?? 'Blocked possible secret.');
+      }
       const result = await rpc<{ status: 'saved' | 'unchanged' | 'conflict'; environment?: unknown; head?: unknown }>(
         'api_environment_save',
         {

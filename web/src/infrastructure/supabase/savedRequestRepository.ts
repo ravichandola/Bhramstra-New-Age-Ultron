@@ -1,4 +1,4 @@
-import { savedRequestContentSchema } from '@bhramastra/api-contracts';
+import { savedRequestContentSchema, scanPayloadForSecrets } from '@bhramastra/api-contracts';
 import type { SavedRequestRepository } from '../../application/ports';
 import type { OpenedRequest, SaveOutcome } from '../../domain/savedRequests';
 import { check, type ClientProvider } from './client';
@@ -9,6 +9,11 @@ type OpenedRow = Omit<OpenedRequest, 'content'> & { content: unknown };
 function opened(row: OpenedRow): OpenedRequest {
   const parsed = savedRequestContentSchema.safeParse(row.content);
   return { ...row, content: parsed.success ? parsed.data : null };
+}
+
+function assertNoSecrets(content: unknown): void {
+  const result = scanPayloadForSecrets(content, { source: 'request' });
+  if (!result.allowed) throw new Error(result.findings.find((f) => f.action === 'block')?.message ?? 'Blocked possible secret.');
 }
 
 export function supabaseSavedRequestRepository(db: ClientProvider): SavedRequestRepository {
@@ -25,9 +30,11 @@ export function supabaseSavedRequestRepository(db: ClientProvider): SavedRequest
       return opened(await rpc<OpenedRow>('api_open_request', { p_workspace: workspaceId, p_id: id, p_revision: revision ?? null }));
     },
     async create(workspaceId, folderId, name, content) {
+      assertNoSecrets(content);
       return opened(await rpc<OpenedRow>('api_create_request', { p_workspace: workspaceId, p_folder: folderId, p_name: name, p_content: content }));
     },
     async save(workspaceId, id, content, expectedRevision): Promise<SaveOutcome> {
+      assertNoSecrets(content);
       const result = await rpc<{ status: 'saved' | 'unchanged' | 'conflict'; request?: OpenedRow; head?: OpenedRow }>('api_save_request', {
         p_workspace: workspaceId, p_id: id, p_content: content, p_expected_revision: expectedRevision,
       });

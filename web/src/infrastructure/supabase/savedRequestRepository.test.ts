@@ -87,6 +87,22 @@ describe('saved request repository', () => {
     expect(rpc).toHaveBeenLastCalledWith('api_request_revisions', { p_workspace: 'w', p_id: 'r1', p_before: 4 });
   });
 
+  it('blocks synthetic credentials before calling save/create RPCs without echoing values', async () => {
+    const marker = 'sk_test_000000000000synthetic88';
+    const unsafe = {
+      ...(content as object),
+      variables: [{ key: 'API_KEY', value: marker }],
+    } as never;
+    const { rpc, repo: r } = repo({ data: row() });
+    await expect(r.create('w', 'f1', 'R', unsafe)).rejects.toSatisfy(
+      (err: Error) => err.message.includes('Blocked possible') && !err.message.includes(marker),
+    );
+    await expect(r.save('w', 'r1', unsafe, 1)).rejects.toSatisfy(
+      (err: Error) => err.message.includes('Blocked possible') && !err.message.includes(marker),
+    );
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
   it('words database errors for people', async () => {
     const { repo: r } = repo({ data: null, error: { message: 'API Workbench is disabled for this workspace.', code: '42501' } });
     await expect(r.tree('w')).rejects.toThrow('API Workbench is disabled for this workspace.');

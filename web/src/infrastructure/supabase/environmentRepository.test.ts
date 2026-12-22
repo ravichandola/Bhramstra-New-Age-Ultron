@@ -36,4 +36,23 @@ describe('shared environment repository', () => {
     expect(await repository.save('workspace', { ...input, authProfiles: {} })).toMatchObject({ environment: { authProfiles: {} } });
     expect(rpc.mock.calls[1]?.[1]).toHaveProperty('p_auth_profiles', {});
   });
+
+  it('blocks synthetic secrets in environment values before calling RPC', async () => {
+    const marker = 'sk_test_000000000000synthetic91';
+    const rpc = vi.fn();
+    const repository = supabaseEnvironmentRepository(() => ({ rpc }) as unknown as SupabaseClient);
+    await expect(
+      repository.save('workspace', {
+        id: '00000000-0000-4000-8000-000000000001',
+        name: 'Staging',
+        runner: 'browser',
+        allowedHosts: [],
+        kind: 'staging',
+        disposable: false,
+        values: [{ key: 'TOKEN', value: marker, secret: false } as never],
+        expectedRevision: 1,
+      }),
+    ).rejects.toSatisfy((err: Error) => err.message.includes('Blocked possible') && !err.message.includes(marker));
+    expect(rpc).not.toHaveBeenCalled();
+  });
 });
