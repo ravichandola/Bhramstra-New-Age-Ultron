@@ -21,6 +21,16 @@ describe('buildOutline', () => {
     expect(outline).toContain('<value>');
     expect(outline).toContain('Pages: Cart');
     expect(outline).toContain('text_contains: Order placed');
+    expect(outline).toContain('<untrusted_data label="session_outline"');
+  });
+
+  it('redacts credential literals from outlines before sending to a model', () => {
+    const marker = 'sk_test_000000000000synthetic77';
+    const outline = buildOutline(session, [
+      step(1, { aiLabel: `Copied ${marker}` }),
+    ]);
+    expect(outline).not.toContain(marker);
+    expect(outline).toContain('[redacted-credential]');
   });
 
   it('samples long journeys instead of sending every step', () => {

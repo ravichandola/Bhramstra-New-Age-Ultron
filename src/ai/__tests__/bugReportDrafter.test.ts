@@ -16,6 +16,16 @@ describe('draftBugReport', () => {
     const { prompt } = p.generateJson.mock.calls[0]![0];
     expect(prompt).toContain('Page: Cart');
     expect(prompt).toContain('1. Open the cart');
+    expect(prompt).toContain('<untrusted_data label="bug_facts"');
+  });
+
+  it('redacts credential literals from bug report prompts', async () => {
+    const marker = 'sk_test_000000000000synthetic66';
+    const p = provider({ title: 'API call failed unexpectedly', expected: 'The API request should succeed', actual: 'The API request failed.' });
+    await draftBugReport(p, { ...facts, actual: `Got Bearer ${marker}` });
+    const { prompt } = p.generateJson.mock.calls[0]![0];
+    expect(prompt).not.toContain(marker);
+    expect(prompt).toMatch(/\[token\]|\[redacted-credential\]/);
   });
 
   it('rejects incomplete drafts', async () => {
