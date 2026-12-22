@@ -33,6 +33,14 @@ export type {
   CallbackResult, EndpointCheck, OAuthSettings, TokenRequest, TokenRequestInput, TokenResponseResult, TokenSet,
 } from './oauth.ts';
 
+export { checkDestination, checkRedirect, classifyAddress } from './destinationGuard.ts';
+export type {
+  BlockedRange, GuardAllowed, GuardOptions, GuardReason, GuardRefused, GuardResult, Resolver,
+} from './destinationGuard.ts';
+
+export { GATEWAY_LIMITS, createTokenBuckets, normalizeHost, validateGatewayRequest } from './gatewayLimits.ts';
+export type { GatewayRequest, GatewayRequestResult, TakeResult, TokenBucketOptions } from './gatewayLimits.ts';
+
 export { secretEnvName, shellQuote, shellQuoteFor, toCurl } from './export/toCurl.ts';
 export type { CurlShell, ToCurlOptions } from './export/toCurl.ts';
 export { POSTMAN_V2_1_SCHEMA, toPostmanCollection } from './export/toPostmanCollection.ts';
