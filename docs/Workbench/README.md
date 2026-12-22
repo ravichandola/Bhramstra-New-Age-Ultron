@@ -274,6 +274,37 @@ Git-native workflow:
 Repository state is stored per workspace in this browser (`localStorage`) behind the `NativeGitRepository` port so a
 server or companion Git adapter can replace it later.
 
+## Mock Servers (1.5) & Simulator (1.6)
+
+The Admin Console includes **Mock Servers** (`#/mock-servers`) and **Simulator** (`#/simulator`) for testing APIs and
+microservices before real backends are ready. Both run on pure engines in `packages/api-core/src/mockServer/` and can
+also be served at live local HTTP URLs with `pnpm mock:server` (`server/api/mockServer/`).
+
+- **Mock Servers (`1.5`):**
+  - **Swagger / OpenAPI generation:** import from Spec Hub or paste OpenAPI 3.x / Swagger 2.0 YAML/JSON to generate
+    routes with success, failure, and timeout presets automatically.
+  - **Custom responses & presets:** edit status, headers, and JSON/text bodies, and switch quickly between success,
+    failure, and timeout presets.
+  - **Dynamic test data:** `{{uuid}}`, `{{randomInt(min,max)}}`, `{{randomFloat(min,max)}}`, `{{timestamp}}`,
+    `{{isoDate}}`, `{{randomEmail}}`, `{{randomName}}`, `{{randomBool}}`, `{{pick(...)}}`, `{{sequence(PREFIX)}}`,
+    plus request-echo tokens (`{{req.params.*}}`, `{{req.query.*}}`, `{{req.headers.*}}`, `{{req.body.*}}`) and
+    `{{state.*}}`.
+  - **Conditional responses:** ordered rules matching headers, query params, path params, JSON body paths, or Simulator
+    state (`equals`, `not_equals`, `contains`, `exists`, `gt`, `lt`, `regex`).
+  - **Artificial delay & timeout simulation:** per-route/rule delay (with optional jitter) and simulated timeouts.
+  - **Request history:** filterable call log with redacted sensitive headers, matched route/rule, latency, and payloads.
+- **Simulator (`1.6`):**
+  - **Multi-service environment:** simulate coordinated dependent services (starter *Order Service Ecosystem*: Order →
+    Payment, Inventory, Delivery, Notification) routed by base path prefix.
+  - **Service fault modes:** switch each service between `Healthy`, `Slow` (configurable delay, e.g. 10 s), `Degraded`
+    (error rate %), `Down` (503), and `Timeout`.
+  - **Stateful scenarios & flow runner:** maintain shared state across requests, mutate state from route actions (`set`,
+    `increment`, `decrement`, `delete`), apply one-click scenario presets (*Payment OK → Inventory unavailable*,
+    *Delivery 10s slow*, *Notification down*, *Payment timeout*), and run orchestrated multi-step checkout flows.
+- **Live HTTP URL:** run `pnpm mock:server [--port 4010] [--config exported.json]` to expose `/mock/<slug>/...` and
+  `/sim/<envSlug>/<serviceBasePath>/...` on `127.0.0.1`, plus loopback control endpoints (`/__bhramastra__/status`,
+  `/history`, `/state`, `/config`, `/reset`).
+
 ## The plan in one view
 
 ```mermaid

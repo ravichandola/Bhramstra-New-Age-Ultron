@@ -1,6 +1,6 @@
 import type { Me, Workspace } from '../domain/workspace';
 
-export type PageId = 'overview' | 'cases' | 'members' | 'suites' | 'runs' | 'reports' | 'scans' | 'metrics' | 'ci' | 'connectors' | 'rules' | 'data' | 'activity' | 'features' | 'functional' | 'workbench' | 'spec-hub' | 'native-git' | 'api-suites' | 'evidence' | 'workbench-admin';
+export type PageId = 'overview' | 'cases' | 'members' | 'suites' | 'runs' | 'reports' | 'scans' | 'metrics' | 'ci' | 'connectors' | 'rules' | 'data' | 'activity' | 'features' | 'functional' | 'workbench' | 'spec-hub' | 'native-git' | 'mock-servers' | 'simulator' | 'api-suites' | 'evidence' | 'workbench-admin';
 
 export type WorkbenchAccess =
   | { state: 'loading' }

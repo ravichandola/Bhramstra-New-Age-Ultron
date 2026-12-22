@@ -21,6 +21,7 @@ import { supabaseTestCaseRepository } from './testCaseRepository';
 import { supabaseWorkspaceRepository } from './workspaceRepository';
 import { createLocalSpecHubRepository } from '../workbench/localSpecHubRepository';
 import { createLocalNativeGitRepository } from '../workbench/localNativeGitRepository';
+import { createLocalMockServerRepository, createLocalSimulatorRepository } from '../workbench/localMockRepository';
 
 export function createSupabaseServices(db: ClientProvider = browserClient, config: AppConfig = appConfig): Services {
   return {
@@ -38,6 +39,8 @@ export function createSupabaseServices(db: ClientProvider = browserClient, confi
     savedRequests: supabaseSavedRequestRepository(db),
     specHub: createLocalSpecHubRepository(),
     nativeGit: createLocalNativeGitRepository(),
+    mockServers: createLocalMockServerRepository(),
+    simulator: createLocalSimulatorRepository(),
     evidence: supabaseEvidenceRepository(db),
     environments: supabaseEnvironmentRepository(db),
     apiSuites: supabaseApiSuiteRepository(db),
