@@ -1,7 +1,7 @@
 import { CheckCircle2, Loader2, Play, XCircle } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@bhramastra/ui';
-import { cancelReplay, replaySession } from '../../services/replayService';
+import { cancelReplay, ReplayCancelledError, replaySession } from '../../services/replayService';
 import { selectReplayFor, useReplayStore } from '../../store/useReplayStore';
 import type { ActionItem, CheckpointItem, RecordingSession } from '../../types/session';
 
@@ -14,16 +14,19 @@ export function ReplayButton({ session, actions, checkpoints }: {
   const result = useReplayStore(selectReplayFor(session.id));
   const setResult = useReplayStore((state) => state.setResult);
   const [error, setError] = useState('');
+  const [cancelled, setCancelled] = useState('');
 
   const run = async () => {
     if (running) return;
     setRunning(true);
     setResult(session.id, null);
     setError('');
+    setCancelled('');
     try {
       setResult(session.id, await replaySession(session, actions, checkpoints));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Replay failed.');
+      if (err instanceof ReplayCancelledError) setCancelled(err.message);
+      else setError(err instanceof Error ? err.message : 'Replay failed.');
     } finally {
       setRunning(false);
     }
@@ -46,6 +49,7 @@ export function ReplayButton({ session, actions, checkpoints }: {
           Cancel replay
         </Button>
       )}
+      {cancelled && <p role="status" data-testid="replay-cancelled" className="m-0 text-[12px] text-muted [overflow-wrap:anywhere]">{cancelled}</p>}
       {error && <p role="alert" data-testid="replay-error" className="m-0 text-[12px] text-danger [overflow-wrap:anywhere]">{error}</p>}
       {result && (
         <div role="status" data-testid="replay-result" className="flex min-w-0 flex-col gap-1.5 text-[12px]">
