@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { BRIDGE_LIMITS } from '@bhramastra/api-contracts';
-import type { TransportAttachment, TransportRequest, TransportResult } from '@bhramastra/api-core';
+import { encodeMultipart, type TransportAttachment, type TransportRequest, type TransportResult } from '@bhramastra/api-core';
 
 export interface BuiltBody {
   bytes?: Uint8Array;
@@ -9,8 +9,6 @@ export interface BuiltBody {
   /** Replace any `Content-Type` the request set (multipart, which carries a generated boundary). */
   forceContentType?: boolean;
 }
-
-const quote = (value: string): string => value.replace(/[\r\n"]/g, (c) => (c === '"' ? '%22' : c === '\r' ? '%0D' : '%0A'));
 
 /** Turns a compiled body into bytes. Returns a refusal the runner reports as a configuration error. */
 export function buildBody(
@@ -38,24 +36,7 @@ export function buildBody(
     if (!file) return refuse('missing_file', body.fileRef);
     return { ok: true, built: { bytes: file.bytes, contentType: body.contentType || file.contentType || 'application/octet-stream' } };
   }
-  const boundary = `----bhramastra${randomBytes(12).toString('hex')}`;
-  const chunks: Uint8Array[] = [];
-  for (let i = 0; i < body.parts.length; i++) {
-    const part = body.parts[i]!;
-    if (part.kind === 'text') {
-      const type = part.contentType ? `Content-Type: ${part.contentType}\r\n` : '';
-      chunks.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${quote(part.key)}"\r\n${type}\r\n${part.value}\r\n`));
-      continue;
-    }
-    const file = byIndex.get(i);
-    if (!file) return refuse('missing_file', part.key);
-    const type = part.contentType || file.contentType || 'application/octet-stream';
-    chunks.push(
-      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${quote(part.key)}"; filename="${quote(file.fileName)}"\r\nContent-Type: ${type}\r\n\r\n`),
-      file.bytes,
-      Buffer.from('\r\n'),
-    );
-  }
-  chunks.push(Buffer.from(`--${boundary}--\r\n`));
-  return { ok: true, built: { bytes: Buffer.concat(chunks), contentType: `multipart/form-data; boundary=${boundary}`, forceContentType: true } };
+  const encoded = encodeMultipart(body, attachments, `----bhramastra${randomBytes(12).toString('hex')}`);
+  if (!encoded.ok) return refuse('missing_file', encoded.missingPart);
+  return { ok: true, built: { bytes: encoded.bytes, contentType: encoded.contentType, forceContentType: true } };
 }

@@ -8,6 +8,7 @@ export type {
 } from './auth.ts';
 
 export { createRunner } from './runner.ts';
+export { encodeMultipart } from './multipart.ts';
 export type {
   CookieStore, EventSink, ExecuteInput, ExecuteOverrides, RawExecutionResult, PhaseTiming, RunnerOptions, Transport, TransportAttachment, TransportResult,
 } from './runner.ts';
