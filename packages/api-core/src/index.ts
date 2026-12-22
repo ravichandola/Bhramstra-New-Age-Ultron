@@ -77,3 +77,12 @@ export type {
 
 export { dataFileToDataSet, expandDataRows, parseCsv, previewDataSet } from './suites/data.ts';
 export type { DataFileResult, DataRun } from './suites/data.ts';
+
+export { createSentTransport, isRepeatSafe, runSuite } from './suites/run.ts';
+export type {
+  AssertionRecord, LoadedStep, ResumeEntry, RunEventType, RunSink, RunSuiteResult, RunVerdict, SentProbe, StepOutcome,
+  StepRecord, StepVerdict, SuiteRunnerPorts,
+} from './suites/run.ts';
+
+export { MAX_SCHEDULE_MINUTES, MIN_SCHEDULE_MINUTES, dueSchedules, nextSlotAfter, validEveryMinutes } from './suites/schedule.ts';
+export type { DueRun, ScheduleState } from './suites/schedule.ts';
