@@ -234,6 +234,44 @@ describe('a removed value inside a route', () => {
     const tc = testCase({ steps: [step(1, 'a1'), step(2, 'a2')], recording: { session, actions: [input('a1', 'Secret answer', 'Priya'), visit], checkpoints: [] } });
     const shared = received(tc);
     expect(JSON.stringify(shared)).not.toContain('Priya');
-    expect(buildRegressionSpec(shared)!.spec).toContain('${encodeURIComponent(TEST_DATA.secretAnswer)}/orders');
+    expect(buildRegressionSpec(shared)!.spec).toContain('=== `/users/${TEST_DATA.secretAnswer}/orders`');
+  });
+});
+
+describe('a removed value the replay or the page still needs', () => {
+  const click: ActionItem = {
+    ...input('a2', 'x', 'x'), kind: 'click', elementType: 'link', inputValue: undefined, label: 'Click "Home" link', result: 'Clicked',
+    selector: '#pay-41234',
+    locator: { candidates: [{ id: 'c', steps: [{ kind: 'role', role: 'link', name: 'Home' }], matchCount: 1, fragile: false, reason: '' }], selectedId: 'c', frames: [] } as unknown as ActionItem['locator'],
+  };
+  const tc = testCase({
+    steps: [step(1, 'a1'), step(2, 'a2', { assertion: 'text_contains', assertValue: 'No results for "Home"', target: '#none' })],
+    recording: { session: { ...session, entryRoute: '/users/Home' }, actions: [input('a1', 'Address type', 'Home', { elementType: 'dropdown', label: 'Select "Home" in "Address type" dropdown' }), click], checkpoints: [] },
+  });
+
+  it('fills it into locators, the entry route and checks, keeping the page quotes', () => {
+    const shared = received(tc);
+    const { spec } = buildRegressionSpec(shared)!;
+    expect(spec).toContain('getByRole("link", { name: `${TEST_DATA.addressType}`, exact: true })');
+    expect(spec).toContain('${BASE_URL}/users/${encodeURIComponent(TEST_DATA.addressType)}');
+    expect(spec).toContain('toContainText(`No results for "${TEST_DATA.addressType}"`)');
+  });
+
+  it('does not rewrite a longer number that holds a short secret', () => {
+    const refs = shareTestData([input('a1', 'CVV', '123', { elementType: 'password' })]).refs;
+    expect(scrubValues('#pay-41234 code 123', refs, true)).toBe('#pay-41234 code TEST_DATA.cvv');
+  });
+
+  it('removes a long value the page shows cut, and a name written without spaces', () => {
+    const long = shareTestData([input('a1', 'Note', NOTE)]).refs;
+    expect(scrubValues(`Shown: ${NOTE.slice(0, 55)}`, long, true)).toBe('Shown: TEST_DATA.note');
+    expect(scrubValues('ようこそ田中太郎さん', [{ value: '田中太郎', ref: 'R', match: 'word' }])).toBe('ようこそRさん');
+  });
+
+  it('asks for a cell an older share left as a placeholder', () => {
+    const run = applyRow(testCase(), { id: 'r1', name: '', enabled: true, values: { a1: '[personal data]' } }, 0);
+    const { spec } = buildRegressionSpec(run)!;
+    expect(spec).not.toContain('.fill("[personal data]")');
+    expect(spec).toContain('.fill(TEST_DATA.row1Address);');
   });
 });

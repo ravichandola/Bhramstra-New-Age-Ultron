@@ -75,6 +75,8 @@ export function detectTestData(actions: readonly PlanAction[], overrides: Variab
       kind: found.kind,
       secret: found.secret,
       fieldLabel: safeLabel,
+      // A short secret (a CVV, a code) is also part of longer numbers that have nothing to do with it.
+      ...(found.secret && value.length < 8 ? { match: 'word' as const } : {}),
       defaultValue: found.secret ? '' : value, // a secret value never leaves the recorded session
       actionIds: [action.id],
     });
@@ -88,13 +90,30 @@ export interface ValueRef {
   ref: string;
   /**
    * Where the value is replaced: anywhere (default), only as a whole word ("Ann" is not part of "Annual"), or only
-   * between quotes, as step labels show it (one or two characters would rewrite unrelated text).
+   * between quotes (one or two characters would rewrite unrelated text).
    */
   match?: 'word' | 'quoted';
 }
 
 const escapeForRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
-const WORD_CHAR = /[\p{L}\p{N}]/u;
+/** Scripts that put spaces between words. Others (Japanese, Thai, ...) have no word edge to check. */
+const WORD_CHARS = '[\\p{Script=Latin}\\p{Script=Cyrillic}\\p{Script=Greek}\\p{N}]';
+const WORD_CHAR = new RegExp(WORD_CHARS, 'u');
+/** Text the page shows cut short (checks keep 120 characters) still starts the same way. */
+const LONG_VALUE = 40;
+const LONG_HEAD = 30;
+
+function scrubCut(text: string, value: string, ref: string): string {
+  const head = value.slice(0, LONG_HEAD);
+  let out = text;
+  for (let at = out.indexOf(head); at !== -1; at = out.indexOf(head, at + ref.length)) {
+    let end = head.length;
+    while (end < value.length && out[at + end] === value[end]) end += 1;
+    if (out[at + end] === '…') end += 1;
+    out = out.slice(0, at) + ref + out.slice(at + end);
+  }
+  return out;
+}
 
 /** Every way a value can appear: as typed, as a label preview, and as it is written inside an address. */
 function writtenForms(value: string): string[] {
@@ -120,7 +139,7 @@ export function variableValueRefs(actions: readonly PlanAction[], variables: rea
  * Replaces every known typed value in free text (error messages, page text) so reports can be shared safely.
  * One pass over the text, and existing references are left alone, so one value never rewrites another's reference.
  */
-export function scrubValues(text: string, refs: readonly ValueRef[]): string {
+export function scrubValues(text: string, refs: readonly ValueRef[], keepQuotes = false): string {
   const found = new Map<string, string>();
   const patterns: Array<[length: number, pattern: string]> = [];
   const add = (match: string, ref: string, pattern: string) => {
@@ -130,16 +149,20 @@ export function scrubValues(text: string, refs: readonly ValueRef[]): string {
   };
   for (const { value, ref, match } of refs) {
     for (const form of writtenForms(value)) {
-      add(`"${form}"`, ref, escapeForRegExp(`"${form}"`));
+      // A step label drops the quotes around a value; text compared with the page keeps the page's own.
+      add(`"${form}"`, keepQuotes ? `"${ref}"` : ref, escapeForRegExp(`"${form}"`));
       if (match === 'quoted') continue;
-      const before = match === 'word' && WORD_CHAR.test(form[0]!) ? '(?<![\\p{L}\\p{N}])' : '';
-      const after = match === 'word' && WORD_CHAR.test(form[form.length - 1]!) ? '(?![\\p{L}\\p{N}])' : '';
+      const before = match === 'word' && WORD_CHAR.test(form[0]!) ? `(?<!${WORD_CHARS})` : '';
+      const after = match === 'word' && WORD_CHAR.test(form[form.length - 1]!) ? `(?!${WORD_CHARS})` : '';
       add(form, ref, `${before}${escapeForRegExp(form)}${after}`);
     }
   }
   if (patterns.length === 0) return text;
   const any = patterns.sort((a, b) => b[0] - a[0]).map(([, pattern]) => pattern);
-  return text.replace(new RegExp(['TEST_DATA\\.\\w+', ...any].join('|'), 'gu'), (hit) => found.get(hit) ?? hit);
+  const out = text.replace(new RegExp(['TEST_DATA\\.\\w+', ...any].join('|'), 'gu'), (hit) => found.get(hit) ?? hit);
+  return refs
+    .filter((r) => r.match !== 'quoted' && r.value.length > LONG_VALUE)
+    .reduce((done, { value, ref }) => [value, value.replace(/\s+/g, ' ').trim()].reduce((t, v) => scrubCut(t, v, ref), done), out);
 }
 
 /** Rewrites the steps that use a variable: the value is replaced by `TEST_DATA.<name>` everywhere it is shown. */

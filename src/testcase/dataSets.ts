@@ -2,6 +2,7 @@ import { dataColumns } from '../services/exportService';
 import { CHECKPOINT_KIND_LABELS } from '../shared/checkpointKinds';
 import { columnKey, ROW_NAME_HEADER } from '../testdata/columns';
 import { variableName } from '../testdata/plan';
+import { isRemovedValue } from '../testdata/removed';
 import type { ActionItem, TestVariable } from '../types/session';
 import { planTestCase } from './export';
 import type { TestCaseTransform } from './prepare';
@@ -97,7 +98,10 @@ function removedValues(tc: TestCase, row: TestDataRow, index: number, columns: r
   const taken = new Set((tc.recording?.session.testData ?? []).map((v) => v.name));
   const out = new Map<string, TestVariable>();
   for (const column of columns) {
-    if (!column.editable || row.values[column.actionId] || !row.redacted?.includes(column.actionId)) continue;
+    const cell = row.values[column.actionId];
+    // Removed on sharing, either left out and listed, or (in older cases) replaced by a placeholder.
+    const gone = cell ? isRemovedValue(cell) : !!row.redacted?.includes(column.actionId);
+    if (!column.editable || !gone) continue;
     const { name, envName } = variableName(`row${index + 1} ${column.column}`, 'personal', taken);
     taken.add(name);
     out.set(column.actionId, { name, envName, kind: 'personal', secret: false, fieldLabel: `${column.column}, ${rowName(row, index)}`, defaultValue: '' });

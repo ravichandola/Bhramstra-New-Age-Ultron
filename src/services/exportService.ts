@@ -342,7 +342,7 @@ function checkpointLines(cp: CheckpointItem, indent: string, data?: DynamicData)
   }
   if (cp.kind === 'url_matches') {
     if (holdsData(cp.expectedValue, data)) {
-      lines.push(`${indent}await expect(page).toHaveURL((url) => url.href.includes(\`${routeText(cp.expectedValue, data)}\`));`);
+      lines.push(`${indent}await expect(page).toHaveURL((url) => decodeURIComponent(url.href.replace(/\\+/g, ' ')).includes(\`${comparedText(cp.expectedValue, data)}\`));`);
       return lines;
     }
     // The recorded value is a literal path/query, so escape it before building a RegExp.
@@ -356,7 +356,7 @@ function checkpointLines(cp: CheckpointItem, indent: string, data?: DynamicData)
   for (const warning of byColumns ? [] : locatorWarnings({ locator: cp.locator, kind: 'checkpoint' })) {
     lines.push(`${indent}// WARNING: ${warning.replace(/\s+/g, ' ')}`);
   }
-  const loc = byColumns ? renderBodyLocator(cp.locator!) : resolved?.expression ?? toPlaywrightLocator(cp.selector, cp.frameSelector);
+  const loc = fillData(byColumns ? renderBodyLocator(cp.locator!) : resolved?.expression ?? toPlaywrightLocator(cp.selector, cp.frameSelector), data);
   if (cp.kind === 'text_equals') {
     // Matches the live check: exact text, or contains when the sample was truncated at 120 chars.
     const method = cp.expectedValue.length >= 120 ? 'toContainText' : 'toHaveText';
@@ -430,22 +430,47 @@ function hasVolatileParams(route: string): boolean {
 /** `origin` is a JavaScript expression for the origin the address must be on; left out, only the path is checked. */
 const DATA_REF = /TEST_DATA\.\w+/g;
 
-/** A route as the inside of a template literal; a variable it holds is filled in with this run's value. */
-function routeText(route: string, data?: DynamicData): string {
-  return inTemplate(route).replace(DATA_REF, (ref) => {
+const decoded = (text: string) => {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+};
+
+/** Text as the inside of a template literal, with each variable it names filled in by `value`. */
+function filled(text: string, data: DynamicData | undefined, value: (expr: string) => string): string {
+  return inTemplate(text).replace(DATA_REF, (ref) => {
     const expr = data?.captured?.get(ref);
-    return expr ? `\${encodeURIComponent(${expr})}` : ref;
+    return expr ? value(expr) : ref;
   });
 }
 
-const holdsData = (route: string, data?: DynamicData) => (route.match(DATA_REF) ?? []).some((ref) => data?.captured?.has(ref));
+/** A route to visit: the value is encoded as an address needs it. */
+const routeText = (route: string, data?: DynamicData) => filled(route, data, (expr) => `\${encodeURIComponent(${expr})}`);
+/** An address to compare with, decoded: how a browser encodes a value depends on where it sits. */
+const comparedText = (route: string, data?: DynamicData) => filled(decoded(route.replace(/\+/g, ' ')), data, (expr) => `\${${expr}}`);
+
+const holdsData = (text: string, data?: DynamicData) => (text.match(DATA_REF) ?? []).some((ref) => data?.captured?.has(ref));
+
+/** A locator expression whose strings name a variable (a link with the person's name) reads this run's value. */
+function fillData(code: string, data?: DynamicData): string {
+  return code.replace(/"(?:[^"\\\n]|\\.)*"/g, (literal) => {
+    if (!holdsData(literal, data)) return literal;
+    return `\`${filled(JSON.parse(literal) as string, data, (expr) => `\${${expr}}`)}\``;
+  });
+}
 
 function urlMatcher(route: string, origin?: string, data?: DynamicData): string {
   const onOrigin = origin ? `url.origin === ${origin} && ` : '';
-  const literal = (text: string) => (holdsData(text, data) ? `\`${routeText(text, data)}\`` : JSON.stringify(text));
-  if (!hasVolatileParams(route)) return `(url) => ${onOrigin}url.pathname + url.search === ${literal(route)}`;
   const path = route.split('?')[0] || '/';
-  return `(url) => ${onOrigin}url.pathname === ${literal(path)}`;
+  const exact = !hasVolatileParams(route);
+  if (holdsData(exact ? route : path, data)) {
+    const actual = exact ? "decodeURIComponent(url.pathname + url.search.replace(/\\+/g, ' '))" : 'decodeURIComponent(url.pathname)';
+    return `(url) => ${onOrigin}${actual} === \`${comparedText(exact ? route : path, data)}\``;
+  }
+  if (exact) return `(url) => ${onOrigin}url.pathname + url.search === ${JSON.stringify(route)}`;
+  return `(url) => ${onOrigin}url.pathname === ${JSON.stringify(path)}`;
 }
 
 /** A step recorded on a sign-in or payment provider's page, as opposed to the app or an ordinary other site. */
@@ -1339,7 +1364,7 @@ export function buildPlaywrightSpec(
     ...consentHandlerLines(),
     ...(hasPdfs ? [PDF_TRACK_LINE] : []),
     // The first step's longer wait covers the page it starts on too.
-    `  await page.goto(\`\${BASE_URL}${inTemplate(session.entryRoute)}\`${steps[0]?.timeoutSec ? `, { timeout: ${steps[0].timeoutSec * 1000} }` : ''});`,
+    `  await page.goto(\`\${BASE_URL}${routeText(session.entryRoute, data)}\`${steps[0]?.timeoutSec ? `, { timeout: ${steps[0].timeoutSec * 1000} }` : ''});`,
     '',
   ];
 
@@ -1409,7 +1434,7 @@ export function buildPlaywrightSpec(
       );
     }
     const resolved = action.locator ? renderLocator(action.locator) : null;
-    let loc = resolved?.expression ?? toPlaywrightLocator(action.selector, action.frameSelector);
+    let loc = fillData(resolved?.expression ?? toPlaywrightLocator(action.selector, action.frameSelector), data);
     for (const warning of warnings) lines.push(`    // WARNING: ${warning.replace(/\s+/g, ' ')}`);
     if (usesPopups && typeof action.sourceTabId === 'number') {
       let target = tabToPage.get(action.sourceTabId);
@@ -1485,7 +1510,7 @@ export function buildPlaywrightSpec(
     } else if (action.kind === 'hover') {
       lines.push(`    await ${loc}.hover();`);
     } else if (action.kind === 'click' && action.dropTarget) {
-      const target = action.dropTarget.locator ? renderLocator(action.dropTarget.locator).expression : toPlaywrightLocator(action.dropTarget.selector, action.frameSelector);
+      const target = fillData(action.dropTarget.locator ? renderLocator(action.dropTarget.locator).expression : toPlaywrightLocator(action.dropTarget.selector, action.frameSelector), data);
       const at = dropPoint(action.dropTarget.position);
       const mode = action.dropTarget.mode === 'mouse' ? 'mouse' : 'html5';
       lines.push(...waitedAction(`dragAndDrop(${loc}, ${target}, { x: ${at.x}, y: ${at.y} }, '${mode}')`, action, '    '));

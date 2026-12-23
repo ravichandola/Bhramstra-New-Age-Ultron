@@ -33,7 +33,9 @@ export interface WireTestCase {
   expected_revision?: number;
 }
 
-const text = (value: string, refs: readonly ValueRef[]) => redactSensitiveText(scrubValues(value, refs));
+const text = (value: string, refs: readonly ValueRef[]) => redactSensitiveText(scrubValues(value, refs, true));
+/** A step label, where the variable stands without the quotes the value had. */
+const label = (value: string, refs: readonly ValueRef[]) => redactSensitiveText(scrubValues(value, refs));
 
 /**
  * A table check as it leaves the computer. The spec is redacted as text and as personal-looking values; the
@@ -58,8 +60,9 @@ function uploadPdf(spec: PdfSpec, refs: readonly ValueRef[]): { pdf: PdfSpec; su
 /** Identifiers, enumerations and the app's own address: not text from the page, so never scrubbed. */
 const NOT_PAGE_TEXT = new Set([
   'id', 'sessionId', 'actionId', 'stepId', 'selectedId', 'dataRef', 'testData', 'kind', 'type', 'role', 'elementType', 'status',
-  'collector', 'assertion', 'validation', 'baseUrl', 'origin',
+  'collector', 'assertion', 'validation', 'baseUrl', 'origin', 'flag', 'decides',
 ]);
+const isIdKey = (key: string) => /Ids?$/.test(key);
 
 /**
  * Takes the removed values out of every other string: page text seen after a step, dialog messages, selectors,
@@ -67,11 +70,11 @@ const NOT_PAGE_TEXT = new Set([
  */
 function scrubDeep<T>(node: T, refs: readonly ValueRef[]): T {
   if (refs.length === 0) return node;
-  if (typeof node === 'string') return scrubValues(node, refs) as T;
+  if (typeof node === 'string') return scrubValues(node, refs, true) as T;
   if (Array.isArray(node)) return node.map((item) => scrubDeep(item, refs)) as T;
   if (!node || typeof node !== 'object') return node;
   const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(node)) out[key] = NOT_PAGE_TEXT.has(key) ? value : scrubDeep(value, refs);
+  for (const [key, value] of Object.entries(node)) out[key] = NOT_PAGE_TEXT.has(key) || isIdKey(key) ? value : scrubDeep(value, refs);
   const { candidates, selectedId } = node as { candidates?: Array<{ id: string }>; selectedId?: string };
   if (Array.isArray(candidates)) {
     const clean = candidates.filter((c) => JSON.stringify(scrubDeep(c, refs)) === JSON.stringify(c));
@@ -144,7 +147,7 @@ export function redactTestCaseForUpload(tc: TestCase, recording?: TestCaseRecord
       const field = (v: string) => (t ? t.summary(v) : p ? p.summary(v) : text(v, refs));
       return {
         ...scrubDeep(s, refs),
-        action: text(s.action, refs),
+        action: label(s.action, refs),
         expected: field(s.expected),
         assertValue: field(s.assertValue),
         observed: field(s.observed),
@@ -168,9 +171,9 @@ export function redactRecordingForUpload(recording: TestCaseRecording): TestCase
     const typed = !isTyped && a.inputValue ? typedPreview(redactTypedValue({ label: a.label, elementType: a.elementType }, a.inputValue)) : a.inputValue;
     return {
       ...a,
-      label: text(a.label, refs),
-      result: text(a.result, refs),
-      ...(a.aiLabel ? { aiLabel: text(a.aiLabel, refs) } : {}),
+      label: label(a.label, refs),
+      result: label(a.result, refs),
+      ...(a.aiLabel ? { aiLabel: label(a.aiLabel, refs) } : {}),
       ...(typed !== undefined ? { inputValue: typed } : {}),
       ...(a.gesture?.type === 'path' && a.gesture.personal ? { gesture: neutralStroke(a.gesture), position: { x: 0.8, y: 0.5 } } : {}),
     };

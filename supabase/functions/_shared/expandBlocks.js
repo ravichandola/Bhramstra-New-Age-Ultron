@@ -76,6 +76,10 @@ function navigationRoute(action) {
   return action.result.match(/→\s*(\S+)/)?.[1];
 }
 
+// src/testdata/plan.ts
+var WORD_CHARS = "[\\p{Script=Latin}\\p{Script=Cyrillic}\\p{Script=Greek}\\p{N}]";
+var WORD_CHAR = new RegExp(WORD_CHARS, "u");
+
 // src/blocks/model.ts
 var isBlockStep = (step) => !!step.blockId;
 function stepsAsUsed(steps, use) {

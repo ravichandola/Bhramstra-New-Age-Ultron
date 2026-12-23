@@ -14,7 +14,7 @@ import { applyTestData, detectTestData, scrubValues, variableName, variableValue
 /** How a removed value is searched for in text (see ValueRef). */
 export function removedMatch(value: string, secret: boolean): ValueRef['match'] {
   if (value.trim().length < MIN_SCRUB_LENGTH) return 'quoted';
-  return secret ? undefined : 'word';
+  return secret && value.length >= 8 ? undefined : 'word';
 }
 
 /** Longer values leave the computer only as a preview (see typedPreview), so they cannot be replayed either. */
