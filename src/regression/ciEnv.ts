@@ -39,7 +39,7 @@ export function suiteNeedsLogin(suite: Pick<Suite, 'authProfile' | 'login'>): bo
 
 /**
  * The secret values one test case reads at run time, worked out from its reviewed steps: a password typed into a
- * password field (never recorded) and test-data variables marked secret. Values the spec carries itself are not
+ * password field (never recorded) and test-data variables with no value in the spec. Values the spec carries are not
  * listed. Steps on a sign-in provider's page are skipped by a signed-in run, so their password is needed only
  * when the suite does not sign in first.
  */
@@ -53,7 +53,10 @@ export function testCaseSecrets(tc: TestCase, signedIn: boolean): { name: string
   }
   const used = new Set(outActions.map((a) => a.dataRef).filter((ref): ref is string => !!ref));
   for (const v of session.testData ?? []) {
-    if (v.secret && used.has(v.name)) out.push({ name: v.envName, purpose: `${v.fieldLabel || v.kind} (secret test data).` });
+    // No value in the spec: a secret, or a value removed when the test case was shared.
+    if ((v.secret || !v.defaultValue) && used.has(v.name)) {
+      out.push({ name: v.envName, purpose: `${v.fieldLabel || v.kind} (${v.secret ? 'secret test data' : 'test data that is not shared'}).` });
+    }
   }
   return out;
 }

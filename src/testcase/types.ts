@@ -149,6 +149,8 @@ export interface TestDataRow {
   values: Record<string, string>;
   /** Negative paths: the expectation that replaces the step's own, and where the row ends. */
   outcome?: TestDataOutcome;
+  /** Action ids whose value was removed when the test case was shared; a run must be given it. */
+  redacted?: string[];
 }
 
 export interface TestDataOutcome {

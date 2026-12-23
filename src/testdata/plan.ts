@@ -18,7 +18,7 @@ export const VARIABLE_NAME = /^[a-z][A-Za-z0-9]{1,23}$/;
 export type VariableNameOverrides = Record<string, string>;
 
 const KIND_DEFAULT_NAME: Record<DataKind, string> = {
-  email: 'email', phone: 'phone', card: 'cardNumber', otp: 'otp', token: 'token', secret: 'secret',
+  email: 'email', phone: 'phone', card: 'cardNumber', otp: 'otp', token: 'token', secret: 'secret', personal: 'value',
 };
 const NOT_FILLABLE = new Set(['file', 'dropdown', 'checkbox']);
 
@@ -39,9 +39,16 @@ function uniqueName(base: string, used: Set<string>): string {
   return name;
 }
 
-export function detectTestData(actions: readonly PlanAction[], overrides: VariableNameOverrides = {}): DetectedVariable[] {
+/** A free variable name for a field, and its environment variable. TEST_ENV is taken: it picks the environment. */
+export function variableName(fieldLabel: string, kind: DataKind, taken: ReadonlySet<string>, wanted?: string): { name: string; envName: string } {
+  const base = wanted && VARIABLE_NAME.test(wanted) ? wanted : toCamelCase(fieldLabel) || KIND_DEFAULT_NAME[kind];
+  const name = uniqueName(VARIABLE_NAME.test(base) ? base : KIND_DEFAULT_NAME[kind], new Set([...taken, 'env']));
+  return { name, envName: envNameFor(name) };
+}
+
+export function detectTestData(actions: readonly PlanAction[], overrides: VariableNameOverrides = {}, taken: ReadonlySet<string> = new Set()): DetectedVariable[] {
   const byKey = new Map<string, DetectedVariable>();
-  const usedNames = new Set<string>();
+  const usedNames = new Set(taken);
   for (const action of actions) {
     const value = action.inputValue;
     if (action.kind !== 'input' || !value || NOT_FILLABLE.has(action.elementType ?? '')) continue;
@@ -54,13 +61,12 @@ export function detectTestData(actions: readonly PlanAction[], overrides: Variab
       existing.actionIds.push(action.id);
       continue;
     }
-    const override = overrides[key];
-    const base = override && VARIABLE_NAME.test(override) ? override : toCamelCase(fieldLabel) || KIND_DEFAULT_NAME[found.kind];
-    const name = uniqueName(VARIABLE_NAME.test(base) ? base : KIND_DEFAULT_NAME[found.kind], usedNames);
+    const { name, envName } = variableName(fieldLabel, found.kind, usedNames, overrides[key]);
+    usedNames.add(name);
     byKey.set(key, {
       key,
       name,
-      envName: envNameFor(name),
+      envName,
       kind: found.kind,
       secret: found.secret,
       fieldLabel,

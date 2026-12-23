@@ -77,7 +77,7 @@ describe('applyTestData and exports', () => {
     const pw = buildPlaywrightSpec(exportSession, exportActions, []);
     expect(pw).toContain('const TEST_DATA = {');
     expect(pw).toContain('emailAddress: process.env.TEST_EMAIL_ADDRESS ?? "ravi@example.com",');
-    expect(pw).toContain('cardNumber: process.env.TEST_CARD_NUMBER ?? "",');
+    expect(pw).toContain('get cardNumber() { return requiredData("TEST_CARD_NUMBER", "Card number"); },');
     expect(pw).toContain('.fill(TEST_DATA.cardNumber);');
     expect(pw).toContain('.fill("red shoes");');
     expect(pw).toContain('//   TEST_CARD_NUMBER: Card number (secret, not stored in this file)');

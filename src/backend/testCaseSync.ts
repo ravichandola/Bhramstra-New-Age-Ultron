@@ -50,7 +50,8 @@ export function dataSetsOf(row: Row): TestDataRow[] {
     const outcome = out && typeof out.stepId === 'string' && kind
       ? { stepId: out.stepId, assertion: kind, value: String(out.value ?? ''), stopAfter: out.stopAfter === true }
       : undefined;
-    return [{ id: o.id, name: String(o.name ?? ''), enabled: o.enabled !== false, values, ...(outcome ? { outcome } : {}) }];
+    const redacted = Array.isArray(o.redacted) ? o.redacted.filter((id): id is string => typeof id === 'string') : [];
+    return [{ id: o.id, name: String(o.name ?? ''), enabled: o.enabled !== false, values, ...(redacted.length ? { redacted } : {}), ...(outcome ? { outcome } : {}) }];
   });
 }
 

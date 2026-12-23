@@ -27,7 +27,9 @@ describe('data sets in workspace sync', () => {
     expect(wire.data_sets).toHaveLength(1);
     const [row] = wire.data_sets;
     expect(row!.values.a2).toBe('Pune');
-    expect(row!.values.a1).not.toContain('asha@acme.in');
+    // The cell repeats the recorded value, so it is left out and the run takes it from that variable.
+    expect(row!.values.a1).toBeUndefined();
+    expect(JSON.stringify(wire.data_sets)).not.toContain('asha@acme.in');
     expect(row!.name).not.toContain('4111 1111 1111 1111');
     expect(row!.outcome).toMatchObject({ stepId: 's2', assertion: 'text_contains', stopAfter: true });
     expect(row!.outcome!.value).not.toContain('ravi@acme.in');

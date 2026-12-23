@@ -416,9 +416,9 @@ export interface SessionAiSummary {
 export interface TestVariable {
   name: string;
   envName: string;
-  kind: 'email' | 'phone' | 'card' | 'otp' | 'token' | 'secret';
+  kind: 'email' | 'phone' | 'card' | 'otp' | 'token' | 'secret' | 'personal';
   secret: boolean;
   fieldLabel: string;
-  /** Recorded value for personal data; always empty for secrets. */
+  /** Recorded value for personal data. Empty for secrets and for values removed on sharing: a run must supply it. */
   defaultValue: string;
 }

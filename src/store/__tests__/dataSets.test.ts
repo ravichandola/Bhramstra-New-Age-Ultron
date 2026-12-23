@@ -86,7 +86,9 @@ describe('data rows in the test case store', () => {
     const submit = queued.find((e) => e.op === 'submit')!.payload as { testCase: WireTestCase };
     expect(submit.testCase.data_sets).toHaveLength(1);
     expect(submit.testCase.data_sets[0]!.name).toBe('Mail');
-    expect(submit.testCase.data_sets[0]!.values.a).not.toContain('neha@acme.in');
+    expect(submit.testCase.data_sets[0]!.values.a).toBeUndefined();
+    expect(submit.testCase.data_sets[0]!.redacted).toEqual(['a']);
+    expect(JSON.stringify(submit.testCase.data_sets)).not.toContain('neha@acme.in');
     // The local copy keeps the real value.
     expect(current().dataSets![0]!.values.a).toBe('neha@acme.in');
   });

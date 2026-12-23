@@ -9,13 +9,13 @@ import type { PdfSpec } from '../pdf/types';
 import { describeTableCheck } from '../tables/describe';
 import { redactTableSpec, redactTableText } from '../tables/redact';
 import type { TableSpec } from '../tables/types';
-import { applyTestData, applyTestVariables, detectTestData, scrubValues, variableValueRefs, type ValueRef } from '../testdata/plan';
+import { scrubValues, type ValueRef } from '../testdata/plan';
+import { shareTestData } from '../testdata/share';
 import type { TestCase, TestCaseRecording, TestCaseStep, TestDataRow } from '../testcase/types';
 
 /**
- * What leaves the computer when a test case is shared. Typed values that look personal or secret become test
- * data variables (`TEST_DATA.email`) with no default value; anything else typed, and free text from the page,
- * passes the report redaction. Cookies, API keys and companion login state are never part of a test case.
+ * What leaves the computer when a test case is shared. Every typed value that redaction would change becomes a test
+ * data variable (`TEST_DATA.email`) with no default value; free text from the page passes the report redaction. Cookies, API keys and companion login state are never part of a test case.
  */
 
 /** The test case as the server's submit_test_case expects it. */
@@ -55,23 +55,36 @@ function uploadPdf(spec: PdfSpec, refs: readonly ValueRef[]): { pdf: PdfSpec; su
   return { pdf, summary: (value) => (value === original ? redacted : redactTableText(text(value, refs))) };
 }
 
-/** A data row as it leaves the computer: its name, values and expected text pass the step-text redaction. */
-function redactDataRow(row: TestDataRow, refs: readonly ValueRef[]): TestDataRow {
+/**
+ * A data row as it leaves the computer: its name, values and expected text pass the step-text redaction. A value
+ * the redaction changes is left out and listed in `redacted`, so a run asks for it instead of typing a placeholder.
+ */
+function redactDataRow(row: TestDataRow, refs: readonly ValueRef[], variableOf: ReadonlyMap<string, string>): TestDataRow {
+  const values: Record<string, string> = {};
+  const redacted = new Set(row.redacted);
+  for (const [actionId, value] of Object.entries(row.values)) {
+    const wire = text(value, refs);
+    if (wire === value) values[actionId] = value;
+    // The recorded value itself: without a cell the run reads the same variable.
+    else if (wire !== variableOf.get(actionId)) redacted.add(actionId);
+  }
   return {
     ...row,
     name: text(row.name, refs),
-    values: Object.fromEntries(Object.entries(row.values).map(([actionId, value]) => [actionId, text(value, refs)])),
+    values,
+    ...(redacted.size ? { redacted: [...redacted] } : {}),
     ...(row.outcome ? { outcome: { ...row.outcome, value: text(row.outcome.value, refs) } } : {}),
   };
 }
 
-function valueRefs(recording: TestCaseRecording | undefined): ValueRef[] {
-  if (!recording) return [];
-  return variableValueRefs(recording.actions, detectTestData(recording.actions));
+function testDataOf(recording: TestCaseRecording | undefined): { refs: ValueRef[]; variableOf: Map<string, string> } {
+  if (!recording) return { refs: [], variableOf: new Map() };
+  const shared = shareTestData(recording.actions, recording.session.testData);
+  return { refs: shared.refs, variableOf: new Map(shared.actions.flatMap((a) => (a.dataRef ? [[a.id, `TEST_DATA.${a.dataRef}`] as const] : []))) };
 }
 
 export function redactTestCaseForUpload(tc: TestCase, recording?: TestCaseRecording): WireTestCase {
-  const refs = valueRefs(recording ?? tc.recording);
+  const { refs, variableOf } = testDataOf(recording ?? tc.recording);
   return {
     id: tc.id,
     title: text(tc.title, refs),
@@ -93,16 +106,18 @@ export function redactTestCaseForUpload(tc: TestCase, recording?: TestCaseRecord
     }),
     author_checked: Boolean(tc.authorChecked),
     generated_at: tc.generatedAt,
-    data_sets: (tc.dataSets ?? []).map((row) => redactDataRow(row, refs)),
+    data_sets: (tc.dataSets ?? []).map((row) => redactDataRow(row, refs, variableOf)),
   };
 }
 
 export function redactRecordingForUpload(recording: TestCaseRecording): TestCaseRecording {
-  const variables = detectTestData(recording.actions);
-  const refs = variableValueRefs(recording.actions, variables);
-  const actions = applyTestData(recording.actions, variables).map((a) => {
-    // Masked first, then cut: free text such as a message or a note leaves the computer only as its preview.
-    const typed = a.inputValue && !a.dataRef ? typedPreview(redactTypedValue({ label: a.label, elementType: a.elementType }, a.inputValue)) : a.inputValue;
+  const shared = shareTestData(recording.actions, recording.session.testData);
+  const { refs } = shared;
+  const actions = shared.actions.map((a) => {
+    // A typed value that had to be hidden or cut is a variable by now, so the rest of typed text travels as typed.
+    // Anything else (a file name, a checkbox) passes the report redaction and the preview cut.
+    const isTyped = a.dataRef || (a.kind === 'input' && a.elementType !== 'file' && a.elementType !== 'checkbox');
+    const typed = !isTyped && a.inputValue ? typedPreview(redactTypedValue({ label: a.label, elementType: a.elementType }, a.inputValue)) : a.inputValue;
     return {
       ...a,
       label: text(a.label, refs),
@@ -113,12 +128,11 @@ export function redactRecordingForUpload(recording: TestCaseRecording): TestCase
     };
   });
   // Variables travel without their values: whoever runs the test supplies them.
-  const session = applyTestVariables(recording.session, variables);
-  const testData = session.testData?.map((v) => ({ ...v, defaultValue: '' }));
+  const { testData: _old, ...session } = recording.session;
   return {
     session: {
       ...session,
-      ...(testData ? { testData } : {}),
+      ...(shared.testData.length ? { testData: shared.testData } : {}),
       entryRoute: redactSensitiveText(session.entryRoute),
       ...(session.pages ? { pages: session.pages.map((p) => redactSensitiveText(p)) } : {}),
     },

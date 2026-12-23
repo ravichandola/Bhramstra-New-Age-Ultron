@@ -1,6 +1,6 @@
 /** Rule-based detection of typed values that should not live inline in an exported test. No AI involved. */
 
-export type DataKind = 'email' | 'phone' | 'card' | 'otp' | 'token' | 'secret';
+export type DataKind = 'email' | 'phone' | 'card' | 'otp' | 'token' | 'secret' | 'personal';
 
 export interface Classification {
   kind: DataKind;
