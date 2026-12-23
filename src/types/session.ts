@@ -163,6 +163,8 @@ export interface ActionItem {
   aiLabel?: string;
   /** Name of the TEST_DATA variable this input is filled from (set by the export layer). */
   dataRef?: string;
+  /** A data row replaced this variable for this input, so checks that name it use the row's value (set by applyRow). */
+  replacesRef?: string;
   pageName?: string;
   frameLabel?: string;
   frameSelector?: string;
@@ -416,9 +418,9 @@ export interface SessionAiSummary {
 export interface TestVariable {
   name: string;
   envName: string;
-  kind: 'email' | 'phone' | 'card' | 'otp' | 'token' | 'secret';
+  kind: 'email' | 'phone' | 'card' | 'otp' | 'token' | 'secret' | 'personal';
   secret: boolean;
   fieldLabel: string;
-  /** Recorded value for personal data; always empty for secrets. */
+  /** Recorded value for personal data. Empty for secrets and for values removed on sharing: a run must supply it. */
   defaultValue: string;
 }

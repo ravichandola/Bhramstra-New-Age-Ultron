@@ -25,6 +25,10 @@ async function main() {
 
   const host = parseArg(args, '--host') ?? '127.0.0.1';
   const configPath = parseArg(args, '--config');
+  const allowedOrigins = [
+    ...args.flatMap((arg, i) => (arg === '--allow-origin' ? [args[i + 1] ?? ''] : [])),
+    ...(process.env.BHRAMASTRA_MOCK_ALLOWED_ORIGINS ?? '').split(',').filter((o) => o.trim()),
+  ];
   const mockServers: MockServerConfig[] = [];
   const simulators: SimulatorEnvironment[] = [];
 
@@ -50,6 +54,7 @@ async function main() {
   const handle = await startLocalMockServer({
     host,
     port,
+    allowedOrigins,
     ...(mockServers.length > 0 ? { mockServers } : {}),
     ...(simulators.length > 0 ? { simulators } : {}),
   });

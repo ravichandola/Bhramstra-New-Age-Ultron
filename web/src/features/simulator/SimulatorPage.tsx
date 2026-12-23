@@ -151,7 +151,7 @@ export function SimulatorPage({ workspace, workbench }: ScreenProps) {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       toast(`Synced simulator to ${simulatorGatewayUrl(active)}`, 'success');
     } catch (err) {
-      toast(`Could not reach ${active.baseUrl}. Start it with \`pnpm mock:server\`. (${message(err)})`, 'error');
+      toast(`Could not reach ${active.baseUrl}. Start it with \`pnpm mock:server --allow-origin ${window.location.origin}\`. (${message(err)})`, 'error');
     }
   };
 

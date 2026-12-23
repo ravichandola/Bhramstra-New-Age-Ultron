@@ -40,14 +40,15 @@ describe('hiding a long typed value', () => {
     expect(scrubValues(`saw ${typedPreview(email)}`, [{ value: email, ref: 'TEST_DATA.email' }])).toBe('saw TEST_DATA.email');
   });
 
-  it('uploads only the preview of free text', () => {
+  it('uploads free text as an empty variable, not even its preview', () => {
     const recording = {
       session: { id: 's', entryRoute: '/' },
       actions: [{ id: 'a', kind: 'input', label, result: `Entered "${preview}"`, elementType: 'text box', inputValue: long }],
       checkpoints: [],
     } as unknown as TestCaseRecording;
     const wire = redactRecordingForUpload(recording);
-    expect(wire.actions[0]!.inputValue).toBe(preview);
+    expect(wire.actions[0]!.inputValue).toBe('TEST_DATA.message');
     expect(JSON.stringify(wire)).not.toContain('bilkul bhi nahi');
+    expect(JSON.stringify(wire)).not.toContain('Meri salary');
   });
 });

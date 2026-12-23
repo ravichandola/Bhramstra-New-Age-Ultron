@@ -1,7 +1,9 @@
 import { dataColumns } from '../services/exportService';
 import { CHECKPOINT_KIND_LABELS } from '../shared/checkpointKinds';
 import { columnKey, ROW_NAME_HEADER } from '../testdata/columns';
-import type { ActionItem } from '../types/session';
+import { variableName } from '../testdata/plan';
+import { isRemovedValue } from '../testdata/removed';
+import type { ActionItem, TestVariable } from '../types/session';
 import { planTestCase } from './export';
 import type { TestCaseTransform } from './prepare';
 import type { TestCase, TestCaseRecording, TestCaseStep, TestDataOutcome, TestDataRow } from './types';
@@ -84,8 +86,27 @@ function rowTitle(title: string, name: string): string {
 
 /** A typed value from the row: written as given, never turned into a test-data variable, date or unique value. */
 function withRowValue(action: ActionItem, value: string): ActionItem {
-  const { dataRef: _dataRef, ...rest } = action;
-  return { ...rest, inputValue: value, exactValue: true };
+  const { dataRef, ...rest } = action;
+  return { ...rest, inputValue: value, exactValue: true, ...(dataRef ? { replacesRef: dataRef } : {}) };
+}
+
+/**
+ * A row whose value was removed on sharing must not fall back to the recorded one: each such field reads its own
+ * variable (`TEST_ROW2_EMAIL`), so the run asks for it.
+ */
+function removedValues(tc: TestCase, row: TestDataRow, index: number, columns: readonly DataSetColumn[]): Map<string, TestVariable> {
+  const taken = new Set((tc.recording?.session.testData ?? []).map((v) => v.name));
+  const out = new Map<string, TestVariable>();
+  for (const column of columns) {
+    const cell = row.values[column.actionId];
+    // Removed on sharing, either left out and listed, or (in older cases) replaced by a placeholder.
+    const gone = cell ? isRemovedValue(cell) : !!row.redacted?.includes(column.actionId);
+    if (!column.editable || !gone) continue;
+    const { name, envName } = variableName(`row${index + 1} ${column.column}`, 'personal', taken);
+    taken.add(name);
+    out.set(column.actionId, { name, envName, kind: 'personal', secret: false, fieldLabel: `${column.column}, ${rowName(row, index)}`, defaultValue: '' });
+  }
+  return out;
 }
 
 /** The step the row's outcome checks, with that expectation instead of its own. */
@@ -117,6 +138,7 @@ export function applyRow(tc: TestCase, row: TestDataRow, index: number, columns 
   const editable = new Set(columns.filter((c) => c.editable).map((c) => c.actionId));
   const value = (id: string) => (editable.has(id) && row.values[id] ? row.values[id] : undefined);
   const { dataSets: _rows, ...rest } = tc;
+  const removed = removedValues(tc, row, index, columns);
   return {
     ...rest,
     id: rowRunId(tc.id, row.id),
@@ -126,7 +148,12 @@ export function applyRow(tc: TestCase, row: TestDataRow, index: number, columns 
       ? {
           recording: {
             ...tc.recording,
+            ...(removed.size
+              ? { session: { ...tc.recording.session, testData: [...(tc.recording.session.testData ?? []), ...removed.values()] } }
+              : {}),
             actions: tc.recording.actions.map((a) => {
+              const missing = removed.get(a.id);
+              if (missing) return { ...a, inputValue: `TEST_DATA.${missing.name}`, dataRef: missing.name, exactValue: false, ...(a.dataRef ? { replacesRef: a.dataRef } : {}) };
               const v = value(a.id);
               return v === undefined ? a : withRowValue(a, v);
             }),
@@ -159,7 +186,7 @@ export function rowsDependingOn(tc: TestCase, stepIds: readonly string[]): strin
   const gone = new Set(stepIds);
   const actionIds = new Set(actionsOnlyIn(tc, gone));
   return (tc.dataSets ?? []).flatMap((row, index) =>
-    (row.outcome && gone.has(row.outcome.stepId)) || [...actionIds].some((id) => row.values[id]) ? [rowName(row, index)] : []
+    (row.outcome && gone.has(row.outcome.stepId)) || [...actionIds].some((id) => row.values[id] || row.redacted?.includes(id)) ? [rowName(row, index)] : []
   );
 }
 

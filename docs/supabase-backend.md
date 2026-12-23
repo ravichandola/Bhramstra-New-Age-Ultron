@@ -69,7 +69,7 @@ Storage: one private bucket, `workspace/<workspace_id>/...`, with the same membe
 
 - A Dexie `outbox` table records every change to a synced table (`table`, `id`, `op`, `at`). A sync worker in the panel pushes it in batches when online and signed in, and retries with backoff.
 - Pull: on panel open and on workspace switch, fetch rows changed since the last `updated_at` per table. Realtime pushes test case and run changes while the panel is open.
-- Before upload, values pass the existing redaction (`regression/redact.ts`, `shared/sanitize.ts`). Typed values that look personal are replaced by test data variable names.
+- Before upload, values pass the existing redaction (`regression/redact.ts`, `shared/sanitize.ts`). Typed values that would be hidden or shortened are replaced by test data variable names with no value ([Typed values](./recorder-capture-and-replay.md)).
 - Signing out keeps the local copy. Switching workspace swaps which rows are shown; it does not delete.
 
 ## Sign-in flow
@@ -110,7 +110,7 @@ Phase 2 (`supabase/migrations/20261211090000_test_case_review.sql`) adds:
 - The private Storage bucket `workspace` with folder-per-workspace policies. A recording over 256 KB is uploaded there; a smaller one stays in the row.
 - `test_cases` in the Realtime publication, so a reviewer sees a submitted test case while the panel is open.
 
-In the extension, Submit while signed in with a workspace open shares the test case under the person's account; typed values that look personal become test data variables and the rest passes the report redaction. Changes wait in a Dexie `outbox` and are sent in order with backoff; pulls fetch rows changed since the last `updated_at`. The Review tab names real authors and reviewers and shows approvals progress. The Admin Console Overview lists what is waiting for review. Tested in PGlite, including the extension's own store and sync engine running two "computers" against the migrations.
+In the extension, Submit while signed in with a workspace open shares the test case under the person's account; typed values that redaction would change become empty test data variables and free text passes the report redaction. Changes wait in a Dexie `outbox` and are sent in order with backoff; pulls fetch rows changed since the last `updated_at`. The Review tab names real authors and reviewers and shows approvals progress. The Admin Console Overview lists what is waiting for review. Tested in PGlite, including the extension's own store and sync engine running two "computers" against the migrations.
 
 Phase 3 (`supabase/migrations/20261212090000_suites_and_runs.sql`) adds:
 

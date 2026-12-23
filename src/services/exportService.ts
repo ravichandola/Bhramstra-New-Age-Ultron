@@ -17,6 +17,7 @@ import { basicAuthLines, isBasicAuthStep } from '../shared/basicAuth';
 import { historyNavigationOfLabel } from '../shared/historyNavigation';
 import { brandFooter, brandHeader, escapeHtml, htmlDocument } from '../exporters/brandHtml';
 import { ROW_NAME_HEADER } from '../testdata/columns';
+import { removedInput } from '../testdata/removed';
 import type {
   ActionItem,
   CheckpointItem,
@@ -226,7 +227,8 @@ export function buildTestStepsMarkdown(
     lines.push('| Variable | Environment variable | Field | Value |');
     lines.push('| --- | --- | --- | --- |');
     for (const v of session.testData) {
-      lines.push(`| \`${v.name}\` | \`${v.envName}\` | ${escapeMarkdownCell(v.fieldLabel || v.kind)} | ${v.secret ? '_secret: set the environment variable_' : `\`${escapeMarkdownCell(v.defaultValue)}\``} |`);
+      const value = v.secret ? '_secret: set the environment variable_' : v.defaultValue ? `\`${escapeMarkdownCell(v.defaultValue)}\`` : '_not shared: set the environment variable_';
+      lines.push(`| \`${v.name}\` | \`${v.envName}\` | ${escapeMarkdownCell(v.fieldLabel || v.kind)} | ${value} |`);
     }
   }
 
@@ -245,12 +247,23 @@ export function buildTestStepsMarkdown(
   return lines.join('\n');
 }
 
-/** `const TEST_DATA`: personal data keeps a recorded default; secrets have none and must come from the environment. */
+/** A variable with no value in the spec (a secret, or one removed on sharing): the run has to supply it. */
+const mustBeSupplied = (v: Pick<TestVariable, 'secret' | 'defaultValue'>): boolean => v.secret || !v.defaultValue;
+
+/** Fails the step with what to set, instead of typing an empty or placeholder value. */
+const REQUIRED_DATA_HELPER = [
+  'const requiredData = (name: string, field: string): string => {',
+  '  const value = process.env[name];',
+  "  if (!value) throw new Error(`Missing test data for \"${field}\": set the ${name} environment variable, or give the value in a data row.`);",
+  '  return value;',
+  '};',
+];
+
+/** `const TEST_DATA`: personal data keeps a recorded default; the rest must come from the environment when used. */
 function testDataLines(session: Pick<RecordingSession, 'testData'>, data?: DynamicData): string[] {
   const variables = session.testData ?? [];
   if (variables.length === 0) return [];
   const recorded = (v: TestVariable) => {
-    if (v.secret) return '""';
     if (data?.uniqueVariables.has(v.name)) {
       data.used.unique = true;
       return `unique(${JSON.stringify(v.defaultValue)})`;
@@ -260,7 +273,12 @@ function testDataLines(session: Pick<RecordingSession, 'testData'>, data?: Dynam
   return [
     '// Test data. Override any value with its environment variable; secrets are never stored in this file.',
     'const TEST_DATA = {',
-    ...variables.map((v) => `  ${v.name}: process.env.${v.envName} ?? ${recorded(v)},`),
+    // A getter, so a value is asked for only by a step that uses it (a data row may give it instead).
+    ...variables.map((v) =>
+      mustBeSupplied(v)
+        ? `  get ${v.name}() { return requiredData(${JSON.stringify(v.envName)}, ${JSON.stringify(v.fieldLabel || v.kind)}); },`
+        : `  ${v.name}: process.env.${v.envName} ?? ${recorded(v)},`
+    ),
     '};',
     '',
   ];
@@ -323,6 +341,10 @@ function checkpointLines(cp: CheckpointItem, indent: string, data?: DynamicData)
     return lines;
   }
   if (cp.kind === 'url_matches') {
+    if (holdsData(cp.expectedValue, data)) {
+      lines.push(`${indent}await expect(page).toHaveURL((url) => decodeURIComponent(url.href.replace(/\\+/g, ' ')).includes(\`${comparedText(cp.expectedValue, data)}\`));`);
+      return lines;
+    }
     // The recorded value is a literal path/query, so escape it before building a RegExp.
     lines.push(`${indent}await expect(page).toHaveURL(new RegExp(${JSON.stringify(escapeRegExp(cp.expectedValue))}));`);
     return lines;
@@ -334,7 +356,7 @@ function checkpointLines(cp: CheckpointItem, indent: string, data?: DynamicData)
   for (const warning of byColumns ? [] : locatorWarnings({ locator: cp.locator, kind: 'checkpoint' })) {
     lines.push(`${indent}// WARNING: ${warning.replace(/\s+/g, ' ')}`);
   }
-  const loc = byColumns ? renderBodyLocator(cp.locator!) : resolved?.expression ?? toPlaywrightLocator(cp.selector, cp.frameSelector);
+  const loc = fillData(byColumns ? renderBodyLocator(cp.locator!) : resolved?.expression ?? toPlaywrightLocator(cp.selector, cp.frameSelector), data);
   if (cp.kind === 'text_equals') {
     // Matches the live check: exact text, or contains when the sample was truncated at 120 chars.
     const method = cp.expectedValue.length >= 120 ? 'toContainText' : 'toHaveText';
@@ -406,10 +428,48 @@ function hasVolatileParams(route: string): boolean {
 
 /** waitForURL predicate: the exact path and query, or the path alone when the query holds per-run values. */
 /** `origin` is a JavaScript expression for the origin the address must be on; left out, only the path is checked. */
-function urlMatcher(route: string, origin?: string): string {
+const DATA_REF = /TEST_DATA\.\w+/g;
+
+const decoded = (text: string) => {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+};
+
+/** Text as the inside of a template literal, with each variable it names filled in by `value`. */
+function filled(text: string, data: DynamicData | undefined, value: (expr: string) => string): string {
+  return inTemplate(text).replace(DATA_REF, (ref) => {
+    const expr = data?.captured?.get(ref);
+    return expr ? value(expr) : ref;
+  });
+}
+
+/** A route to visit: the value is encoded as an address needs it. */
+const routeText = (route: string, data?: DynamicData) => filled(route, data, (expr) => `\${encodeURIComponent(${expr})}`);
+/** An address to compare with, decoded: how a browser encodes a value depends on where it sits. */
+const comparedText = (route: string, data?: DynamicData) => filled(decoded(route.replace(/\+/g, ' ')), data, (expr) => `\${${expr}}`);
+
+const holdsData = (text: string, data?: DynamicData) => (text.match(DATA_REF) ?? []).some((ref) => data?.captured?.has(ref));
+
+/** A locator expression whose strings name a variable (a link with the person's name) reads this run's value. */
+function fillData(code: string, data?: DynamicData): string {
+  return code.replace(/"(?:[^"\\\n]|\\.)*"/g, (literal) => {
+    if (!holdsData(literal, data)) return literal;
+    return `\`${filled(JSON.parse(literal) as string, data, (expr) => `\${${expr}}`)}\``;
+  });
+}
+
+function urlMatcher(route: string, origin?: string, data?: DynamicData): string {
   const onOrigin = origin ? `url.origin === ${origin} && ` : '';
-  if (!hasVolatileParams(route)) return `(url) => ${onOrigin}url.pathname + url.search === ${JSON.stringify(route)}`;
   const path = route.split('?')[0] || '/';
+  const exact = !hasVolatileParams(route);
+  if (holdsData(exact ? route : path, data)) {
+    const actual = exact ? "decodeURIComponent(url.pathname + url.search.replace(/\\+/g, ' '))" : 'decodeURIComponent(url.pathname)';
+    return `(url) => ${onOrigin}${actual} === \`${comparedText(exact ? route : path, data)}\``;
+  }
+  if (exact) return `(url) => ${onOrigin}url.pathname + url.search === ${JSON.stringify(route)}`;
   return `(url) => ${onOrigin}url.pathname === ${JSON.stringify(path)}`;
 }
 
@@ -608,7 +668,9 @@ export function dataColumns(
     let column = base;
     for (let n = 2; used.has(column); n += 1) column = `${base} (${n})`;
     used.add(column);
-    const dynamic = variable
+    const dynamic = !variable && removedInput(action)
+      ? true
+      : variable
       ? variable.secret || signup.variables.has(variable.name)
       : typedExpression(action, probe) !== JSON.stringify(action.inputValue);
     out.push({ actionId: action.id, column, recorded: dynamic ? '' : variable ? variable.defaultValue : action.inputValue });
@@ -1011,7 +1073,7 @@ function stepData(action: ActionItem, session: Pick<RecordingSession, 'testData'
   if (action.dataRef) {
     const variable = session.testData?.find((v) => v.name === action.dataRef);
     if (variable?.secret) return '(secret, set when the test runs)';
-    const value = variable?.defaultValue || action.inputValue;
+    const value = variable?.defaultValue || (action.inputValue?.startsWith('TEST_DATA.') ? '' : action.inputValue);
     return value ? redactTypedValue({ label: variable?.fieldLabel || action.label, elementType: action.elementType }, value) : `(test data ${action.dataRef})`;
   }
   return action.inputValue ? redactTypedValue({ label: action.label, elementType: action.elementType }, action.inputValue) : '(supplied when the test runs)';
@@ -1217,7 +1279,12 @@ export function buildPlaywrightSpec(
   /** A recorded value's expression, read from the current data row when the test is data-driven. */
   const fromRow = (action: ActionItem, expr: string) => {
     const column = columns.get(action.id);
-    return column ? `pick(row, ${JSON.stringify(column.column)}, ${expr})` : expr;
+    if (!column) return expr;
+    // `??` reads the fallback only when the row has no cell, so a value that must be supplied is not asked for early.
+    const variable = session.testData?.find((v) => v.name === action.dataRef);
+    return (variable && mustBeSupplied(variable)) || expr.startsWith('requiredData(')
+      ? `(row[${JSON.stringify(column.column)}] ?? ${expr})`
+      : `pick(row, ${JSON.stringify(column.column)}, ${expr})`;
   };
   const signup = signupValues(session, actions, navigationRoute);
   const data: DynamicData = {
@@ -1227,6 +1294,10 @@ export function buildPlaywrightSpec(
     captured: new Map(),
     used: { date: false, unique: false },
   };
+  // A check that showed a shared value reads "TEST_DATA.name": it compares with this run's value.
+  for (const v of session.testData ?? []) data.captured?.set(`TEST_DATA.${v.name}`, `TEST_DATA.${v.name}`);
+  const needsRequiredData =
+    (session.testData ?? []).some(mustBeSupplied) || steps.some((a) => removedInput(a));
   let promptCounter = 0;
   const promptInputs = {
     next: () => {
@@ -1269,6 +1340,7 @@ export function buildPlaywrightSpec(
     ...(hasPdfs ? pdfHelperLines() : []),
     ...(hasEnter ? suggestionLines() : []),
     ...(signIn.size > 0 ? signInHelperLines() : []),
+    ...(needsRequiredData ? REQUIRED_DATA_HELPER : []),
     ...testDataLines(session, data),
     ...(driven ? dataRowLines(options.dataDriven?.file, [...columns.values()].map((c) => c.column)) : []),
     ...(regression ? evidenceHooks(actions) : []),
@@ -1292,14 +1364,14 @@ export function buildPlaywrightSpec(
     ...consentHandlerLines(),
     ...(hasPdfs ? [PDF_TRACK_LINE] : []),
     // The first step's longer wait covers the page it starts on too.
-    `  await page.goto(\`\${BASE_URL}${inTemplate(session.entryRoute)}\`${steps[0]?.timeoutSec ? `, { timeout: ${steps[0].timeoutSec * 1000} }` : ''});`,
+    `  await page.goto(\`\${BASE_URL}${routeText(session.entryRoute, data)}\`${steps[0]?.timeoutSec ? `, { timeout: ${steps[0].timeoutSec * 1000} }` : ''});`,
     '',
   ];
 
   const unplaced = [...checkpoints].sort((a, b) => a.createdAt - b.createdAt);
   const runtimeInputs: string[] = (session.testData ?? [])
-    .filter((v) => v.secret)
-    .map((v) => `${v.envName}: ${v.fieldLabel || v.kind} (secret, not stored in this file)`);
+    .filter(mustBeSupplied)
+    .map((v) => `${v.envName}: ${v.fieldLabel.replace(/\s+/g, ' ') || v.kind} (${v.secret ? 'secret' : 'personal'}, not stored in this file)`);
   let inputCounter = 0;
   let uploadCounter = 0;
   if (captures.size > 0) {
@@ -1362,7 +1434,7 @@ export function buildPlaywrightSpec(
       );
     }
     const resolved = action.locator ? renderLocator(action.locator) : null;
-    let loc = resolved?.expression ?? toPlaywrightLocator(action.selector, action.frameSelector);
+    let loc = fillData(resolved?.expression ?? toPlaywrightLocator(action.selector, action.frameSelector), data);
     for (const warning of warnings) lines.push(`    // WARNING: ${warning.replace(/\s+/g, ' ')}`);
     if (usesPopups && typeof action.sourceTabId === 'number') {
       let target = tabToPage.get(action.sourceTabId);
@@ -1438,7 +1510,7 @@ export function buildPlaywrightSpec(
     } else if (action.kind === 'hover') {
       lines.push(`    await ${loc}.hover();`);
     } else if (action.kind === 'click' && action.dropTarget) {
-      const target = action.dropTarget.locator ? renderLocator(action.dropTarget.locator).expression : toPlaywrightLocator(action.dropTarget.selector, action.frameSelector);
+      const target = fillData(action.dropTarget.locator ? renderLocator(action.dropTarget.locator).expression : toPlaywrightLocator(action.dropTarget.selector, action.frameSelector), data);
       const at = dropPoint(action.dropTarget.position);
       const mode = action.dropTarget.mode === 'mouse' ? 'mouse' : 'html5';
       lines.push(...waitedAction(`dragAndDrop(${loc}, ${target}, { x: ${at.x}, y: ${at.y} }, '${mode}')`, action, '    '));
@@ -1487,10 +1559,18 @@ export function buildPlaywrightSpec(
         runtimeInputs.push(`${name}: path(s) of the file(s) to upload, comma-separated; without it a stand-in file with the recorded name is uploaded (recorded: ${(action.inputValue ?? '').replace(/\s+/g, ' ')})`);
         const recorded = (action.inputValue ?? '').split(/,\s*/).map((n) => n.trim()).filter(Boolean);
         lines.push(`    await ${loc}.setInputFiles(await uploadFiles(${loc}, ${JSON.stringify(name)}, ${JSON.stringify(recorded)}));`);
-      } else if (action.elementType === 'dropdown' && action.inputValue) {
+      } else if (action.elementType === 'dropdown' && action.inputValue && !action.dataRef && !removedInput(action)) {
         lines.push(`    await selectRecorded(${loc}, ${fromRow(action, typedExpression(action, data))});`);
+      } else if (action.elementType === 'dropdown' && action.dataRef) {
+        lines.push(`    await selectRecorded(${loc}, ${fromRow(action, `TEST_DATA.${action.dataRef}`)});`);
       } else if (action.dataRef) {
         lines.push(`    await ${fill(fromRow(action, `TEST_DATA.${action.dataRef}`))};`);
+      } else if (removedInput(action)) {
+        // Not PARAM_n: the companion keeps those from the caller's environment.
+        const { name, field } = removedInput(action)!;
+        runtimeInputs.push(`${name}: value for "${field}" (removed when the test case was shared)`);
+        const value = fromRow(action, `requiredData(${JSON.stringify(name)}, ${JSON.stringify(field)})`);
+        lines.push(action.elementType === 'dropdown' ? `    await selectRecorded(${loc}, ${value});` : `    await ${fill(value)};`);
       } else if (action.inputValue) {
         lines.push(`    await ${fill(fromRow(action, typedExpression(action, data)))};`);
       } else {
@@ -1523,22 +1603,22 @@ export function buildPlaywrightSpec(
       if (history && !pageCaused) {
         // The browser's own Back, Forward or Reload: never "caused by" the click before it, so a quick Back does not wait for a URL it already has.
         lines.push(`    await page.${history === 'back' ? 'goBack' : history === 'forward' ? 'goForward' : 'reload'}();`);
-        if (navRoute && history !== 'reload') lines.push(`    await page.waitForURL(${urlMatcher(navRoute)});`);
+        if (navRoute && history !== 'reload') lines.push(`    await page.waitForURL(${urlMatcher(navRoute, undefined, data)});`);
       } else if (site !== undefined && !siteOrigin) {
         lines.push(`    // WARNING: This step ran on another site, but its address (${commentText(JSON.stringify(site))}) is not a web origin. Nothing to replay.`);
       } else if (navRoute && (isCausedByPreviousStep(prev, action, 5000) || returning || hasVolatileParams(navRoute))) {
         // Caused by the previous step: wait for it instead of reloading the page.
         const after = prev ? signIn.get(prev.id) : undefined;
-        lines.push(`    await page.waitForURL(${urlMatcher(navRoute, originCheck)}${returning ? ', { timeout: 60000 }' : ''})${after ? '.catch(async (error) => { await assertSignInNotBlocked(page); throw error; })' : ''};`);
+        lines.push(`    await page.waitForURL(${urlMatcher(navRoute, originCheck, data)}${returning ? ', { timeout: 60000 }' : ''})${after ? '.catch(async (error) => { await assertSignInNotBlocked(page); throw error; })' : ''};`);
       } else if (navRoute) {
         if (siteOrigin) {
           lines.push(`    // Runs on ${commentText(siteOrigin)}, another site than the app.`);
-          lines.push(`    await page.goto(${JSON.stringify(siteOrigin)} + \`${inTemplate(navRoute)}\`);`);
+          lines.push(`    await page.goto(${JSON.stringify(siteOrigin)} + \`${routeText(navRoute, data)}\`);`);
         } else {
-          lines.push(`    await page.goto(\`\${BASE_URL}${inTemplate(navRoute)}\`);`);
+          lines.push(`    await page.goto(\`\${BASE_URL}${routeText(navRoute, data)}\`);`);
         }
         if (regression) {
-          lines.push(`    await expect(page).toHaveURL(${urlMatcher(navRoute, siteOrigin ? JSON.stringify(siteOrigin) : undefined)});`);
+          lines.push(`    await expect(page).toHaveURL(${urlMatcher(navRoute, siteOrigin ? JSON.stringify(siteOrigin) : undefined, data)});`);
         }
       } else if (action.externalOrigin && flowKindOf(`${action.externalOrigin}/`) === 'payment') {
         lines.push(`    await page.waitForURL((url) => url.origin === ${JSON.stringify(action.externalOrigin)}, { timeout: 30000 });`);
@@ -1572,11 +1652,16 @@ export function buildPlaywrightSpec(
     }
     lines.push(...dialogLines.after);
     for (const c of captures.get(action.id) ?? []) data.captured?.set(c.value, `captured.${c.name}`);
+    if (action.replacesRef) {
+      const now = action.dataRef ? `TEST_DATA.${action.dataRef}` : JSON.stringify(action.inputValue ?? '');
+      data.captured?.set(`TEST_DATA.${action.replacesRef}`, fromRow(action, now));
+    }
     const column = columns.get(action.id);
     if (column && action.inputValue) {
       // Text checks that show a typed value follow the data row too ("Welcome <name>").
       const variable = action.dataRef ? session.testData?.find((v) => v.name === action.dataRef) : undefined;
       const shown = variable ? variable.defaultValue : action.inputValue;
+      if (variable) data.captured?.set(`TEST_DATA.${variable.name}`, fromRow(action, `TEST_DATA.${variable.name}`));
       const expr = variable ? `TEST_DATA.${variable.name}` : typedExpression(action, data);
       if (shown && shown.length >= 3 && !variable?.secret) data.captured?.set(shown, fromRow(action, expr));
     }

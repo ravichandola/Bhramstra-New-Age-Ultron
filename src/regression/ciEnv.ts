@@ -1,5 +1,6 @@
 import { isPasswordStep, siteOriginOf } from '../services/exportService';
 import { planTestCase } from '../testcase/export';
+import { removedInput } from '../testdata/removed';
 import { hasRecording } from '../testcase/recording';
 import type { TestCase } from '../testcase/types';
 import type { Suite } from './types';
@@ -39,7 +40,7 @@ export function suiteNeedsLogin(suite: Pick<Suite, 'authProfile' | 'login'>): bo
 
 /**
  * The secret values one test case reads at run time, worked out from its reviewed steps: a password typed into a
- * password field (never recorded) and test-data variables marked secret. Values the spec carries itself are not
+ * password field (never recorded) and test-data variables with no value in the spec. Values the spec carries are not
  * listed. Steps on a sign-in provider's page are skipped by a signed-in run, so their password is needed only
  * when the suite does not sign in first.
  */
@@ -51,9 +52,18 @@ export function testCaseSecrets(tc: TestCase, signedIn: boolean): { name: string
   if (outActions.some((a) => isPasswordStep(a) && !siteOriginOf(a) && (!a.pageOrigin || !signedIn))) {
     out.push({ name: STEP_PASSWORD_ENV, purpose: 'Password the recorded steps type. It is never stored in the specs.' });
   }
+  for (const action of outActions) {
+    const removed = removedInput(action);
+    if (removed && !out.some((o) => o.name === removed.name)) {
+      out.push({ name: removed.name, purpose: `${removed.field} (removed when the test case was shared).` });
+    }
+  }
   const used = new Set(outActions.map((a) => a.dataRef).filter((ref): ref is string => !!ref));
   for (const v of session.testData ?? []) {
-    if (v.secret && used.has(v.name)) out.push({ name: v.envName, purpose: `${v.fieldLabel || v.kind} (secret test data).` });
+    // No value in the spec: a secret, or a value removed when the test case was shared.
+    if ((v.secret || !v.defaultValue) && used.has(v.name)) {
+      out.push({ name: v.envName, purpose: `${v.fieldLabel || v.kind} (${v.secret ? 'secret test data' : 'test data that is not shared'}).` });
+    }
   }
   return out;
 }

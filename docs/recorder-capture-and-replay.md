@@ -73,7 +73,18 @@ flowchart LR
   Local --> AI["AI action descriptions: value and preview removed"]
 ```
 
-Team upload detects values that look personal or secret and turns them into test-data variables; other typed values are redacted and shortened to a preview. These checks are heuristic: ordinary notes or names may still be sensitive. Review recordings, row locators and exported files before sharing. See [Privacy policy](./privacy-policy.md) and [Data and recording collector](./data-layer-and-collector.md).
+Team upload turns every typed value it would have to hide or shorten (an email, a password, an address, text over 40 characters) into a test-data variable with no value. Whoever runs the shared test supplies it:
+
+- **In a data row:** add a row in the Review tab and fill the field. Secret fields cannot be put in a row.
+- **In the environment:** set the variable the spec names, such as `TEST_ADDRESS`. CI projects list them as repository secrets.
+
+A run with a missing value fails and names the variable. It never types an empty value or a placeholder. A data row whose value was removed on sharing reads its own variable (`TEST_ROW2_EMAIL`) until the cell is filled. A data-row value in such a field is left out in the same way. The removed value is also taken out of the rest of the upload: page text seen after a step, dialog messages, selectors, locator names and routes. A check that names a variable uses the value the run has for it.
+
+A case shared before this change may still hold placeholders such as `[personal data]` or long text cut with `…`; its run asks for `TEST_REMOVED_<FIELD>` (`TEST_REMOVED_ADDRESS`), and sharing it again from the author's computer gives the fields proper names.
+
+Limits: matching is exact, so a different spelling of a value (another letter case, a slug) is not found. Table and PDF checks do not fill in variables, so a check that showed a removed value fails until it is edited.
+
+These checks are heuristic: ordinary notes or names may still be sensitive. Review recordings, row locators and exported files before sharing. See [Privacy policy](./privacy-policy.md) and [Data and recording collector](./data-layer-and-collector.md).
 
 ## Canvas, chart and pointer-surface gestures
 
