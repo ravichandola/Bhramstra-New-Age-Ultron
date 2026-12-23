@@ -304,6 +304,12 @@ also be served at live local HTTP URLs with `pnpm mock:server` (`server/api/mock
 - **Live HTTP URL:** run `pnpm mock:server [--port 4010] [--config exported.json]` to expose `/mock/<slug>/...` and
   `/sim/<envSlug>/<serviceBasePath>/...` on `127.0.0.1`, plus loopback control endpoints (`/__bhramastra__/status`,
   `/history`, `/state`, `/config`, `/reset`).
+  - **Who can control it:** the command line, and the Admin Console at `http://localhost:5174` or
+    `http://127.0.0.1:5174`. A website in your browser cannot read the history or change the configuration. If your
+    Console is elsewhere (a deployed one), restart with `pnpm mock:server --allow-origin https://console.example.com`
+    (repeat the flag for more), or set `BHRAMASTRA_MOCK_ALLOWED_ORIGINS` (comma-separated). The `/mock` and `/sim`
+    endpoints stay open to every origin. With `--host 0.0.0.0`, any program on your network can use the control
+    endpoints.
 
 ## The plan in one view
 

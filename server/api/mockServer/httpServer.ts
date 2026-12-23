@@ -14,6 +14,7 @@ import {
   executeMockServerRequest,
   executeSimulatorRequest,
 } from '@bhramastra/api-core';
+import { controlAllowed, LOCAL_CONSOLE_ORIGINS, normalizeControlOrigin } from './controlAccess.ts';
 
 const MAX_REQUEST_BODY_BYTES = 2 * 1024 * 1024;
 const MAX_WAIT_MS = 60_000;
@@ -23,6 +24,8 @@ export interface LocalMockServerOptions {
   host?: string;
   mockServers?: MockServerConfig[];
   simulators?: SimulatorEnvironment[];
+  /** Browser origins that may use the control endpoints, on top of the local Admin Console. */
+  allowedOrigins?: string[];
   /** Disable real sleep timers in fast tests while still returning simulated latency headers. */
   skipRealDelay?: boolean;
 }
@@ -54,9 +57,12 @@ function readBody(req: IncomingMessage): Promise<string> {
   });
 }
 
+const CONTROL_PREFIX = '/__bhramastra__/';
+
 function setCorsHeaders(res: ServerResponse, req: IncomingMessage): void {
   const origin = req.headers.origin;
   res.setHeader('access-control-allow-origin', typeof origin === 'string' && origin ? origin : '*');
+  res.setHeader('vary', 'origin');
   res.setHeader('access-control-allow-methods', 'GET,POST,PUT,PATCH,DELETE,HEAD,OPTIONS');
   res.setHeader('access-control-allow-headers', 'content-type,authorization,x-api-key,x-mock-fail,x-request-id');
   res.setHeader('access-control-max-age', '600');
@@ -110,7 +116,7 @@ function extractQuery(url: URL): Record<string, string> {
  * Starts a local loopback HTTP runtime serving both:
  *  - Standalone Mock Servers at `/mock/<slug>/...`
  *  - Multi-service Simulators at `/sim/<envSlug>/<serviceBasePath>/...`
- *  - Control endpoints at `/__bhramastra__/status|history|state|config|reset`
+ *  - Control endpoints at `/__bhramastra__/status|history|state|config|reset` (see controlAccess.ts for who may call them)
  */
 export async function startLocalMockServer(options: LocalMockServerOptions = {}): Promise<LocalMockServerHandle> {
   const host = options.host ?? '127.0.0.1';
@@ -119,6 +125,7 @@ export async function startLocalMockServer(options: LocalMockServerOptions = {})
   const simulators = new Map<string, SimulatorEnvironment>();
   const sequences = new Map<string, number>();
   let history: MockHistoryEntry[] = [];
+  const controlOrigins = new Set([...LOCAL_CONSOLE_ORIGINS, ...(options.allowedOrigins ?? []).map(normalizeControlOrigin)]);
 
   const initialMocks = options.mockServers ?? [createStarterPaymentMockServer('local')];
   for (const m of initialMocks) mockServers.set(m.slug, m);
@@ -128,17 +135,27 @@ export async function startLocalMockServer(options: LocalMockServerOptions = {})
 
   const server = http.createServer(async (req, res) => {
     try {
-      setCorsHeaders(res, req);
       const method = (req.method ?? 'GET').toUpperCase();
+      const parsedUrl = new URL(req.url ?? '/', `http://${host}:${port}`);
+      const pathname = parsedUrl.pathname;
+
+      if (pathname.startsWith(CONTROL_PREFIX)) {
+        res.setHeader('x-content-type-options', 'nosniff');
+        if (!controlAllowed(req.headers, controlOrigins, host)) {
+          // No CORS headers: the page that asked cannot read anything, and its preflight fails.
+          res.setHeader('vary', 'origin');
+          sendJson(res, 403, {
+            error: 'This origin may not control the mock server. Restart it with --allow-origin <address> to allow it.',
+          });
+          return;
+        }
+      }
+      setCorsHeaders(res, req);
       if (method === 'OPTIONS') {
         res.statusCode = 204;
         res.end();
         return;
       }
-
-      const rawUrl = req.url ?? '/';
-      const parsedUrl = new URL(rawUrl, `http://${host}:${port}`);
-      const pathname = parsedUrl.pathname;
 
       // Control plane
       if (pathname === '/__bhramastra__/status' && method === 'GET') {

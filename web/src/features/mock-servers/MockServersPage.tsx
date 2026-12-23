@@ -197,7 +197,7 @@ export function MockServersPage({ workspace, workbench }: ScreenProps) {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       toast(`Synced to local mock server at ${mockServerUrl(active)}`, 'success');
     } catch (err) {
-      toast(`Could not reach ${active.baseUrl}. Start it with \`pnpm mock:server\`. (${message(err)})`, 'error');
+      toast(`Could not reach ${active.baseUrl}. Start it with \`pnpm mock:server --allow-origin ${window.location.origin}\`. (${message(err)})`, 'error');
     }
   };
 
@@ -212,7 +212,7 @@ export function MockServersPage({ workspace, workbench }: ScreenProps) {
       await mockServers.saveHistory(workspace.id, active.id, entries);
       toast(`Synced ${entries.length} history entries from local server.`, 'success');
     } catch (err) {
-      toast(`Could not fetch history from ${active.baseUrl}. (${message(err)})`, 'error');
+      toast(`Could not fetch history from ${active.baseUrl}. Start it with \`pnpm mock:server --allow-origin ${window.location.origin}\`. (${message(err)})`, 'error');
     }
   };
 
