@@ -17,6 +17,7 @@ import { basicAuthLines, isBasicAuthStep } from '../shared/basicAuth';
 import { historyNavigationOfLabel } from '../shared/historyNavigation';
 import { brandFooter, brandHeader, escapeHtml, htmlDocument } from '../exporters/brandHtml';
 import { ROW_NAME_HEADER } from '../testdata/columns';
+import { removedInput } from '../testdata/removed';
 import type {
   ActionItem,
   CheckpointItem,
@@ -249,9 +250,6 @@ export function buildTestStepsMarkdown(
 /** A variable with no value in the spec (a secret, or one removed on sharing): the run has to supply it. */
 const mustBeSupplied = (v: Pick<TestVariable, 'secret' | 'defaultValue'>): boolean => v.secret || !v.defaultValue;
 
-/** What an earlier share or export left in place of a value. Typing it into the app would be a wrong test. */
-const PLACEHOLDER_VALUE = /\[(personal data|email|phone|card number|id number|token|redacted|redacted-credential|credentials)\]|^\(hidden\)$/;
-
 /** Fails the step with what to set, instead of typing an empty or placeholder value. */
 const REQUIRED_DATA_HELPER = [
   'const requiredData = (name: string, field: string): string => {',
@@ -343,6 +341,10 @@ function checkpointLines(cp: CheckpointItem, indent: string, data?: DynamicData)
     return lines;
   }
   if (cp.kind === 'url_matches') {
+    if (holdsData(cp.expectedValue, data)) {
+      lines.push(`${indent}await expect(page).toHaveURL((url) => url.href.includes(\`${routeText(cp.expectedValue, data)}\`));`);
+      return lines;
+    }
     // The recorded value is a literal path/query, so escape it before building a RegExp.
     lines.push(`${indent}await expect(page).toHaveURL(new RegExp(${JSON.stringify(escapeRegExp(cp.expectedValue))}));`);
     return lines;
@@ -426,11 +428,24 @@ function hasVolatileParams(route: string): boolean {
 
 /** waitForURL predicate: the exact path and query, or the path alone when the query holds per-run values. */
 /** `origin` is a JavaScript expression for the origin the address must be on; left out, only the path is checked. */
-function urlMatcher(route: string, origin?: string): string {
+const DATA_REF = /TEST_DATA\.\w+/g;
+
+/** A route as the inside of a template literal; a variable it holds is filled in with this run's value. */
+function routeText(route: string, data?: DynamicData): string {
+  return inTemplate(route).replace(DATA_REF, (ref) => {
+    const expr = data?.captured?.get(ref);
+    return expr ? `\${encodeURIComponent(${expr})}` : ref;
+  });
+}
+
+const holdsData = (route: string, data?: DynamicData) => (route.match(DATA_REF) ?? []).some((ref) => data?.captured?.has(ref));
+
+function urlMatcher(route: string, origin?: string, data?: DynamicData): string {
   const onOrigin = origin ? `url.origin === ${origin} && ` : '';
-  if (!hasVolatileParams(route)) return `(url) => ${onOrigin}url.pathname + url.search === ${JSON.stringify(route)}`;
+  const literal = (text: string) => (holdsData(text, data) ? `\`${routeText(text, data)}\`` : JSON.stringify(text));
+  if (!hasVolatileParams(route)) return `(url) => ${onOrigin}url.pathname + url.search === ${literal(route)}`;
   const path = route.split('?')[0] || '/';
-  return `(url) => ${onOrigin}url.pathname === ${JSON.stringify(path)}`;
+  return `(url) => ${onOrigin}url.pathname === ${literal(path)}`;
 }
 
 /** A step recorded on a sign-in or payment provider's page, as opposed to the app or an ordinary other site. */
@@ -628,7 +643,7 @@ export function dataColumns(
     let column = base;
     for (let n = 2; used.has(column); n += 1) column = `${base} (${n})`;
     used.add(column);
-    const dynamic = PLACEHOLDER_VALUE.test(action.inputValue) && !variable
+    const dynamic = !variable && removedInput(action)
       ? true
       : variable
       ? variable.secret || signup.variables.has(variable.name)
@@ -1257,7 +1272,7 @@ export function buildPlaywrightSpec(
   // A check that showed a shared value reads "TEST_DATA.name": it compares with this run's value.
   for (const v of session.testData ?? []) data.captured?.set(`TEST_DATA.${v.name}`, `TEST_DATA.${v.name}`);
   const needsRequiredData =
-    (session.testData ?? []).some(mustBeSupplied) || steps.some((a) => a.kind === 'input' && !a.dataRef && PLACEHOLDER_VALUE.test(a.inputValue ?? ''));
+    (session.testData ?? []).some(mustBeSupplied) || steps.some((a) => removedInput(a));
   let promptCounter = 0;
   const promptInputs = {
     next: () => {
@@ -1333,7 +1348,6 @@ export function buildPlaywrightSpec(
     .filter(mustBeSupplied)
     .map((v) => `${v.envName}: ${v.fieldLabel.replace(/\s+/g, ' ') || v.kind} (${v.secret ? 'secret' : 'personal'}, not stored in this file)`);
   let inputCounter = 0;
-  let removedCounter = 0;
   let uploadCounter = 0;
   if (captures.size > 0) {
     lines.push('  // Values the app generates on each run (order numbers, ids), read from the page when they appear.', '  const captured: Record<string, string> = {};');
@@ -1520,18 +1534,16 @@ export function buildPlaywrightSpec(
         runtimeInputs.push(`${name}: path(s) of the file(s) to upload, comma-separated; without it a stand-in file with the recorded name is uploaded (recorded: ${(action.inputValue ?? '').replace(/\s+/g, ' ')})`);
         const recorded = (action.inputValue ?? '').split(/,\s*/).map((n) => n.trim()).filter(Boolean);
         lines.push(`    await ${loc}.setInputFiles(await uploadFiles(${loc}, ${JSON.stringify(name)}, ${JSON.stringify(recorded)}));`);
-      } else if (action.elementType === 'dropdown' && action.inputValue && !action.dataRef && !PLACEHOLDER_VALUE.test(action.inputValue)) {
+      } else if (action.elementType === 'dropdown' && action.inputValue && !action.dataRef && !removedInput(action)) {
         lines.push(`    await selectRecorded(${loc}, ${fromRow(action, typedExpression(action, data))});`);
       } else if (action.elementType === 'dropdown' && action.dataRef) {
         lines.push(`    await selectRecorded(${loc}, ${fromRow(action, `TEST_DATA.${action.dataRef}`)});`);
       } else if (action.dataRef) {
         lines.push(`    await ${fill(fromRow(action, `TEST_DATA.${action.dataRef}`))};`);
-      } else if (action.inputValue && PLACEHOLDER_VALUE.test(action.inputValue)) {
-        removedCounter += 1;
+      } else if (removedInput(action)) {
         // Not PARAM_n: the companion keeps those from the caller's environment.
-        const name = `TEST_REMOVED_${removedCounter}`;
-        const field = fieldNameOf(action.label) || `Step ${action.step}`;
-        runtimeInputs.push(`${name}: value for "${field.replace(/\s+/g, ' ')}" (removed when the test case was shared)`);
+        const { name, field } = removedInput(action)!;
+        runtimeInputs.push(`${name}: value for "${field}" (removed when the test case was shared)`);
         const value = fromRow(action, `requiredData(${JSON.stringify(name)}, ${JSON.stringify(field)})`);
         lines.push(action.elementType === 'dropdown' ? `    await selectRecorded(${loc}, ${value});` : `    await ${fill(value)};`);
       } else if (action.inputValue) {
@@ -1566,22 +1578,22 @@ export function buildPlaywrightSpec(
       if (history && !pageCaused) {
         // The browser's own Back, Forward or Reload: never "caused by" the click before it, so a quick Back does not wait for a URL it already has.
         lines.push(`    await page.${history === 'back' ? 'goBack' : history === 'forward' ? 'goForward' : 'reload'}();`);
-        if (navRoute && history !== 'reload') lines.push(`    await page.waitForURL(${urlMatcher(navRoute)});`);
+        if (navRoute && history !== 'reload') lines.push(`    await page.waitForURL(${urlMatcher(navRoute, undefined, data)});`);
       } else if (site !== undefined && !siteOrigin) {
         lines.push(`    // WARNING: This step ran on another site, but its address (${commentText(JSON.stringify(site))}) is not a web origin. Nothing to replay.`);
       } else if (navRoute && (isCausedByPreviousStep(prev, action, 5000) || returning || hasVolatileParams(navRoute))) {
         // Caused by the previous step: wait for it instead of reloading the page.
         const after = prev ? signIn.get(prev.id) : undefined;
-        lines.push(`    await page.waitForURL(${urlMatcher(navRoute, originCheck)}${returning ? ', { timeout: 60000 }' : ''})${after ? '.catch(async (error) => { await assertSignInNotBlocked(page); throw error; })' : ''};`);
+        lines.push(`    await page.waitForURL(${urlMatcher(navRoute, originCheck, data)}${returning ? ', { timeout: 60000 }' : ''})${after ? '.catch(async (error) => { await assertSignInNotBlocked(page); throw error; })' : ''};`);
       } else if (navRoute) {
         if (siteOrigin) {
           lines.push(`    // Runs on ${commentText(siteOrigin)}, another site than the app.`);
-          lines.push(`    await page.goto(${JSON.stringify(siteOrigin)} + \`${inTemplate(navRoute)}\`);`);
+          lines.push(`    await page.goto(${JSON.stringify(siteOrigin)} + \`${routeText(navRoute, data)}\`);`);
         } else {
-          lines.push(`    await page.goto(\`\${BASE_URL}${inTemplate(navRoute)}\`);`);
+          lines.push(`    await page.goto(\`\${BASE_URL}${routeText(navRoute, data)}\`);`);
         }
         if (regression) {
-          lines.push(`    await expect(page).toHaveURL(${urlMatcher(navRoute, siteOrigin ? JSON.stringify(siteOrigin) : undefined)});`);
+          lines.push(`    await expect(page).toHaveURL(${urlMatcher(navRoute, siteOrigin ? JSON.stringify(siteOrigin) : undefined, data)});`);
         }
       } else if (action.externalOrigin && flowKindOf(`${action.externalOrigin}/`) === 'payment') {
         lines.push(`    await page.waitForURL((url) => url.origin === ${JSON.stringify(action.externalOrigin)}, { timeout: 30000 });`);
@@ -1615,6 +1627,10 @@ export function buildPlaywrightSpec(
     }
     lines.push(...dialogLines.after);
     for (const c of captures.get(action.id) ?? []) data.captured?.set(c.value, `captured.${c.name}`);
+    if (action.replacesRef) {
+      const now = action.dataRef ? `TEST_DATA.${action.dataRef}` : JSON.stringify(action.inputValue ?? '');
+      data.captured?.set(`TEST_DATA.${action.replacesRef}`, fromRow(action, now));
+    }
     const column = columns.get(action.id);
     if (column && action.inputValue) {
       // Text checks that show a typed value follow the data row too ("Welcome <name>").

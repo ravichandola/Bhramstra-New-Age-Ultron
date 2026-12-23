@@ -85,8 +85,8 @@ function rowTitle(title: string, name: string): string {
 
 /** A typed value from the row: written as given, never turned into a test-data variable, date or unique value. */
 function withRowValue(action: ActionItem, value: string): ActionItem {
-  const { dataRef: _dataRef, ...rest } = action;
-  return { ...rest, inputValue: value, exactValue: true };
+  const { dataRef, ...rest } = action;
+  return { ...rest, inputValue: value, exactValue: true, ...(dataRef ? { replacesRef: dataRef } : {}) };
 }
 
 /**
@@ -149,7 +149,7 @@ export function applyRow(tc: TestCase, row: TestDataRow, index: number, columns 
               : {}),
             actions: tc.recording.actions.map((a) => {
               const missing = removed.get(a.id);
-              if (missing) return { ...a, inputValue: `TEST_DATA.${missing.name}`, dataRef: missing.name, exactValue: false };
+              if (missing) return { ...a, inputValue: `TEST_DATA.${missing.name}`, dataRef: missing.name, exactValue: false, ...(a.dataRef ? { replacesRef: a.dataRef } : {}) };
               const v = value(a.id);
               return v === undefined ? a : withRowValue(a, v);
             }),

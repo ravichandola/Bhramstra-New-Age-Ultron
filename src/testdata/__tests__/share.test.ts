@@ -7,6 +7,7 @@ import { buildRegressionSpec } from '../../regression/spec';
 import { applyRow, dataSetColumns, rowsDependingOn } from '../../testcase/dataSets';
 import type { TestCase, TestCaseStep, TestDataRow } from '../../testcase/types';
 import type { ActionItem, RecordingSession } from '../../types/session';
+import { scrubValues } from '../plan';
 import { shareTestData } from '../share';
 
 const session = {
@@ -106,7 +107,8 @@ describe('shareTestData', () => {
   it('keeps a password secret and does not scrub very short values from text', () => {
     const out = shareTestData([input('a1', 'Password', 'x'), input('a2', 'First name', 'Al')]);
     expect(out.testData.map((v) => v.secret)).toEqual([true, false]);
-    expect(out.refs.map((r) => r.value)).not.toContain('Al');
+    expect(out.refs.find((r) => r.value === 'Al')!.match).toBe('quoted');
+    expect(out.actions[1]!.label).not.toContain('"Al"');
     expect(out.actions[1]!.inputValue).toBe('TEST_DATA.firstName');
   });
 
@@ -160,10 +162,78 @@ describe('a test case shared before values became variables', () => {
   it('fails with what to set instead of typing the placeholder', () => {
     const { spec } = buildRegressionSpec(old)!;
     expect(spec).not.toContain('.fill("[personal data]")');
-    expect(spec).toContain('.fill(requiredData("TEST_REMOVED_1", "Address"));');
+    expect(spec).toContain('.fill(requiredData("TEST_REMOVED_ADDRESS", "Address"));');
     expect(spec).toContain('const requiredData');
     const driven = buildRegressionSpec(old, { dataDriven: {} })!;
-    expect(driven.spec).toContain('(row["Address"] ?? requiredData("TEST_REMOVED_1", "Address"))');
+    expect(driven.spec).toContain('(row["Address"] ?? requiredData("TEST_REMOVED_ADDRESS", "Address"))');
     expect(driven.columns![0]!.recorded).toBe('');
+  });
+});
+
+describe('a removed value anywhere else in the recording', () => {
+  const rich = [
+    input('a1', 'First name', 'Priya Nair Kumari Sharma Venkatesh Iyer Rao'),
+    input('a2', 'Secret answer', 'rexy'),
+    input('a3', 'Nickname', 'rexy'),
+    input('a4', 'Address', ADDRESS, {
+      selector: `[title="${ADDRESS}"]`,
+      outcome: { titleChangedTo: `Saved ${ADDRESS}`, appeared: [{ selector: '#m', text: `Saved ${ADDRESS}` }] } as unknown as ActionItem['outcome'],
+      locator: {
+        candidates: [
+          { id: 'bad', steps: [{ kind: 'role', role: 'textbox', name: ADDRESS }], matchCount: 1, fragile: false, reason: '' },
+          { id: 'good', steps: [{ kind: 'testId', value: 'a4' }], matchCount: 1, fragile: false, reason: '' },
+        ],
+        selectedId: 'bad',
+      } as unknown as ActionItem['locator'],
+    }),
+    input('a5', 'Message asha@example.com', NOTE),
+  ];
+  const rows: TestDataRow[] = [
+    { id: 'r1', name: 'For 10 Downing Street', enabled: true, values: { a1: 'Meera', a2: 'fluffy', a3: 'fluffy', a4: '10 Downing Street' } },
+  ];
+  const shared = received(testCase({ steps: rich.map((a, i) => step(i + 1, a.id)), recording: { session, actions: rich, checkpoints: [] }, dataSets: rows }));
+
+  it('leaves no trace of it in the upload', () => {
+    const wire = JSON.stringify(shared);
+    for (const value of [ADDRESS, 'rexy', 'fluffy', 'asha@example.com', 'AshaExample', 'Downing', 'Priya']) expect(wire).not.toContain(value);
+    expect(shared.recording!.actions[3]!.locator).toMatchObject({ selectedId: 'good', candidates: [{ id: 'good' }] });
+    expect(shared.recording!.actions[2]!.dataRef).toBe(shared.recording!.actions[1]!.dataRef);
+    expect(shared.dataSets![0]!.redacted).toEqual(expect.arrayContaining(['a2', 'a3', 'a4']));
+  });
+
+  it('matches a name as a whole word only, also in a route', () => {
+    const out = shareTestData([input('a1', 'First name', 'Ann', { elementType: 'password' })]);
+    expect(out.testData).toHaveLength(1);
+    const refs = [{ value: 'Ann', ref: 'TEST_DATA.name', match: 'word' as const }];
+    expect(scrubValues('Annual income of Ann at /u/Ann/x, TEST_DATA.Ann', refs)).toBe('Annual income of TEST_DATA.name at /u/TEST_DATA.name/x, TEST_DATA.Ann');
+    expect(scrubValues('?q=221B%20Baker+Street', [{ value: '221B Baker', ref: 'R' }])).toBe('?q=R+Street');
+  });
+});
+
+describe('a data row value and the checks that show the replaced one', () => {
+  it('compares with the row value and asks CI for nothing else', () => {
+    const tc = testCase({ steps: [step(1, 'a1', { assertion: 'text_contains', assertValue: `Ships to ${ADDRESS}`, target: '#done' })], recording: { session, actions: [input('a1', 'Address', ADDRESS)], checkpoints: [] } });
+    const run = applyRow(received(tc), { id: 'r1', name: '', enabled: true, values: { a1: '4 Privet Drive' } }, 0);
+    expect(buildRegressionSpec(run)!.spec).toContain('toContainText(`Ships to ${"4 Privet Drive"}`)');
+    expect(testCaseSecrets(run, false)).toEqual([]);
+  });
+});
+
+describe('long text shared as a cut preview', () => {
+  it('is asked for, not typed, and CI is told its variable', () => {
+    const preview = 'Meri salary bahut kam hai aur main kaa…';
+    const old = testCase({ steps: [step(1, 'a1')], recording: { session, actions: [input('a1', 'Delivery note', preview)], checkpoints: [] } });
+    expect(buildRegressionSpec(old)!.spec).toContain('.fill(requiredData("TEST_REMOVED_DELIVERY_NOTE", "Delivery note"));');
+    expect(testCaseSecrets(old, false).map((s) => s.name)).toEqual(['TEST_REMOVED_DELIVERY_NOTE']);
+  });
+});
+
+describe('a removed value inside a route', () => {
+  it('is filled in from this run instead of being visited as text', () => {
+    const visit: ActionItem = { ...input('a2', 'x', 'x'), kind: 'navigation', elementType: undefined, inputValue: undefined, label: 'Open /users/Priya/orders', result: 'Page → /users/Priya/orders' };
+    const tc = testCase({ steps: [step(1, 'a1'), step(2, 'a2')], recording: { session, actions: [input('a1', 'Secret answer', 'Priya'), visit], checkpoints: [] } });
+    const shared = received(tc);
+    expect(JSON.stringify(shared)).not.toContain('Priya');
+    expect(buildRegressionSpec(shared)!.spec).toContain('${encodeURIComponent(TEST_DATA.secretAnswer)}/orders');
   });
 });

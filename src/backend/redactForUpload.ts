@@ -10,7 +10,7 @@ import { describeTableCheck } from '../tables/describe';
 import { redactTableSpec, redactTableText } from '../tables/redact';
 import type { TableSpec } from '../tables/types';
 import { scrubValues, type ValueRef } from '../testdata/plan';
-import { shareTestData } from '../testdata/share';
+import { keptAsTyped, removedMatch, shareTestData } from '../testdata/share';
 import type { TestCase, TestCaseRecording, TestCaseStep, TestDataRow } from '../testcase/types';
 
 /**
@@ -55,19 +55,62 @@ function uploadPdf(spec: PdfSpec, refs: readonly ValueRef[]): { pdf: PdfSpec; su
   return { pdf, summary: (value) => (value === original ? redacted : redactTableText(text(value, refs))) };
 }
 
+/** Identifiers, enumerations and the app's own address: not text from the page, so never scrubbed. */
+const NOT_PAGE_TEXT = new Set([
+  'id', 'sessionId', 'actionId', 'stepId', 'selectedId', 'dataRef', 'testData', 'kind', 'type', 'role', 'elementType', 'status',
+  'collector', 'assertion', 'validation', 'baseUrl', 'origin',
+]);
+
 /**
- * A data row as it leaves the computer: its name, values and expected text pass the step-text redaction. A value
- * the redaction changes is left out and listed in `redacted`, so a run asks for it instead of typing a placeholder.
+ * Takes the removed values out of every other string: page text seen after a step, dialog messages, selectors,
+ * locator names, routes. Alternative locators that hold one are dropped, so replay uses a clean one.
  */
-function redactDataRow(row: TestDataRow, refs: readonly ValueRef[], variableOf: ReadonlyMap<string, string>): TestDataRow {
+function scrubDeep<T>(node: T, refs: readonly ValueRef[]): T {
+  if (refs.length === 0) return node;
+  if (typeof node === 'string') return scrubValues(node, refs) as T;
+  if (Array.isArray(node)) return node.map((item) => scrubDeep(item, refs)) as T;
+  if (!node || typeof node !== 'object') return node;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(node)) out[key] = NOT_PAGE_TEXT.has(key) ? value : scrubDeep(value, refs);
+  const { candidates, selectedId } = node as { candidates?: Array<{ id: string }>; selectedId?: string };
+  if (Array.isArray(candidates)) {
+    const clean = candidates.filter((c) => JSON.stringify(scrubDeep(c, refs)) === JSON.stringify(c));
+    if (clean.length) {
+      out.candidates = clean;
+      out.selectedId = clean.some((c) => c.id === selectedId) ? selectedId : clean[0]!.id;
+    }
+  }
+  return out as T;
+}
+
+interface RecordedValues {
+  refs: ValueRef[];
+  /** Actions whose value became a variable. */
+  variables: ReadonlySet<string>;
+  actions: ReadonlyMap<string, { label: string; elementType?: string; inputValue?: string }>;
+}
+
+/**
+ * A data row as it leaves the computer. A cell is judged like the recorded value of its field: one that would be
+ * removed there is left out and listed in `redacted`, so a run asks for it instead of typing a placeholder.
+ */
+function redactDataRow(row: TestDataRow, recorded: RecordedValues): TestDataRow {
   const values: Record<string, string> = {};
   const redacted = new Set(row.redacted);
+  const removed: ValueRef[] = [];
   for (const [actionId, value] of Object.entries(row.values)) {
-    const wire = text(value, refs);
-    if (wire === value) values[actionId] = value;
+    const action = recorded.actions.get(actionId);
+    const hidden = recorded.variables.has(actionId);
+    if (!value || (!hidden && text(value, recorded.refs) === value && keptAsTyped(action ?? { label: '' }, value))) {
+      values[actionId] = value;
+      continue;
+    }
+    removed.push({ value, ref: '[personal data]', match: removedMatch(value, false) });
     // The recorded value itself: without a cell the run reads the same variable.
-    else if (wire !== variableOf.get(actionId)) redacted.add(actionId);
+    if (!(hidden && value === action?.inputValue)) redacted.add(actionId);
   }
+  // The row's name and expected text often repeat what a cell holds.
+  const refs = [...recorded.refs, ...removed];
   return {
     ...row,
     name: text(row.name, refs),
@@ -77,14 +120,19 @@ function redactDataRow(row: TestDataRow, refs: readonly ValueRef[], variableOf: 
   };
 }
 
-function testDataOf(recording: TestCaseRecording | undefined): { refs: ValueRef[]; variableOf: Map<string, string> } {
-  if (!recording) return { refs: [], variableOf: new Map() };
+function recordedValues(recording: TestCaseRecording | undefined): RecordedValues {
+  if (!recording) return { refs: [], variables: new Set(), actions: new Map() };
   const shared = shareTestData(recording.actions, recording.session.testData);
-  return { refs: shared.refs, variableOf: new Map(shared.actions.flatMap((a) => (a.dataRef ? [[a.id, `TEST_DATA.${a.dataRef}`] as const] : []))) };
+  return {
+    refs: shared.refs,
+    variables: new Set(shared.actions.filter((a) => a.dataRef).map((a) => a.id)),
+    actions: new Map(recording.actions.map((a) => [a.id, a])),
+  };
 }
 
 export function redactTestCaseForUpload(tc: TestCase, recording?: TestCaseRecording): WireTestCase {
-  const { refs, variableOf } = testDataOf(recording ?? tc.recording);
+  const recorded = recordedValues(recording ?? tc.recording);
+  const { refs } = recorded;
   return {
     id: tc.id,
     title: text(tc.title, refs),
@@ -95,7 +143,7 @@ export function redactTestCaseForUpload(tc: TestCase, recording?: TestCaseRecord
       const p = s.pdf ? uploadPdf(s.pdf, refs) : undefined;
       const field = (v: string) => (t ? t.summary(v) : p ? p.summary(v) : text(v, refs));
       return {
-        ...s,
+        ...scrubDeep(s, refs),
         action: text(s.action, refs),
         expected: field(s.expected),
         assertValue: field(s.assertValue),
@@ -106,7 +154,7 @@ export function redactTestCaseForUpload(tc: TestCase, recording?: TestCaseRecord
     }),
     author_checked: Boolean(tc.authorChecked),
     generated_at: tc.generatedAt,
-    data_sets: (tc.dataSets ?? []).map((row) => redactDataRow(row, refs, variableOf)),
+    data_sets: (tc.dataSets ?? []).map((row) => redactDataRow(row, recorded)),
   };
 }
 
@@ -129,7 +177,7 @@ export function redactRecordingForUpload(recording: TestCaseRecording): TestCase
   });
   // Variables travel without their values: whoever runs the test supplies them.
   const { testData: _old, ...session } = recording.session;
-  return {
+  return scrubDeep({
     session: {
       ...session,
       ...(shared.testData.length ? { testData: shared.testData } : {}),
@@ -143,7 +191,7 @@ export function redactRecordingForUpload(recording: TestCaseRecording): TestCase
       const field = (v: string) => (t ? t.summary(v) : p ? p.summary(v) : text(v, refs));
       return { ...c, expectedValue: field(c.expectedValue), actualValue: field(c.actualValue), ...(t ? { table: t.table } : {}), ...(p ? { pdf: p.pdf } : {}) };
     }),
-  };
+  }, refs);
 }
 
 const stepTexts = (step: LocatorStep) => (step.kind === 'role' ? [step.name] : [step.value]);

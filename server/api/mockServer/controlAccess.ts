@@ -28,7 +28,7 @@ export function normalizeControlOrigin(value: string): string {
  * A browser that was lied to by DNS (rebinding) reaches this server under the attacker's own domain name, and
  * then needs no Origin header. So control is answered only under localhost, an IP address or the listening name.
  */
-function trustedHost(hostHeader: string | undefined, listenHost: string): boolean {
+export function trustedHost(hostHeader: string | undefined, listenHost: string): boolean {
   if (hostHeader === undefined) return true; // Not a browser: browsers always send Host.
   let name: string;
   try {

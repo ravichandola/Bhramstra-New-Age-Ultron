@@ -1,5 +1,6 @@
 import { isPasswordStep, siteOriginOf } from '../services/exportService';
 import { planTestCase } from '../testcase/export';
+import { removedInput } from '../testdata/removed';
 import { hasRecording } from '../testcase/recording';
 import type { TestCase } from '../testcase/types';
 import type { Suite } from './types';
@@ -50,6 +51,12 @@ export function testCaseSecrets(tc: TestCase, signedIn: boolean): { name: string
   const out: { name: string; purpose: string }[] = [];
   if (outActions.some((a) => isPasswordStep(a) && !siteOriginOf(a) && (!a.pageOrigin || !signedIn))) {
     out.push({ name: STEP_PASSWORD_ENV, purpose: 'Password the recorded steps type. It is never stored in the specs.' });
+  }
+  for (const action of outActions) {
+    const removed = removedInput(action);
+    if (removed && !out.some((o) => o.name === removed.name)) {
+      out.push({ name: removed.name, purpose: `${removed.field} (removed when the test case was shared).` });
+    }
   }
   const used = new Set(outActions.map((a) => a.dataRef).filter((ref): ref is string => !!ref));
   for (const v of session.testData ?? []) {

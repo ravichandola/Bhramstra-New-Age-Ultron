@@ -14,7 +14,7 @@ import {
   executeMockServerRequest,
   executeSimulatorRequest,
 } from '@bhramastra/api-core';
-import { controlAllowed, LOCAL_CONSOLE_ORIGINS, normalizeControlOrigin } from './controlAccess.ts';
+import { controlAllowed, trustedHost, LOCAL_CONSOLE_ORIGINS, normalizeControlOrigin } from './controlAccess.ts';
 
 const MAX_REQUEST_BODY_BYTES = 2 * 1024 * 1024;
 const MAX_WAIT_MS = 60_000;
@@ -145,7 +145,9 @@ export async function startLocalMockServer(options: LocalMockServerOptions = {})
           // No CORS headers: the page that asked cannot read anything, and its preflight fails.
           res.setHeader('vary', 'origin');
           sendJson(res, 403, {
-            error: 'This origin may not control the mock server. Restart it with --allow-origin <address> to allow it.',
+            error: trustedHost(req.headers.host, host)
+              ? 'This origin may not control the mock server. Restart it with --allow-origin <address> to allow it.'
+              : 'Control requests are answered only under localhost or an IP address. Call the mock server that way.',
           });
           return;
         }

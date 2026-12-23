@@ -163,6 +163,8 @@ export interface ActionItem {
   aiLabel?: string;
   /** Name of the TEST_DATA variable this input is filled from (set by the export layer). */
   dataRef?: string;
+  /** A data row replaced this variable for this input, so checks that name it use the row's value (set by applyRow). */
+  replacesRef?: string;
   pageName?: string;
   frameLabel?: string;
   frameSelector?: string;

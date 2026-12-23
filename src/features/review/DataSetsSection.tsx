@@ -112,7 +112,7 @@ function DataRow({ tcId, row, index, columns, steps, locked }: RowProps) {
               <input
                 className={cellField}
                 value={row.values[c.actionId] ?? ''}
-                placeholder={c.recorded || 'Recorded'}
+                placeholder={row.redacted?.includes(c.actionId) ? 'Not shared: fill in' : c.recorded || 'Recorded'}
                 disabled={locked}
                 aria-label={`${c.column} for ${name}`}
                 data-testid={`ds-cell-${index + 1}-${c.actionId}`}
