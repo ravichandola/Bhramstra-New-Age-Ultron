@@ -38,6 +38,18 @@ async function guard<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * A value for a PostgREST `or=(...)` filter, in double quotes so `,` `.` `:` `(` `)` in it are not read as filter
+ * syntax, with `"` and `\` escaped by a backslash. Ids are free text, and times carry a `+00:00` offset.
+ */
+export const quoteFilterValue = (value: string): string => `"${value.replace(/["\\]/g, (c) => `\\${c}`)}"`;
+
+/** Rows after (`since`, `afterId`) in the order (`updated_at`, `id`): later, or at the same time with a greater id. */
+export function afterKeyFilter(since: string, afterId: string): string {
+  const at = quoteFilterValue(since);
+  return `updated_at.gt.${at},and(updated_at.eq.${at},id.gt.${quoteFilterValue(afterId)})`;
+}
+
 export interface WorkspaceRules {
   allow_self_approval: boolean;
   approvals_required: number;
@@ -65,11 +77,12 @@ export function supabaseSyncClient(): SyncClient & {
         return (data ?? []) as Row[];
       }),
 
-    changes: (table, workspaceId, since, limit) =>
+    changes: (table, workspaceId, since, limit, afterId) =>
       guard(async () => {
         let query = sb.from(table).select('*').eq('workspace_id', workspaceId);
-        if (since) query = query.gte('updated_at', since);
-        const { data, error } = await query.order('updated_at', { ascending: true }).limit(limit);
+        if (since && afterId !== undefined) query = query.or(afterKeyFilter(since, afterId));
+        else if (since) query = query.gte('updated_at', since);
+        const { data, error } = await query.order('updated_at', { ascending: true }).order('id', { ascending: true }).limit(limit);
         if (error) throw syncError(error);
         return (data ?? []) as Row[];
       }),

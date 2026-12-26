@@ -202,6 +202,74 @@ describe('pull', () => {
     await engine.pull(WS);
     expect(vi.mocked(client.changes).mock.calls[1]![2]).toBeNull();
   });
+
+  describe('many rows changed at the same moment', () => {
+    // Microseconds, as the server sends them; one UPDATE gives every row the same time.
+    const AT = '2026-12-10T10:00:00.123456+00:00';
+    const LATER = '2026-12-10T11:00:00.654321+00:00';
+    const id = (i: number) => `r${String(i).padStart(4, '0')}`;
+
+    /** A server table that pages by (updated_at, id), as the real client asks for. */
+    function keysetServer(rows: Row[]) {
+      const cmp = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
+      const sorted = [...rows].sort((a, b) => cmp(a.updated_at!, b.updated_at!) || cmp(String(a.id), String(b.id)));
+      return vi.fn(async (_t: string, _w: string, since: string | null, limit: number, afterId?: string) =>
+        sorted
+          .filter((r) => !since || (afterId === undefined
+            ? r.updated_at! >= since
+            : r.updated_at! > since || (r.updated_at === since && String(r.id) > afterId)))
+          .slice(0, limit));
+    }
+
+    it('fetches all of them in one pull, page after page, and remembers the newest time exactly', async () => {
+      const rows: Row[] = [...Array.from({ length: 600 }, (_, i) => ({ id: id(i), updated_at: AT })), { id: 'later', updated_at: LATER }];
+      const changes = keysetServer(rows);
+      const a = adapter();
+      await createSyncEngine({ client: fakeClient({ changes }), adapters: [a] }).pull(WS);
+      expect(a.applied.flat()).toHaveLength(601);
+      expect(changes.mock.calls).toEqual([
+        ['suites', WS, null, 500],
+        ['suites', WS, AT, 500, id(499)],
+      ]);
+      expect(await db.syncCursors.get(`${WS}:suites`)).toEqual({ key: `${WS}:suites`, since: LATER });
+    });
+
+    it('gets past more rows than one page inside the look-back window of the next pull', async () => {
+      const rows: Row[] = Array.from({ length: 600 }, (_, i) => ({ id: id(i), updated_at: AT }));
+      const a = adapter();
+      const engine = createSyncEngine({ client: fakeClient({ changes: keysetServer(rows) }), adapters: [a] });
+      await engine.pull(WS);
+      rows.push({ id: 'later', updated_at: LATER });
+      const changes = keysetServer(rows);
+      a.applied.length = 0;
+      await createSyncEngine({ client: fakeClient({ changes }), adapters: [a] }).pull(WS);
+      expect(a.applied.flat().map((r) => r.id)).toContain('later');
+    });
+
+    it('stops when the server ignores where the last page ended, instead of asking forever', async () => {
+      const page = Array.from({ length: 2 }, (_, i) => ({ id: id(i), updated_at: AT }));
+      const changes = vi.fn(async () => page);
+      await createSyncEngine({ client: fakeClient({ changes }), adapters: [adapter()], pageSize: 2 }).pull(WS);
+      expect(changes).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps the progress of the pages it got when a later page fails, and finishes on the next pull', async () => {
+      const rows: Row[] = [...Array.from({ length: 4 }, (_, i) => ({ id: id(i), updated_at: AT })), { id: 'later', updated_at: LATER }];
+      const server = keysetServer(rows);
+      let calls = 0;
+      const flaky = vi.fn(async (...args: Parameters<SyncClient['changes']>) => {
+        calls += 1;
+        if (calls === 2) throw new RetryableSyncError('Could not reach the server.');
+        return server(...args);
+      });
+      const a = adapter();
+      const engine = createSyncEngine({ client: fakeClient({ changes: flaky }), adapters: [a], pageSize: 2 });
+      await expect(engine.pull(WS)).rejects.toThrow('Could not reach the server.');
+      expect(await db.syncCursors.get(`${WS}:suites`)).toEqual({ key: `${WS}:suites`, since: AT });
+      await engine.pull(WS);
+      expect(new Set(a.applied.flat().map((r) => r.id))).toEqual(new Set([...rows.map((r) => r.id)]));
+    });
+  });
 });
 
 describe('sync', () => {

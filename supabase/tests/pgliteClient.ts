@@ -54,15 +54,21 @@ export function pgliteClient(db: Db, user: TestUser, files = new Map<string, Blo
       });
     },
 
-    changes(table: SyncTable, workspaceId: string, since: string | null, limit: number) {
+    changes(table: SyncTable, workspaceId: string, since: string | null, limit: number, afterId?: string) {
       return client.call(async () => {
-        const rows = await db.as(
+        // Pages by (updated_at, id) like the real client, and returns updated_at with its microseconds, as
+        // PostgREST does: the next page starts from that exact value.
+        const rows = await db.as<Record<string, unknown> & { updated_at_text: string }>(
           user,
-          `select * from public.${table} where workspace_id = $1 and ($2::timestamptz is null or updated_at >= $2::timestamptz)
-           order by updated_at limit $3`,
-          [workspaceId, since, limit],
+          `select t.*, to_json(t.updated_at) #>> '{}' as updated_at_text from public.${table} t
+            where t.workspace_id = $1
+              and ($2::timestamptz is null
+                or ($4::text is null and t.updated_at >= $2::timestamptz)
+                or ($4::text is not null and (t.updated_at, t.id) > ($2::timestamptz, $4::text)))
+            order by t.updated_at, t.id limit $3`,
+          [workspaceId, since, limit, afterId ?? null],
         );
-        return rows.map((r) => plain(r as Record<string, unknown>));
+        return rows.map(({ updated_at_text, ...r }) => ({ ...plain(r), updated_at: updated_at_text }));
       });
     },
 
