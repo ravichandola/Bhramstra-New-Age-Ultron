@@ -52,7 +52,7 @@ export interface SyncClient {
   /**
    * Rows of one workspace, ordered by `updated_at` then `id`, including tombstones (deleted_at set). Without
    * `afterId`: changed at or after `since`. With it: after the row (`since`, `afterId`), that is, changed later than
-   * `since`, or at exactly `since` with a greater id.
+   * `since`, or at exactly `since` with a greater id. `afterId` is ignored when `since` is null.
    */
   changes(table: SyncTable, workspaceId: string, since: string | null, limit: number, afterId?: string): Promise<Row[]>;
   upload(path: string, body: Blob | string, contentType: string): Promise<void>;
@@ -216,7 +216,8 @@ export function createSyncEngine(options: SyncEngineOptions) {
         if (rows.length) {
           await adapter.applyRemote(rows, { workspaceId, client, pending: await pendingKeys(workspaceId, adapter.table) });
         }
-        // The server's own string, microseconds and all; a later row wins a tie, as the server orders them.
+        // The newest time seen; a later row wins a tie, as the server orders them. Only the page key below needs the
+        // server's exact string (microseconds): the cursor is read back with 5 seconds of look-back.
         const newest = rows.reduce<string | null>((max, r) => (r.updated_at && (!max || Date.parse(r.updated_at) >= Date.parse(max)) ? r.updated_at : max), since);
         if (newest && newest !== since) {
           since = newest;

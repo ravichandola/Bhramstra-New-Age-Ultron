@@ -71,7 +71,7 @@ Storage: one private bucket, `workspace/<workspace_id>/...`, with the same membe
 - Pull: on panel open and on workspace switch, fetch rows changed since the last `updated_at` per table, reaching back 5 seconds. Realtime pushes test case and run changes while the panel is open.
   - Rows come in pages of 500, ordered by `updated_at` then `id`.
   - Each page after the first starts after the last row of the one before (`updated_at` later, or the same with a greater `id`). So any number of rows written by one statement, which all share one `updated_at`, still arrive.
-  - The saved cursor is the newest `updated_at`, kept exactly as the server sent it. Tests: `src/backend/__tests__/sync.test.ts` and `supabase/tests/syncPaging.test.ts`.
+  - The next page is asked for with the last row's `updated_at` exactly as the server sent it (microseconds included), so equal times match. The saved cursor is the newest `updated_at`. Tests: `src/backend/__tests__/sync.test.ts` and `supabase/tests/syncPaging.test.ts`.
 - Before upload, values pass the existing redaction (`regression/redact.ts`, `shared/sanitize.ts`). Typed values that would be hidden or shortened are replaced by test data variable names with no value ([Typed values](./recorder-capture-and-replay.md)).
 - Signing out keeps the local copy. Switching workspace swaps which rows are shown; it does not delete.
 

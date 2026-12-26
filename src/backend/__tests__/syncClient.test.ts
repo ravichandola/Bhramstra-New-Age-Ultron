@@ -1,3 +1,4 @@
+import { createClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
 import { RejectedSyncError, RetryableSyncError } from '../sync';
 import { afterKeyFilter, quoteFilterValue, supabaseSyncClient, syncError } from '../syncClient';
@@ -72,5 +73,23 @@ describe('paging filters', () => {
     calls.length = 0;
     await client.changes('suites', 'w1', null, 500);
     expect(calls.map((c) => c[0])).toEqual(['select', 'eq', 'order', 'order', 'limit']);
+  });
+});
+
+describe('the request the real Supabase client sends for the next page', () => {
+  it('carries the filter intact, a + offset included, and orders by time then id', async () => {
+    let url = '';
+    const sb = createClient('https://ref.supabase.co', 'anon-key', {
+      global: { fetch: async (input) => { url = String(input); return new Response('[]', { headers: { 'content-type': 'application/json' } }); } },
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const at = '2026-12-10T10:00:00.123456+00:00';
+    await sb.from('suites').select('*').eq('workspace_id', 'w1').or(afterKeyFilter(at, 'a,"b"')).order('updated_at', { ascending: true }).order('id', { ascending: true }).limit(500);
+    const params = new URL(url).searchParams;
+    expect(params.get('workspace_id')).toBe('eq.w1');
+    expect(params.get('or')).toBe(`(updated_at.gt."${at}",and(updated_at.eq."${at}",id.gt."a,\\"b\\""))`);
+    expect(params.get('order')).toBe('updated_at.asc,id.asc');
+    expect(params.get('limit')).toBe('500');
+    expect(url).toContain('%2B00%3A00');
   });
 });

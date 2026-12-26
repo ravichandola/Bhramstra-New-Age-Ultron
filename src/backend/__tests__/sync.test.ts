@@ -211,7 +211,8 @@ describe('pull', () => {
 
     /** A server table that pages by (updated_at, id), as the real client asks for. */
     function keysetServer(rows: Row[]) {
-      const sorted = [...rows].sort((a, b) => a.updated_at!.localeCompare(b.updated_at!) || String(a.id).localeCompare(String(b.id)));
+      const cmp = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
+      const sorted = [...rows].sort((a, b) => cmp(a.updated_at!, b.updated_at!) || cmp(String(a.id), String(b.id)));
       return vi.fn(async (_t: string, _w: string, since: string | null, limit: number, afterId?: string) =>
         sorted
           .filter((r) => !since || (afterId === undefined
