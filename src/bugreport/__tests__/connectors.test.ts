@@ -316,6 +316,9 @@ describe('workspace file paths', () => {
     expect(isWorkspaceFile('w1/blocks/b-1.json', 'w1', 'blocks')).toBe(true);
     expect(isWorkspaceFile('w1/test-cases/../../w2/test-cases/x.json', 'w1', 'test-cases')).toBe(false);
     expect(isWorkspaceFile('w1/blocks/tc-1.json', 'w1', 'test-cases')).toBe(false);
+    // A URL parser drops tabs and line breaks, then resolves `..`: only safe characters are allowed.
+    expect(isWorkspaceFile('w1/test-cases/.\t./.\n./w2/test-cases/x.json', 'w1', 'test-cases')).toBe(false);
+    expect(isWorkspaceFile('w1/runs/r1/a b.png', 'w1', 'runs')).toBe(false);
   });
 });
 

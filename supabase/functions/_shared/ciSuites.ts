@@ -75,7 +75,7 @@ async function inlineBlocks(result: CiResult, deps: CiDeps): Promise<void> {
  * Forgets a recording path that is not a file of this workspace's `test-cases/` folder. The service role reads these
  * paths, and a path with `..` in it would otherwise reach another workspace's files. Such a path counts as no file.
  */
-export function dropForeignPaths(result: CiResult): void {
+function dropForeignPaths(result: CiResult): void {
   for (const suite of result.suites) {
     for (const tc of suite.testCases) {
       if (tc.recordingPath && !isWorkspaceFile(tc.recordingPath, result.workspace.id, 'test-cases')) tc.recordingPath = null;

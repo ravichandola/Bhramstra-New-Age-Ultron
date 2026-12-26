@@ -24,8 +24,10 @@ overlap window do it too. The other rows never reach that computer.
 
 ## Goals and non-goals
 
-- Goal: the database refuses a path in any of these columns that is outside `<own workspace>/<folder>/`, or that has
-  dot segments, empty segments, `\`, `%`, `?` or `#`:
+- Goal: the database refuses a path in any of these columns that is outside `<own workspace>/<folder>/`, that uses a
+  character other than letters, digits, `.`, `_`, `-` and `/`, or that has an empty, `.` or `..` segment. It is an
+  allow-list: a URL parser drops tabs and line breaks before it resolves `..`, so `.<tab>.` would pass a list of
+  refused characters (found in the security review):
   - `test_cases.recording_path`
   - `reusable_blocks.recording_path`
   - `scan_reports.report_path`
@@ -55,19 +57,20 @@ overlap window do it too. The other rows never reach that computer.
 
 ### Bug 1a: migration `20270118090000_storage_path_guard.sql`
 
-1. Lock `test_cases`, `reusable_blocks` and `scan_reports` in share row exclusive mode, so no bad row arrives between
-   the clean-up and the constraints.
+1. Lock `test_cases`, `reusable_blocks` and `scan_reports` in access exclusive mode, so no bad row arrives between
+   the clean-up and the constraints. Adding a CHECK takes this lock anyway, so there is no upgrade half way through.
 2. Create `private.is_workspace_file(p_path, p_workspace, p_folder)`, which mirrors `isWorkspaceFile`. It uses
    `left()` instead of `like`, so `_` and `%` are not wildcards. Revoke it from public and grant it to
    `authenticated` and `service_role`: a CHECK runs as the user doing the write, and blocks and scans are upserted
    by `authenticated`.
 3. Clear the bad rows:
    - Turn off these triggers while clearing, so `keep_published` does not put the path back, the foreign path is
-     not queued in `storage_trash`, and no "changed" entry is logged:
+     not queued in `storage_trash`, no "changed" entry is logged, and `updated_by` (who wrote the path) is kept:
      - `test_cases_published` and `test_cases_trash`
-     - `reusable_blocks_trash` and `reusable_blocks_log`
-     - `scan_reports_trash` and `scan_reports_log`
-   - The touch triggers stay on, so `updated_at` moves and computers pull the change.
+     - `reusable_blocks_write`, `reusable_blocks_trash` and `reusable_blocks_log`
+     - `scan_reports_write`, `scan_reports_trash` and `scan_reports_log`
+   - `test_cases_touch` stays on; the block and scan updates set `updated_at` themselves. Either way computers pull
+     the change.
    - Set each failing path to null, including `published_snapshot.recording_path`.
    - Turn the triggers back on.
 4. Add four ordinary, validated constraints, each of the form
@@ -157,8 +160,8 @@ make retention fail for every workspace.
 
 ## Rollout and rollback
 
-1. Run the read-only forensic query on production and save its output before applying. The migration clears the
-   evidence.
+1. Run the read-only query in `supabase/forensics/20270118090000_storage_path_guard.sql` on production and save its
+   output before applying. The migration clears the evidence.
 2. Apply `20270118090000_storage_path_guard.sql` before merging `fix/storage-path-guard`.
 3. Redeploy `ci-suites` (`supabase functions deploy ci-suites --no-verify-jwt`). The handler check does not depend on
    the migration.
