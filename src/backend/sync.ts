@@ -7,7 +7,9 @@ import { db } from '../storage/db';
  * when the panel is online and signed in. A failure that may pass (offline, server busy) is retried with
  * growing waits; a refusal from the database (a rule said no) is dropped and reported to the table's owner.
  *
- * Pull: each table is fetched from the last `updated_at` seen, per workspace. A row with a change still
+ * Pull: each table is fetched from the last `updated_at` seen, per workspace, in pages ordered by
+ * (`updated_at`, `id`). Each page after the first starts after the last row of the one before, so any number of
+ * rows changed at the same moment (one UPDATE gives them all the same time) still arrive. A row with a change still
  * waiting in the outbox is skipped, so a local edit is not overwritten before it is sent (last write wins).
  * Review status is the exception: only the server changes it, and the review functions return the new row.
  */
@@ -47,8 +49,12 @@ export class RejectedSyncError extends Error {}
 export interface SyncClient {
   rpc(fn: string, args: Record<string, unknown>): Promise<unknown>;
   upsert(table: SyncTable, rows: Row[]): Promise<Row[]>;
-  /** Rows of one workspace changed at or after `since`, oldest first. Includes tombstones (deleted_at set). */
-  changes(table: SyncTable, workspaceId: string, since: string | null, limit: number): Promise<Row[]>;
+  /**
+   * Rows of one workspace, ordered by `updated_at` then `id`, including tombstones (deleted_at set). Without
+   * `afterId`: changed at or after `since`. With it: after the row (`since`, `afterId`), that is, changed later than
+   * `since`, or at exactly `since` with a greater id.
+   */
+  changes(table: SyncTable, workspaceId: string, since: string | null, limit: number, afterId?: string): Promise<Row[]>;
   upload(path: string, body: Blob | string, contentType: string): Promise<void>;
   download(path: string): Promise<Blob>;
 }
@@ -200,21 +206,27 @@ export function createSyncEngine(options: SyncEngineOptions) {
       if (adapter.pull === false || (tables && !tables.includes(adapter.table))) continue;
       const cursorKey = `${workspaceId}:${adapter.table}`;
       let since = (await db.syncCursors.get(cursorKey))?.since ?? null;
-      // Only the first page reaches back; later pages continue from the newest row seen.
-      let from = since ? new Date(Date.parse(since) - PULL_OVERLAP_MS).toISOString() : null;
+      // Only the first page reaches back; each later page starts after the last row of the page before.
+      const from = since ? new Date(Date.parse(since) - PULL_OVERLAP_MS).toISOString() : null;
+      let after: PageKey | null = null;
       for (;;) {
-        const rows = await client.changes(adapter.table, workspaceId, from, pageSize);
+        const rows = after
+          ? await client.changes(adapter.table, workspaceId, after.updatedAt, pageSize, after.id)
+          : await client.changes(adapter.table, workspaceId, from, pageSize);
         if (rows.length) {
           await adapter.applyRemote(rows, { workspaceId, client, pending: await pendingKeys(workspaceId, adapter.table) });
         }
-        const newest = rows.reduce<string | null>((max, r) => (r.updated_at && (!max || Date.parse(r.updated_at) > Date.parse(max)) ? r.updated_at : max), since);
-        const moved = newest !== since;
-        if (newest) {
+        // The server's own string, microseconds and all; a later row wins a tie, as the server orders them.
+        const newest = rows.reduce<string | null>((max, r) => (r.updated_at && (!max || Date.parse(r.updated_at) >= Date.parse(max)) ? r.updated_at : max), since);
+        if (newest && newest !== since) {
           since = newest;
-          from = newest;
           await db.syncCursors.put({ key: cursorKey, since });
         }
-        if (rows.length < pageSize || !moved) break;
+        if (rows.length < pageSize) break;
+        const next = pageKeyOf(rows[rows.length - 1]!);
+        // A server that ignores where the page ended would hand back the same page forever.
+        if (!next || (after && next.updatedAt === after.updatedAt && next.id === after.id)) break;
+        after = next;
       }
     }
   }
@@ -257,6 +269,16 @@ export function createSyncEngine(options: SyncEngineOptions) {
 }
 
 export type SyncEngine = ReturnType<typeof createSyncEngine>;
+
+/** Where a page ended: the last row's `updated_at`, exactly as the server sent it, and its id. */
+interface PageKey {
+  updatedAt: string;
+  id: string;
+}
+
+function pageKeyOf(row: Row): PageKey | null {
+  return typeof row.updated_at === 'string' && row.id !== undefined && row.id !== null ? { updatedAt: row.updated_at, id: String(row.id) } : null;
+}
 
 function takeWhile<T>(list: T[], keep: (item: T) => boolean): T[] {
   const out: T[] = [];
