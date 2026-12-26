@@ -95,4 +95,47 @@ describe('ci-suites Edge Function', () => {
     const [tc] = (await res.json()).suites[0].testCases;
     expect(tc.steps[0].action).toMatch(/Missing block/);
   });
+
+  describe('a stored path that leaves the workspace', () => {
+    const FOREIGN = 'w1/test-cases/../../w2/test-cases/x.json';
+
+    it('gets no link for a case recording outside the workspace', async () => {
+      const signedUrl = vi.fn(async (path: string) => `https://signed/${path}`);
+      const res = await handleCiSuites(req(`Bearer ${TOKEN}`), {
+        signedUrl, blocks: vi.fn(), file: vi.fn(),
+        rpc: async () => composed({ id: 'tc-1', recording: null, recordingPath: FOREIGN }),
+      });
+      expect(res.status).toBe(200);
+      expect(signedUrl).not.toHaveBeenCalled();
+      const [tc] = (await res.json()).suites[0].testCases;
+      expect(tc.recordingUrl ?? null).toBeNull();
+      expect(tc).not.toHaveProperty('recordingPath');
+    });
+
+    it('never reads a block recording outside the workspace, and fails the run at that block', async () => {
+      const file = vi.fn(async () => recording('x', 'Foreign'));
+      const res = await handleCiSuites(req(`Bearer ${TOKEN}`), {
+        signedUrl: vi.fn(), file,
+        blocks: async () => [{ ...block('login', 'a-in'), recording: null, recording_path: 'w1/blocks/../../w2/blocks/login.json' }],
+        rpc: async () => composed({ id: 'tc-1', recording: recording('a-own', 'Open cart'), steps: [{ ...step, id: 's-in', blockId: 'login', action: 'Run block "login"' }] }),
+      });
+      expect(res.status).toBe(200);
+      expect(file).not.toHaveBeenCalled();
+      const [tc] = (await res.json()).suites[0].testCases;
+      expect(tc.steps[0].action).toMatch(/Missing block/);
+    });
+
+    it('expands a case that uses blocks without reading its foreign recording', async () => {
+      const file = vi.fn(async () => recording('x', 'Foreign'));
+      const res = await handleCiSuites(req(`Bearer ${TOKEN}`), {
+        signedUrl: vi.fn(), file,
+        blocks: async () => [block('login', 'a-in')],
+        rpc: async () => composed({ id: 'tc-1', recording: null, recordingPath: FOREIGN, steps: [{ ...step, id: 's-in', blockId: 'login', action: 'Run block "login"' }] }),
+      });
+      expect(res.status).toBe(200);
+      expect(file).not.toHaveBeenCalled();
+      const [tc] = (await res.json()).suites[0].testCases;
+      expect(tc.steps.map((s: { actionId: string }) => s.actionId)).toEqual(['a-in~s-in']);
+    });
+  });
 });

@@ -1,6 +1,7 @@
 // The request handling for ci-suites, without Deno or Supabase imports so Vitest can test it.
 
 import { expandBlocks } from './expandBlocks.js';
+import { isWorkspaceFile } from './storagePath.ts';
 
 export interface CiBlock {
   id: string;
@@ -53,7 +54,8 @@ async function inlineBlocks(result: CiResult, deps: CiDeps): Promise<void> {
   if (cases.length === 0) return;
   const rows = await deps.blocks(result.workspace.id, [...new Set(cases.flatMap(blockIdsOf))]);
   const blocks = (await Promise.all(rows.map(async (row) => {
-    const recording = row.recording ?? (row.recording_path ? await deps.file(row.recording_path) : null);
+    const path = row.recording_path && isWorkspaceFile(row.recording_path, result.workspace.id, 'blocks') ? row.recording_path : null;
+    const recording = row.recording ?? (path ? await deps.file(path) : null);
     return recording ? { id: row.id, name: row.name, steps: row.steps, recording, updatedAt: 0 } : null;
   }))).filter((b) => b !== null);
   const expand = expandBlocks(blocks);
@@ -66,6 +68,18 @@ async function inlineBlocks(result: CiResult, deps: CiDeps): Promise<void> {
     }
     const done = expand({ ...tc, sessionId: tc.id, recording: tc.recording ?? undefined });
     Object.assign(tc, { steps: done.steps, recording: done.recording ?? null, recordingPath: null });
+  }
+}
+
+/**
+ * Forgets a recording path that is not a file of this workspace's `test-cases/` folder. The service role reads these
+ * paths, and a path with `..` in it would otherwise reach another workspace's files. Such a path counts as no file.
+ */
+export function dropForeignPaths(result: CiResult): void {
+  for (const suite of result.suites) {
+    for (const tc of suite.testCases) {
+      if (tc.recordingPath && !isWorkspaceFile(tc.recordingPath, result.workspace.id, 'test-cases')) tc.recordingPath = null;
+    }
   }
 }
 
@@ -88,6 +102,7 @@ export async function handleCiSuites(req: Request, deps: CiDeps): Promise<Respon
     return json({ error: 'This CI token is not valid or was revoked. Ask an owner or admin for a new one.' }, 401);
   }
 
+  dropForeignPaths(result);
   try {
     await inlineBlocks(result, deps);
   } catch {
