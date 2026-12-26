@@ -189,3 +189,21 @@ Run queue push (`supabase/migrations/20261225090000_run_request_push.sql`) adds 
 PDF checks (`supabase/migrations/20261224120000_pdf_checks.sql`) replaces `private.validate_case_for_submit` again, keeping every kind allowed so far and adding `pdf`. A PDF step must carry a `pdf` object whose `check.type` is `text`, `pageCount` or `fileName`, at most 4,000 characters of JSON. No table and no row-level security change. **Apply this migration before merging the pull request that adds PDF checks**; until then only "submit for review" of a case with a PDF check is refused ("Unsupported assertion kind: pdf."). Then run `pnpm functions:build` and redeploy `ci-suites`. Tests: `supabase/tests/pdfChecks.test.ts`. Rollback: hide the PDF check in the composer and add a later migration that drops the kind; do not edit this one.
 
 Table checks (`supabase/migrations/20261224090000_table_checks.sql`) replaces `private.validate_case_for_submit` so a submitted test case may hold the `table` check kind. A table step must carry a `table` object with a known `check.type` and at most 20,000 characters of JSON. There is no new table and no change to row-level security. **Apply this migration before releasing the extension or the Admin Console that create table checks**, then run `pnpm functions:build` and redeploy `ci-suites` (only its kind list changes). Tests: `supabase/tests/tableChecks.test.ts`. The migration can stay if the release is rolled back. See [Table and grid checks](./recorder-capture-and-replay.md#table-and-grid-checks).
+
+Storage path guard (`supabase/migrations/20270118090000_storage_path_guard.sql`) adds `private.is_workspace_file()`, the same check as `isWorkspaceFile` in `supabase/functions/_shared/storagePath.ts`, and four constraints with it. A path in one of these columns must name a file in its own workspace's folder, use only letters, digits, `.`, `_`, `-` and `/`, and have no empty, `.` or `..` segment:
+
+- `test_cases.recording_path` (`test-cases/`)
+- `reusable_blocks.recording_path` (`blocks/`)
+- `scan_reports.report_path` and `report_html_path` (`scans/`)
+
+The earlier checks compared only the start of the path, so `<A>/test-cases/../../<B>/...` passed, and `ci-suites` reached workspace B's files with the service role. The check is an allow-list because a URL parser drops tabs and line breaks before it resolves `..`. `ci-suites`, the MCP tools and Jira use the same check in `isWorkspaceFile`, so `ci-suites` now also treats such a path as no file.
+
+The migration sets paths that already fail the check to null, including the one in `published_snapshot`, and moves their `updated_at` so computers pull the change. It keeps `created_by` and `updated_by`, and changes nothing else.
+
+To deploy:
+
+1. **Before applying**, run the read-only query in `supabase/forensics/20270118090000_storage_path_guard.sql` and keep its output: the migration clears the evidence. Treat any row it returns as a possible leak: check `ci_tokens.last_used_at` for that workspace and tell its owner.
+2. **Apply this migration before merging the pull request that adds it.**
+3. Redeploy `ci-suites`.
+
+Tests: `supabase/tests/storagePathGuard.test.ts` and `supabase/tests/ciSuites.test.ts`. Rollback: a later migration that drops the constraints and the function. The cleared paths are not restored. See [the design](./plans/2026-12-27-storage-paths-and-sync-paging.md).
